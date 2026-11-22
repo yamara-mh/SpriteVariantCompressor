@@ -14,6 +14,13 @@ namespace SpriteVariantCompressor.Editor.Core
         public readonly int D;
         public readonly float[] Nodes;
 
+        /// <summary>
+        /// 重み付けのグループ数 (= バリアント数)。各グループは D / Groups 次元。
+        /// 画素ごと・グループごとの重み (count * Groups) を渡すと、そのバリアントの色を無視して学習・射影できる
+        /// (別途タイルで保存する装飾部分を共通インデックスから除外するため)。
+        /// </summary>
+        public int Groups = 1;
+
         public SomEmbedding(int g, int d)
         {
             if (g < 2) throw new ArgumentOutOfRangeException(nameof(g));
@@ -28,45 +35,56 @@ namespace SpriteVariantCompressor.Editor.Core
 
         /// <param name="train">学習ベクトル (count * D)</param>
         public static SomEmbedding Train(float[] train, int count, int d, int g, int iterations, float finalSigma,
-            Action<float> progress = null)
+            Action<float> progress = null, float[] weights = null, int groups = 1)
         {
-            var som = new SomEmbedding(g, d);
+            var som = new SomEmbedding(g, d) { Groups = Math.Max(1, groups) };
             som.InitPca(train, count);
 
             int nodes = g * g;
+            int gc = som.Groups, gs = d / gc;
             float sigma0 = g * 0.5f;
             var bmu = new int[count];
             var num = new double[nodes * d];
-            var den = new double[nodes];
+            var den = new double[nodes * gc];
             var tmpNum = new double[nodes * d];
-            var tmpDen = new double[nodes];
+            var tmpDen = new double[nodes * gc];
 
             for (int it = 0; it < iterations; it++)
             {
                 float t = iterations > 1 ? it / (float)(iterations - 1) : 1f;
                 double sigma = sigma0 * Math.Pow(finalSigma / sigma0, t);
 
-                Parallel.For(0, count, i => bmu[i] = som.FindBmu(train, i * d));
+                Parallel.For(0, count, i => bmu[i] = som.FindBmu(train, i * d, weights, i));
 
                 Array.Clear(num, 0, num.Length);
                 Array.Clear(den, 0, den.Length);
                 for (int i = 0; i < count; i++)
                 {
                     int b = bmu[i];
-                    den[b] += 1.0;
                     int bo = b * d, xo = i * d;
-                    for (int k = 0; k < d; k++) num[bo + k] += train[xo + k];
+                    for (int grp = 0; grp < gc; grp++)
+                    {
+                        double w = weights == null ? 1.0 : weights[i * gc + grp];
+                        if (w <= 0) continue;
+                        den[b * gc + grp] += w;
+                        int o = grp * gs;
+                        for (int k = 0; k < gs; k++) num[bo + o + k] += w * train[xo + o + k];
+                    }
                 }
 
                 GaussianSmooth(num, tmpNum, g, d, sigma);
-                GaussianSmooth(den, tmpDen, g, 1, sigma);
+                GaussianSmooth(den, tmpDen, g, gc, sigma);
 
                 for (int n = 0; n < nodes; n++)
                 {
-                    if (den[n] < 1e-6) continue;
-                    double inv = 1.0 / den[n];
-                    int o = n * d;
-                    for (int k = 0; k < d; k++) som.Nodes[o + k] = (float)(num[o + k] * inv);
+                    for (int grp = 0; grp < gc; grp++)
+                    {
+                        double dn = den[n * gc + grp];
+                        if (dn < 1e-6) continue;
+                        double inv = 1.0 / dn;
+                        int o = n * d + grp * gs;
+                        for (int k = 0; k < gs; k++) som.Nodes[o + k] = (float)(num[o + k] * inv);
+                    }
                 }
 
                 progress?.Invoke((it + 1) / (float)iterations);
@@ -208,11 +226,11 @@ namespace SpriteVariantCompressor.Editor.Core
             });
         }
 
-        public int FindBmu(float[] x, int xo)
+        public int FindBmu(float[] x, int xo, float[] weights = null, int wi = 0)
         {
             int best = 0;
             float bestD = float.MaxValue;
-            int nodes = G * G, d = D;
+            int nodes = G * G, d = D, gc = Groups, gs = D / Groups;
             for (int n = 0; n < nodes; n++)
             {
                 int o = n * d;
@@ -220,7 +238,8 @@ namespace SpriteVariantCompressor.Editor.Core
                 for (int k = 0; k < d; k++)
                 {
                     float diff = Nodes[o + k] - x[xo + k];
-                    s += diff * diff;
+                    float w = weights == null ? 1f : weights[wi * gc + k / gs];
+                    s += w * diff * diff;
                     if (s >= bestD) break;
                 }
 
@@ -249,18 +268,19 @@ namespace SpriteVariantCompressor.Editor.Core
         }
 
         /// <summary>座標 (u,v) における二乗誤差。</summary>
-        public float Error(float u, float v, float[] x, int xo)
+        public float Error(float u, float v, float[] x, int xo, float[] weights = null, int wi = 0)
         {
             Cell(u, v, out int x0, out int y0, out float fx, out float fy);
             float w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
-            int d = D;
+            int d = D, gs = D / Groups;
             int o00 = (y0 * G + x0) * d, o10 = o00 + d, o01 = o00 + G * d, o11 = o01 + d;
             float s = 0;
             for (int k = 0; k < d; k++)
             {
                 float f = Nodes[o00 + k] * w00 + Nodes[o10 + k] * w10 + Nodes[o01 + k] * w01 + Nodes[o11 + k] * w11;
                 float r = f - x[xo + k];
-                s += r * r;
+                float wk = weights == null ? 1f : weights[wi * Groups + k / gs];
+                s += wk * r * r;
             }
 
             return s;
@@ -270,11 +290,11 @@ namespace SpriteVariantCompressor.Editor.Core
         /// ガウス・ニュートン法の 1 ステップに必要な量 (JᵀJ, Jᵀr, 誤差) を解析的に計算する。
         /// </summary>
         public float Normal(float u, float v, float[] x, int xo, out float a, out float b, out float c, out float gu,
-            out float gv)
+            out float gv, float[] weights = null, int wi = 0)
         {
             Cell(u, v, out int x0, out int y0, out float fx, out float fy);
             float w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
-            int d = D;
+            int d = D, gs = D / Groups;
             int o00 = (y0 * G + x0) * d, o10 = o00 + d, o01 = o00 + G * d, o11 = o01 + d;
             a = b = c = gu = gv = 0;
             float e = 0;
@@ -285,12 +305,13 @@ namespace SpriteVariantCompressor.Editor.Core
                 float r = f - x[xo + k];
                 float ju = (1 - fy) * (p10 - p00) + fy * (p11 - p01);
                 float jv = (1 - fx) * (p01 - p00) + fx * (p11 - p10);
-                a += ju * ju;
-                b += ju * jv;
-                c += jv * jv;
-                gu += ju * r;
-                gv += jv * r;
-                e += r * r;
+                float wk = weights == null ? 1f : weights[wi * Groups + k / gs];
+                a += wk * ju * ju;
+                b += wk * ju * jv;
+                c += wk * jv * jv;
+                gu += wk * ju * r;
+                gv += wk * jv * r;
+                e += wk * r * r;
             }
 
             return e;
@@ -303,13 +324,13 @@ namespace SpriteVariantCompressor.Editor.Core
         /// <summary>
         /// 各ベクトルを連続座標へ射影する。uv は count*2 (u, v)。
         /// </summary>
-        public void Project(float[] x, int count, float[] uv, Action<float> progress = null)
+        public void Project(float[] x, int count, float[] uv, Action<float> progress = null, float[] weights = null)
         {
             int done = 0;
             int step = Math.Max(1, count / 100);
             Parallel.For(0, count, i =>
             {
-                ProjectOne(x, i * D, out float u, out float v);
+                ProjectOne(x, i * D, out float u, out float v, weights, i);
                 uv[i * 2] = u;
                 uv[i * 2 + 1] = v;
                 int n = System.Threading.Interlocked.Increment(ref done);
@@ -317,9 +338,9 @@ namespace SpriteVariantCompressor.Editor.Core
             });
         }
 
-        public void ProjectOne(float[] x, int xo, out float bestU, out float bestV)
+        public void ProjectOne(float[] x, int xo, out float bestU, out float bestV, float[] weights = null, int wi = 0)
         {
-            int bmu = FindBmu(x, xo);
+            int bmu = FindBmu(x, xo, weights, wi);
             int bx = bmu % G, by = bmu / G;
             bestU = bx;
             bestV = by;
@@ -333,7 +354,7 @@ namespace SpriteVariantCompressor.Editor.Core
                 {
                     float u = bx + sx * 0.25f;
                     if (u < 0 || u > G - 1) continue;
-                    float e = Error(u, v, x, xo);
+                    float e = Error(u, v, x, xo, weights, wi);
                     if (e < bestE)
                     {
                         bestE = e;
@@ -346,7 +367,8 @@ namespace SpriteVariantCompressor.Editor.Core
             // ガウス・ニュートン法で微調整
             for (int it = 0; it < 6; it++)
             {
-                float e = Normal(bestU, bestV, x, xo, out float a, out float b, out float c, out float gu, out float gv);
+                float e = Normal(bestU, bestV, x, xo, out float a, out float b, out float c, out float gu, out float gv,
+                    weights, wi);
                 a += 1e-6f;
                 c += 1e-6f;
                 float det = a * c - b * b;
@@ -356,7 +378,7 @@ namespace SpriteVariantCompressor.Editor.Core
                 du = Clamp(du, -0.5f, 0.5f);
                 dv = Clamp(dv, -0.5f, 0.5f);
                 float nu = Clamp(bestU + du, 0, G - 1), nv = Clamp(bestV + dv, 0, G - 1);
-                float ne = Error(nu, nv, x, xo);
+                float ne = Error(nu, nv, x, xo, weights, wi);
                 if (ne < e)
                 {
                     bestU = nu;
@@ -374,7 +396,8 @@ namespace SpriteVariantCompressor.Editor.Core
         /// 色の再現誤差 + beta * 近傍 4 画素との座標差 を最小化するよう座標を反復更新する (Jacobi)。
         /// 座標マップが滑らかになり、ASTC 圧縮での劣化が小さくなる。
         /// </summary>
-        public void Smooth(float[] x, int w, int h, float[] uv, float beta, int iterations, Action<float> progress = null)
+        public void Smooth(float[] x, int w, int h, float[] uv, float beta, int iterations, Action<float> progress = null,
+            float[] weights = null)
         {
             if (beta <= 0 || iterations <= 0) return;
             var next = new float[uv.Length];
@@ -387,7 +410,7 @@ namespace SpriteVariantCompressor.Editor.Core
                     {
                         int p = y * w + xx;
                         float u = cur[p * 2], v = cur[p * 2 + 1];
-                        Normal(u, v, x, p * D, out float a, out float b, out float c, out float gu, out float gv);
+                        Normal(u, v, x, p * D, out float a, out float b, out float c, out float gu, out float gv, weights, p);
 
                         int pl = y * w + Math.Max(xx - 1, 0);
                         int pr = y * w + Math.Min(xx + 1, w - 1);

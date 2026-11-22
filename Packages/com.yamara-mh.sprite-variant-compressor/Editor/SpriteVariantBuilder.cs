@@ -19,6 +19,9 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     public static class SpriteVariantBuilder
     {
+        public const int OverlayTileSize = 16;
+        public const int MaxOverlayTiles = 255;
+
         public sealed class Result
         {
             public SpriteVariantSet set;
@@ -116,6 +119,65 @@ namespace SpriteVariantCompressor.Editor
                         else anyTransparent = true;
                     }
 
+                // ---------------------------------------------------------- decorations (バリアント固有の装飾 → タイル)
+                const int T = OverlayTileSize;
+                int tilesX = (cw + T - 1) / T, tilesY = (ch + T - 1) / T;
+                var tileSlot = new int[K * tilesX * tilesY]; // 0 = なし, それ以外 = アトラス内の番号 + 1
+                var slots = new List<(int k, int tx, int ty)>();
+                if (settings.detectDecorations && K >= 2)
+                {
+                    Progress("バリアント固有の装飾を検出中", 0.04f);
+                    var masks = DecorationDetector.Detect(X, cw, ch, K, opaque, settings.decorationThreshold,
+                        settings.decorationMinPixels, settings.decorationDilate, settings.seed);
+                    var candidates = new List<(int k, int tx, int ty, int count)>();
+                    for (int k = 0; k < K; k++)
+                        for (int ty = 0; ty < tilesY; ty++)
+                            for (int tx = 0; tx < tilesX; tx++)
+                            {
+                                int c = 0;
+                                for (int y = ty * T; y < Math.Min(ch, ty * T + T); y++)
+                                    for (int x = tx * T; x < Math.Min(cw, tx * T + T); x++)
+                                        if (masks[k][y * cw + x]) c++;
+                                if (c > 0) candidates.Add((k, tx, ty, c));
+                            }
+
+                    if (candidates.Count > MaxOverlayTiles)
+                    {
+                        Debug.LogWarning($"[SpriteVariantCompressor] 装飾タイルが多すぎるため {MaxOverlayTiles} 枚に制限します ({candidates.Count} 枚検出)。");
+                        candidates = candidates.OrderByDescending(e => e.count).Take(MaxOverlayTiles).ToList();
+                    }
+
+                    foreach (var e in candidates.OrderBy(e2 => e2.k).ThenBy(e2 => e2.ty).ThenBy(e2 => e2.tx))
+                    {
+                        slots.Add((e.k, e.tx, e.ty));
+                        tileSlot[(e.k * tilesY + e.ty) * tilesX + e.tx] = slots.Count;
+                    }
+
+                    log.AppendLine($"Decorations: {slots.Count} tiles ({sw.Elapsed.TotalSeconds:F1}s)");
+                }
+
+                // 装飾タイルに入る (画素, バリアント) は共通インデックスの学習から除外する
+                float[] gw = null;
+                if (slots.Count > 0)
+                {
+                    gw = new float[N * K];
+                    for (int y = 0; y < ch; y++)
+                        for (int x = 0; x < cw; x++)
+                        {
+                            int p = y * cw + x;
+                            float sum = 0;
+                            for (int k = 0; k < K; k++)
+                            {
+                                float wv = tileSlot[(k * tilesY + y / T) * tilesX + x / T] > 0 ? 0f : 1f;
+                                gw[p * K + k] = wv;
+                                sum += wv;
+                            }
+
+                            if (sum == 0)
+                                for (int k = 0; k < K; k++) gw[p * K + k] = 1e-3f;
+                        }
+                }
+
                 // ---------------------------------------------------------- SOM
                 var rng = new System.Random(settings.seed);
                 int S = Math.Min(opaque.Count, Math.Max(1000, settings.somSamples));
@@ -130,19 +192,26 @@ namespace SpriteVariantCompressor.Editor
                 int Z = anyTransparent ? Math.Max(1, Math.Min(2000, S / 20)) : 0;
                 var train = new float[(S + Z) * D];
                 for (int i = 0; i < S; i++) Array.Copy(X, pool[i] * D, train, i * D, D);
+                float[] trainW = null;
+                if (gw != null)
+                {
+                    trainW = new float[(S + Z) * K];
+                    for (int i = 0; i < trainW.Length; i++) trainW[i] = 1f;
+                    for (int i = 0; i < S; i++) Array.Copy(gw, pool[i] * K, trainW, i * K, K);
+                }
 
                 var som = SomEmbedding.Train(train, S + Z, D, G, settings.somIterations, settings.somFinalSigma,
-                    t => Progress("パレット空間を学習中 (SOM)", 0.05f + 0.25f * t));
+                    t => Progress("パレット空間を学習中 (SOM)", 0.05f + 0.25f * t), trainW, K);
                 log.AppendLine($"SOM: {sw.Elapsed.TotalSeconds:F1}s");
 
                 // ---------------------------------------------------------- projection (重複画素はまとめる)
                 Progress("画素を射影中", 0.32f);
-                var uv = ProjectUnique(som, X, N, D, src, crop, W);
+                var uv = ProjectUnique(som, X, N, D, src, crop, W, gw);
                 log.AppendLine($"Project: {sw.Elapsed.TotalSeconds:F1}s");
 
                 // ---------------------------------------------------------- smoothing
                 som.Smooth(X, cw, ch, uv, settings.smoothness, settings.smoothIterations,
-                    t => Progress("座標マップを平滑化中", 0.45f + 0.2f * t));
+                    t => Progress("座標マップを平滑化中", 0.45f + 0.2f * t), gw);
                 log.AppendLine($"Smooth: {sw.Elapsed.TotalSeconds:F1}s");
 
                 // ---------------------------------------------------------- index image
@@ -175,16 +244,66 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 Progress("パレットを再推定中", 0.75f);
-                var pal = PaletteSolver.Solve(X, N, D, uvDec, G, som.Nodes, settings.paletteSmoothness);
                 var palettePx = new Color32[G * G * K];
-                for (int k = 0; k < K; k++)
-                    for (int y = 0; y < G; y++)
-                        for (int x = 0; x < G; x++)
+                {
+                    var xk = new float[N * 4];
+                    var wk = new float[N];
+                    var initK = new float[G * G * 4];
+                    for (int k = 0; k < K; k++)
+                    {
+                        for (int p = 0; p < N; p++)
                         {
-                            int o = (y * G + x) * D + k * 4;
-                            palettePx[(k * G + y) * G + x] = new Color32(ToByte(pal[o]), ToByte(pal[o + 1]),
-                                ToByte(pal[o + 2]), ToByte(pal[o + 3]));
+                            Array.Copy(X, p * D + k * 4, xk, p * 4, 4);
+                            wk[p] = gw == null ? 1f : gw[p * K + k] + 1e-6f;
                         }
+
+                        for (int i = 0; i < G * G; i++) Array.Copy(som.Nodes, i * D + k * 4, initK, i * 4, 4);
+                        var pal = PaletteSolver.Solve(xk, N, 4, uvDec, G, initK, settings.paletteSmoothness, wk);
+                        for (int i = 0; i < G * G; i++)
+                            palettePx[k * G * G + i] = new Color32(ToByte(pal[i * 4]), ToByte(pal[i * 4 + 1]),
+                                ToByte(pal[i * 4 + 2]), ToByte(pal[i * 4 + 3]));
+                        Progress("パレットを再推定中", 0.75f + 0.03f * (k + 1) / K);
+                    }
+                }
+
+                // ---------------------------------------------------------- overlay atlas (装飾タイル)
+                Color32[] atlasPx = null, atlasDecoded = null, mapPx = null;
+                int atlasCols = 0, atlasRows = 0;
+                if (slots.Count > 0)
+                {
+                    atlasCols = Mathf.CeilToInt(Mathf.Sqrt(slots.Count));
+                    atlasRows = (slots.Count + atlasCols - 1) / atlasCols;
+                    int aw = atlasCols * T, ah = atlasRows * T;
+                    atlasPx = new Color32[aw * ah];
+                    for (int si = 0; si < slots.Count; si++)
+                    {
+                        var (k, tx, ty) = slots[si];
+                        int cx = si % atlasCols, cy = si / atlasCols;
+                        for (int y = 0; y < T; y++)
+                            for (int x = 0; x < T; x++)
+                            {
+                                int sx = Math.Min(crop.x + tx * T + x, W - 1);
+                                int sy = Math.Min(crop.y + ty * T + y, H - 1);
+                                atlasPx[(cy * T + y) * aw + cx * T + x] = src[k][sy * W + sx];
+                            }
+                    }
+
+                    var ofmt = TextureUtil.ToTextureFormat(settings.overlayBlock);
+                    atlasDecoded = TextureUtil.CompressAndDecode(atlasPx, aw, ah, ofmt, settings.compressionQuality, out _) ?? atlasPx;
+
+                    mapPx = new Color32[tilesX * tilesY * K];
+                    for (int i = 0; i < mapPx.Length; i++)
+                    {
+                        byte v = (byte)tileSlot[i];
+                        mapPx[i] = new Color32(v, v, v, 255);
+                    }
+                }
+
+                var overlay = new OverlayInfo
+                {
+                    tileSize = T, tilesX = tilesX, tilesY = tilesY, cols = atlasCols,
+                    slot = tileSlot, atlas = atlasDecoded,
+                };
 
                 // ---------------------------------------------------------- report (CPU で再構成して PSNR)
                 Progress("品質を計測中", 0.8f);
@@ -201,12 +320,16 @@ namespace SpriteVariantCompressor.Editor
                     psnr = new float[K],
                     baselinePsnr = new float[K],
                     decodedIndexUsed = usedDecoded,
+                    overlayTiles = slots.Count,
+                    overlayBytes = slots.Count > 0
+                        ? TextureUtil.AstcBytes(atlasCols * T, atlasRows * T, (int)settings.overlayBlock) + (long)tilesX * tilesY * K
+                        : 0,
                 };
 
                 var baseFmt = TextureUtil.ToTextureFormat(settings.baselineBlock);
                 for (int k = 0; k < K; k++)
                 {
-                    report.psnr[k] = Quality.PsnrReconstruction(src[k], W, H, crop, decoded, palettePx, G, k);
+                    report.psnr[k] = Quality.PsnrReconstruction(src[k], W, H, crop, decoded, palettePx, G, k, overlay);
                     var b = TextureUtil.CompressAndDecode(src[k], W, H, baseFmt, settings.compressionQuality, out string berr);
                     report.baselinePsnr[k] = b != null ? Quality.PsnrStraight(src[k], b) : float.NaN;
                     if (b == null) Debug.LogWarning("[SpriteVariantCompressor] ベースライン計測に失敗: " + berr);
@@ -226,6 +349,24 @@ namespace SpriteVariantCompressor.Editor
                 AssetDatabase.ImportAsset(indexPath, ImportAssetOptions.ForceSynchronousImport);
                 AssetDatabase.ImportAsset(palettePath, ImportAssetOptions.ForceSynchronousImport);
 
+                string overlayPath = $"{outputFolder}/{setName}_Overlay.png";
+                string overlayMapPath = $"{outputFolder}/{setName}_OverlayMap.png";
+                if (slots.Count > 0)
+                {
+                    TextureUtil.WritePng(overlayPath, atlasPx, atlasCols * T, atlasRows * T);
+                    TextureUtil.WritePng(overlayMapPath, mapPx, tilesX, tilesY * K);
+                    AssetDatabase.ImportAsset(overlayPath, ImportAssetOptions.ForceSynchronousImport);
+                    AssetDatabase.ImportAsset(overlayMapPath, ImportAssetOptions.ForceSynchronousImport);
+                    ConfigureOverlayImporter(overlayPath, settings, Math.Max(atlasCols, atlasRows) * T);
+                    ConfigureMapImporter(overlayMapPath, Math.Max(tilesX, tilesY * K));
+                }
+                else
+                {
+                    // 前回のビルドで作ったものが残っていれば消す
+                    AssetDatabase.DeleteAsset(overlayPath);
+                    AssetDatabase.DeleteAsset(overlayMapPath);
+                }
+
                 GetSpriteInfo(sources[0], W, H, out Vector2 pivotPx, out float ppu);
                 var pivot = new Vector2((pivotPx.x - crop.x) / cw, (pivotPx.y - crop.y) / ch);
                 ConfigureIndexImporter(indexPath, settings, ppu, pivot, Math.Max(cw, ch));
@@ -241,6 +382,12 @@ namespace SpriteVariantCompressor.Editor
                 set.sprite = AssetDatabase.LoadAssetAtPath<Sprite>(indexPath);
                 set.palette = AssetDatabase.LoadAssetAtPath<Texture2D>(palettePath);
                 set.gridSize = G;
+                set.overlayAtlas = slots.Count > 0 ? AssetDatabase.LoadAssetAtPath<Texture2D>(overlayPath) : null;
+                set.overlayMap = slots.Count > 0 ? AssetDatabase.LoadAssetAtPath<Texture2D>(overlayMapPath) : null;
+                set.overlayTileSize = T;
+                set.overlayTilesX = tilesX;
+                set.overlayTilesY = tilesY;
+                set.overlayColumns = atlasCols;
                 set.variantNames = Enumerable.Range(0, K)
                     .Select(k => variantNames != null && k < variantNames.Count && !string.IsNullOrEmpty(variantNames[k])
                         ? variantNames[k]
@@ -274,7 +421,7 @@ namespace SpriteVariantCompressor.Editor
         {
             var r = set.report;
             var sb = new System.Text.StringBuilder();
-            sb.AppendLine($"容量: {r.TotalBytes:N0} B (インデックス {r.indexBytes:N0} + パレット {r.paletteBytes:N0}) / " +
+            sb.AppendLine($"容量: {r.TotalBytes:N0} B (インデックス {r.indexBytes:N0} + パレット {r.paletteBytes:N0} + 装飾タイル {r.overlayTiles} 枚 {r.overlayBytes:N0}) / " +
                           $"{r.baselineFormat}×{set.VariantCount} {r.baselineBytesTotal:N0} B = {r.SizeRatio * 100:F1}%");
             for (int k = 0; k < set.VariantCount; k++)
             {
@@ -286,7 +433,8 @@ namespace SpriteVariantCompressor.Editor
             return sb.ToString();
         }
 
-        static float[] ProjectUnique(SomEmbedding som, float[] X, int N, int D, Color32[][] src, RectInt crop, int W)
+        static float[] ProjectUnique(SomEmbedding som, float[] X, int N, int D, Color32[][] src, RectInt crop, int W,
+            float[] gw)
         {
             int K = src.Length;
             int cw = crop.width;
@@ -306,6 +454,7 @@ namespace SpriteVariantCompressor.Editor
                     // 完全透明は色に関係なく同一扱い
                     uint v = c.a == 0 ? 0u : (uint)(c.r | (c.g << 8) | (c.b << 16) | (c.a << 24));
                     h = (h ^ v) * 1099511628211UL;
+                    if (gw != null && gw[p * K + k] < 1f) h = (h ^ (0x9E3779B97F4A7C15UL + (ulong)k)) * 1099511628211UL;
                 }
 
                 if (dict.TryGetValue(h, out int r) && SameTransparentAware(p, r))
@@ -327,6 +476,7 @@ namespace SpriteVariantCompressor.Editor
                 {
                     var c1 = src[k][a];
                     var c2 = src[k][b];
+                    if (gw != null && gw[p * K + k] != gw[q * K + k]) return false;
                     if (c1.a == 0 && c2.a == 0) continue;
                     if (c1.r != c2.r || c1.g != c2.g || c1.b != c2.b || c1.a != c2.a) return false;
                 }
@@ -336,15 +486,17 @@ namespace SpriteVariantCompressor.Editor
 
             int U = uniques.Count;
             var xu = new float[U * D];
+            var wu = gw == null ? null : new float[U * K];
             var slot = new int[N];
             for (int i = 0; i < U; i++)
             {
                 Array.Copy(X, uniques[i] * D, xu, i * D, D);
+                if (wu != null) Array.Copy(gw, uniques[i] * K, wu, i * K, K);
                 slot[uniques[i]] = i;
             }
 
             var uvu = new float[U * 2];
-            som.Project(xu, U, uvu);
+            som.Project(xu, U, uvu, null, wu);
 
             var uv = new float[N * 2];
             for (int p = 0; p < N; p++)
@@ -463,6 +615,77 @@ namespace SpriteVariantCompressor.Editor
                     overridden = true,
                     format = TextureImporterFormat.RGBA32,
                     maxTextureSize = maxSize,
+                    textureCompression = TextureImporterCompression.Uncompressed,
+                });
+            }
+
+            ti.SaveAndReimport();
+        }
+
+        static void ConfigureOverlayImporter(string path, SpriteVariantBuildSettings settings, int maxDim)
+        {
+            var ti = (TextureImporter)AssetImporter.GetAtPath(path);
+            ti.textureType = TextureImporterType.Default;
+            ti.sRGBTexture = false; // シェーダー側でパレットと同じ扱い (ガンマ値) にする
+            ti.alphaSource = TextureImporterAlphaSource.FromInput;
+            ti.alphaIsTransparency = false;
+            ti.mipmapEnabled = false;
+            ti.filterMode = FilterMode.Point;
+            ti.wrapMode = TextureWrapMode.Clamp;
+            ti.npotScale = TextureImporterNPOTScale.None;
+            ti.isReadable = false;
+
+            int maxSize = MaxSize(maxDim);
+            var def = ti.GetDefaultPlatformTextureSettings();
+            def.textureCompression = TextureImporterCompression.Uncompressed;
+            def.maxTextureSize = maxSize;
+            ti.SetPlatformTextureSettings(def);
+            var astc = TextureUtil.ToImporterFormat(settings.overlayBlock);
+            foreach (var platform in new[] { "Android", "iPhone" })
+            {
+                ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings
+                {
+                    name = platform, overridden = true, format = astc, maxTextureSize = maxSize,
+                    compressionQuality = settings.compressionQuality,
+                    textureCompression = TextureImporterCompression.Compressed,
+                });
+            }
+
+            ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings
+            {
+                name = "Standalone", overridden = settings.standaloneUseBC7, format = TextureImporterFormat.BC7,
+                maxTextureSize = maxSize, compressionQuality = settings.compressionQuality,
+                textureCompression = TextureImporterCompression.CompressedHQ,
+            });
+            ti.SaveAndReimport();
+        }
+
+        static void ConfigureMapImporter(string path, int maxDim)
+        {
+            var ti = (TextureImporter)AssetImporter.GetAtPath(path);
+            ti.textureType = TextureImporterType.SingleChannel;
+            var ts = new TextureImporterSettings();
+            ti.ReadTextureSettings(ts);
+            ts.singleChannelComponent = TextureImporterSingleChannelComponent.Red;
+            ti.SetTextureSettings(ts);
+            ti.sRGBTexture = false;
+            ti.mipmapEnabled = false;
+            ti.filterMode = FilterMode.Point;
+            ti.wrapMode = TextureWrapMode.Clamp;
+            ti.npotScale = TextureImporterNPOTScale.None;
+            ti.isReadable = false;
+
+            int maxSize = MaxSize(maxDim);
+            var def = ti.GetDefaultPlatformTextureSettings();
+            def.textureCompression = TextureImporterCompression.Uncompressed;
+            def.format = TextureImporterFormat.R8;
+            def.maxTextureSize = maxSize;
+            ti.SetPlatformTextureSettings(def);
+            foreach (var platform in new[] { "Android", "iPhone", "Standalone", "WebGL" })
+            {
+                ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings
+                {
+                    name = platform, overridden = true, format = TextureImporterFormat.R8, maxTextureSize = maxSize,
                     textureCompression = TextureImporterCompression.Uncompressed,
                 });
             }

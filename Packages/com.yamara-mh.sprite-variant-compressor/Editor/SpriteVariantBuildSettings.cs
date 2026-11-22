@@ -50,6 +50,21 @@ namespace SpriteVariantCompressor.Editor
         [Tooltip("比較用ベースライン (元画像をそのまま ASTC 圧縮した場合) のブロックサイズ。")]
         public IndexBlockSize baselineBlock = IndexBlockSize.ASTC_8x8;
 
+        [Tooltip("バリアント固有の装飾 (他の色違いに無い紋章など) を検出し、共通インデックスから外して別タイルに保存する。")]
+        public bool detectDecorations = true;
+
+        [Tooltip("装飾とみなす色の差 (0-1)。小さいほど敏感。")]
+        public float decorationThreshold = 0.15f;
+
+        [Tooltip("これより小さい装飾領域 (画素数) は無視する。")]
+        public int decorationMinPixels = 8;
+
+        [Tooltip("装飾領域の膨張 (画素)。")]
+        public int decorationDilate = 2;
+
+        [Tooltip("装飾タイルの ASTC ブロックサイズ (Android / iOS)。")]
+        public IndexBlockSize overlayBlock = IndexBlockSize.ASTC_4x4;
+
         [Tooltip("乱数シード。")]
         public int seed = 1;
 

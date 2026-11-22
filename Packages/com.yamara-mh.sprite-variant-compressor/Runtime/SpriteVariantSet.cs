@@ -13,8 +13,13 @@ namespace SpriteVariantCompressor
         public const string SpriteShaderName = "SpriteVariantCompressor/Sprite";
         public const string UIShaderName = "SpriteVariantCompressor/UI";
 
+        public const string OverlayKeyword = "SVC_OVERLAY";
+
         static readonly int PaletteTexId = Shader.PropertyToID("_PaletteTex");
         static readonly int PaletteParamsId = Shader.PropertyToID("_PaletteParams");
+        static readonly int OverlayAtlasId = Shader.PropertyToID("_OverlayAtlas");
+        static readonly int OverlayMapId = Shader.PropertyToID("_OverlayMap");
+        static readonly int OverlayParamsId = Shader.PropertyToID("_OverlayParams");
 
         [Tooltip("全バリアント共通のインデックス画像。RGB = パレット X, A = パレット Y。")]
         public Sprite sprite;
@@ -26,6 +31,20 @@ namespace SpriteVariantCompressor
         public int gridSize = 32;
 
         public string[] variantNames = Array.Empty<string>();
+
+        [Header("装飾タイル (バリアント固有の部分)")]
+        [Tooltip("バリアント固有の装飾を含むタイルを並べたアトラス (無ければ空)。")]
+        public Texture2D overlayAtlas;
+
+        [Tooltip("タイル → アトラス番号の対応表 (幅 tilesX, 高さ tilesY×バリアント数, R8)。")]
+        public Texture2D overlayMap;
+
+        public int overlayTileSize = 16;
+        public int overlayTilesX;
+        public int overlayTilesY;
+        public int overlayColumns;
+
+        public bool HasOverlay => overlayAtlas != null && overlayMap != null;
 
         [Tooltip("SpriteRenderer 用マテリアル (ビルダーが自動生成)。")]
         public Material spriteMaterial;
@@ -55,11 +74,26 @@ namespace SpriteVariantCompressor
         }
 
         /// <summary>マテリアルにパレットを設定する (自前のマテリアルを使う場合用)。</summary>
+        public Vector4 OverlayParams => new Vector4(overlayTilesX, overlayTilesY, Mathf.Max(1, overlayColumns), overlayTileSize);
+
         public void ApplyTo(Material material)
         {
             if (material == null) return;
             material.SetTexture(PaletteTexId, palette);
             material.SetVector(PaletteParamsId, PaletteParams);
+            if (HasOverlay)
+            {
+                material.SetTexture(OverlayAtlasId, overlayAtlas);
+                material.SetTexture(OverlayMapId, overlayMap);
+                material.SetVector(OverlayParamsId, OverlayParams);
+                material.EnableKeyword(OverlayKeyword);
+            }
+            else
+            {
+                material.SetTexture(OverlayAtlasId, null);
+                material.SetTexture(OverlayMapId, null);
+                material.DisableKeyword(OverlayKeyword);
+            }
         }
 
         public void ApplyTo(MaterialPropertyBlock block)
@@ -67,6 +101,12 @@ namespace SpriteVariantCompressor
             if (block == null) return;
             if (palette != null) block.SetTexture(PaletteTexId, palette);
             block.SetVector(PaletteParamsId, PaletteParams);
+            if (HasOverlay)
+            {
+                block.SetTexture(OverlayAtlasId, overlayAtlas);
+                block.SetTexture(OverlayMapId, overlayMap);
+                block.SetVector(OverlayParamsId, OverlayParams);
+            }
         }
     }
 
@@ -79,6 +119,8 @@ namespace SpriteVariantCompressor
         public string indexFormat;
         public long indexBytes;
         public long paletteBytes;
+        public int overlayTiles;
+        public long overlayBytes;
         public string baselineFormat;
         public long baselineBytesTotal;
         public float[] psnr = Array.Empty<float>();
@@ -86,7 +128,7 @@ namespace SpriteVariantCompressor
         public bool decodedIndexUsed;
         public string notes;
 
-        public long TotalBytes => indexBytes + paletteBytes;
+        public long TotalBytes => indexBytes + paletteBytes + overlayBytes;
         public float SizeRatio => baselineBytesTotal > 0 ? TotalBytes / (float)baselineBytesTotal : 0f;
     }
 }

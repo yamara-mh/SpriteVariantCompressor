@@ -8,3 +8,4 @@
 - `exp3.py 32` → `exp8.py 6 1e-4 32` … 本方式 (G=32, ASTC 6x6, 平滑化 1e-4)
 
 必要: numpy, scipy, scikit-learn, pillow
+- `deco.py` → `exp10.py 6` … 装飾検出 + 装飾タイル + 重み付き SOM (最終方式)

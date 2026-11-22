@@ -5,6 +5,9 @@ Shader "SpriteVariantCompressor/Sprite"
         [PerRendererData] _MainTex ("Index (RGB=X, A=Y)", 2D) = "black" {}
         _PaletteTex ("Palette", 2D) = "black" {}
         _PaletteParams ("Palette Params (G, K, 1/G, 1/(G*K))", Vector) = (32, 1, 0.03125, 0.03125)
+        _OverlayAtlas ("Overlay Atlas", 2D) = "black" {}
+        _OverlayMap ("Overlay Map", 2D) = "black" {}
+        _OverlayParams ("Overlay Params (tilesX, tilesY, cols, tileSize)", Vector) = (1, 1, 1, 16)
         [PerRendererData] _Variant ("Variant", Float) = 0
         _Color ("Tint", Color) = (1,1,1,1)
         [HideInInspector] _RendererColor ("RendererColor", Color) = (1,1,1,1)
@@ -33,6 +36,7 @@ Shader "SpriteVariantCompressor/Sprite"
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.0
+            #pragma shader_feature_local _ SVC_OVERLAY
             #include "UnityCG.cginc"
             #include "SpriteVariantCompressor.cginc"
 
