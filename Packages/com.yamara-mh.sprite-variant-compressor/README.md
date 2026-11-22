@@ -31,7 +31,7 @@ Package Manager → `+` → **Add package from git URL...** に以下を入力�
 https://github.com/yamara-mh/SpriteVariantCompressor.git?path=/Packages/com.yamara-mh.sprite-variant-compressor
 ```
 
-バージョンを固定する場合は末尾に `#v0.1.0` のようにタグを付けます（例: `...?path=/Packages/com.yamara-mh.sprite-variant-compressor#v0.1.0`）。
+バージョンを固定したい場合は、リポジトリにタグを作成して末尾に `#タグ名` を付けます（例: `...?path=/Packages/com.yamara-mh.sprite-variant-compressor#v0.1.0`）。コミットハッシュも指定できます。
 
 > private リポジトリなので、Unity を動かす PC の git が GitHub に認証済み（Git Credential Manager など）である必要があります。
 
