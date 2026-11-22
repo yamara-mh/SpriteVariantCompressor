@@ -283,6 +283,14 @@
       },
       "url": "https://packages.unity.com"
     },
+    "com.yamara-mh.sprite-variant-compressor": {
+      "version": "file:com.yamara-mh.sprite-variant-compressor",
+      "depth": 0,
+      "source": "embedded",
+      "dependencies": {
+        "com.unity.ugui": "1.0.0"
+      }
+    },
     "com.unity.modules.accessibility": {
       "version": "1.0.0",
       "depth": 0,
