@@ -1,0 +1,2 @@
+# Git URL での取り込みや git-lfs の無い環境でもそのまま使えるよう、ここの PNG は LFS を使わない
+*.png -filter -diff -merge binary

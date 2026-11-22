@@ -1,0 +1,173 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &-3390270079247928843
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Jacket_ASTC_6x6_Sprite
+  m_Shader: {fileID: 4800000, guid: f3b784aebcc345cf9c16b78d8e95bf2a, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords:
+  - SVC_OVERLAY
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _MainTex:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _OverlayAtlas:
+        m_Texture: {fileID: 2800000, guid: f090d7b81d41aa143af9763ad0e8309e, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _OverlayMap:
+        m_Texture: {fileID: 2800000, guid: c0f5794572cc01f4aaa29068b1f79093, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _PaletteTex:
+        m_Texture: {fileID: 2800000, guid: 42996db673078484c89547e7b918597b, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _Variant: 0
+    m_Colors:
+    - _Color: {r: 1, g: 1, b: 1, a: 1}
+    - _Flip: {r: 1, g: 1, b: 1, a: 1}
+    - _OverlayParams: {r: 31, g: 29, b: 8, a: 16}
+    - _PaletteParams: {r: 32, g: 5, b: 0.03125, a: 0.00625}
+    - _RendererColor: {r: 1, g: 1, b: 1, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 73106ad134a246ccbccc37bd0126319c, type: 3}
+  m_Name: Jacket_ASTC_6x6
+  m_EditorClassIdentifier: SpriteVariantCompressor::SpriteVariantCompressor.SpriteVariantSet
+  sprite: {fileID: 21300000, guid: 0bb796904b6803043b8dbb03e56b58d9, type: 3}
+  palette: {fileID: 2800000, guid: 42996db673078484c89547e7b918597b, type: 3}
+  gridSize: 32
+  variantNames:
+  - jacket_amber
+  - jacket_crimson
+  - jacket_forest
+  - jacket_teal
+  - jacket_violet
+  overlayAtlas: {fileID: 2800000, guid: f090d7b81d41aa143af9763ad0e8309e, type: 3}
+  overlayMap: {fileID: 2800000, guid: c0f5794572cc01f4aaa29068b1f79093, type: 3}
+  overlayTileSize: 16
+  overlayTilesX: 31
+  overlayTilesY: 29
+  overlayColumns: 8
+  spriteMaterial: {fileID: -3390270079247928843}
+  uiMaterial: {fileID: 7471595516673106840}
+  report:
+    sourceWidth: 512
+    sourceHeight: 512
+    indexRect:
+      x: 11
+      y: 16
+      width: 491
+      height: 449
+    indexFormat: ASTC_6x6
+    indexBytes: 98400
+    paletteBytes: 20480
+    overlayTiles: 54
+    overlayBytes: 18831
+    baselineFormat: ASTC_8x8
+    baselineBytesTotal: 327680
+    psnr:
+    - 34.521896
+    - 34.229332
+    - 34.58352
+    - 34.601833
+    - 34.470173
+    baselinePsnr:
+    - 30.973442
+    - 31.218847
+    - 30.97086
+    - 31.205845
+    - 31.16875
+    decodedIndexUsed: 1
+    notes: 
+  sourceGuids:
+  - ba2eec666b9f9d34fa3445ec82bf1f94
+  - ee59a506939ea754485ba0c65b98e649
+  - 60f06b5c7bcfe064995bfee43d2d8d26
+  - 70d957da16b2f6f43979c2f86af850ad
+  - a530029e247162046891fa8c0f24adfa
+  buildSettingsJson: '{"indexBlock":6,"gridSize":32,"smoothness":0.00009999999747378752,"smoothIterations":30,"somIterations":25,"somSamples":40000,"somFinalSigma":0.6000000238418579,"paletteSmoothness":0.000009999999747378752,"cropToContent":true,"compressionQuality":100,"standaloneUseBC7":true,"baselineBlock":8,"detectDecorations":true,"decorationThreshold":0.15000000596046449,"decorationMinPixels":8,"decorationDilate":2,"overlayBlock":4,"seed":1}'
+--- !u!21 &7471595516673106840
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Jacket_ASTC_6x6_UI
+  m_Shader: {fileID: 4800000, guid: acde615b0a7a4703b26a6448114aa5d0, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords:
+  - SVC_OVERLAY
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _MainTex:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _OverlayAtlas:
+        m_Texture: {fileID: 2800000, guid: f090d7b81d41aa143af9763ad0e8309e, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _OverlayMap:
+        m_Texture: {fileID: 2800000, guid: c0f5794572cc01f4aaa29068b1f79093, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _PaletteTex:
+        m_Texture: {fileID: 2800000, guid: 42996db673078484c89547e7b918597b, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _ColorMask: 15
+    - _Stencil: 0
+    - _StencilComp: 8
+    - _StencilOp: 0
+    - _StencilReadMask: 255
+    - _StencilWriteMask: 255
+    - _UseUIAlphaClip: 0
+    m_Colors:
+    - _Color: {r: 1, g: 1, b: 1, a: 1}
+    - _OverlayParams: {r: 31, g: 29, b: 8, a: 16}
+    - _PaletteParams: {r: 32, g: 5, b: 0.03125, a: 0.00625}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1
