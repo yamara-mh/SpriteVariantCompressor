@@ -61,10 +61,14 @@ namespace SpriteVariantCompressor.Editor
         public static string T(string ja, string en) => IsJapanese ? ja : en;
 
         /// <summary>言語切り替えのポップアップ (ウィンドウ・インスペクタの右上用)。</summary>
-        public static void LanguagePopup()
+        public static void LanguagePopup() => LanguagePopup(null);
+
+        /// <summary>言語切り替えのポップアップ。left で同じ行の左側に別の項目を置ける。</summary>
+        public static void LanguagePopup(Action left)
         {
             using (new EditorGUILayout.HorizontalScope())
             {
+                left?.Invoke();
                 GUILayout.FlexibleSpace();
                 var options = new[] { T("自動 (エディタの言語)", "Auto (Editor language)"), "日本語", "English" };
                 var next = (Language)EditorGUILayout.Popup((int)Setting, options, GUILayout.Width(170));

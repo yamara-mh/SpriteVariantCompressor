@@ -16,8 +16,8 @@
 | --- | ---: | ---: | ---: | ---: |
 | 元画像をそれぞれ ASTC 8x8（比較基準） | 327,680 B | 100 % | 31.1 dB | ― |
 | 本方式 インデックス ASTC 8x8 | 92,271 B | 28 % | 31.0 dB | ±0 |
-| **本方式 インデックス ASTC 6x6**（既定） | **134,127 B** | **41 %** | **34.4 dB** | **+3.3 dB** |
-| 本方式 インデックス ASTC 5x5 | 178,287 B | 54 % | 37.0 dB | +5.9 dB |
+| **本方式 インデックス ASTC 6x6**（既定） | **135,439 B** | **41 %** | **34.4 dB** | **+3.3 dB** |
+| 本方式 インデックス ASTC 5x5 | 179,871 B | 55 % | 37.0 dB | +5.9 dB |
 | 本方式 インデックス ASTC 4x4 | 258,111 B | 79 % | 40.6 dB | +9.5 dB |
 
 - 容量 = インデックス + パレット (4 KB × 5) + 差分タイル (38 枚, 15.2 KB)。
@@ -33,18 +33,20 @@ Package Manager → `+` → **Add package from git URL...** に以下を入力�
 https://github.com/yamara-mh/SpriteVariantCompressor.git?path=/Packages/com.yamara-mh.sprite-variant-compressor
 ```
 
-バージョンを固定したい場合は、リポジトリにタグを作成して末尾に `#タグ名` を付けます（例: `...?path=/Packages/com.yamara-mh.sprite-variant-compressor#v0.4.0`）。コミットハッシュも指定できます。
+バージョンを固定したい場合は、リポジトリにタグを作成して末尾に `#タグ名` を付けます（例: `...?path=/Packages/com.yamara-mh.sprite-variant-compressor#v0.5.0`）。コミットハッシュも指定できます。
 
 > private リポジトリなので、Unity を動かす PC の git が GitHub に認証済み（Git Credential Manager など）である必要があります。
 
 ## 使い方
 
 1. 色違いの PNG を同じサイズで用意し、プロジェクトに入れる（インポート設定は何でも可。元ファイルを直接読みます）。
-2. Project ウィンドウでまとめて選択し、右クリック → **Sprite Variant Compressor → Build Variant Set From Selection**（または **Window → Sprite Variant Compressor → Builder**）。
-3. 名前・出力フォルダ・設定を確認して **ビルド**。数秒〜数十秒で **`<名前>.svcset` が 1 ファイル**だけ作られます。
+2. Project ウィンドウでまとめて選択し、右クリック → **Sprite Variant Compressor → Build Variant Set From Selection**（または **Window → 2D → Sprite Variant Compressor Builder**）。
+3. 名前・出力フォルダ・設定を確認して **ビルド**。数秒で次の 2 ファイルが作られます。
+   - `<名前>_Index.png` … **インデックス画像（普通の Sprite）**。インポート設定・Sprite Editor で Physics Shape・Skinning（ボーン）・Pivot などを自由に設定でき、作り直しても残ります。
+   - `<名前>.svcset` … パレット・差分タイル・マテリアルなどをまとめたファイル
    - 名前を空のままにすると、色違い画像の名前の先頭から共通する部分（`jacket_red`, `jacket_blue` → `jacket`）が入ります。
-   - `.svcset` をインポートすると、`SpriteVariantSet`（メイン）と、インデックス / パレット / 差分タイル / 差分タイルの地図 / Sprite / マテリアルが **サブアセット**として作られます。
-   - テクスチャ形式はビルド先に合わせて自動で選ばれます（Android / iOS など = ASTC、PC など = BC7）。ビルド先を切り替えると作り直されます。
+   - `.svcset` をインポートすると、`SpriteVariantSet`（メイン）と、パレット / 差分タイル / 差分タイルの地図 / マテリアルが **サブアセット**として作られます（インデックスは上の PNG を参照）。
+   - テクスチャ形式はビルド先に合わせて自動で選ばれます（Android / iOS など = ASTC、PC など = BC7）。
 4. 表示する
    - **SpriteRenderer**: `SpriteVariantRenderer` を付けて Variant Set と番号を指定。
    - **uGUI Image**: `SpriteVariantImage` を付けて Variant Set と番号を指定（色違いが混在しても同じセットなら 1 マテリアルでバッチング）。
@@ -69,7 +71,8 @@ set.ApplyTo(spriteRenderer, 2);    // sprite と、バリアント 2 用の共�
 
 | | ゲームに入る | 保存場所 |
 | --- | --- | --- |
-| インデックス / パレット / 差分タイル / Sprite / マテリアル / 色違いの名前 | ○ | `.svcset` のサブアセット |
+| インデックス (Sprite) | ○ | `<名前>_Index.png` |
+| パレット / 差分タイル / マテリアル / 色違いの名前 | ○ | `.svcset` のサブアセット |
 | 品質レポート / 元画像の GUID・パス / ビルド設定 | **×** | `.svcset` ファイル内のエディタ専用領域（gzip 圧縮） |
 
 元画像への参照は持たないので、元画像がゲームに入ることもありません。
@@ -98,17 +101,21 @@ foreach (var r in results) if (!r.Succeeded) Debug.LogError(r.error);
 
 - **変更が無ければ飛ばす**: 元画像（インポート結果のハッシュ）・設定・版から作ったハッシュを `.svcset` の先頭 16 バイトに置き、22 バイト読むだけで判定します（6 件で 0.00 秒）。
 - **インポートはまとめて 1 回**: 書き出し中は `AssetDatabase.StartAssetEditing` で止め、最後にまとめて取り込みます。
-- **ASTC は再圧縮しない**: ビルダーが圧縮したデータを `.svcset` に入れておき、インポーターはそれをそのまま使います。
+- **差分タイルの ASTC は再圧縮しない**: ビルダーが圧縮したデータを `.svcset` に入れておき、インポーターはそれをそのまま使います。
 - **比較用の圧縮はキャッシュ**: 同じ元画像で設定だけ変えて繰り返す場合、元画像の ASTC 圧縮（比較用）は 1 回だけ。不要なら「比較用の圧縮も計測」をオフにするとさらに速くなります。
 - 計算の重い部分（学習・射影・パレット計算・画質計測）は並列化済み。進捗バーの更新は 0.1 秒おきに間引いています。
 - 1 件が失敗しても残りは続行し、`Result.error` に入ります。
 
 `SpriteVariantBuilder.BuildData(...)` を使えば、ファイルに書かずに中身 (`SvcSetData`) だけ作ることもできます。設定 (`SpriteVariantBuildSettings`) は `JsonUtility` でそのまま保存・復元できます。メインスレッドから呼んでください（Unity の圧縮 API を使うため）。
 
-### 旧版からの移行
+### インデックス画像 (Physics Shape・ボーンアニメーション)
 
-- **0.1 / 0.2 の `.asset` + PNG 形式**のセットは、そのまま表示できます。インスペクタの **「新しい形式 (.svcset) で作り直す」** で元画像と設定をビルダーに読み込み、作り直せます（古いファイルは手動で削除してください）。
-- 0.3 ではランタイムの `SpriteVariantSet` からレポート類のフィールドを削除しました。
+インデックスは `<名前>_Index.png` という普通のテクスチャ（Sprite, Single）なので、Sprite Editor で **Custom Physics Shape・Skinning Editor（ボーン・ウェイト）・Pivot・Custom Outline** を設定でき、2D Animation の Sprite Skin でボーンアニメーションできます（GPU スキニングにも対応）。作り直しても、ビルダーが変えるのは表示に必要な項目（色空間・フィルタ・圧縮形式など）だけで、これらの設定は残ります。
+
+- インデックスの A（透明度）にはアルファではなく **パレットの縦の位置** が入っています。そのため Unity が透明度から自動で作る形（Tight メッシュ、Physics Shape の自動生成、Skinning Editor の Auto Geometry）は正しい形になりません。
+- 代わりに、最初のビルドで **元画像の本当の形（全色違いのアルファを合わせたもの）から作った輪郭** を Custom Outline と Custom Physics Shape に設定します。Skinning Editor で形を作るときは、この輪郭を参考に手で作るか、Custom Outline を使ってください。
+- 画像の大きさは 4 の倍数にそろえます（PC 向け BC7 のため）。
+- 作り直しで画像の大きさ（切り取り範囲）が変わると、設定済みのボーンや輪郭とずれることがあります。
 
 ## 描画負荷（SRP Batcher）
 
@@ -175,7 +182,7 @@ SetPass が増えるのは次のときだけです。
 | 差分タイルの大きさ | 16 | 4 〜 64 ピクセル。ASTC ブロックの倍数推奨（割り切れないと注意と「ブロックの倍数に合わせる」ボタンを表示） |
 | 差分と判断する色の差 / 小さすぎる差分は無視 / 差分の周りの余白 | 0.3 / 8 / 2 | 通常は変更不要（色の差は 0.02〜0.9） |
 | 画質を計測する / 比較用の圧縮も計測 / 比較用の形式 | ON / ON / ASTC 8x8 | レポート用。ゲームには影響しない |
-| GPU で高速化 | ON | 使えない環境では自動で CPU。切り替えても作り直し判定には影響しない |
+| GPU で高速化 | ON | ウィンドウ最上段（言語の左）。使えない環境では自動で CPU。切り替えても作り直し判定には影響しない |
 | 上級者向け（なめらかさ・学習回数など 7 項目） | | 通常は変更不要 |
 
 インデックス形式ごとの結果（同梱サンプル、5 色合計、比較 = 元画像を ASTC 8x8 で 327,680 B / 31.1 dB）:
@@ -183,10 +190,10 @@ SetPass が増えるのは次のときだけです。
 | インデックス | 容量 | 比率 | PSNR |
 | --- | ---: | ---: | ---: |
 | ASTC 4x4 | 258,111 B | 79 % | 40.6 dB |
-| ASTC 5x5 | 178,287 B | 54 % | 37.0 dB |
-| ASTC 6x6 | 134,127 B | 41 % | 34.4 dB |
+| ASTC 5x5 | 179,871 B | 55 % | 37.0 dB |
+| ASTC 6x6 | 135,439 B | 41 % | 34.4 dB |
 | ASTC 8x8 | 92,271 B | 28 % | 31.0 dB |
-| ASTC 10x10 | 71,727 B | 22 % | 28.5 dB |
+| ASTC 10x10 | 72,527 B | 22 % | 28.5 dB |
 | ASTC 12x12（差分タイルは 8x8） | 52,591 B | 16 % | 26.9 dB |
 
 ## ビルド時間

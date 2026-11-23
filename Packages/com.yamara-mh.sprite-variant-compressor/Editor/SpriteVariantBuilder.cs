@@ -27,7 +27,7 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     public static class SpriteVariantBuilder
     {
-        public const string BuilderVersion = "0.4.0";
+        public const string BuilderVersion = "0.5.0";
         public const int DefaultOverlayTileSize = 16;
         public const int MaxOverlayTiles = 255;
 
@@ -83,16 +83,17 @@ namespace SpriteVariantCompressor.Editor
             public bool skipped;
             public Exception error;
             public string log;
+
+            /// <summary>インデックス画像 (Sprite) のパス。</summary>
+            public string indexPath;
+
+            internal List<Vector2[]> newIndexOutline;
+            internal bool newIndex;
+            internal (SpriteVariantBuildSettings settings, float ppu, Vector2 pivot) newIndexInfo;
             public bool Succeeded => error == null;
         }
 
         // ------------------------------------------------------------------ public API
-
-        /// <summary>互換用: テクスチャ・フォルダ・名前を指定して 1 件ビルド。</summary>
-        public static Result Build(IList<Texture2D> sources, string outputFolder, string setName,
-            SpriteVariantBuildSettings settings, IList<string> variantNames = null) =>
-            Build(BuildRequest.Create(sources, outputFolder, setName, settings, variantNames),
-                new BuildOptions { skipIfUpToDate = false });
 
         /// <summary>1 件ビルド。</summary>
         public static Result Build(BuildRequest request, BuildOptions options = null)
@@ -152,8 +153,31 @@ namespace SpriteVariantCompressor.Editor
             finally
             {
                 AssetDatabase.StopAssetEditing(); // ここでまとめてインポートされる
+                s_pendingIndex.Clear();
                 if (s_showProgress) EditorUtility.ClearProgressBar();
                 s_showProgress = false;
+            }
+
+            // 新しく作ったインデックスに、元画像の本当の形 (アルファ) から作った輪郭と Physics Shape を設定する
+            // (インデックスの A にはアルファではなくパレット Y が入っているため、Unity の自動生成では正しい形にならない)
+            var created = results.Where(r => r.error == null && r.newIndex).ToList();
+            if (created.Count > 0)
+            {
+                AssetDatabase.StartAssetEditing();
+                try
+                {
+                    foreach (var r in created)
+                    {
+                        if (!(AssetImporter.GetAtPath(r.indexPath) is TextureImporter ti)) continue;
+                        ConfigureIndexImporter(ti, r.newIndexInfo.settings, r.newIndexInfo.ppu, r.newIndexInfo.pivot, true);
+                        IndexSpriteUtil.ApplyOutline(ti, r.newIndexOutline);
+                        ti.SaveAndReimport();
+                    }
+                }
+                finally
+                {
+                    AssetDatabase.StopAssetEditing();
+                }
             }
 
             foreach (var r in results)
@@ -248,9 +272,11 @@ namespace SpriteVariantCompressor.Editor
                     : sources[k].name)
                 .ToArray();
 
+            string indexPath = IndexPathFor(path);
+
             // ---- 更新不要なら飛ばす
             var inputHash = ComputeInputHash(sourcePaths, settings, variantNames);
-            if (options.skipIfUpToDate && SvcSetFile.TryReadInputHash(path, out var oldHash) && oldHash == inputHash)
+            if (options.skipIfUpToDate && File.Exists(indexPath) && SvcSetFile.TryReadInputHash(path, out var oldHash) && oldHash == inputHash)
             {
                 res.skipped = true;
                 res.log = "up to date";
@@ -263,6 +289,30 @@ namespace SpriteVariantCompressor.Editor
             data.buildTime = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
 
             Progress(SVCLoc.T("書き出し中", "Writing"), 0.97f);
+
+            // ---- インデックスは普通の画像 (<名前>_Index.png) として書き出す。
+            // インポート設定 (Physics Shape、Skinning、Pivot など) は利用者が自由に変えられ、作り直しても保たれる
+            var ti = AssetImporter.GetAtPath(indexPath) as TextureImporter;
+            File.WriteAllBytes(indexPath, TextureUtil.EncodePng(data.indexPixels, data.indexWidth, data.indexHeight));
+            if (ti != null)
+            {
+                ConfigureIndexImporter(ti, settings, data.pixelsPerUnit, data.pivot, false);
+                ti.SaveAndReimport();
+            }
+            else
+            {
+                // 初回は .meta が無いので、インポート直前 (SpriteVariantIndexPostprocessor) で設定する
+                s_pendingIndex[indexPath] = (settings, data.pixelsPerUnit, data.pivot);
+                res.newIndex = true;
+                res.newIndexInfo = (settings, data.pixelsPerUnit, data.pivot);
+                res.newIndexOutline = data.indexOutline;
+            }
+
+            AssetDatabase.ImportAsset(indexPath, ImportAssetOptions.ForceUpdate);
+            res.indexPath = indexPath;
+            data.indexFile = Path.GetFileName(indexPath);
+            data.indexGuid = ti != null ? AssetDatabase.AssetPathToGUID(indexPath) : "";
+
             SvcSetFile.Write(path, data);
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate); // StartAssetEditing 中は予約だけされる
 
@@ -334,6 +384,9 @@ namespace SpriteVariantCompressor.Editor
                     maxY = Math.Min(H - 1, maxY + 1);
                     crop = new RectInt(minX, minY, maxX - minX + 1, maxY - minY + 1);
                 }
+
+                // 幅・高さを 4 の倍数に広げる (PC 向けの BC7 などブロック圧縮のため)。インデックスは普通の画像として書き出す
+                crop = AlignTo4(crop, W, H);
 
                 int cw = crop.width, ch = crop.height, N = cw * ch;
 
@@ -621,8 +674,8 @@ namespace SpriteVariantCompressor.Editor
                     settings = settings,
                     report = report,
                     builderVersion = BuilderVersion,
-                    indexPng = TextureUtil.EncodePng(index, cw, ch),
-                    indexAstc = indexAstc,
+                    indexPixels = index,
+                    indexOutline = TextureUtil.GenerateOutline(UnionAlpha(src, crop, W), cw, ch),
                     palettePng = TextureUtil.EncodePng(palettePx, G, G * K),
                     overlayPng = slots.Count > 0 ? TextureUtil.EncodePng(atlasPx, atlasCols * T, atlasRows * T) : null,
                     overlayAstc = slots.Count > 0 ? overlayAstc : null,
@@ -783,60 +836,113 @@ namespace SpriteVariantCompressor.Editor
             ppu = sprite.pixelsPerUnit * scaleX;
         }
 
-        // ------------------------------------------------------------------ 旧形式 (.asset) 用
+        // ------------------------------------------------------------------ インデックス画像
+        static readonly Dictionary<string, (SpriteVariantBuildSettings settings, float ppu, Vector2 pivot)> s_pendingIndex =
+            new Dictionary<string, (SpriteVariantBuildSettings, float, Vector2)>();
+
+        /// <summary>.svcset に対応するインデックス画像のパス (<名前>_Index.png)。</summary>
+        public static string IndexPathFor(string svcsetPath) =>
+            $"{Path.GetDirectoryName(svcsetPath)?.Replace('\\', '/')}/{Path.GetFileNameWithoutExtension(svcsetPath)}_Index.png";
+
+        internal static bool TryTakePendingIndex(string path, out (SpriteVariantBuildSettings settings, float ppu, Vector2 pivot) info)
+        {
+            if (!s_pendingIndex.TryGetValue(path, out info)) return false;
+            s_pendingIndex.Remove(path);
+            return true;
+        }
+
         /// <summary>
-        /// セットのマテリアル (SpriteRenderer 用のバリアント別 + uGUI 用) を生成・更新する。
-        /// 旧版で作ったアセットの移行にも使う。
+        /// インデックス画像のインポート設定。first = true なら Sprite の形 (Pivot・PPU・メッシュ) も初期化する。
+        /// それ以外は表示に必要な項目 (色空間・フィルタ・圧縮形式など) だけを設定し、利用者の設定は残す。
         /// </summary>
-        public static void UpdateMaterials(SpriteVariantSet set)
+        public static void ConfigureIndexImporter(TextureImporter ti, SpriteVariantBuildSettings settings, float ppu, Vector2 pivot, bool first)
         {
-            string setName = set.name;
-            int K = Mathf.Max(1, set.VariantCount);
-            set.spriteMaterial = EnsureMaterial(set, set.spriteMaterial, SpriteVariantSet.SpriteShaderName, VariantMaterialName(set, 0));
-            set.uiMaterial = EnsureMaterial(set, set.uiMaterial, SpriteVariantSet.UIShaderName, setName + "_UI");
-            set.ApplyTo(set.uiMaterial, 0);
-
-            var old = set.spriteVariantMaterials ?? Array.Empty<Material>();
-            var mats = new Material[K];
-            mats[0] = set.spriteMaterial;
-            for (int k = 1; k < K; k++)
+            ti.textureType = TextureImporterType.Sprite;
+            if (first)
             {
-                var cur = k < old.Length && old[k] != set.spriteMaterial ? old[k] : null;
-                mats[k] = EnsureMaterial(set, cur, SpriteVariantSet.SpriteShaderName, VariantMaterialName(set, k));
-            }
-            for (int k = 0; k < K; k++) set.ApplyTo(mats[k], k);
-
-            // バリアント数が減ったときの余りを消す
-            for (int k = K; k < old.Length; k++)
-                if (old[k] != null && old[k] != set.spriteMaterial && AssetDatabase.IsSubAsset(old[k]))
-                    UnityEngine.Object.DestroyImmediate(old[k], true);
-
-            set.spriteVariantMaterials = mats;
-            EditorUtility.SetDirty(set);
-            foreach (var m in mats) EditorUtility.SetDirty(m);
-            EditorUtility.SetDirty(set.uiMaterial);
-        }
-
-        static string VariantMaterialName(SpriteVariantSet set, int k)
-        {
-            string v = set.variantNames != null && k < set.variantNames.Length ? set.variantNames[k] : k.ToString();
-            return $"{set.name}_Sprite_{k}_{v}";
-        }
-
-        static Material EnsureMaterial(SpriteVariantSet set, Material current, string shaderName, string name)
-        {
-            var shader = Shader.Find(shaderName);
-            if (shader == null) throw new InvalidOperationException("シェーダーが見つかりません: " + shaderName);
-            if (current != null)
-            {
-                current.shader = shader;
-                current.name = name;
-                return current;
+                ti.spriteImportMode = SpriteImportMode.Single;
+                ti.spritePixelsPerUnit = ppu;
+                var ts = new TextureImporterSettings();
+                ti.ReadTextureSettings(ts);
+                ts.spriteMeshType = SpriteMeshType.FullRect; // A はアルファではないので Tight の自動生成は使えない
+                ts.spriteAlignment = (int)SpriteAlignment.Custom;
+                ts.spritePivot = pivot;
+                ts.spriteExtrude = 0;
+                ts.spriteGenerateFallbackPhysicsShape = true;
+                ti.SetTextureSettings(ts);
             }
 
-            var mat = new Material(shader) { name = name };
-            AssetDatabase.AddObjectToAsset(mat, set);
-            return mat;
+            // ここから下はシェーダーが正しく読むために必須
+            ti.sRGBTexture = false;
+            ti.alphaSource = TextureImporterAlphaSource.FromInput;
+            ti.alphaIsTransparency = false; // true だと透明部分の RGB (= パレット X) が書き換えられる
+            ti.mipmapEnabled = false;
+            ti.filterMode = FilterMode.Point;
+            ti.wrapMode = TextureWrapMode.Clamp;
+            ti.npotScale = TextureImporterNPOTScale.None;
+            ti.isReadable = false;
+
+            var size = ti.GetDefaultPlatformTextureSettings();
+            int maxSize = 32;
+            ti.GetSourceTextureWidthAndHeight(out int w, out int h);
+            while (maxSize < Math.Max(w, h) && maxSize < 16384) maxSize *= 2;
+            size.maxTextureSize = Math.Max(size.maxTextureSize, maxSize);
+            size.textureCompression = TextureImporterCompression.Uncompressed;
+            ti.SetPlatformTextureSettings(size);
+
+            var astc = TextureUtil.ToImporterFormat(settings.indexBlock);
+            foreach (var platform in new[] { "Android", "iPhone", "tvOS", "VisionOS" })
+            {
+                ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings
+                {
+                    name = platform, overridden = true, format = astc, maxTextureSize = size.maxTextureSize,
+                    compressionQuality = settings.compressionQuality, textureCompression = TextureImporterCompression.Compressed,
+                });
+            }
+
+            ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings
+            {
+                name = "Standalone", overridden = settings.standaloneUseBC7, format = TextureImporterFormat.BC7,
+                maxTextureSize = size.maxTextureSize, compressionQuality = settings.compressionQuality,
+                textureCompression = TextureImporterCompression.CompressedHQ,
+            });
+        }
+
+        /// <summary>全色違いのアルファの最大値 (輪郭・Physics Shape 用)。</summary>
+        static byte[] UnionAlpha(Color32[][] src, RectInt crop, int W)
+        {
+            var a = new byte[crop.width * crop.height];
+            for (int y = 0; y < crop.height; y++)
+                for (int x = 0; x < crop.width; x++)
+                {
+                    int si = (y + crop.y) * W + x + crop.x;
+                    byte m = 0;
+                    foreach (var s in src)
+                        if (s[si].a > m) m = s[si].a;
+                    a[y * crop.width + x] = m;
+                }
+
+            return a;
+        }
+
+        /// <summary>範囲の幅・高さを 4 の倍数に広げる (画像の中に収まる範囲で)。</summary>
+        static RectInt AlignTo4(RectInt r, int W, int H)
+        {
+            (int start, int size) Axis(int start, int size, int limit)
+            {
+                int need = (size + 3) / 4 * 4 - size;
+                int grow = Math.Min(need, limit - (start + size));
+                size += grow;
+                need -= grow;
+                grow = Math.Min(need, start);
+                start -= grow;
+                size += grow;
+                return (start, size);
+            }
+
+            var (x, w) = Axis(r.x, r.width, W);
+            var (y, h) = Axis(r.y, r.height, H);
+            return new RectInt(x, y, w, h);
         }
     }
 }

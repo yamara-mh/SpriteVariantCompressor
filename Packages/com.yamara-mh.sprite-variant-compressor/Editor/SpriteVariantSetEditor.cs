@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEditor.AssetImporters;
 using UnityEngine;
@@ -35,6 +34,16 @@ namespace SpriteVariantCompressor.Editor
                 if (GUILayout.Button(SVCTexts.Rebuild)) SpriteVariantBuilderWindow.OpenForRebuild(path);
             }
 
+            string indexPath = SpriteVariantSetImporter.ResolveIndexPath(path, data);
+            var indexTex = indexPath != null ? AssetDatabase.LoadAssetAtPath<Texture2D>(indexPath) : null;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                using (new EditorGUI.DisabledScope(true))
+                    EditorGUILayout.ObjectField(SVCTexts.IndexImage, indexTex, typeof(Texture2D), false);
+                using (new EditorGUI.DisabledScope(indexTex == null))
+                    if (GUILayout.Button(SVCLoc.T("選択", "Select"), GUILayout.Width(60))) Selection.activeObject = indexTex;
+            }
+
             EditorGUILayout.Space();
             EditorGUILayout.LabelField(SVCTexts.EditorOnly, EditorStyles.boldLabel);
             SVCInspectorGUI.DrawSources(data.sourceGuids, data.sourcePaths, data.variantNames);
@@ -52,7 +61,6 @@ namespace SpriteVariantCompressor.Editor
             var set = (SpriteVariantSet)target;
             string path = AssetDatabase.GetAssetPath(set);
             bool imported = path.EndsWith("." + SvcSetFile.Extension, StringComparison.OrdinalIgnoreCase);
-            if (!imported) SVCLoc.LanguagePopup();
 
             serializedObject.Update();
             EditorGUILayout.LabelField(SVCTexts.SetGameData, EditorStyles.boldLabel);
@@ -74,61 +82,12 @@ namespace SpriteVariantCompressor.Editor
             }
 
             serializedObject.ApplyModifiedProperties();
-            if (imported) return;
-
-            // ---- 旧形式 (0.1 / 0.2 の .asset + PNG)
-            EditorGUILayout.Space();
-            if (GUILayout.Button(SVCTexts.Preview)) SVCInspectorGUI.CreatePreview(set);
-
-            int k = set.VariantCount;
-            if (set.sprite != null && (set.spriteVariantMaterials == null || set.spriteVariantMaterials.Length != k
-                                       || Array.Exists(set.spriteVariantMaterials, m => m == null)))
-            {
-                EditorGUILayout.HelpBox(SVCLoc.T("色違いごとのマテリアルがありません (古い版で作ったセット)。作ると SRP Batcher で描画されます。",
-                    "Per-variant materials are missing (set made by an older version). Create them to render with the SRP Batcher."), MessageType.Warning);
-                if (GUILayout.Button(SVCTexts.UpdateMaterials))
-                {
-                    SpriteVariantBuilder.UpdateMaterials(set);
-                    AssetDatabase.SaveAssets();
-                }
-            }
-
-            EditorGUILayout.HelpBox(SVCTexts.ConvertLegacy.Tooltip, MessageType.Info);
-            if (GUILayout.Button(SVCTexts.ConvertLegacy)) OpenLegacyInBuilder(path);
         }
 
         void Field(string name, LocText label)
         {
             var p = serializedObject.FindProperty(name);
             if (p != null) EditorGUILayout.PropertyField(p, label, true);
-        }
-
-        /// <summary>旧形式の .asset (YAML) から元画像の GUID とビルド設定を読み、ビルダーに渡す。</summary>
-        static void OpenLegacyInBuilder(string assetPath)
-        {
-            string text = File.ReadAllText(assetPath);
-            var guids = new System.Collections.Generic.List<string>();
-            var m = Regex.Match(text, @"sourceGuids:\s*\n((?:\s*-\s*[0-9a-fA-F]{32}\s*\n)+)");
-            if (m.Success)
-                foreach (Match g in Regex.Matches(m.Groups[1].Value, "[0-9a-fA-F]{32}"))
-                    guids.Add(g.Value);
-
-            var settings = new SpriteVariantBuildSettings();
-            var js = Regex.Match(text, @"buildSettingsJson:\s*'(.*?)'\s*\n", RegexOptions.Singleline);
-            if (js.Success)
-            {
-                try
-                {
-                    settings = SpriteVariantBuildSettings.FromJson(js.Groups[1].Value.Replace("''", "'").Replace("\n", "").Replace("\r", ""));
-                }
-                catch (Exception e)
-                {
-                    Debug.LogWarning("[SpriteVariantCompressor] legacy settings: " + e.Message);
-                }
-            }
-
-            SpriteVariantBuilderWindow.Load(guids, null, settings, Path.GetFileNameWithoutExtension(assetPath),
-                Path.GetDirectoryName(assetPath));
         }
     }
 

@@ -92,9 +92,6 @@ namespace SpriteVariantCompressor.Editor
 
         public static readonly LocText DifferenceTuning = new LocText("差分検出の細かい調整 (通常は変更不要)", "Difference detection fine-tuning (normally leave as is)");
 
-        // ------------------------------------------------------------------ 設定: 速度
-        public static readonly LocText SectionSpeed = new LocText("速度", "Speed");
-
         public static readonly LocText UseGpu = new LocText("GPU で高速化", "Use GPU",
             "時間のかかる計算 (色の並べ方の学習など) をグラフィックボードで行い、ビルドを速くします。\n使えない環境 (コマンドラインのバッチモードなど) では自動で CPU に切り替わります。\n結果はほぼ同じですが、ごくわずかに違うことがあります。",
             "Runs the slow calculations (such as learning the color layout) on the graphics card to build faster.\nFalls back to the CPU automatically where a GPU isn't available (e.g. command-line batch mode).\nResults are practically the same but can differ very slightly.");
@@ -150,8 +147,12 @@ namespace SpriteVariantCompressor.Editor
             "ここにある情報だけがゲームに入ります。", "Only the data here goes into the game.");
 
         public static readonly LocText SetSprite = new LocText("インデックス (Sprite)", "Index (Sprite)",
-            "全部の色違いで共通に使う「どこにパレットのどの色を塗るか」の地図です。\n赤・緑・青に横の位置、透明度に縦の位置が入っているので、そのまま見ると灰色の半透明に見えます。\nSpriteRenderer にはこれを設定します。",
-            "The shared 'map' telling which palette color goes where, used by all variants.\nRed/green/blue hold the horizontal position and alpha holds the vertical position, so it looks like a translucent gray image when viewed directly.\nThis is the sprite set on the SpriteRenderer.");
+            "全部の色違いで共通に使う「どこにパレットのどの色を塗るか」の地図です。.svcset と同じフォルダの <名前>_Index.png です。\n" +
+            "普通の画像なので、Sprite Editor で Physics Shape・Skinning (ボーン)・Pivot などを自由に設定できます (作り直しても残ります)。\n" +
+            "赤・緑・青に横の位置、透明度に縦の位置が入っているので、そのまま見ると灰色の半透明に見えます。そのため Unity が透明度から自動で作る形 (Tight メッシュ、Physics Shape の自動生成) は正しくなりません。最初のビルドで、元画像の本当の形から作った輪郭と Physics Shape を設定しています。",
+            "The shared 'map' telling which palette color goes where, used by all variants. It is <name>_Index.png next to the .svcset.\n" +
+            "It is a normal image, so you can set Physics Shape, Skinning (bones), Pivot and so on in the Sprite Editor (kept when rebuilding).\n" +
+            "Red/green/blue hold the horizontal position and alpha holds the vertical position, so it looks like a translucent gray image, and shapes Unity generates from alpha (Tight mesh, auto Physics Shape) are wrong. The first build sets an outline and Physics Shape made from the real shape of the source images.");
 
         public static readonly LocText SetPalette = new LocText("パレット", "Palette",
             "色違いごとの色見本を縦に並べた小さな画像です。色違いを切り替えると、見る色見本が変わります。",
@@ -193,6 +194,10 @@ namespace SpriteVariantCompressor.Editor
             "この情報は .svcset ファイルの中に圧縮して保存され、ゲームのデータには入りません。",
             "This info is stored compressed inside the .svcset file and is not included in the game data.");
 
+        public static readonly LocText IndexImage = new LocText("インデックス画像", "Index image",
+            "クリックで選ぶと、インポート設定 (Physics Shape・Skinning・Pivot など) を変更できます。",
+            "Select it to change its import settings (Physics Shape, Skinning, Pivot, ...).");
+
         public static readonly LocText SourceImages = new LocText("元画像", "Source images",
             "このセットを作るのに使った元画像です。クリックすると Project ウィンドウで場所を示し、ダブルクリックで選択します。\n元画像への参照は持っていない (名前と ID だけ) ので、元画像がゲームに入ることはありません。",
             "Images this set was built from. Click to highlight in the Project window, double-click to select.\nOnly the names and IDs are stored, not references, so the originals never get into the game.");
@@ -208,11 +213,5 @@ namespace SpriteVariantCompressor.Editor
         public static readonly LocText Rebuild = new LocText("ビルダーで開く (作り直す)", "Open in Builder (rebuild)",
             "このセットの元画像と設定をビルダーに読み込みます。設定を変えて作り直せます。",
             "Loads this set's source images and settings into the Builder so you can change settings and rebuild.");
-
-        public static readonly LocText UpdateMaterials = new LocText("マテリアルを更新", "Update materials");
-
-        public static readonly LocText ConvertLegacy = new LocText("新しい形式 (.svcset) で作り直す", "Rebuild in the new format (.svcset)",
-            "古い形式 (.asset と PNG がバラバラ) のセットです。元画像と設定をビルダーに読み込み、1 ファイルの .svcset で作り直します。",
-            "This set uses the old format (.asset plus separate PNGs). Loads its sources and settings into the Builder to rebuild as a single .svcset file.");
     }
 }
