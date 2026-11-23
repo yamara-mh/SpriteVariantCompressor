@@ -9,44 +9,278 @@ using UnityEngine;
 namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
-    /// 色違い画像群から「共通インデックス画像 + バリアント別 2D パレット」を生成する。
+    /// 色違い画像群から「共通インデックス画像 + バリアント別 2D パレット (+ 飾りタイル)」を生成し、.svcset ファイルに書き出す。
     ///
     /// 1. 全バリアントの (乗算済み) RGBA を連結した 4K 次元ベクトルを画素ごとに作る
     /// 2. G×G の SOM でそのベクトル群を 2 次元に埋め込み、各画素を連続座標 (u,v) に射影
     /// 3. 座標マップを平滑化 (ASTC で崩れにくくする)
     /// 4. インデックス画像 (RGB=u, A=v) を ASTC で実際に圧縮・展開し、
     ///    展開後の座標で最もよく元画像を再現するようにパレットを最小二乗で解き直す
+    ///
+    /// 外部のエディタ拡張からも使える:
+    /// <code>
+    /// var req = SpriteVariantBuilder.BuildRequest.Create(textures, "Assets/Out", "Jacket", settings);
+    /// var result = SpriteVariantBuilder.Build(req);           // 1 件
+    /// var results = SpriteVariantBuilder.BuildMany(requests); // 大量 (インポートをまとめて 1 回で行う)
+    /// </code>
+    /// メインスレッドから呼ぶこと (Unity の圧縮 API を使うため)。
     /// </summary>
     public static class SpriteVariantBuilder
     {
+        public const string BuilderVersion = "0.3.0";
         public const int OverlayTileSize = 16;
         public const int MaxOverlayTiles = 255;
 
-        public sealed class Result
+        /// <summary>1 セット分のビルド指定。</summary>
+        public sealed class BuildRequest
         {
-            public SpriteVariantSet set;
-            public string log;
+            /// <summary>色違い画像 (同じサイズ)。sourcePaths とどちらか一方を指定。</summary>
+            public IList<Texture2D> sources;
+
+            /// <summary>色違い画像のアセットパス (sources の代わり)。</summary>
+            public IList<string> sourcePaths;
+
+            /// <summary>出力先 (Assets/…/名前.svcset)。拡張子は省略可。</summary>
+            public string outputPath;
+
+            /// <summary>ビルド設定 (null なら既定値)。</summary>
+            public SpriteVariantBuildSettings settings;
+
+            /// <summary>色違いの名前 (null なら画像のファイル名)。</summary>
+            public IList<string> variantNames;
+
+            public static BuildRequest Create(IList<Texture2D> sources, string outputFolder, string setName,
+                SpriteVariantBuildSettings settings = null, IList<string> variantNames = null) => new BuildRequest
+            {
+                sources = sources,
+                outputPath = $"{outputFolder.TrimEnd('/')}/{setName}.{SvcSetFile.Extension}",
+                settings = settings,
+                variantNames = variantNames,
+            };
         }
 
-        public static Result Build(IList<Texture2D> sources, string outputFolder, string setName,
-            SpriteVariantBuildSettings settings, IList<string> variantNames = null)
+        public sealed class BuildOptions
         {
-            if (sources == null || sources.Count == 0) throw new ArgumentException("元画像がありません");
-            if (sources.Any(s => s == null)) throw new ArgumentException("元画像に空の要素があります");
-            if (string.IsNullOrEmpty(setName)) throw new ArgumentException("名前が空です");
-            if (!AssetDatabase.IsValidFolder(outputFolder)) throw new ArgumentException("出力フォルダが存在しません: " + outputFolder);
+            /// <summary>元画像・設定が前回と同じなら作り直さない (ファイル先頭のハッシュで判定)。</summary>
+            public bool skipIfUpToDate = true;
 
-            settings = settings ?? new SpriteVariantBuildSettings();
+            /// <summary>進捗バーを出す (キャンセル可)。</summary>
+            public bool showProgress = true;
+
+            /// <summary>結果をコンソールに出す。</summary>
+            public bool logResult = true;
+
+            /// <summary>1 件の Build で失敗したとき例外を投げる (BuildMany では各 Result.error に入る)。</summary>
+            public bool throwOnError = true;
+        }
+
+        public sealed class Result
+        {
+            public BuildRequest request;
+            public string path;
+            public SpriteVariantSet set;
+            public SvcSetData data;
+            public bool skipped;
+            public Exception error;
+            public string log;
+            public bool Succeeded => error == null;
+        }
+
+        // ------------------------------------------------------------------ public API
+
+        /// <summary>互換用: テクスチャ・フォルダ・名前を指定して 1 件ビルド。</summary>
+        public static Result Build(IList<Texture2D> sources, string outputFolder, string setName,
+            SpriteVariantBuildSettings settings, IList<string> variantNames = null) =>
+            Build(BuildRequest.Create(sources, outputFolder, setName, settings, variantNames),
+                new BuildOptions { skipIfUpToDate = false });
+
+        /// <summary>1 件ビルド。</summary>
+        public static Result Build(BuildRequest request, BuildOptions options = null)
+        {
+            options = options ?? new BuildOptions();
+            var r = BuildMany(new[] { request }, options)[0];
+            if (r.error != null && options.throwOnError)
+                throw r.error is OperationCanceledException ? r.error : new InvalidOperationException(r.error.Message, r.error);
+            return r;
+        }
+
+        /// <summary>
+        /// まとめてビルド。.svcset の書き出し中は AssetDatabase のインポートを止め、最後に 1 回でまとめてインポートする。
+        /// 更新不要なもの (元画像・設定が同じ) は飛ばす。1 件失敗しても残りは続ける。
+        /// </summary>
+        public static List<Result> BuildMany(IEnumerable<BuildRequest> requests, BuildOptions options = null)
+        {
+            options = options ?? new BuildOptions();
+            var list = requests.ToList();
+            var results = new List<Result>(list.Count);
+            s_showProgress = options.showProgress;
+            bool cancelled = false;
+            var total = System.Diagnostics.Stopwatch.StartNew();
+
+            AssetDatabase.StartAssetEditing();
+            try
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var res = new Result { request = list[i] };
+                    results.Add(res);
+                    if (cancelled)
+                    {
+                        res.error = new OperationCanceledException();
+                        continue;
+                    }
+
+                    s_progressPrefix = list.Count > 1 ? $"[{i + 1}/{list.Count}] " : "";
+                    s_progressBase = i / (float)list.Count;
+                    s_progressSpan = 1f / list.Count;
+                    try
+                    {
+                        BuildOne(res, options);
+                    }
+                    catch (OperationCanceledException e)
+                    {
+                        res.error = e;
+                        cancelled = true;
+                    }
+                    catch (Exception e)
+                    {
+                        res.error = e;
+                        Debug.LogException(e);
+                    }
+                }
+            }
+            finally
+            {
+                AssetDatabase.StopAssetEditing(); // ここでまとめてインポートされる
+                if (s_showProgress) EditorUtility.ClearProgressBar();
+                s_showProgress = false;
+            }
+
+            foreach (var r in results)
+                if (r.error == null && r.path != null)
+                    r.set = AssetDatabase.LoadAssetAtPath<SpriteVariantSet>(r.path);
+
+            if (options.logResult && list.Count > 1)
+                Debug.Log($"[SpriteVariantCompressor] BuildMany: {results.Count(r => r.Succeeded && !r.skipped)} built, " +
+                          $"{results.Count(r => r.skipped)} skipped, {results.Count(r => !r.Succeeded)} failed " +
+                          $"({total.Elapsed.TotalSeconds:F1}s)");
+            return results;
+        }
+
+        /// <summary>この内容でビルドしたときの入力ハッシュ (元画像のインポート結果 + 設定 + 版)。</summary>
+        public static Hash128 ComputeInputHash(IList<string> sourcePaths, SpriteVariantBuildSettings settings,
+            IList<string> variantNames)
+        {
+            var h = new Hash128();
+            h.Append(BuilderVersion);
+            h.Append(JsonUtility.ToJson(settings));
+            h.Append(sourcePaths.Count);
+            foreach (var p in sourcePaths)
+            {
+                h.Append(p);
+                h.Append(AssetDatabase.GetAssetDependencyHash(p).ToString());
+            }
+
+            if (variantNames != null)
+                foreach (var n in variantNames)
+                    h.Append(n ?? "");
+            return h;
+        }
+
+        /// <summary>色違い画像の名前の先頭から共通している部分 (区切り文字 _ - . 空白 は末尾から除く)。</summary>
+        public static string CommonPrefix(IEnumerable<string> names)
+        {
+            string p = null;
+            foreach (var n in names)
+            {
+                if (n == null) continue;
+                if (p == null)
+                {
+                    p = n;
+                    continue;
+                }
+
+                int i = 0;
+                while (i < p.Length && i < n.Length && p[i] == n[i]) i++;
+                p = p.Substring(0, i);
+            }
+
+            return (p ?? "").TrimEnd('_', '-', ' ', '.', '(', '[');
+        }
+
+        // ------------------------------------------------------------------ 1 件分
+        static void BuildOne(Result res, BuildOptions options)
+        {
+            var req = res.request;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+
+            // ---- 入力の解決
+            IList<Texture2D> sources = req.sources;
+            IList<string> sourcePaths;
+            if (sources != null && sources.Count > 0)
+            {
+                if (sources.Any(s => s == null)) throw new ArgumentException(SVCLoc.T("元画像に空の要素があります", "A source image is missing"));
+                sourcePaths = sources.Select(AssetDatabase.GetAssetPath).ToList();
+            }
+            else if (req.sourcePaths != null && req.sourcePaths.Count > 0)
+            {
+                sourcePaths = req.sourcePaths;
+                sources = sourcePaths.Select(p => AssetDatabase.LoadAssetAtPath<Texture2D>(p)
+                    ?? throw new ArgumentException(SVCLoc.T("画像が見つかりません: ", "Image not found: ") + p)).ToList();
+            }
+            else throw new ArgumentException(SVCLoc.T("元画像がありません", "No source images"));
+
+            if (string.IsNullOrEmpty(req.outputPath)) throw new ArgumentException(SVCLoc.T("出力先が空です", "Output path is empty"));
+            string path = req.outputPath.Replace('\\', '/');
+            if (!path.EndsWith("." + SvcSetFile.Extension, StringComparison.OrdinalIgnoreCase)) path += "." + SvcSetFile.Extension;
+            string folder = Path.GetDirectoryName(path)?.Replace('\\', '/');
+            if (string.IsNullOrEmpty(folder) || !AssetDatabase.IsValidFolder(folder))
+                throw new ArgumentException(SVCLoc.T("出力フォルダが存在しません: ", "Output folder does not exist: ") + folder);
+            res.path = path;
+
+            var settings = (req.settings ?? new SpriteVariantBuildSettings()).Clone();
+            var variantNames = Enumerable.Range(0, sources.Count)
+                .Select(k => req.variantNames != null && k < req.variantNames.Count && !string.IsNullOrEmpty(req.variantNames[k])
+                    ? req.variantNames[k]
+                    : sources[k].name)
+                .ToArray();
+
+            // ---- 更新不要なら飛ばす
+            var inputHash = ComputeInputHash(sourcePaths, settings, variantNames);
+            if (options.skipIfUpToDate && SvcSetFile.TryReadInputHash(path, out var oldHash) && oldHash == inputHash)
+            {
+                res.skipped = true;
+                res.log = "up to date";
+                return;
+            }
+
+            var data = BuildData(sources, sourcePaths, settings, variantNames, out string log);
+            data.inputHash = inputHash;
+            data.report.buildSeconds = (float)sw.Elapsed.TotalSeconds;
+            data.buildTime = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+
+            Progress(SVCLoc.T("書き出し中", "Writing"), 0.97f);
+            SvcSetFile.Write(path, data);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate); // StartAssetEditing 中は予約だけされる
+
+            res.data = data;
+            res.log = log + Describe(data);
+            if (options.logResult)
+                Debug.Log($"[SpriteVariantCompressor] {Path.GetFileName(path)} ({sw.Elapsed.TotalSeconds:F1}s)\n{res.log}");
+        }
+
+        /// <summary>画像を読み込んで .svcset の中身を作る (ファイルには書かない)。</summary>
+        public static SvcSetData BuildData(IList<Texture2D> sources, IList<string> sourcePaths,
+            SpriteVariantBuildSettings settings, IList<string> variantNames, out string logText)
+        {
             int G = Mathf.Clamp(settings.gridSize, 4, 128);
             int K = sources.Count;
             int D = 4 * K;
             var log = new System.Text.StringBuilder();
             var sw = System.Diagnostics.Stopwatch.StartNew();
-
-            try
             {
                 // ---------------------------------------------------------- read
-                Progress("元画像を読み込み中", 0.02f);
+                Progress(SVCLoc.T("元画像を読み込み中", "Reading sources"), 0.02f);
                 var src = new Color32[K][];
                 int W = 0, H = 0;
                 for (int k = 0; k < K; k++)
@@ -59,8 +293,8 @@ namespace SpriteVariantCompressor.Editor
                     }
                     else if (w != W || h != H)
                     {
-                        throw new InvalidOperationException(
-                            $"画像サイズが一致しません: {sources[0].name} {W}x{H} / {sources[k].name} {w}x{h}");
+                        throw new InvalidOperationException(SVCLoc.T("画像サイズが一致しません", "Image sizes differ") +
+                            $": {sources[0].name} {W}x{H} / {sources[k].name} {w}x{h}");
                     }
                 }
 
@@ -82,7 +316,7 @@ namespace SpriteVariantCompressor.Editor
                             if (y > maxY) maxY = y;
                         }
 
-                    if (maxX < 0) throw new InvalidOperationException("全画素が透明です");
+                    if (maxX < 0) throw new InvalidOperationException(SVCLoc.T("全画素が透明です", "All pixels are transparent"));
                     // バイリニア用に 1px 余白
                     minX = Math.Max(0, minX - 1);
                     minY = Math.Max(0, minY - 1);
@@ -126,7 +360,7 @@ namespace SpriteVariantCompressor.Editor
                 var slots = new List<(int k, int tx, int ty)>();
                 if (settings.detectDecorations && K >= 2)
                 {
-                    Progress("バリアント固有の装飾を検出中", 0.04f);
+                    Progress(SVCLoc.T("色違いごとの飾りを検出中", "Detecting decorations"), 0.04f);
                     var masks = DecorationDetector.Detect(X, cw, ch, K, opaque, settings.decorationThreshold,
                         settings.decorationMinPixels, settings.decorationDilate, settings.seed);
                     var candidates = new List<(int k, int tx, int ty, int count)>();
@@ -201,17 +435,17 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 var som = SomEmbedding.Train(train, S + Z, D, G, settings.somIterations, settings.somFinalSigma,
-                    t => Progress("パレット空間を学習中 (SOM)", 0.05f + 0.25f * t), trainW, K);
+                    t => Progress(SVCLoc.T("色の並べ方を学習中 (SOM)", "Training color layout (SOM)"), 0.05f + 0.25f * t), trainW, K);
                 log.AppendLine($"SOM: {sw.Elapsed.TotalSeconds:F1}s");
 
                 // ---------------------------------------------------------- projection (重複画素はまとめる)
-                Progress("画素を射影中", 0.32f);
+                Progress(SVCLoc.T("画素を配置中", "Projecting pixels"), 0.32f);
                 var uv = ProjectUnique(som, X, N, D, src, crop, W, gw);
                 log.AppendLine($"Project: {sw.Elapsed.TotalSeconds:F1}s");
 
                 // ---------------------------------------------------------- smoothing
                 som.Smooth(X, cw, ch, uv, settings.smoothness, settings.smoothIterations,
-                    t => Progress("座標マップを平滑化中", 0.45f + 0.2f * t), gw);
+                    t => Progress(SVCLoc.T("地図をなめらかに中", "Smoothing index"), 0.45f + 0.2f * t), gw);
                 log.AppendLine($"Smooth: {sw.Elapsed.TotalSeconds:F1}s");
 
                 // ---------------------------------------------------------- index image
@@ -225,9 +459,9 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 // ---------------------------------------------------------- compress -> decode -> palette refit
-                Progress("インデックスを ASTC 圧縮して検証中", 0.68f);
+                Progress(SVCLoc.T("インデックスを圧縮中", "Compressing index"), 0.68f);
                 var fmt = TextureUtil.ToTextureFormat(settings.indexBlock);
-                var decoded = TextureUtil.CompressAndDecode(index, cw, ch, fmt, settings.compressionQuality, out string err);
+                var decoded = TextureUtil.CompressAndDecode(index, cw, ch, fmt, settings.compressionQuality, out string err, out byte[] indexAstc);
                 bool usedDecoded = decoded != null;
                 if (!usedDecoded)
                 {
@@ -243,7 +477,7 @@ namespace SpriteVariantCompressor.Editor
                     uvDec[p * 2 + 1] = decoded[p].a * toGrid;
                 }
 
-                Progress("パレットを再推定中", 0.75f);
+                Progress(SVCLoc.T("パレットを計算中", "Solving palettes"), 0.75f);
                 var palettePx = new Color32[G * G * K];
                 {
                     var xk = new float[N * 4];
@@ -262,12 +496,13 @@ namespace SpriteVariantCompressor.Editor
                         for (int i = 0; i < G * G; i++)
                             palettePx[k * G * G + i] = new Color32(ToByte(pal[i * 4]), ToByte(pal[i * 4 + 1]),
                                 ToByte(pal[i * 4 + 2]), ToByte(pal[i * 4 + 3]));
-                        Progress("パレットを再推定中", 0.75f + 0.03f * (k + 1) / K);
+                        Progress(SVCLoc.T("パレットを計算中", "Solving palettes"), 0.75f + 0.03f * (k + 1) / K);
                     }
                 }
 
                 // ---------------------------------------------------------- overlay atlas (装飾タイル)
-                Color32[] atlasPx = null, atlasDecoded = null, mapPx = null;
+                Color32[] atlasPx = null, atlasDecoded = null;
+                byte[] mapRaw = null, overlayAstc = null;
                 int atlasCols = 0, atlasRows = 0;
                 if (slots.Count > 0)
                 {
@@ -289,14 +524,10 @@ namespace SpriteVariantCompressor.Editor
                     }
 
                     var ofmt = TextureUtil.ToTextureFormat(settings.overlayBlock);
-                    atlasDecoded = TextureUtil.CompressAndDecode(atlasPx, aw, ah, ofmt, settings.compressionQuality, out _) ?? atlasPx;
+                    atlasDecoded = TextureUtil.CompressAndDecode(atlasPx, aw, ah, ofmt, settings.compressionQuality, out _, out overlayAstc) ?? atlasPx;
 
-                    mapPx = new Color32[tilesX * tilesY * K];
-                    for (int i = 0; i < mapPx.Length; i++)
-                    {
-                        byte v = (byte)tileSlot[i];
-                        mapPx[i] = new Color32(v, v, v, 255);
-                    }
+                    mapRaw = new byte[tilesX * tilesY * K];
+                    for (int i = 0; i < mapRaw.Length; i++) mapRaw[i] = (byte)tileSlot[i];
                 }
 
                 var overlay = new OverlayInfo
@@ -306,7 +537,6 @@ namespace SpriteVariantCompressor.Editor
                 };
 
                 // ---------------------------------------------------------- report (CPU で再構成して PSNR)
-                Progress("品質を計測中", 0.8f);
                 var report = new SpriteVariantReport
                 {
                     sourceWidth = W,
@@ -315,119 +545,133 @@ namespace SpriteVariantCompressor.Editor
                     indexFormat = settings.indexBlock.ToString(),
                     indexBytes = TextureUtil.AstcBytes(cw, ch, settings.BlockSize),
                     paletteBytes = (long)G * G * K * 4,
-                    baselineFormat = settings.baselineBlock.ToString(),
-                    baselineBytesTotal = K * TextureUtil.AstcBytes(W, H, (int)settings.baselineBlock),
-                    psnr = new float[K],
-                    baselinePsnr = new float[K],
-                    decodedIndexUsed = usedDecoded,
+                    overlayFormat = settings.overlayBlock.ToString(),
                     overlayTiles = slots.Count,
                     overlayBytes = slots.Count > 0
                         ? TextureUtil.AstcBytes(atlasCols * T, atlasRows * T, (int)settings.overlayBlock) + (long)tilesX * tilesY * K
                         : 0,
+                    decodedIndexUsed = usedDecoded,
+                    baselineFormat = settings.baselineBlock.ToString(),
+                    baselineBytesTotal = K * TextureUtil.AstcBytes(W, H, (int)settings.baselineBlock),
                 };
 
-                var baseFmt = TextureUtil.ToTextureFormat(settings.baselineBlock);
-                for (int k = 0; k < K; k++)
+                if (settings.measureQuality)
                 {
-                    report.psnr[k] = Quality.PsnrReconstruction(src[k], W, H, crop, decoded, palettePx, G, k, overlay);
-                    var b = TextureUtil.CompressAndDecode(src[k], W, H, baseFmt, settings.compressionQuality, out string berr);
-                    report.baselinePsnr[k] = b != null ? Quality.PsnrStraight(src[k], b) : float.NaN;
-                    if (b == null) Debug.LogWarning("[SpriteVariantCompressor] ベースライン計測に失敗: " + berr);
-                    Progress("品質を計測中", 0.8f + 0.1f * (k + 1) / K);
+                    Progress(SVCLoc.T("画質を計測中", "Measuring quality"), 0.8f);
+                    report.measured = true;
+                    report.psnr = new float[K];
+                    System.Threading.Tasks.Parallel.For(0, K, k =>
+                        report.psnr[k] = Quality.PsnrReconstruction(src[k], W, H, crop, decoded, palettePx, G, k, overlay));
                 }
 
-                report.notes = usedDecoded ? "" : "ASTC 展開結果を取得できず、圧縮前の座標で推定しました。";
-
-                // ---------------------------------------------------------- write assets
-                Progress("アセットを書き出し中", 0.92f);
-                string indexPath = $"{outputFolder}/{setName}_Index.png";
-                string palettePath = $"{outputFolder}/{setName}_Palette.png";
-                string setPath = $"{outputFolder}/{setName}.asset";
-
-                TextureUtil.WritePng(indexPath, index, cw, ch);
-                TextureUtil.WritePng(palettePath, palettePx, G, G * K);
-                AssetDatabase.ImportAsset(indexPath, ImportAssetOptions.ForceSynchronousImport);
-                AssetDatabase.ImportAsset(palettePath, ImportAssetOptions.ForceSynchronousImport);
-
-                string overlayPath = $"{outputFolder}/{setName}_Overlay.png";
-                string overlayMapPath = $"{outputFolder}/{setName}_OverlayMap.png";
-                if (slots.Count > 0)
+                if (settings.measureBaseline)
                 {
-                    TextureUtil.WritePng(overlayPath, atlasPx, atlasCols * T, atlasRows * T);
-                    TextureUtil.WritePng(overlayMapPath, mapPx, tilesX, tilesY * K);
-                    AssetDatabase.ImportAsset(overlayPath, ImportAssetOptions.ForceSynchronousImport);
-                    AssetDatabase.ImportAsset(overlayMapPath, ImportAssetOptions.ForceSynchronousImport);
-                    ConfigureOverlayImporter(overlayPath, settings, Math.Max(atlasCols, atlasRows) * T);
-                    ConfigureMapImporter(overlayMapPath, Math.Max(tilesX, tilesY * K));
-                }
-                else
-                {
-                    // 前回のビルドで作ったものが残っていれば消す
-                    AssetDatabase.DeleteAsset(overlayPath);
-                    AssetDatabase.DeleteAsset(overlayMapPath);
+                    report.baselineMeasured = true;
+                    report.baselinePsnr = new float[K];
+                    var baseFmt = TextureUtil.ToTextureFormat(settings.baselineBlock);
+                    for (int k = 0; k < K; k++)
+                    {
+                        report.baselinePsnr[k] = BaselinePsnr(sourcePaths[k], src[k], W, H, baseFmt, settings.compressionQuality);
+                        Progress(SVCLoc.T("比較用の圧縮を計測中", "Measuring baseline"), 0.82f + 0.12f * (k + 1) / K);
+                    }
                 }
 
+                report.notes = usedDecoded ? "" : SVCLoc.T("ASTC の展開結果を取得できず、圧縮前の座標で推定しました。",
+                    "Could not decode ASTC; palettes were solved against uncompressed coordinates.");
+
+                // ---------------------------------------------------------- 書き出す内容
                 GetSpriteInfo(sources[0], W, H, out Vector2 pivotPx, out float ppu);
-                var pivot = new Vector2((pivotPx.x - crop.x) / cw, (pivotPx.y - crop.y) / ch);
-                ConfigureIndexImporter(indexPath, settings, ppu, pivot, Math.Max(cw, ch));
-                ConfigurePaletteImporter(palettePath, Math.Max(G, G * K));
-
-                var set = AssetDatabase.LoadAssetAtPath<SpriteVariantSet>(setPath);
-                if (set == null)
+                var data = new SvcSetData
                 {
-                    set = ScriptableObject.CreateInstance<SpriteVariantSet>();
-                    AssetDatabase.CreateAsset(set, setPath);
-                }
-
-                set.sprite = AssetDatabase.LoadAssetAtPath<Sprite>(indexPath);
-                set.palette = AssetDatabase.LoadAssetAtPath<Texture2D>(palettePath);
-                set.gridSize = G;
-                set.overlayAtlas = slots.Count > 0 ? AssetDatabase.LoadAssetAtPath<Texture2D>(overlayPath) : null;
-                set.overlayMap = slots.Count > 0 ? AssetDatabase.LoadAssetAtPath<Texture2D>(overlayMapPath) : null;
-                set.overlayTileSize = T;
-                set.overlayTilesX = tilesX;
-                set.overlayTilesY = tilesY;
-                set.overlayColumns = atlasCols;
-                set.variantNames = Enumerable.Range(0, K)
-                    .Select(k => variantNames != null && k < variantNames.Count && !string.IsNullOrEmpty(variantNames[k])
-                        ? variantNames[k]
-                        : sources[k].name)
-                    .ToArray();
-                set.report = report;
-                set.sourceGuids = sources.Select(s => AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(s))).ToArray();
-                set.buildSettingsJson = JsonUtility.ToJson(settings);
-
-                UpdateMaterials(set);
-
-                EditorUtility.SetDirty(set);
-                AssetDatabase.SaveAssets();
-                AssetDatabase.ImportAsset(setPath);
+                    gridSize = G,
+                    variantNames = variantNames.ToArray(),
+                    indexWidth = cw,
+                    indexHeight = ch,
+                    pixelsPerUnit = ppu,
+                    pivot = new Vector2((pivotPx.x - crop.x) / cw, (pivotPx.y - crop.y) / ch),
+                    overlayTileSize = T,
+                    overlayTilesX = tilesX,
+                    overlayTilesY = tilesY,
+                    overlayColumns = atlasCols,
+                    overlayTiles = slots.Count,
+                    atlasWidth = atlasCols * T,
+                    atlasHeight = atlasRows * T,
+                    indexBlock = settings.indexBlock,
+                    overlayBlock = settings.overlayBlock,
+                    compressionQuality = settings.compressionQuality,
+                    standaloneUseBC7 = settings.standaloneUseBC7,
+                    sourceGuids = sourcePaths.Select(AssetDatabase.AssetPathToGUID).ToArray(),
+                    sourcePaths = sourcePaths.ToArray(),
+                    settings = settings,
+                    report = report,
+                    builderVersion = BuilderVersion,
+                    indexPng = TextureUtil.EncodePng(index, cw, ch),
+                    indexAstc = indexAstc,
+                    palettePng = TextureUtil.EncodePng(palettePx, G, G * K),
+                    overlayPng = slots.Count > 0 ? TextureUtil.EncodePng(atlasPx, atlasCols * T, atlasRows * T) : null,
+                    overlayAstc = slots.Count > 0 ? overlayAstc : null,
+                    overlayMap = mapRaw,
+                };
 
                 log.AppendLine($"Total: {sw.Elapsed.TotalSeconds:F1}s");
-                log.AppendLine(Describe(set));
-                Debug.Log("[SpriteVariantCompressor] " + setName + "\n" + log);
-                return new Result { set = set, log = log.ToString() };
-            }
-            finally
-            {
-                EditorUtility.ClearProgressBar();
+                logText = log.ToString();
+                return data;
             }
         }
 
-        public static string Describe(SpriteVariantSet set)
+        /// <summary>レポートの要約文。</summary>
+        public static string Describe(SvcSetData d)
         {
-            var r = set.report;
+            var r = d.report;
             var sb = new System.Text.StringBuilder();
-            sb.AppendLine($"容量: {r.TotalBytes:N0} B (インデックス {r.indexBytes:N0} + パレット {r.paletteBytes:N0} + 装飾タイル {r.overlayTiles} 枚 {r.overlayBytes:N0}) / " +
-                          $"{r.baselineFormat}×{set.VariantCount} {r.baselineBytesTotal:N0} B = {r.SizeRatio * 100:F1}%");
-            for (int k = 0; k < set.VariantCount; k++)
+            sb.Append(SVCLoc.T("容量: ", "Size: ")).Append($"{r.TotalBytes:N0} B (index {r.indexBytes:N0} + palette {r.paletteBytes:N0} + overlay {r.overlayTiles} tiles {r.overlayBytes:N0})");
+            if (r.baselineBytesTotal > 0) sb.Append($" / {r.baselineFormat}×{d.VariantCount} {r.baselineBytesTotal:N0} B = {r.SizeRatio * 100:F1}%");
+            sb.AppendLine();
+            for (int k = 0; k < d.VariantCount; k++)
             {
-                float a = k < r.psnr.Length ? r.psnr[k] : float.NaN;
-                float b = k < r.baselinePsnr.Length ? r.baselinePsnr[k] : float.NaN;
-                sb.AppendLine($"  {set.variantNames[k]}: PSNR {a:F2} dB  (元画像を {r.baselineFormat}: {b:F2} dB, 差 {a - b:+0.00;-0.00} dB)");
+                float a = r.measured && k < r.psnr.Length ? r.psnr[k] : float.NaN;
+                float b = r.baselineMeasured && k < r.baselinePsnr.Length ? r.baselinePsnr[k] : float.NaN;
+                sb.AppendLine($"  {d.variantNames[k]}: PSNR {a:F2} dB  ({r.baselineFormat}: {b:F2} dB, {a - b:+0.00;-0.00} dB)");
             }
 
             return sb.ToString();
+        }
+
+        // ------------------------------------------------------------------ ベースライン (元画像をそのまま ASTC) のキャッシュ
+        // 同じ元画像で設定だけ変えて何度もビルドするとき、毎回元画像を圧縮し直さない
+        static readonly Dictionary<string, float> s_baselineCache = new Dictionary<string, float>();
+
+        static float BaselinePsnr(string sourcePath, Color32[] px, int w, int h, TextureFormat fmt, int quality)
+        {
+            string key = $"{AssetDatabase.GetAssetDependencyHash(sourcePath)}|{fmt}|{quality}";
+            if (s_baselineCache.TryGetValue(key, out float v)) return v;
+            var b = TextureUtil.CompressAndDecode(px, w, h, fmt, quality, out string err);
+            if (b == null)
+            {
+                Debug.LogWarning("[SpriteVariantCompressor] baseline: " + err);
+                return float.NaN;
+            }
+
+            v = Quality.PsnrStraight(px, b);
+            if (s_baselineCache.Count > 4096) s_baselineCache.Clear();
+            s_baselineCache[key] = v;
+            return v;
+        }
+
+        // ------------------------------------------------------------------ 進捗 (間引いて表示)
+        static bool s_showProgress;
+        static string s_progressPrefix = "";
+        static float s_progressBase, s_progressSpan = 1f;
+        static double s_lastProgressTime;
+
+        static void Progress(string msg, float t)
+        {
+            if (!s_showProgress) return;
+            double now = EditorApplication.timeSinceStartup;
+            if (now - s_lastProgressTime < 0.1 && t > 0.02f && t < 0.97f) return; // 頻繁な更新は重いので 0.1 秒おき
+            s_lastProgressTime = now;
+            if (EditorUtility.DisplayCancelableProgressBar("Sprite Variant Compressor", s_progressPrefix + msg, s_progressBase + s_progressSpan * t))
+                throw new OperationCanceledException(SVCLoc.T("キャンセルされました", "Cancelled"));
         }
 
         static float[] ProjectUnique(SomEmbedding som, float[] X, int N, int D, Color32[][] src, RectInt crop, int W,
@@ -508,12 +752,6 @@ namespace SpriteVariantCompressor.Editor
 
         static byte ToByte(float v) => (byte)Mathf.Clamp(Mathf.RoundToInt(v * 255f), 0, 255);
 
-        static void Progress(string msg, float t)
-        {
-            if (EditorUtility.DisplayCancelableProgressBar("Sprite Variant Compressor", msg, t))
-                throw new OperationCanceledException("キャンセルされました");
-        }
-
         static void GetSpriteInfo(Texture2D source, int W, int H, out Vector2 pivotPx, out float ppu)
         {
             pivotPx = new Vector2(W * 0.5f, H * 0.5f);
@@ -528,175 +766,7 @@ namespace SpriteVariantCompressor.Editor
             ppu = sprite.pixelsPerUnit * scaleX;
         }
 
-        static void ConfigureIndexImporter(string path, SpriteVariantBuildSettings settings, float ppu, Vector2 pivot, int maxDim)
-        {
-            var ti = (TextureImporter)AssetImporter.GetAtPath(path);
-            ti.textureType = TextureImporterType.Sprite;
-            ti.spriteImportMode = SpriteImportMode.Single;
-            ti.spritePixelsPerUnit = ppu;
-            ti.sRGBTexture = false;
-            ti.alphaSource = TextureImporterAlphaSource.FromInput;
-            ti.alphaIsTransparency = false;
-            ti.mipmapEnabled = false;
-            ti.filterMode = FilterMode.Point;
-            ti.wrapMode = TextureWrapMode.Clamp;
-            ti.npotScale = TextureImporterNPOTScale.None;
-            ti.isReadable = false;
-
-            var ts = new TextureImporterSettings();
-            ti.ReadTextureSettings(ts);
-            ts.spriteMeshType = SpriteMeshType.FullRect;
-            ts.spriteAlignment = (int)SpriteAlignment.Custom;
-            ts.spritePivot = pivot;
-            ts.spriteGenerateFallbackPhysicsShape = false;
-            ts.spriteExtrude = 0;
-            ti.SetTextureSettings(ts);
-
-            int maxSize = MaxSize(maxDim);
-            var def = ti.GetDefaultPlatformTextureSettings();
-            def.textureCompression = TextureImporterCompression.Uncompressed;
-            def.maxTextureSize = maxSize;
-            ti.SetPlatformTextureSettings(def);
-
-            var astc = TextureUtil.ToImporterFormat(settings.indexBlock);
-            foreach (var platform in new[] { "Android", "iPhone" })
-            {
-                ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings
-                {
-                    name = platform,
-                    overridden = true,
-                    format = astc,
-                    maxTextureSize = maxSize,
-                    compressionQuality = settings.compressionQuality,
-                    textureCompression = TextureImporterCompression.Compressed,
-                });
-            }
-
-            ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings
-            {
-                name = "Standalone",
-                overridden = settings.standaloneUseBC7,
-                format = TextureImporterFormat.BC7,
-                maxTextureSize = maxSize,
-                compressionQuality = settings.compressionQuality,
-                textureCompression = TextureImporterCompression.CompressedHQ,
-            });
-
-            ti.SaveAndReimport();
-        }
-
-        static void ConfigurePaletteImporter(string path, int maxDim)
-        {
-            var ti = (TextureImporter)AssetImporter.GetAtPath(path);
-            ti.textureType = TextureImporterType.Default;
-            ti.sRGBTexture = false;
-            ti.alphaSource = TextureImporterAlphaSource.FromInput;
-            ti.alphaIsTransparency = false;
-            ti.mipmapEnabled = false;
-            ti.filterMode = FilterMode.Bilinear;
-            ti.wrapMode = TextureWrapMode.Clamp;
-            ti.npotScale = TextureImporterNPOTScale.None;
-            ti.isReadable = false;
-
-            int maxSize = MaxSize(maxDim);
-            var def = ti.GetDefaultPlatformTextureSettings();
-            def.textureCompression = TextureImporterCompression.Uncompressed;
-            def.format = TextureImporterFormat.RGBA32;
-            def.maxTextureSize = maxSize;
-            ti.SetPlatformTextureSettings(def);
-            foreach (var platform in new[] { "Android", "iPhone", "Standalone", "WebGL" })
-            {
-                ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings
-                {
-                    name = platform,
-                    overridden = true,
-                    format = TextureImporterFormat.RGBA32,
-                    maxTextureSize = maxSize,
-                    textureCompression = TextureImporterCompression.Uncompressed,
-                });
-            }
-
-            ti.SaveAndReimport();
-        }
-
-        static void ConfigureOverlayImporter(string path, SpriteVariantBuildSettings settings, int maxDim)
-        {
-            var ti = (TextureImporter)AssetImporter.GetAtPath(path);
-            ti.textureType = TextureImporterType.Default;
-            ti.sRGBTexture = false; // シェーダー側でパレットと同じ扱い (ガンマ値) にする
-            ti.alphaSource = TextureImporterAlphaSource.FromInput;
-            ti.alphaIsTransparency = false;
-            ti.mipmapEnabled = false;
-            ti.filterMode = FilterMode.Point;
-            ti.wrapMode = TextureWrapMode.Clamp;
-            ti.npotScale = TextureImporterNPOTScale.None;
-            ti.isReadable = false;
-
-            int maxSize = MaxSize(maxDim);
-            var def = ti.GetDefaultPlatformTextureSettings();
-            def.textureCompression = TextureImporterCompression.Uncompressed;
-            def.maxTextureSize = maxSize;
-            ti.SetPlatformTextureSettings(def);
-            var astc = TextureUtil.ToImporterFormat(settings.overlayBlock);
-            foreach (var platform in new[] { "Android", "iPhone" })
-            {
-                ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings
-                {
-                    name = platform, overridden = true, format = astc, maxTextureSize = maxSize,
-                    compressionQuality = settings.compressionQuality,
-                    textureCompression = TextureImporterCompression.Compressed,
-                });
-            }
-
-            ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings
-            {
-                name = "Standalone", overridden = settings.standaloneUseBC7, format = TextureImporterFormat.BC7,
-                maxTextureSize = maxSize, compressionQuality = settings.compressionQuality,
-                textureCompression = TextureImporterCompression.CompressedHQ,
-            });
-            ti.SaveAndReimport();
-        }
-
-        static void ConfigureMapImporter(string path, int maxDim)
-        {
-            var ti = (TextureImporter)AssetImporter.GetAtPath(path);
-            ti.textureType = TextureImporterType.SingleChannel;
-            var ts = new TextureImporterSettings();
-            ti.ReadTextureSettings(ts);
-            ts.singleChannelComponent = TextureImporterSingleChannelComponent.Red;
-            ti.SetTextureSettings(ts);
-            ti.sRGBTexture = false;
-            ti.mipmapEnabled = false;
-            ti.filterMode = FilterMode.Point;
-            ti.wrapMode = TextureWrapMode.Clamp;
-            ti.npotScale = TextureImporterNPOTScale.None;
-            ti.isReadable = false;
-
-            int maxSize = MaxSize(maxDim);
-            var def = ti.GetDefaultPlatformTextureSettings();
-            def.textureCompression = TextureImporterCompression.Uncompressed;
-            def.format = TextureImporterFormat.R8;
-            def.maxTextureSize = maxSize;
-            ti.SetPlatformTextureSettings(def);
-            foreach (var platform in new[] { "Android", "iPhone", "Standalone", "WebGL" })
-            {
-                ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings
-                {
-                    name = platform, overridden = true, format = TextureImporterFormat.R8, maxTextureSize = maxSize,
-                    textureCompression = TextureImporterCompression.Uncompressed,
-                });
-            }
-
-            ti.SaveAndReimport();
-        }
-
-        static int MaxSize(int dim)
-        {
-            int s = 32;
-            while (s < dim && s < 16384) s *= 2;
-            return Math.Max(s, 32);
-        }
-
+        // ------------------------------------------------------------------ 旧形式 (.asset) 用
         /// <summary>
         /// セットのマテリアル (SpriteRenderer 用のバリアント別 + uGUI 用) を生成・更新する。
         /// 旧版で作ったアセットの移行にも使う。

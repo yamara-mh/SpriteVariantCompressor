@@ -61,25 +61,16 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
-        public static TextureFormat ToTextureFormat(IndexBlockSize b)
+        public static TextureFormat ToTextureFormat(AstcBlockSize b)
         {
             switch (b)
             {
-                case IndexBlockSize.ASTC_4x4: return TextureFormat.ASTC_4x4;
-                case IndexBlockSize.ASTC_5x5: return TextureFormat.ASTC_5x5;
-                case IndexBlockSize.ASTC_6x6: return TextureFormat.ASTC_6x6;
+                case AstcBlockSize.ASTC_4x4: return TextureFormat.ASTC_4x4;
+                case AstcBlockSize.ASTC_5x5: return TextureFormat.ASTC_5x5;
+                case AstcBlockSize.ASTC_6x6: return TextureFormat.ASTC_6x6;
+                case AstcBlockSize.ASTC_10x10: return TextureFormat.ASTC_10x10;
+                case AstcBlockSize.ASTC_12x12: return TextureFormat.ASTC_12x12;
                 default: return TextureFormat.ASTC_8x8;
-            }
-        }
-
-        public static TextureImporterFormat ToImporterFormat(IndexBlockSize b)
-        {
-            switch (b)
-            {
-                case IndexBlockSize.ASTC_4x4: return TextureImporterFormat.ASTC_4x4;
-                case IndexBlockSize.ASTC_5x5: return TextureImporterFormat.ASTC_5x5;
-                case IndexBlockSize.ASTC_6x6: return TextureImporterFormat.ASTC_6x6;
-                default: return TextureImporterFormat.ASTC_8x8;
             }
         }
 
@@ -95,9 +86,14 @@ namespace SpriteVariantCompressor.Editor
         /// 失敗した場合は null。
         /// </summary>
         public static Color32[] CompressAndDecode(Color32[] pixels, int width, int height, TextureFormat format,
-            int quality, out string error)
+            int quality, out string error) => CompressAndDecode(pixels, width, height, format, quality, out error, out _);
+
+        /// <summary>同上。圧縮後の生データ (GPU にそのまま渡せるバイト列) も返す。</summary>
+        public static Color32[] CompressAndDecode(Color32[] pixels, int width, int height, TextureFormat format,
+            int quality, out string error, out byte[] compressed)
         {
             error = null;
+            compressed = null;
             var tex = new Texture2D(width, height, TextureFormat.RGBA32, false, true);
             try
             {
@@ -109,6 +105,8 @@ namespace SpriteVariantCompressor.Editor
                     error = $"{format} への圧縮に失敗しました (結果: {tex.format})";
                     return null;
                 }
+
+                compressed = tex.GetRawTextureData();
 
                 Color32[] decoded = null;
                 try
@@ -163,14 +161,31 @@ namespace SpriteVariantCompressor.Editor
             return n > 0 && diff / (double)(n * 4) < 24.0;
         }
 
-        public static void WritePng(string assetPath, Color32[] pixels, int width, int height)
+        public static byte[] EncodePng(Color32[] pixels, int width, int height)
         {
             var tex = new Texture2D(width, height, TextureFormat.RGBA32, false, true);
             try
             {
                 tex.SetPixels32(pixels);
                 tex.Apply(false, false);
-                File.WriteAllBytes(assetPath, tex.EncodeToPNG());
+                return tex.EncodeToPNG();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(tex);
+            }
+        }
+
+        /// <summary>PNG を RGBA32 (リニア扱い) の画素に戻す。</summary>
+        public static Color32[] DecodePng(byte[] png, out int width, out int height)
+        {
+            var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false, true);
+            try
+            {
+                if (!tex.LoadImage(png, false)) throw new InvalidOperationException("PNG decode failed");
+                width = tex.width;
+                height = tex.height;
+                return tex.GetPixels32();
             }
             finally
             {
