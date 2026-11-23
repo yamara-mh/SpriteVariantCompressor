@@ -6,8 +6,10 @@ namespace SpriteVariantCompressor
     /// <summary>
     /// 1 着分の色違いセット。全バリアント共通のインデックス画像 (Sprite) と、
     /// バリアントごとの 2D カラーパレット (1 枚のテクスチャに縦に並べたもの) を持つ。
+    /// 通常はビルダーが生成する .svcset ファイルのインポート結果 (メインオブジェクト) として作られ、
+    /// テクスチャ・マテリアルはすべてそのサブアセット。ゲームで使う情報だけを持ち、
+    /// 品質レポートや元画像の情報 (エディタ専用) は .svcset 側にだけ保存される。
     /// </summary>
-    [CreateAssetMenu(menuName = "Sprite Variant Compressor/Variant Set (empty)", fileName = "SpriteVariantSet")]
     public sealed class SpriteVariantSet : ScriptableObject
     {
         public const string SpriteShaderName = "SpriteVariantCompressor/Sprite";
@@ -22,24 +24,14 @@ namespace SpriteVariantCompressor
         static readonly int OverlayParamsId = Shader.PropertyToID("_OverlayParams");
         static readonly int VariantId = Shader.PropertyToID("_Variant");
 
-        [Tooltip("全バリアント共通のインデックス画像。RGB = パレット X, A = パレット Y。")]
+        // 各項目の説明はインスペクタ (SpriteVariantSetEditor) に日英で表示する
         public Sprite sprite;
-
-        [Tooltip("バリアントごとの G×G パレットを縦に並べたテクスチャ (幅 G, 高さ G×バリアント数)。")]
         public Texture2D palette;
-
-        [Tooltip("パレット 1 枚の一辺 (G)。")]
         public int gridSize = 32;
-
         public string[] variantNames = Array.Empty<string>();
 
-        [Header("装飾タイル (バリアント固有の部分)")]
-        [Tooltip("バリアント固有の装飾を含むタイルを並べたアトラス (無ければ空)。")]
         public Texture2D overlayAtlas;
-
-        [Tooltip("タイル → アトラス番号の対応表 (幅 tilesX, 高さ tilesY×バリアント数, R8)。")]
         public Texture2D overlayMap;
-
         public int overlayTileSize = 16;
         public int overlayTilesX;
         public int overlayTilesY;
@@ -47,23 +39,11 @@ namespace SpriteVariantCompressor
 
         public bool HasOverlay => overlayAtlas != null && overlayMap != null;
 
-        [Tooltip("SpriteRenderer 用マテリアル (バリアント 0 と同じ。ビルダーが自動生成)。")]
         public Material spriteMaterial;
-
-        [Tooltip("SpriteRenderer 用のバリアント別マテリアル (ビルダーが自動生成)。" +
-                 "シェーダーバリアントは共通なので、どれを使っても SRP Batcher のバッチは途切れない。")]
         public Material[] spriteVariantMaterials = Array.Empty<Material>();
-
-        [NonSerialized] Material[] _runtimeVariantMaterials;
-
-        [Tooltip("uGUI Image 用マテリアル (ビルダーが自動生成)。")]
         public Material uiMaterial;
 
-        public SpriteVariantReport report = new SpriteVariantReport();
-
-        // 再ビルド用 (エディタ専用の情報だが、参照で元画像がビルドに含まれないよう GUID 文字列で持つ)
-        [HideInInspector] public string[] sourceGuids = Array.Empty<string>();
-        [HideInInspector] public string buildSettingsJson;
+        [NonSerialized] Material[] _runtimeVariantMaterials;
 
         public int VariantCount => variantNames != null ? variantNames.Length : 0;
 
@@ -96,17 +76,22 @@ namespace SpriteVariantCompressor
 
         void OnEnable()
         {
-            // 旧版 (Built-in / キーワード方式) で生成したマテリアルを現行シェーダーの値に合わせる
-            if (sprite == null) return;
+            // 旧版 (0.1) で生成したマテリアルには _IndexParams が無い (既定値 1x1 のまま) ので、そのときだけ埋める。
+            // 設定済みのマテリアルは決して書き換えない (複製したセットなどから共有マテリアルを壊さないため)
+            if (sprite == null || sprite.texture == null) return;
             var ip = IndexParams;
-            foreach (var m in new[] { spriteMaterial, uiMaterial })
-                if (m != null && m.HasProperty(IndexParamsId) && m.GetVector(IndexParamsId) != ip) ApplyTo(m);
+            MigrateIfUnset(spriteMaterial, 0, ip);
+            MigrateIfUnset(uiMaterial, 0, ip);
             if (spriteVariantMaterials != null)
                 for (int k = 0; k < spriteVariantMaterials.Length; k++)
-                {
-                    var m = spriteVariantMaterials[k];
-                    if (m != null && m.HasProperty(IndexParamsId) && m.GetVector(IndexParamsId) != ip) ApplyTo(m, k);
-                }
+                    MigrateIfUnset(spriteVariantMaterials[k], k, ip);
+        }
+
+        void MigrateIfUnset(Material m, int variant, Vector4 ip)
+        {
+            if (m == null || !m.HasProperty(IndexParamsId)) return;
+            var cur = m.GetVector(IndexParamsId);
+            if (cur.x <= 1f && cur.y <= 1f && ip.x > 1f) ApplyTo(m, variant);
         }
 
         /// <summary>
@@ -168,27 +153,5 @@ namespace SpriteVariantCompressor
             // 旧版が残した MaterialPropertyBlock は SRP Batcher を無効にするので消す
             if (renderer.HasPropertyBlock()) renderer.SetPropertyBlock(null);
         }
-    }
-
-    [Serializable]
-    public sealed class SpriteVariantReport
-    {
-        public int sourceWidth;
-        public int sourceHeight;
-        public RectInt indexRect;
-        public string indexFormat;
-        public long indexBytes;
-        public long paletteBytes;
-        public int overlayTiles;
-        public long overlayBytes;
-        public string baselineFormat;
-        public long baselineBytesTotal;
-        public float[] psnr = Array.Empty<float>();
-        public float[] baselinePsnr = Array.Empty<float>();
-        public bool decodedIndexUsed;
-        public string notes;
-
-        public long TotalBytes => indexBytes + paletteBytes + overlayBytes;
-        public float SizeRatio => baselineBytesTotal > 0 ? TotalBytes / (float)baselineBytesTotal : 0f;
     }
 }

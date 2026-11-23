@@ -33,7 +33,7 @@ Package Manager → `+` → **Add package from git URL...** に以下を入力�
 https://github.com/yamara-mh/SpriteVariantCompressor.git?path=/Packages/com.yamara-mh.sprite-variant-compressor
 ```
 
-バージョンを固定したい場合は、リポジトリにタグを作成して末尾に `#タグ名` を付けます（例: `...?path=/Packages/com.yamara-mh.sprite-variant-compressor#v0.2.0`）。コミットハッシュも指定できます。
+バージョンを固定したい場合は、リポジトリにタグを作成して末尾に `#タグ名` を付けます（例: `...?path=/Packages/com.yamara-mh.sprite-variant-compressor#v0.3.0`）。コミットハッシュも指定できます。
 
 > private リポジトリなので、Unity を動かす PC の git が GitHub に認証済み（Git Credential Manager など）である必要があります。
 
@@ -41,15 +41,14 @@ https://github.com/yamara-mh/SpriteVariantCompressor.git?path=/Packages/com.yama
 
 1. 色違いの PNG を同じサイズで用意し、プロジェクトに入れる（インポート設定は何でも可。元ファイルを直接読みます）。
 2. Project ウィンドウでまとめて選択し、右クリック → **Sprite Variant Compressor → Build Variant Set From Selection**（または **Window → Sprite Variant Compressor → Builder**）。
-3. 名前・出力フォルダ・インデックス形式を確認して **ビルド**。数秒〜数十秒で以下が生成されます。
-   - `<名前>_Index.png` … インデックス画像（Sprite / Android・iOS は ASTC、PC は BC7）
-   - `<名前>_Palette.png` … パレット（幅 32、高さ 32×色数、非圧縮）
-   - `<名前>_Overlay.png` / `<名前>_OverlayMap.png` … 装飾タイルのアトラスと対応表（装飾が無ければ作られません）
-   - `<名前>.asset` … `SpriteVariantSet`（SpriteRenderer 用のバリアント別マテリアルと uGUI 用マテリアルをサブアセットとして内包、品質レポート付き）
+3. 名前・出力フォルダ・設定を確認して **ビルド**。数秒〜数十秒で **`<名前>.svcset` が 1 ファイル**だけ作られます。
+   - 名前を空のままにすると、色違い画像の名前の先頭から共通する部分（`jacket_red`, `jacket_blue` → `jacket`）が入ります。
+   - `.svcset` をインポートすると、`SpriteVariantSet`（メイン）と、インデックス / パレット / 飾りタイル / 飾りタイルの地図 / Sprite / マテリアルが **サブアセット**として作られます。
+   - テクスチャ形式はビルド先に合わせて自動で選ばれます（Android / iOS など = ASTC、PC など = BC7）。ビルド先を切り替えると作り直されます。
 4. 表示する
    - **SpriteRenderer**: `SpriteVariantRenderer` を付けて Variant Set と番号を指定。
    - **uGUI Image**: `SpriteVariantImage` を付けて Variant Set と番号を指定（色違いが混在しても同じセットなら 1 マテリアルでバッチング）。
-   - セットのインスペクタの「シーンにプレビューを並べる」で全色を並べて確認できます。
+   - `.svcset` のインスペクタの「シーンにプレビューを並べる」で全色を並べて確認できます。
 
 ```csharp
 var sv = GetComponent<SpriteVariantRenderer>();
@@ -60,9 +59,56 @@ sv.SetVariant("jacket_teal");      // 名前で
 set.ApplyTo(spriteRenderer, 2);    // sprite と、バリアント 2 用の共有マテリアルを割り当てる
 ```
 
-> 0.1.x で生成したセットは、インスペクタの **「マテリアルを更新」** を押すか再ビルドしてください（押さなくても実行時は代替マテリアルで表示されますが、保存されません）。
+### インスペクタ
 
-元画像はランタイムでは不要です（`SpriteVariantSet` は元画像を GUID 文字列でしか覚えていないので、ビルドに含まれません）。
+- ウィンドウ・インスペクタの各項目にカーソルを当てると、詳しい説明が出ます。
+- **日本語 / English** に対応しています。既定はエディタの言語設定（Preferences → Languages）に合わせ、右上のメニューで切り替えられます。
+- `.svcset` のインスペクタには、**元画像の一覧**（クリックで Project ウィンドウに場所を表示、ダブルクリックで選択）と**品質レポート**が出ます。
+
+### ゲームに入るもの・入らないもの
+
+| | ゲームに入る | 保存場所 |
+| --- | --- | --- |
+| インデックス / パレット / 飾りタイル / Sprite / マテリアル / 色違いの名前 | ○ | `.svcset` のサブアセット |
+| 品質レポート / 元画像の GUID・パス / ビルド設定 | **×** | `.svcset` ファイル内のエディタ専用領域（gzip 圧縮） |
+
+元画像への参照は持たないので、元画像がゲームに入ることもありません。
+
+### 外部のエディタ拡張から使う
+
+```csharp
+using SpriteVariantCompressor.Editor;
+
+// 1 件
+var req = SpriteVariantBuilder.BuildRequest.Create(textures, "Assets/Costumes", "Jacket",
+    new SpriteVariantBuildSettings { indexBlock = AstcBlockSize.ASTC_8x8 });
+var result = SpriteVariantBuilder.Build(req);   // result.set = SpriteVariantSet
+
+// 大量 (パスでも指定可)
+var results = SpriteVariantBuilder.BuildMany(requests, new SpriteVariantBuilder.BuildOptions
+{
+    skipIfUpToDate = true, // 元画像・設定が前回と同じなら作り直さない (既定)
+    showProgress = true,   // キャンセル可能な進捗バー
+    logResult = false,
+});
+foreach (var r in results) if (!r.Succeeded) Debug.LogError(r.error);
+```
+
+大量ビルド向けの工夫:
+
+- **変更が無ければ飛ばす**: 元画像（インポート結果のハッシュ）・設定・版から作ったハッシュを `.svcset` の先頭 16 バイトに置き、22 バイト読むだけで判定します（6 件で 0.00 秒）。
+- **インポートはまとめて 1 回**: 書き出し中は `AssetDatabase.StartAssetEditing` で止め、最後にまとめて取り込みます。
+- **ASTC は再圧縮しない**: ビルダーが圧縮したデータを `.svcset` に入れておき、インポーターはそれをそのまま使います。
+- **比較用の圧縮はキャッシュ**: 同じ元画像で設定だけ変えて繰り返す場合、元画像の ASTC 圧縮（比較用）は 1 回だけ。不要なら「比較用の圧縮も計測」をオフにするとさらに速くなります。
+- 計算の重い部分（学習・射影・パレット計算・画質計測）は並列化済み。進捗バーの更新は 0.1 秒おきに間引いています。
+- 1 件が失敗しても残りは続行し、`Result.error` に入ります。
+
+`SpriteVariantBuilder.BuildData(...)` を使えば、ファイルに書かずに中身 (`SvcSetData`) だけ作ることもできます。設定 (`SpriteVariantBuildSettings`) は `JsonUtility` でそのまま保存・復元できます。メインスレッドから呼んでください（Unity の圧縮 API を使うため）。
+
+### 旧版からの移行
+
+- **0.1 / 0.2 の `.asset` + PNG 形式**のセットは、そのまま表示できます。インスペクタの **「新しい形式 (.svcset) で作り直す」** で元画像と設定をビルダーに読み込み、作り直せます（古いファイルは手動で削除してください）。
+- 0.3 ではランタイムの `SpriteVariantSet` からレポート類のフィールドを削除しました。
 
 ## 描画負荷（SRP Batcher）
 
@@ -110,27 +156,43 @@ SetPass が増えるのは次のときだけです。
 - **URP 専用**の Unlit です（Built-in RP 非対応、URP 2D ライティングには非対応）。2D Renderer / Universal Renderer のどちらでも描画されます。
 - uGUI（`SpriteVariantImage`）は SRP Batcher ではなく Canvas のバッチングで描かれます。同じセットなら色違いが混ざっても 1 バッチですが、セットが変わるとバッチが分かれます。大量のドールを描くなら SpriteRenderer を推奨します。
 - 元画像は PNG / JPG を推奨（それ以外は GPU 経由で読み出します）。
+- `.svcset` はバイナリです。Git LFS を使うプロジェクトでは `*.svcset` を LFS 対象にするか `binary` 指定にしてください。
+- PC (BC7) 向けは、インデックスのサイズを 4 の倍数に広げて保存します（端の画素を複製。見た目は変わりません）。
 
 ## 設定
 
+すべてビルダーウィンドウで変更できます（各項目のツールチップに詳しい説明があります）。
+
 | 項目 | 既定 | 説明 |
 | --- | --- | --- |
-| インデックス形式 | ASTC 6x6 | 小さいほど高画質・大容量 |
-| パレットサイズ | 32 | 32 で十分。64 にしても ASTC 由来の誤差が支配的で改善は小さい |
-| 透明な外周を切り詰め | ON | |
-| 座標の平滑化 | 1e-4 | 大きいほど ASTC に強いがディテールが甘くなる |
-| ASTC 圧縮品質 | 100 | インポート設定とパレット再推定の両方で使用 |
-| PC は BC7 | ON | PC の GPU は ASTC 非対応のため |
-| 装飾を検出してタイル化 | ON | 色違いごとに違う装飾がある場合に効果大 |
-| 装飾の閾値 | 0.15 | 小さいほど敏感（タイルが増える） |
-| 装飾タイル形式 | ASTC 4x4 | |
+| インデックスの圧縮 | ASTC 6x6 | 4x4 / 5x5 / 6x6 / 8x8 / 10x10 / 12x12。小さいほど高画質・大容量 |
+| パレットの大きさ | 32 | 32 で十分。64 にしても ASTC 由来の誤差が支配的で改善は小さい |
+| 透明な外側を切り取る | ON | |
+| ASTC 圧縮の丁寧さ | 100 | 容量は変わらない。下げるとビルドが速くなる |
+| PC では BC7 を使う | ON | PC の GPU は ASTC 非対応のため |
+| 飾りを見つけて別に保存 | ON | 色違いごとに違う装飾がある場合に効果大 |
+| 飾りタイルの圧縮 | ASTC 4x4 | 4x4 〜 12x12。16 を割り切れる 4x4 / 8x8 推奨 |
+| 飾りと判断する色の差 / 小さすぎる飾りは無視 / 飾りの周りの余白 | 0.15 / 8 / 2 | 通常は変更不要 |
+| 画質を計測する / 比較用の圧縮も計測 / 比較用の形式 | ON / ON / ASTC 8x8 | レポート用。ゲームには影響しない |
+| 上級者向け（なめらかさ・学習回数など 7 項目） | | 通常は変更不要 |
+
+インデックス形式ごとの結果（同梱サンプル、5 色合計、比較 = 元画像を ASTC 8x8 で 327,680 B / 31.1 dB）:
+
+| インデックス | 容量 | 比率 | PSNR |
+| --- | ---: | ---: | ---: |
+| ASTC 4x4 | 261,695 B | 80 % | 40.7 dB |
+| ASTC 5x5 | 181,871 B | 56 % | 37.1 dB |
+| ASTC 6x6 | 137,711 B | 42 % | 34.5 dB |
+| ASTC 8x8 | 95,855 B | 29 % | 31.0 dB |
+| ASTC 10x10 | 75,311 B | 23 % | 28.5 dB |
+| ASTC 12x12（飾りは 8x8） | 53,487 B | 16 % | 26.9 dB |
 
 ## パッケージ構成
 
 ```
 package.json
 Runtime/   SpriteVariantSet, SpriteVariantRenderer, SpriteVariantImage, シェーダー (URP / HLSL)
-Editor/    ビルダー (装飾検出・SOM・パレット最小二乗・品質計測), ウィンドウ, インスペクタ
+Editor/    ビルダー (装飾検出・SOM・パレット最小二乗・品質計測), .svcset インポーター, ウィンドウ, インスペクタ, 日英の文言
 Samples~/  JacketDemo (検証に使った 5 色の画像)
 Tools~/    prototype (方式検証に使った Python コード)
 ```
