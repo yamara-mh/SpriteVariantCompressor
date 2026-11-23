@@ -2,11 +2,11 @@
 #define SPRITE_VARIANT_COMPRESSOR_INCLUDED
 
 // URP 専用。SRP Batcher 対応のため、マテリアル値はすべて UnityPerMaterial に置き、
-// どの衣装セットでも同じシェーダーバリアント (キーワードなし) で描画する。
+// どのセットでも同じシェーダーバリアント (キーワードなし) で描画する。
 //
 // インデックス画像: RGB = パレット X (u), A = パレット Y (v)。0..1 を [0, G-1] に対応させる。
 // パレット: 幅 G, 高さ G*K。バリアント k は y = k*G .. k*G+G-1 の行。中身は乗算済みアルファの RGBA (ガンマ空間)。
-// 装飾タイル: マップ (R8) の値 = アトラス内番号 + 1 (0 = なし)。tilesX = 0 なら装飾なし。
+// 差分タイル: マップ (R8) の値 = アトラス内番号 + 1 (0 = なし)。tilesX = 0 なら差分タイルなし。
 
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
@@ -14,8 +14,8 @@
 TEXTURE2D(_MainTex);        // インデックス (整数座標で Load)
 TEXTURE2D(_PaletteTex);     // パレット (バイリニア)
 SAMPLER(sampler_PaletteTex);
-TEXTURE2D(_OverlayAtlas);   // 装飾タイル (Load)
-TEXTURE2D(_OverlayMap);     // 装飾タイルの割り当て (Load)
+TEXTURE2D(_OverlayAtlas);   // 差分タイル (Load)
+TEXTURE2D(_OverlayMap);     // 差分タイルの割り当て (Load)
 
 // レイアウトは全シェーダー・全パスで同一にすること (SRP Batcher の条件)
 CBUFFER_START(UnityPerMaterial)
@@ -35,7 +35,7 @@ inline half4 SVC_Lookup(half4 idx, float variant)
     return SAMPLE_TEXTURE2D_LOD(_PaletteTex, sampler_PaletteTex, puv, 0);
 }
 
-// 1 テクセル分の色 (乗算済み, ガンマ空間)。装飾タイルがあればそちらを使う
+// 1 テクセル分の色 (乗算済み, ガンマ空間)。差分タイルがあればそちらを使う
 inline half4 SVC_Texel(int2 t, float variant)
 {
     t = clamp(t, int2(0, 0), int2(_IndexParams.xy) - 1);

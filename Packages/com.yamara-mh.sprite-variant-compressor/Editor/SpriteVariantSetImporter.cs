@@ -6,7 +6,7 @@ using UnityEngine;
 namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
-    /// .svcset を SpriteVariantSet (メイン) と、インデックス / パレット / 飾りタイル / 飾りタイルの地図 /
+    /// .svcset を SpriteVariantSet (メイン) と、インデックス / パレット / 差分タイル / 差分タイルの地図 /
     /// Sprite / マテリアル (サブアセット) に展開する。
     /// テクスチャ形式はビルド先に合わせて選ぶ (モバイル = ASTC、PC = BC7)。ビルド先を切り替えると自動で作り直される。
     /// ASTC はビルダーが作った圧縮済みデータをそのまま使うので、インポートは速い。
@@ -53,7 +53,7 @@ namespace SpriteVariantCompressor.Editor
             MarkNotReadable(palette);
             ctx.AddObjectToAsset("palette", palette);
 
-            // ---- 飾りタイル
+            // ---- 差分タイル
             Texture2D atlas = null, map = null;
             if (data.HasOverlay)
             {

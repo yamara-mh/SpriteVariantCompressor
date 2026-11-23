@@ -8,8 +8,8 @@ namespace SpriteVariantCompressor.Editor
 
         // ------------------------------------------------------------------ ウィンドウ全般
         public static readonly LocText WindowIntro = new LocText(
-            "形が同じで、色や一部の飾りだけが違う画像 (色違い) をまとめて、小さなデータに変換します。",
-            "Combines images that share the same shape but differ in colors or a few decorations (color variants) into a much smaller set of data.");
+            "形が同じで、色や一部分だけが違う画像 (色違い) をまとめて、小さなデータに変換します。",
+            "Combines images that share the same shape but differ in colors or in small parts (color variants) into a much smaller set of data.");
 
         public static readonly LocText Sources = new LocText("色違い画像 (同じサイズ)", "Color variant images (same size)",
             "変換したい色違いの画像を並べます。すべて同じ大きさ (縦横のピクセル数) である必要があります。\n並び順がそのまま色違いの番号 (0, 1, 2…) になります。",
@@ -21,8 +21,8 @@ namespace SpriteVariantCompressor.Editor
         public static readonly LocText Clear = new LocText("クリア", "Clear", "リストを空にします。", "Empties the list.");
 
         public static readonly LocText Name = new LocText("名前", "Name",
-            "作られるファイルの名前です (<名前>.svcset)。\n空のままにすると、色違い画像の名前の先頭から共通している部分が自動で入ります。\n例: jacket_red と jacket_blue → jacket",
-            "Name of the generated file (<name>.svcset).\nIf left empty, the part shared by the beginning of all image names is filled in.\nExample: jacket_red and jacket_blue → jacket");
+            "作られるファイルの名前です (<名前>.svcset)。\n空のままにすると、色違い画像の名前の先頭から共通している部分が自動で入ります。\n例: icon_red と icon_blue → icon",
+            "Name of the generated file (<name>.svcset).\nIf left empty, the part shared by the beginning of all image names is filled in.\nExample: icon_red and icon_blue → icon");
 
         public static readonly LocText OutputFolder = new LocText("出力フォルダ", "Output folder",
             "作ったファイルを置くフォルダです (Assets の中)。", "Folder (inside Assets) where the generated file is saved.");
@@ -59,28 +59,45 @@ namespace SpriteVariantCompressor.Editor
             "PC の多くは ASTC を読めないので、PC 向けに書き出すときは BC7 という PC 用の形式に作り直します。\nオフにすると PC でも ASTC のまま (読み込み時に展開されメモリが増えます)。",
             "Most PCs can't read ASTC, so for PC builds the data is re-encoded as BC7 (a PC format).\nIf off, ASTC is kept on PC too (it gets decompressed when loaded, using more memory).");
 
-        // ------------------------------------------------------------------ 設定: 装飾
-        public static readonly LocText SectionDecoration = new LocText("飾りタイル (色違いごとに違う部分)", "Decoration tiles (parts unique to a variant)");
+        // ------------------------------------------------------------------ 設定: 差分タイル
+        public static readonly LocText SectionDifference = new LocText("差分タイル (色違いごとに異なる部分)", "Difference tiles (parts that differ per variant)");
 
-        public static readonly LocText DetectDecorations = new LocText("飾りを見つけて別に保存", "Detect and store decorations",
-            "「赤だけに付いている紋章」のように、ある色違いにしか無い飾りを自動で見つけ、16x16 ピクセルの小さなタイルに切り出して別に保存します。\nオフにすると、その飾りが他の色違いにうっすら写ってしまうことがあります。",
-            "Finds decorations that exist in only one variant (like an emblem only on the red one), cuts them into small 16x16 pixel tiles and stores them separately.\nIf off, such decorations may faintly show up on other variants.");
+        public static readonly LocText DetectDifferences = new LocText("差分を見つけて別に保存", "Detect and store differences",
+            "「赤にだけあるマーク」のように、ある色違いにしか無い部分を自動で見つけ、小さなタイルに切り出して別に保存します。\nオフにすると、その部分が他の色違いにうっすら写ってしまうことがあります。",
+            "Finds parts that exist in only one variant (like a mark only on the red one), cuts them into small tiles and stores them separately.\nIf off, such parts may faintly show up on other variants.");
 
-        public static readonly LocText OverlayBlock = new LocText("飾りタイルの圧縮", "Decoration compression",
-            "飾りタイルを ASTC でどれくらい強く圧縮するかです。\n飾りは細かい模様が多いので 4x4 がおすすめです。\nタイルは 16 ピクセル四方なので、16 を割り切れる 4x4 / 8x8 だとタイルの境目が崩れにくくなります (5x5 / 6x6 / 10x10 / 12x12 は隣のタイルの色が少し混ざることがあります)。",
-            "How strongly the decoration tiles are compressed with ASTC.\nDecorations usually have fine detail, so 4x4 is recommended.\nTiles are 16 pixels square, so 4x4 / 8x8 (which divide 16) keep tile edges clean; 5x5 / 6x6 / 10x10 / 12x12 may slightly mix colors from the neighboring tile.");
+        public static readonly LocText OverlayBlock = new LocText("差分タイルの圧縮", "Difference tile compression",
+            "差分タイルを ASTC でどれくらい強く圧縮するかです。\n細かい模様が多いことが多いので 4x4 がおすすめです。\nタイルの大きさが ASTC のブロックの大きさで割り切れると、タイルの境目が崩れにくくなります (例: 6x6 ならタイルは 12 / 18 / 24…)。",
+            "How strongly the difference tiles are compressed with ASTC.\nThey often contain fine detail, so 4x4 is recommended.\nIf the tile size is a multiple of the ASTC block size, tile edges stay clean (e.g. for 6x6 use 12 / 18 / 24…).");
 
-        public static readonly LocText DecorationThreshold = new LocText("飾りと判断する色の差", "Decoration color threshold",
-            "「他の色違いから予想した色」と「本当の色」がこれ以上違うと飾りだと判断します (0〜1)。\n小さくすると敏感になり、タイルが増えて容量も増えます。大きくすると見逃しが増えます。" + NoTouchJa,
-            "A pixel is treated as a decoration when its real color differs from the color predicted from the other variants by more than this (0–1).\nSmaller = more sensitive (more tiles, more data). Larger = more misses." + NoTouchEn);
+        public static readonly LocText OverlayTileSize = new LocText("差分タイルの大きさ (ピクセル)", "Difference tile size (pixels)",
+            "差分を切り出すタイル 1 枚の 1 辺のピクセル数です (4〜64)。\n小さいと差分の周りの無駄が減りますが、タイルの数が増えます (1 セット最大 255 枚)。大きいとその逆です。\nASTC のブロックの大きさで割り切れる値にすると、境目がきれいになります。",
+            "Pixels along one side of each tile used to cut out differences (4–64).\nSmaller wastes less space around the differences but needs more tiles (up to 255 per set). Larger is the opposite.\nA multiple of the ASTC block size keeps tile edges clean.");
 
-        public static readonly LocText DecorationMinPixels = new LocText("小さすぎる飾りは無視 (ピクセル)", "Ignore decorations smaller than (pixels)",
-            "これより少ないピクセル数の飾りは、ノイズとみなして無視します。" + NoTouchJa,
-            "Decorations with fewer pixels than this are treated as noise and ignored." + NoTouchEn);
+        public static readonly LocText AlignTileSize = new LocText("ブロックの倍数に合わせる", "Match block size",
+            "タイルの大きさを、選んでいる ASTC のブロックの大きさのいちばん近い倍数にします。",
+            "Rounds the tile size to the nearest multiple of the selected ASTC block size.");
 
-        public static readonly LocText DecorationDilate = new LocText("飾りの周りの余白 (ピクセル)", "Margin around decorations (pixels)",
-            "見つけた飾りの周りを何ピクセル広げて切り出すかです。飾りのふちのにじみまで含めるための余白です。" + NoTouchJa,
-            "How many pixels to grow each found decoration before cutting it out, so that its soft edges are included." + NoTouchEn);
+        public static readonly LocText DifferenceThreshold = new LocText("差分と判断する色の差", "Difference threshold",
+            "「他の色違いから予想した色」と「本当の色」がこれ以上違うと差分だと判断します (0〜0.9)。\n小さくすると敏感になり、タイルが増えて容量も増えます。大きくすると見逃しが増えます。" + NoTouchJa,
+            "A pixel counts as a difference when its real color differs from the color predicted from the other variants by more than this (0–0.9).\nSmaller = more sensitive (more tiles, more data). Larger = more misses." + NoTouchEn);
+
+        public static readonly LocText DifferenceMinPixels = new LocText("小さすぎる差分は無視 (ピクセル)", "Ignore differences smaller than (pixels)",
+            "これより少ないピクセル数の差分は、ノイズとみなして無視します。" + NoTouchJa,
+            "Differences with fewer pixels than this are treated as noise and ignored." + NoTouchEn);
+
+        public static readonly LocText DifferenceDilate = new LocText("差分の周りの余白 (ピクセル)", "Margin around differences (pixels)",
+            "見つけた差分の周りを何ピクセル広げて切り出すかです。ふちのにじみまで含めるための余白です。" + NoTouchJa,
+            "How many pixels to grow each found difference before cutting it out, so that its soft edges are included." + NoTouchEn);
+
+        public static readonly LocText DifferenceTuning = new LocText("差分検出の細かい調整 (通常は変更不要)", "Difference detection fine-tuning (normally leave as is)");
+
+        // ------------------------------------------------------------------ 設定: 速度
+        public static readonly LocText SectionSpeed = new LocText("速度", "Speed");
+
+        public static readonly LocText UseGpu = new LocText("GPU で高速化", "Use GPU",
+            "時間のかかる計算 (色の並べ方の学習など) をグラフィックボードで行い、ビルドを速くします。\n使えない環境 (コマンドラインのバッチモードなど) では自動で CPU に切り替わります。\n結果はほぼ同じですが、ごくわずかに違うことがあります。",
+            "Runs the slow calculations (such as learning the color layout) on the graphics card to build faster.\nFalls back to the CPU automatically where a GPU isn't available (e.g. command-line batch mode).\nResults are practically the same but can differ very slightly.");
 
         // ------------------------------------------------------------------ 設定: レポート
         public static readonly LocText SectionReport = new LocText("品質レポート", "Quality report");
@@ -147,18 +164,18 @@ namespace SpriteVariantCompressor.Editor
             "色違いの名前の一覧です。番号の代わりに名前で切り替えられます (SetVariant(\"名前\"))。",
             "Names of the variants. You can switch variants by name instead of number (SetVariant(\"name\")).");
 
-        public static readonly LocText SetOverlayAtlas = new LocText("飾りタイル", "Decoration tiles",
-            "ある色違いにしか無い飾りを切り出した 16x16 のタイルを並べた画像です (無ければ空)。",
-            "An image of 16x16 tiles cut out from decorations that exist in only one variant (empty if none).");
+        public static readonly LocText SetOverlayAtlas = new LocText("差分タイル", "Difference tiles",
+            "ある色違いにしか無い部分を切り出したタイルを並べた画像です (無ければ空)。",
+            "An image of tiles cut out from parts that exist in only one variant (empty if none).");
 
-        public static readonly LocText SetOverlayMap = new LocText("飾りタイルの地図", "Decoration tile map",
+        public static readonly LocText SetOverlayMap = new LocText("差分タイルの地図", "Difference tile map",
             "「どの色違いの、どの場所に、何番のタイルを貼るか」の表です。",
             "Table of which tile is placed where, for each variant.");
 
-        public static readonly LocText SetOverlayTileSize = new LocText("タイルの大きさ", "Tile size", "飾りタイル 1 枚の 1 辺のピクセル数です。", "Pixels along one side of a decoration tile.");
+        public static readonly LocText SetOverlayTileSize = new LocText("タイルの大きさ", "Tile size", "差分タイル 1 枚の 1 辺のピクセル数です。", "Pixels along one side of a difference tile.");
         public static readonly LocText SetOverlayTilesX = new LocText("横のタイル数", "Tiles across", "画像を横に何枚のタイルに分けたかです。", "Number of tiles across the image.");
         public static readonly LocText SetOverlayTilesY = new LocText("縦のタイル数", "Tiles down", "画像を縦に何枚のタイルに分けたかです。", "Number of tiles down the image.");
-        public static readonly LocText SetOverlayColumns = new LocText("飾りタイル画像の列数", "Tile image columns", "飾りタイル画像に横に何枚並んでいるかです。", "Number of tiles per row in the decoration tile image.");
+        public static readonly LocText SetOverlayColumns = new LocText("差分タイル画像の列数", "Tile image columns", "差分タイル画像に横に何枚並んでいるかです。", "Number of tiles per row in the difference tile image.");
 
         public static readonly LocText SetSpriteMaterial = new LocText("Sprite 用マテリアル", "Sprite material",
             "SpriteRenderer で 0 番の色違いを表示するマテリアルです。", "Material that shows variant 0 on a SpriteRenderer.");

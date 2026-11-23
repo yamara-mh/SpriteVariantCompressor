@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.0] - 2026-11-23
+- 差分タイル (旧: 飾りタイル) の大きさを 4〜64 ピクセルで指定可能に。ASTC ブロックで割り切れないときは注意と「ブロックの倍数に合わせる」ボタンを表示
+- 差分と判断する色の差の既定値を 0.3 に (範囲 0.02〜0.9)。サンプルでは 54 → 38 タイル、画質はほぼ同じ
+- 用途を限定しない名前に変更: 「飾り / 装飾」→「差分」。設定 `detectDecorations` / `decorationThreshold` / `decorationMinPixels` / `decorationDilate` → `detectDifferences` / `differenceThreshold` / `differenceMinPixels` / `differenceDilate`、`DecorationDetector` → `DifferenceDetector` (旧名の設定 JSON・.svcset も読める)
+- GPU (コンピュートシェーダー) でビルドを高速化 (サンプル 1 セット 5.4 → 1.0 秒)。設定 `useGpu` (既定 ON)、使えない環境では自動で CPU
+
 ## [0.3.0] - 2026-11-23
 - 生成物を `.svcset` 1 ファイルにまとめ、ScriptedImporter でテクスチャ・Sprite・マテリアルをサブアセットとして生成
   - ビルド先に合わせて ASTC / BC7 を自動で選択。ASTC はビルダーの圧縮結果をそのまま使う

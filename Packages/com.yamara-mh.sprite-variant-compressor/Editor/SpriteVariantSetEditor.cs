@@ -119,7 +119,7 @@ namespace SpriteVariantCompressor.Editor
             {
                 try
                 {
-                    JsonUtility.FromJsonOverwrite(js.Groups[1].Value.Replace("''", "'").Replace("\n", "").Replace("\r", ""), settings);
+                    settings = SpriteVariantBuildSettings.FromJson(js.Groups[1].Value.Replace("''", "'").Replace("\n", "").Replace("\r", ""));
                 }
                 catch (Exception e)
                 {
@@ -174,7 +174,7 @@ namespace SpriteVariantCompressor.Editor
             EditorGUILayout.LabelField(SVCLoc.T("元画像", "Sources"), $"{r.sourceWidth} x {r.sourceHeight} × {K}");
             EditorGUILayout.LabelField(SVCLoc.T("インデックス", "Index"), $"{r.indexRect.width} x {r.indexRect.height}  {r.indexFormat}  {r.indexBytes:N0} B");
             EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), $"{data.gridSize} x {data.gridSize * K}  RGBA32  {r.paletteBytes:N0} B");
-            EditorGUILayout.LabelField(SVCLoc.T("飾りタイル", "Decorations"),
+            EditorGUILayout.LabelField(SVCLoc.T("差分タイル", "Difference tiles"),
                 r.overlayTiles > 0 ? $"{r.overlayTiles}  {r.overlayFormat}  {r.overlayBytes:N0} B" : "-");
             EditorGUILayout.LabelField(SVCLoc.T("合計 (モバイル)", "Total (mobile)"), $"{r.TotalBytes:N0} B", EditorStyles.boldLabel);
             if (r.baselineBytesTotal > 0)

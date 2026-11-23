@@ -17,7 +17,7 @@ namespace SpriteVariantCompressor.Editor.Core
         /// <summary>
         /// 重み付けのグループ数 (= バリアント数)。各グループは D / Groups 次元。
         /// 画素ごと・グループごとの重み (count * Groups) を渡すと、そのバリアントの色を無視して学習・射影できる
-        /// (別途タイルで保存する装飾部分を共通インデックスから除外するため)。
+        /// (別途タイルで保存する差分を共通インデックスから除外するため)。
         /// </summary>
         public int Groups = 1;
 
@@ -35,7 +35,21 @@ namespace SpriteVariantCompressor.Editor.Core
 
         /// <param name="train">学習ベクトル (count * D)</param>
         public static SomEmbedding Train(float[] train, int count, int d, int g, int iterations, float finalSigma,
-            Action<float> progress = null, float[] weights = null, int groups = 1)
+            Action<float> progress = null, float[] weights = null, int groups = 1, bool useGpu = false)
+        {
+            GpuBmu gpu = useGpu ? GpuBmu.TryCreate(train, count, d, weights, groups) : null;
+            try
+            {
+                return TrainCore(train, count, d, g, iterations, finalSigma, progress, weights, groups, ref gpu);
+            }
+            finally
+            {
+                gpu?.Dispose();
+            }
+        }
+
+        static SomEmbedding TrainCore(float[] train, int count, int d, int g, int iterations, float finalSigma,
+            Action<float> progress, float[] weights, int groups, ref GpuBmu gpu)
         {
             var som = new SomEmbedding(g, d) { Groups = Math.Max(1, groups) };
             som.InitPca(train, count);
@@ -54,7 +68,21 @@ namespace SpriteVariantCompressor.Editor.Core
                 float t = iterations > 1 ? it / (float)(iterations - 1) : 1f;
                 double sigma = sigma0 * Math.Pow(finalSigma / sigma0, t);
 
-                Parallel.For(0, count, i => bmu[i] = som.FindBmu(train, i * d, weights, i));
+                if (gpu != null)
+                {
+                    try
+                    {
+                        gpu.FindBmu(som.Nodes, nodes, bmu);
+                    }
+                    catch (Exception e)
+                    {
+                        GpuBmu.Disable(e);
+                        gpu.Dispose();
+                        gpu = null;
+                    }
+                }
+
+                if (gpu == null) Parallel.For(0, count, i => bmu[i] = som.FindBmu(train, i * d, weights, i));
 
                 Array.Clear(num, 0, num.Length);
                 Array.Clear(den, 0, den.Length);
@@ -226,6 +254,33 @@ namespace SpriteVariantCompressor.Editor.Core
             });
         }
 
+        /// <summary>全サンプルの BMU (GPU が使えれば GPU、だめなら CPU)。</summary>
+        public void FindBmuAll(float[] x, int count, int[] result, float[] weights = null, bool useGpu = false)
+        {
+            if (useGpu)
+            {
+                var gpu = GpuBmu.TryCreate(x, count, D, weights, Groups);
+                if (gpu != null)
+                {
+                    try
+                    {
+                        gpu.FindBmu(Nodes, G * G, result);
+                        return;
+                    }
+                    catch (Exception e)
+                    {
+                        GpuBmu.Disable(e);
+                    }
+                    finally
+                    {
+                        gpu.Dispose();
+                    }
+                }
+            }
+
+            Parallel.For(0, count, i => result[i] = FindBmu(x, i * D, weights, i));
+        }
+
         public int FindBmu(float[] x, int xo, float[] weights = null, int wi = 0)
         {
             int best = 0;
@@ -324,13 +379,21 @@ namespace SpriteVariantCompressor.Editor.Core
         /// <summary>
         /// 各ベクトルを連続座標へ射影する。uv は count*2 (u, v)。
         /// </summary>
-        public void Project(float[] x, int count, float[] uv, Action<float> progress = null, float[] weights = null)
+        public void Project(float[] x, int count, float[] uv, Action<float> progress = null, float[] weights = null,
+            bool useGpu = false)
         {
             int done = 0;
             int step = Math.Max(1, count / 100);
+            int[] bmus = null;
+            if (useGpu && GpuBmu.Available)
+            {
+                bmus = new int[count];
+                FindBmuAll(x, count, bmus, weights, true);
+            }
+
             Parallel.For(0, count, i =>
             {
-                ProjectOne(x, i * D, out float u, out float v, weights, i);
+                ProjectOne(x, i * D, out float u, out float v, weights, i, bmus != null ? bmus[i] : -1);
                 uv[i * 2] = u;
                 uv[i * 2 + 1] = v;
                 int n = System.Threading.Interlocked.Increment(ref done);
@@ -338,9 +401,10 @@ namespace SpriteVariantCompressor.Editor.Core
             });
         }
 
-        public void ProjectOne(float[] x, int xo, out float bestU, out float bestV, float[] weights = null, int wi = 0)
+        public void ProjectOne(float[] x, int xo, out float bestU, out float bestV, float[] weights = null, int wi = 0,
+            int knownBmu = -1)
         {
-            int bmu = FindBmu(x, xo, weights, wi);
+            int bmu = knownBmu >= 0 ? knownBmu : FindBmu(x, xo, weights, wi);
             int bx = bmu % G, by = bmu / G;
             bestU = bx;
             bestV = by;

@@ -1,0 +1,120 @@
+// SOM の「最も近いノード (BMU)」探索。1 スレッド = 1 サンプル。
+// BmuSmall: 次元 64 以下 (色違い 16 枚以下)。サンプルをレジスタに置く (速い)。
+// Bmu     : それより大きい場合。ノードを共有メモリ (groupshared) に分けて読み込む。
+// ビルド時 (エディタ) 専用。ゲームには含まれない。
+#pragma kernel Bmu
+#pragma kernel BmuSmall
+
+#define THREADS 64
+#define SHARED_FLOATS 4096   // 16 KB
+
+StructuredBuffer<float> _X;       // count * D
+StructuredBuffer<float> _W;       // count * Groups (重み。_UseWeights = 0 なら未使用)
+StructuredBuffer<float> _Nodes;   // nodeCount * D
+RWStructuredBuffer<int> _Out;     // count
+
+uint _Count;
+uint _Offset;
+uint _D;
+uint _NodeCount;
+uint _Groups;
+uint _GroupSize;
+uint _UseWeights;
+
+groupshared float s_nodes[SHARED_FLOATS];
+
+[numthreads(THREADS, 1, 1)]
+void Bmu(uint3 tid : SV_DispatchThreadID, uint gi : SV_GroupIndex)
+{
+    uint i = tid.x + _Offset;
+    bool valid = i < _Count;           // 範囲外のスレッドも共有メモリの読み込みと同期には参加する
+    uint xo = valid ? i * _D : 0;
+    uint wo = valid ? i * _Groups : 0;
+
+    uint chunk = max(1u, SHARED_FLOATS / _D); // 1 回に読み込むノード数
+    float best = 3.402823e38;
+    uint bestN = 0;
+
+    for (uint base = 0; base < _NodeCount; base += chunk)
+    {
+        uint nodesHere = min(chunk, _NodeCount - base);
+        uint floats = nodesHere * _D;
+        GroupMemoryBarrierWithGroupSync();
+        for (uint f = gi; f < floats; f += THREADS) s_nodes[f] = _Nodes[base * _D + f];
+        GroupMemoryBarrierWithGroupSync();
+
+        if (valid)
+        {
+            for (uint n = 0; n < nodesHere; n++)
+            {
+                uint o = n * _D;
+                float s = 0;
+                uint k = 0;
+                for (uint g = 0; g < _Groups; g++)
+                {
+                    float w = _UseWeights != 0 ? _W[wo + g] : 1.0;
+                    float sg = 0;
+                    for (uint c = 0; c < _GroupSize; c++, k++)
+                    {
+                        float diff = s_nodes[o + k] - _X[xo + k];
+                        sg += diff * diff;
+                    }
+
+                    s += w * sg;
+                }
+
+                if (s < best)
+                {
+                    best = s;
+                    bestN = base + n;
+                }
+            }
+        }
+    }
+
+    if (valid) _Out[i] = (int)bestN;
+}
+
+#define SMALL_D 64
+#define SMALL_GROUPS 16
+
+[numthreads(THREADS, 1, 1)]
+void BmuSmall(uint3 tid : SV_DispatchThreadID)
+{
+    uint i = tid.x + _Offset;
+    if (i >= _Count) return;
+
+    float x[SMALL_D];
+    float w[SMALL_GROUPS];
+    uint xo = i * _D;
+    for (uint k = 0; k < _D; k++) x[k] = _X[xo + k];
+    for (uint g = 0; g < _Groups; g++) w[g] = _UseWeights != 0 ? _W[i * _Groups + g] : 1.0;
+
+    float best = 3.402823e38;
+    uint bestN = 0;
+    for (uint n = 0; n < _NodeCount; n++)
+    {
+        uint o = n * _D;
+        float s = 0;
+        uint k2 = 0;
+        for (uint g2 = 0; g2 < _Groups; g2++)
+        {
+            float sg = 0;
+            for (uint c = 0; c < _GroupSize; c++, k2++)
+            {
+                float diff = _Nodes[o + k2] - x[k2];
+                sg += diff * diff;
+            }
+
+            s += w[g2] * sg;
+        }
+
+        if (s < best)
+        {
+            best = s;
+            bestN = n;
+        }
+    }
+
+    _Out[i] = (int)bestN;
+}
