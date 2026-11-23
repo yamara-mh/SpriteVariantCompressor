@@ -1,17 +1,19 @@
 Shader "SpriteVariantCompressor/Sprite"
 {
+    // URP 専用 / SRP Batcher 対応。
+    // 衣装セット (マテリアル) が違っても同じシェーダーバリアントなので、SetPass Call はまとまる。
+    // 色違いはバリアント別マテリアルの _Variant で選ぶ (MaterialPropertyBlock は使わない)。
     Properties
     {
         [PerRendererData] _MainTex ("Index (RGB=X, A=Y)", 2D) = "black" {}
-        _PaletteTex ("Palette", 2D) = "black" {}
+        [NoScaleOffset] _PaletteTex ("Palette", 2D) = "black" {}
+        [NoScaleOffset] _OverlayAtlas ("Overlay Atlas", 2D) = "black" {}
+        [NoScaleOffset] _OverlayMap ("Overlay Map", 2D) = "black" {}
+        _IndexParams ("Index Size (w, h)", Vector) = (1, 1, 0, 0)
         _PaletteParams ("Palette Params (G, K, 1/G, 1/(G*K))", Vector) = (32, 1, 0.03125, 0.03125)
-        _OverlayAtlas ("Overlay Atlas", 2D) = "black" {}
-        _OverlayMap ("Overlay Map", 2D) = "black" {}
-        _OverlayParams ("Overlay Params (tilesX, tilesY, cols, tileSize)", Vector) = (1, 1, 1, 16)
-        [PerRendererData] _Variant ("Variant", Float) = 0
+        _OverlayParams ("Overlay Params (tilesX, tilesY, cols, tileSize)", Vector) = (0, 0, 1, 16)
+        _Variant ("Variant", Float) = 0
         _Color ("Tint", Color) = (1,1,1,1)
-        [HideInInspector] _RendererColor ("RendererColor", Color) = (1,1,1,1)
-        [HideInInspector] _Flip ("Flip", Vector) = (1,1,1,1)
     }
 
     SubShader
@@ -19,67 +21,66 @@ Shader "SpriteVariantCompressor/Sprite"
         Tags
         {
             "Queue" = "Transparent"
-            "IgnoreProjector" = "True"
             "RenderType" = "Transparent"
+            "RenderPipeline" = "UniversalPipeline"
             "PreviewType" = "Plane"
             "CanUseSpriteAtlas" = "False"
         }
 
         Cull Off
-        Lighting Off
         ZWrite Off
         Blend One OneMinusSrcAlpha
 
+        // LightMode 無し (SRPDefaultUnlit): 2D Renderer / Universal Renderer の両方で描画される
         Pass
         {
-            CGPROGRAM
+            HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.0
-            #pragma shader_feature_local _ SVC_OVERLAY
-            #include "UnityCG.cginc"
-            #include "SpriteVariantCompressor.cginc"
+            // 2D Animation の GPU スキニング用 (Unity が自動で設定)。それ以外のキーワードは持たない
+            #pragma multi_compile _ SKINNED_SPRITE
 
-            fixed4 _Color;
-            float _Variant;
-            fixed4 _RendererColor;
-            float2 _Flip;
+            #include "Packages/com.unity.render-pipelines.universal/Shaders/2D/Include/Core2D.hlsl"
+            #include "SpriteVariantCompressor.hlsl"
 
-            struct appdata
+            struct Attributes
             {
-                float4 vertex : POSITION;
-                float4 color : COLOR;
-                float2 texcoord : TEXCOORD0;
+                float3 positionOS : POSITION;
+                half4 color : COLOR;
+                float2 uv : TEXCOORD0;
+                UNITY_SKINNED_VERTEX_INPUTS
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
-            struct v2f
+            struct Varyings
             {
-                float4 vertex : SV_POSITION;
-                fixed4 color : COLOR;
-                float2 texcoord : TEXCOORD0;
+                float4 positionCS : SV_POSITION;
+                half4 color : COLOR;
+                float2 uv : TEXCOORD0;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
-            v2f vert(appdata v)
+            Varyings vert(Attributes v)
             {
-                v2f o;
+                Varyings o = (Varyings)0;
                 UNITY_SETUP_INSTANCE_ID(v);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-                float4 pos = v.vertex;
-                pos.xy *= _Flip;
-                o.vertex = UnityObjectToClipPos(pos);
-                o.texcoord = v.texcoord;
-                o.color = v.color * _Color * _RendererColor;
+                UNITY_SKINNED_VERTEX_COMPUTE(v);
+                SetUpSpriteInstanceProperties();
+                v.positionOS = UnityFlipSprite(v.positionOS, unity_SpriteProps.xy);
+                o.positionCS = TransformObjectToHClip(v.positionOS);
+                o.uv = v.uv;
+                o.color = v.color * _Color * unity_SpriteColor;
                 return o;
             }
 
-            fixed4 frag(v2f i) : SV_Target
+            half4 frag(Varyings i) : SV_Target
             {
-                half4 c = SVC_Sample(i.texcoord, _Variant);
+                half4 c = SVC_Sample(i.uv, _Variant);
                 return SVC_Tint(c, i.color);
             }
-            ENDCG
+            ENDHLSL
         }
     }
 

@@ -397,10 +397,7 @@ namespace SpriteVariantCompressor.Editor
                 set.sourceGuids = sources.Select(s => AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(s))).ToArray();
                 set.buildSettingsJson = JsonUtility.ToJson(settings);
 
-                set.spriteMaterial = EnsureMaterial(set, set.spriteMaterial, SpriteVariantSet.SpriteShaderName, setName + "_Sprite");
-                set.uiMaterial = EnsureMaterial(set, set.uiMaterial, SpriteVariantSet.UIShaderName, setName + "_UI");
-                set.ApplyTo(set.spriteMaterial);
-                set.ApplyTo(set.uiMaterial);
+                UpdateMaterials(set);
 
                 EditorUtility.SetDirty(set);
                 AssetDatabase.SaveAssets();
@@ -698,6 +695,45 @@ namespace SpriteVariantCompressor.Editor
             int s = 32;
             while (s < dim && s < 16384) s *= 2;
             return Math.Max(s, 32);
+        }
+
+        /// <summary>
+        /// セットのマテリアル (SpriteRenderer 用のバリアント別 + uGUI 用) を生成・更新する。
+        /// 旧版で作ったアセットの移行にも使う。
+        /// </summary>
+        public static void UpdateMaterials(SpriteVariantSet set)
+        {
+            string setName = set.name;
+            int K = Mathf.Max(1, set.VariantCount);
+            set.spriteMaterial = EnsureMaterial(set, set.spriteMaterial, SpriteVariantSet.SpriteShaderName, VariantMaterialName(set, 0));
+            set.uiMaterial = EnsureMaterial(set, set.uiMaterial, SpriteVariantSet.UIShaderName, setName + "_UI");
+            set.ApplyTo(set.uiMaterial, 0);
+
+            var old = set.spriteVariantMaterials ?? Array.Empty<Material>();
+            var mats = new Material[K];
+            mats[0] = set.spriteMaterial;
+            for (int k = 1; k < K; k++)
+            {
+                var cur = k < old.Length && old[k] != set.spriteMaterial ? old[k] : null;
+                mats[k] = EnsureMaterial(set, cur, SpriteVariantSet.SpriteShaderName, VariantMaterialName(set, k));
+            }
+            for (int k = 0; k < K; k++) set.ApplyTo(mats[k], k);
+
+            // バリアント数が減ったときの余りを消す
+            for (int k = K; k < old.Length; k++)
+                if (old[k] != null && old[k] != set.spriteMaterial && AssetDatabase.IsSubAsset(old[k]))
+                    UnityEngine.Object.DestroyImmediate(old[k], true);
+
+            set.spriteVariantMaterials = mats;
+            EditorUtility.SetDirty(set);
+            foreach (var m in mats) EditorUtility.SetDirty(m);
+            EditorUtility.SetDirty(set.uiMaterial);
+        }
+
+        static string VariantMaterialName(SpriteVariantSet set, int k)
+        {
+            string v = set.variantNames != null && k < set.variantNames.Length ? set.variantNames[k] : k.ToString();
+            return $"{set.name}_Sprite_{k}_{v}";
         }
 
         static Material EnsureMaterial(SpriteVariantSet set, Material current, string shaderName, string name)

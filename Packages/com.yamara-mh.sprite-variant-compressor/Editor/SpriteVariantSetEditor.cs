@@ -11,6 +11,18 @@ namespace SpriteVariantCompressor.Editor
             var set = (SpriteVariantSet)target;
             DrawDefaultInspector();
 
+            int k = set.VariantCount;
+            if (set.sprite != null && (set.spriteVariantMaterials == null || set.spriteVariantMaterials.Length != k
+                                       || System.Array.Exists(set.spriteVariantMaterials, m => m == null)))
+            {
+                EditorGUILayout.HelpBox("バリアント別マテリアルがありません (旧版で生成したアセット)。生成すると SRP Batcher で描画されます。", MessageType.Warning);
+                if (GUILayout.Button("マテリアルを更新"))
+                {
+                    SpriteVariantBuilder.UpdateMaterials(set);
+                    AssetDatabase.SaveAssets();
+                }
+            }
+
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("レポート", EditorStyles.boldLabel);
             DrawReport(set);

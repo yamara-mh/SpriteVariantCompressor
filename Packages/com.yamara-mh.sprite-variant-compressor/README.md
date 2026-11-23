@@ -8,6 +8,8 @@
 
 に変換して容量を削減する Unity パッケージです。表示は専用シェーダーがインデックスからパレットを引いて行います。
 
+**URP 専用（Unity 6 / URP 17 以降）**。SpriteRenderer 用シェーダーは SRP Batcher に対応しており、衣装や色違いをいくら混ぜて重ねても SetPass Call はほぼ増えません（[描画負荷](#描画負荷srp-batcher)）。
+
 ## 結果（同梱サンプル: 512×512 ジャケット 5 色、Unity 6.3 で計測）
 
 | 方式 | 容量 (5 色合計) | 比率 | PSNR (5 色平均) | ASTC 8x8 との差 |
@@ -31,7 +33,7 @@ Package Manager → `+` → **Add package from git URL...** に以下を入力�
 https://github.com/yamara-mh/SpriteVariantCompressor.git?path=/Packages/com.yamara-mh.sprite-variant-compressor
 ```
 
-バージョンを固定したい場合は、リポジトリにタグを作成して末尾に `#タグ名` を付けます（例: `...?path=/Packages/com.yamara-mh.sprite-variant-compressor#v0.1.0`）。コミットハッシュも指定できます。
+バージョンを固定したい場合は、リポジトリにタグを作成して末尾に `#タグ名` を付けます（例: `...?path=/Packages/com.yamara-mh.sprite-variant-compressor#v0.2.0`）。コミットハッシュも指定できます。
 
 > private リポジトリなので、Unity を動かす PC の git が GitHub に認証済み（Git Credential Manager など）である必要があります。
 
@@ -43,7 +45,7 @@ https://github.com/yamara-mh/SpriteVariantCompressor.git?path=/Packages/com.yama
    - `<名前>_Index.png` … インデックス画像（Sprite / Android・iOS は ASTC、PC は BC7）
    - `<名前>_Palette.png` … パレット（幅 32、高さ 32×色数、非圧縮）
    - `<名前>_Overlay.png` / `<名前>_OverlayMap.png` … 装飾タイルのアトラスと対応表（装飾が無ければ作られません）
-   - `<名前>.asset` … `SpriteVariantSet`（マテリアル 2 つをサブアセットとして内包、品質レポート付き）
+   - `<名前>.asset` … `SpriteVariantSet`（SpriteRenderer 用のバリアント別マテリアルと uGUI 用マテリアルをサブアセットとして内包、品質レポート付き）
 4. 表示する
    - **SpriteRenderer**: `SpriteVariantRenderer` を付けて Variant Set と番号を指定。
    - **uGUI Image**: `SpriteVariantImage` を付けて Variant Set と番号を指定（色違いが混在しても同じセットなら 1 マテリアルでバッチング）。
@@ -53,9 +55,38 @@ https://github.com/yamara-mh/SpriteVariantCompressor.git?path=/Packages/com.yama
 var sv = GetComponent<SpriteVariantRenderer>();
 sv.Variant = 2;                    // 番号で
 sv.SetVariant("jacket_teal");      // 名前で
+
+// コンポーネントを使わずに直接設定することもできる
+set.ApplyTo(spriteRenderer, 2);    // sprite と、バリアント 2 用の共有マテリアルを割り当てる
 ```
 
+> 0.1.x で生成したセットは、インスペクタの **「マテリアルを更新」** を押すか再ビルドしてください（押さなくても実行時は代替マテリアルで表示されますが、保存されません）。
+
 元画像はランタイムでは不要です（`SpriteVariantSet` は元画像を GUID 文字列でしか覚えていないので、ビルドに含まれません）。
+
+## 描画負荷（SRP Batcher）
+
+SRP Batcher は「シェーダーバリアントが同じなら、マテリアルが違っても SetPass Call をまとめる」仕組みです。本パッケージは次のように作っています。
+
+- マテリアルの値はすべて `UnityPerMaterial` に置き、**キーワードを持たない 1 つのシェーダーバリアント** で全セットを描きます（装飾タイルの有無はマテリアル定数で分岐）。
+- 色違いは **バリアントごとの共有マテリアル**（`_Variant` だけが違う）で切り替えます。MaterialPropertyBlock は SRP Batcher を無効にするので使いません。
+- SpriteRenderer の色・反転は URP の `unity_SpriteColor` / `unity_SpriteProps`（per-draw）を使うので、そのまま SRP Batcher に乗ります。
+
+Unity 6.3 / URP 2D Renderer で計測（4 種類の衣装を重ねたドールをランダムな色違いで並べ、交互に描画順を入れ替えた状態）:
+
+| SetPass Calls | 1 体 (4 枚) | 20 体 (80 枚) | 50 体 (200 枚) |
+| --- | ---: | ---: | ---: |
+| **本パッケージ（SRP Batcher）** | **2** | **2** | **2** |
+| 旧 0.1（MaterialPropertyBlock） | 6 | 82 | 202 |
+| 本パッケージで SRP Batcher をオフ | 7 | 84 | 204 |
+| 参考: 通常の Sprite（アトラス無し・衣装ごとに別テクスチャ） | 3 | 3 | 3 |
+
+※ 何も無いシーンでも 2。Draw Call は SpriteRenderer の枚数ぶん発行されますが、SRP Batcher 内のドローは CPU コストが小さいものです。
+
+SetPass が増えるのは次のときだけです。
+
+- 2D Animation の GPU スキニング（`SKINNED_SPRITE`）を使うスプライトと使わないスプライトが描画順で交互になるとき（シェーダーバリアントが別になるため）
+- 本パッケージ以外のシェーダー（通常の Sprite-Lit など）と交互に描くとき
 
 ## 仕組み
 
@@ -73,10 +104,11 @@ sv.SetVariant("jacket_teal");      // 名前で
 ## 制約・注意
 
 - インデックスは **Sprite Atlas に入れないでください**（再圧縮・座標変換で壊れます）。シェーダーにも `CanUseSpriteAtlas = False` を設定しています。
-- インデックスのメッシュは Full Rect（アルファ以外の情報が A に入っているため Tight にできません）。
+- インデックスのメッシュは Full Rect（A にはアルファではなくパレット Y が入っているため、Tight にすると絵が欠けます）。
 - ミップマップは非対応（2D 等倍〜縮小表示向け）。大きく縮小する場合はエイリアスが出ます。
-- フラグメントあたりテクスチャフェッチはインデックス 4 + パレット 4（装飾タイルがあるセットは + 対応表 4 + タイル 4）。2D の衣装表示なら問題になりにくいですが、大量に重ねる場合は注意してください。
-- シェーダーは Built-in / URP の両方で動く Unlit です（URP 2D ライティングには非対応）。
+- フラグメントあたりテクスチャフェッチはインデックス 4 + パレット 4（装飾タイルがあるセットは + 対応表 4 + タイル 4）。インデックス・装飾は整数座標の Load なのでフィルタ処理はありません。2D の衣装表示なら問題になりにくいですが、画面全体を何層も覆う場合は注意してください。
+- **URP 専用**の Unlit です（Built-in RP 非対応、URP 2D ライティングには非対応）。2D Renderer / Universal Renderer のどちらでも描画されます。
+- uGUI（`SpriteVariantImage`）は SRP Batcher ではなく Canvas のバッチングで描かれます。同じセットなら色違いが混ざっても 1 バッチですが、セットが変わるとバッチが分かれます。大量のドールを描くなら SpriteRenderer を推奨します。
 - 元画像は PNG / JPG を推奨（それ以外は GPU 経由で読み出します）。
 
 ## 設定
@@ -97,7 +129,7 @@ sv.SetVariant("jacket_teal");      // 名前で
 
 ```
 package.json
-Runtime/   SpriteVariantSet, SpriteVariantRenderer, SpriteVariantImage, シェーダー
+Runtime/   SpriteVariantSet, SpriteVariantRenderer, SpriteVariantImage, シェーダー (URP / HLSL)
 Editor/    ビルダー (装飾検出・SOM・パレット最小二乗・品質計測), ウィンドウ, インスペクタ
 Samples~/  JacketDemo (検証に使った 5 色の画像)
 Tools~/    prototype (方式検証に使った Python コード)

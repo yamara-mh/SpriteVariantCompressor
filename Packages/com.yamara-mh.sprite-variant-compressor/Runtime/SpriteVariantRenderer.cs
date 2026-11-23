@@ -4,7 +4,8 @@ namespace SpriteVariantCompressor
 {
     /// <summary>
     /// SpriteRenderer に SpriteVariantSet を表示し、バリアント (色違い) を切り替える。
-    /// バリアントは MaterialPropertyBlock で渡すため、マテリアルは複製されない。
+    /// バリアントごとの共有マテリアル (全セット共通のシェーダーバリアント) を割り当てる。
+    /// MaterialPropertyBlock を使わないので SRP Batcher が効き、衣装や色違いが混在しても SetPass Call は増えにくい。
     /// </summary>
     [ExecuteAlways]
     [DisallowMultipleComponent]
@@ -12,13 +13,10 @@ namespace SpriteVariantCompressor
     [AddComponentMenu("Sprite Variant Compressor/Sprite Variant Renderer")]
     public sealed class SpriteVariantRenderer : MonoBehaviour
     {
-        static readonly int VariantId = Shader.PropertyToID("_Variant");
-
         [SerializeField] SpriteVariantSet variantSet;
         [SerializeField, Min(0)] int variant;
 
         SpriteRenderer _renderer;
-        MaterialPropertyBlock _block;
 
         public SpriteVariantSet VariantSet
         {
@@ -69,16 +67,7 @@ namespace SpriteVariantCompressor
             if (_renderer == null) _renderer = GetComponent<SpriteRenderer>();
             if (_renderer == null || variantSet == null) return;
 
-            if (_renderer.sprite != variantSet.sprite) _renderer.sprite = variantSet.sprite;
-            if (variantSet.spriteMaterial != null && _renderer.sharedMaterial != variantSet.spriteMaterial)
-                _renderer.sharedMaterial = variantSet.spriteMaterial;
-
-            if (_block == null) _block = new MaterialPropertyBlock();
-            _renderer.GetPropertyBlock(_block);
-            variantSet.ApplyTo(_block);
-            int count = Mathf.Max(1, variantSet.VariantCount);
-            _block.SetFloat(VariantId, Mathf.Clamp(variant, 0, count - 1));
-            _renderer.SetPropertyBlock(_block);
+            variantSet.ApplyTo(_renderer, variant);
         }
     }
 }
