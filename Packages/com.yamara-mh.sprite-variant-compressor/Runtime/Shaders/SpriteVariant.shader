@@ -1,7 +1,7 @@
 Shader "SpriteVariantCompressor/Sprite"
 {
     // URP 専用 / SRP Batcher 対応。
-    // 衣装セット (マテリアル) が違っても同じシェーダーバリアントなので、SetPass Call はまとまる。
+    // セット (マテリアル) が違っても同じシェーダーバリアントなので、SetPass Call はまとまる。
     // 色違いはバリアント別マテリアルの _Variant で選ぶ (MaterialPropertyBlock は使わない)。
     Properties
     {

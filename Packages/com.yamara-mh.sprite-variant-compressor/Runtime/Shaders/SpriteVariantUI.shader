@@ -2,7 +2,7 @@ Shader "SpriteVariantCompressor/UI"
 {
     // uGUI 用 (URP)。uGUI は SRP Batcher を通らず Canvas 独自のバッチングで描画される。
     // バリアント番号は頂点の UV1.x (SpriteVariantImage が書き込む) で渡すので、
-    // 同じ衣装セットなら色違いが混在しても 1 バッチになる。
+    // 同じセットなら色違いが混在しても 1 バッチになる。
     Properties
     {
         [PerRendererData] _MainTex ("Index (RGB=X, A=Y)", 2D) = "black" {}

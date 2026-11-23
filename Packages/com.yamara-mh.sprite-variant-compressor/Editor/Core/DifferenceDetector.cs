@@ -5,18 +5,18 @@ using System.Threading.Tasks;
 namespace SpriteVariantCompressor.Editor.Core
 {
     /// <summary>
-    /// バリアント固有の装飾 (他のバリアントの色からは予測できない画素) を検出する。
+    /// 色違いごとに異なる部分 (他の色違いの色からは予測できない画素) を検出する。
     ///
-    /// バリアント k について、k 以外のバリアントの色だけで小さな SOM を学習し、各画素を最も近いノードに割り当てる。
-    /// 同じノードに集まった画素の「k の色」の中央値を予測値とし、実際の色との差が大きい画素を k の装飾とみなす。
-    /// (他のバリアントでは無地なのに k だけ紋章がある、といった画素が該当する)
+    /// 色違い k について、k 以外の色違いの色だけで小さな SOM を学習し、各画素を最も近いノードに割り当てる。
+    /// 同じノードに集まった画素の「k の色」の中央値を予測値とし、実際の色との差が大きい画素を k だけの差分とみなす。
+    /// (他の色違いでは無地なのに k だけマークがある、といった画素が該当する)
     /// </summary>
-    public static class DecorationDetector
+    public static class DifferenceDetector
     {
         /// <param name="x">画素ごとの特徴 (n * groups * 4)。グループ = バリアント。</param>
-        /// <returns>バリアントごとの装飾マスク (w*h)</returns>
+        /// <returns>色違いごとの差分マスク (w*h)</returns>
         public static bool[][] Detect(float[] x, int w, int h, int groups, IList<int> opaque, float threshold,
-            int minSize, int dilate, int seed)
+            int minSize, int dilate, int seed, bool useGpu = false)
         {
             int n = w * h;
             const int gs = 4;
@@ -53,9 +53,9 @@ namespace SpriteVariantCompressor.Editor.Core
                 }
 
                 const int g16 = 16;
-                var som = SomEmbedding.Train(sample, s, od, g16, 15, 0.6f);
+                var som = SomEmbedding.Train(sample, s, od, g16, 15, 0.6f, useGpu: useGpu);
                 var bmu = new int[count];
-                Parallel.For(0, count, i => bmu[i] = som.FindBmu(other, i * od));
+                som.FindBmuAll(other, count, bmu, null, useGpu);
 
                 // ノードごとに k の色の中央値
                 int nodes = g16 * g16;

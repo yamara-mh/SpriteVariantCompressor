@@ -17,7 +17,7 @@ namespace SpriteVariantCompressor.Editor
         [SerializeField] DefaultAsset outputFolder;
         [SerializeField] SpriteVariantBuildSettings settings = new SpriteVariantBuildSettings();
         [SerializeField] string lastPath;
-        [SerializeField] bool showDecorationTuning;
+        [SerializeField] bool showDifferenceTuning;
         [SerializeField] bool showAdvanced;
 
         ReorderableList _list;
@@ -210,23 +210,34 @@ namespace SpriteVariantCompressor.Editor
             s.standaloneUseBC7 = EditorGUILayout.Toggle(SVCTexts.Bc7, s.standaloneUseBC7);
 
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField(SVCTexts.SectionDecoration, EditorStyles.boldLabel);
-            s.detectDecorations = EditorGUILayout.Toggle(SVCTexts.DetectDecorations, s.detectDecorations);
-            using (new EditorGUI.DisabledScope(!s.detectDecorations))
+            EditorGUILayout.LabelField(SVCTexts.SectionDifference, EditorStyles.boldLabel);
+            s.detectDifferences = EditorGUILayout.Toggle(SVCTexts.DetectDifferences, s.detectDifferences);
+            using (new EditorGUI.DisabledScope(!s.detectDifferences))
             {
                 s.overlayBlock = BlockPopup(SVCTexts.OverlayBlock, s.overlayBlock);
-                if (16 % (int)s.overlayBlock != 0)
-                    EditorGUILayout.HelpBox(SVCLoc.T("16 を割り切れない形式です。タイルの境目で隣の色が少し混ざることがあります (4x4 / 8x8 推奨)。",
-                        "This block size doesn't divide 16; colors may slightly bleed between tiles (4x4 / 8x8 recommended)."), MessageType.Info);
+                s.overlayTileSize = EditorGUILayout.IntSlider(SVCTexts.OverlayTileSize, s.overlayTileSize,
+                    SpriteVariantBuildSettings.MinTileSize, SpriteVariantBuildSettings.MaxTileSize);
+                int block = (int)s.overlayBlock;
+                if (s.overlayTileSize % block != 0)
+                {
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        EditorGUILayout.HelpBox(SVCLoc.T(
+                            $"タイルの大きさ ({s.overlayTileSize}) が ASTC {block}x{block} のブロックで割り切れません。タイルの境目で隣のタイルの色が少し混ざることがあります。",
+                            $"The tile size ({s.overlayTileSize}) is not a multiple of the ASTC {block}x{block} block. Colors may slightly bleed between neighboring tiles."),
+                            MessageType.Info);
+                        if (GUILayout.Button(SVCTexts.AlignTileSize, GUILayout.Width(150), GUILayout.Height(38)))
+                            s.overlayTileSize = AlignToBlock(s.overlayTileSize, block);
+                    }
+                }
 
-                showDecorationTuning = EditorGUILayout.Foldout(showDecorationTuning,
-                    SVCLoc.T("飾り検出の細かい調整 (通常は変更不要)", "Decoration fine-tuning (normally leave as is)"), true);
-                if (showDecorationTuning)
+                showDifferenceTuning = EditorGUILayout.Foldout(showDifferenceTuning, SVCTexts.DifferenceTuning, true);
+                if (showDifferenceTuning)
                 {
                     EditorGUI.indentLevel++;
-                    s.decorationThreshold = EditorGUILayout.Slider(SVCTexts.DecorationThreshold, s.decorationThreshold, 0.02f, 0.5f);
-                    s.decorationMinPixels = EditorGUILayout.IntSlider(SVCTexts.DecorationMinPixels, s.decorationMinPixels, 1, 256);
-                    s.decorationDilate = EditorGUILayout.IntSlider(SVCTexts.DecorationDilate, s.decorationDilate, 0, 8);
+                    s.differenceThreshold = EditorGUILayout.Slider(SVCTexts.DifferenceThreshold, s.differenceThreshold, 0.02f, 0.9f);
+                    s.differenceMinPixels = EditorGUILayout.IntSlider(SVCTexts.DifferenceMinPixels, s.differenceMinPixels, 1, 256);
+                    s.differenceDilate = EditorGUILayout.IntSlider(SVCTexts.DifferenceDilate, s.differenceDilate, 0, 8);
                     EditorGUI.indentLevel--;
                 }
             }
@@ -237,6 +248,15 @@ namespace SpriteVariantCompressor.Editor
             s.measureBaseline = EditorGUILayout.Toggle(SVCTexts.MeasureBaseline, s.measureBaseline);
             using (new EditorGUI.DisabledScope(!s.measureBaseline))
                 s.baselineBlock = BlockPopup(SVCTexts.BaselineBlock, s.baselineBlock);
+
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField(SVCTexts.SectionSpeed, EditorStyles.boldLabel);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                s.useGpu = EditorGUILayout.Toggle(SVCTexts.UseGpu, s.useGpu);
+                if (s.useGpu && !SpriteVariantCompressor.Editor.Core.GpuBmu.Available)
+                    GUILayout.Label(SVCLoc.T("(この環境では CPU を使います)", "(CPU will be used here)"), EditorStyles.miniLabel);
+            }
 
             EditorGUILayout.Space();
             showAdvanced = EditorGUILayout.Foldout(showAdvanced, SVCTexts.SectionAdvanced, true);
@@ -254,6 +274,16 @@ namespace SpriteVariantCompressor.Editor
             }
 
             if (GUILayout.Button(SVCTexts.ResetDefaults, GUILayout.Width(160))) settings = new SpriteVariantBuildSettings();
+        }
+
+        /// <summary>タイルの大きさを、ブロックの大きさのいちばん近い倍数 (範囲内) にする。</summary>
+        public static int AlignToBlock(int size, int block)
+        {
+            int down = size / block * block, up = down + block;
+            int r = size - down <= up - size ? down : up;
+            if (r < SpriteVariantBuildSettings.MinTileSize) r = up;
+            while (r > SpriteVariantBuildSettings.MaxTileSize) r -= block;
+            return Mathf.Max(block, r);
         }
 
         static AstcBlockSize BlockPopup(LocText label, AstcBlockSize value)

@@ -5,7 +5,7 @@ namespace SpriteVariantCompressor
     /// <summary>
     /// SpriteRenderer に SpriteVariantSet を表示し、バリアント (色違い) を切り替える。
     /// バリアントごとの共有マテリアル (全セット共通のシェーダーバリアント) を割り当てる。
-    /// MaterialPropertyBlock を使わないので SRP Batcher が効き、衣装や色違いが混在しても SetPass Call は増えにくい。
+    /// MaterialPropertyBlock を使わないので SRP Batcher が効き、セットや色違いが混在しても SetPass Call は増えにくい。
     /// </summary>
     [ExecuteAlways]
     [DisallowMultipleComponent]

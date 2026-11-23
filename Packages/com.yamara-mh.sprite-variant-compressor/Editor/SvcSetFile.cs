@@ -76,7 +76,7 @@ namespace SpriteVariantCompressor.Editor
         [NonSerialized] public byte[] indexPng;       // 圧縮前のインデックス (RGBA)
         [NonSerialized] public byte[] indexAstc;      // indexBlock で圧縮済みの生データ
         [NonSerialized] public byte[] palettePng;     // パレット (RGBA、非圧縮で使う)
-        [NonSerialized] public byte[] overlayPng;     // 飾りタイルアトラス (RGBA)
+        [NonSerialized] public byte[] overlayPng;     // 差分タイルのアトラス (RGBA)
         [NonSerialized] public byte[] overlayAstc;    // overlayBlock で圧縮済みの生データ
         [NonSerialized] public byte[] overlayMap;     // R8 生データ (幅 tilesX, 高さ tilesY × 色数)
 
@@ -141,7 +141,9 @@ namespace SpriteVariantCompressor.Editor
             using (var br = new BinaryReader(gz))
             {
                 int jsonLen = br.ReadInt32();
-                var data = JsonUtility.FromJson<SvcSetData>(Encoding.UTF8.GetString(br.ReadBytes(jsonLen)));
+                string json = Encoding.UTF8.GetString(br.ReadBytes(jsonLen));
+                var data = JsonUtility.FromJson<SvcSetData>(json);
+                data.settings?.ApplyLegacyKeys(json); // 0.3.0 で作ったファイルの旧名の設定
                 data.inputHash = hash;
                 var blobs = new byte[data.blobLengths.Length][];
                 for (int i = 0; i < blobs.Length; i++)

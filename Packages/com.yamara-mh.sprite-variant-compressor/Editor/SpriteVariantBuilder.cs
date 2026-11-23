@@ -9,7 +9,7 @@ using UnityEngine;
 namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
-    /// 色違い画像群から「共通インデックス画像 + バリアント別 2D パレット (+ 飾りタイル)」を生成し、.svcset ファイルに書き出す。
+    /// 色違い画像群から「共通インデックス画像 + バリアント別 2D パレット (+ 差分タイル)」を生成し、.svcset ファイルに書き出す。
     ///
     /// 1. 全バリアントの (乗算済み) RGBA を連結した 4K 次元ベクトルを画素ごとに作る
     /// 2. G×G の SOM でそのベクトル群を 2 次元に埋め込み、各画素を連続座標 (u,v) に射影
@@ -27,8 +27,8 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     public static class SpriteVariantBuilder
     {
-        public const string BuilderVersion = "0.3.0";
-        public const int OverlayTileSize = 16;
+        public const string BuilderVersion = "0.4.0";
+        public const int DefaultOverlayTileSize = 16;
         public const int MaxOverlayTiles = 255;
 
         /// <summary>1 セット分のビルド指定。</summary>
@@ -173,7 +173,10 @@ namespace SpriteVariantCompressor.Editor
         {
             var h = new Hash128();
             h.Append(BuilderVersion);
-            h.Append(JsonUtility.ToJson(settings));
+            // useGpu は速さだけの設定なので、切り替えても作り直さない
+            var hs = settings.Clone();
+            hs.useGpu = true;
+            h.Append(JsonUtility.ToJson(hs));
             h.Append(sourcePaths.Count);
             foreach (var p in sourcePaths)
             {
@@ -278,6 +281,13 @@ namespace SpriteVariantCompressor.Editor
             int D = 4 * K;
             var log = new System.Text.StringBuilder();
             var sw = System.Diagnostics.Stopwatch.StartNew();
+            double lastLap = 0;
+            void Lap(string stage)
+            {
+                double now = sw.Elapsed.TotalSeconds;
+                log.AppendLine($"  {stage}: {now - lastLap:F2}s");
+                lastLap = now;
+            }
             {
                 // ---------------------------------------------------------- read
                 Progress(SVCLoc.T("元画像を読み込み中", "Reading sources"), 0.02f);
@@ -353,16 +363,17 @@ namespace SpriteVariantCompressor.Editor
                         else anyTransparent = true;
                     }
 
-                // ---------------------------------------------------------- decorations (バリアント固有の装飾 → タイル)
-                const int T = OverlayTileSize;
+                Lap("read + features");
+                // ---------------------------------------------------------- 差分 (色違いごとに異なる部分 → タイル)
+                int T = Mathf.Clamp(settings.overlayTileSize, SpriteVariantBuildSettings.MinTileSize, SpriteVariantBuildSettings.MaxTileSize);
                 int tilesX = (cw + T - 1) / T, tilesY = (ch + T - 1) / T;
                 var tileSlot = new int[K * tilesX * tilesY]; // 0 = なし, それ以外 = アトラス内の番号 + 1
                 var slots = new List<(int k, int tx, int ty)>();
-                if (settings.detectDecorations && K >= 2)
+                if (settings.detectDifferences && K >= 2)
                 {
-                    Progress(SVCLoc.T("色違いごとの飾りを検出中", "Detecting decorations"), 0.04f);
-                    var masks = DecorationDetector.Detect(X, cw, ch, K, opaque, settings.decorationThreshold,
-                        settings.decorationMinPixels, settings.decorationDilate, settings.seed);
+                    Progress(SVCLoc.T("色違いごとの差分を検出中", "Detecting per-variant differences"), 0.04f);
+                    var masks = DifferenceDetector.Detect(X, cw, ch, K, opaque, settings.differenceThreshold,
+                        settings.differenceMinPixels, settings.differenceDilate, settings.seed, settings.useGpu);
                     var candidates = new List<(int k, int tx, int ty, int count)>();
                     for (int k = 0; k < K; k++)
                         for (int ty = 0; ty < tilesY; ty++)
@@ -377,7 +388,7 @@ namespace SpriteVariantCompressor.Editor
 
                     if (candidates.Count > MaxOverlayTiles)
                     {
-                        Debug.LogWarning($"[SpriteVariantCompressor] 装飾タイルが多すぎるため {MaxOverlayTiles} 枚に制限します ({candidates.Count} 枚検出)。");
+                        Debug.LogWarning("[SpriteVariantCompressor] " + SVCLoc.T($"差分タイルが多すぎるため {MaxOverlayTiles} 枚に制限します ({candidates.Count} 枚検出)。タイルを大きくするか、差分と判断する色の差を大きくしてください。", $"Too many difference tiles; limited to {MaxOverlayTiles} ({candidates.Count} found). Use a larger tile size or a higher threshold."));
                         candidates = candidates.OrderByDescending(e => e.count).Take(MaxOverlayTiles).ToList();
                     }
 
@@ -387,10 +398,10 @@ namespace SpriteVariantCompressor.Editor
                         tileSlot[(e.k * tilesY + e.ty) * tilesX + e.tx] = slots.Count;
                     }
 
-                    log.AppendLine($"Decorations: {slots.Count} tiles ({sw.Elapsed.TotalSeconds:F1}s)");
+                    Lap($"unique regions ({slots.Count} tiles)");
                 }
 
-                // 装飾タイルに入る (画素, バリアント) は共通インデックスの学習から除外する
+                // 差分タイルに入る (画素, 色違い) は共通インデックスの学習から除外する
                 float[] gw = null;
                 if (slots.Count > 0)
                 {
@@ -435,18 +446,18 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 var som = SomEmbedding.Train(train, S + Z, D, G, settings.somIterations, settings.somFinalSigma,
-                    t => Progress(SVCLoc.T("色の並べ方を学習中 (SOM)", "Training color layout (SOM)"), 0.05f + 0.25f * t), trainW, K);
-                log.AppendLine($"SOM: {sw.Elapsed.TotalSeconds:F1}s");
+                    t => Progress(SVCLoc.T("色の並べ方を学習中 (SOM)", "Training color layout (SOM)"), 0.05f + 0.25f * t), trainW, K, settings.useGpu);
+                Lap("SOM");
 
                 // ---------------------------------------------------------- projection (重複画素はまとめる)
                 Progress(SVCLoc.T("画素を配置中", "Projecting pixels"), 0.32f);
-                var uv = ProjectUnique(som, X, N, D, src, crop, W, gw);
-                log.AppendLine($"Project: {sw.Elapsed.TotalSeconds:F1}s");
+                var uv = ProjectUnique(som, X, N, D, src, crop, W, gw, settings.useGpu);
+                Lap("project");
 
                 // ---------------------------------------------------------- smoothing
                 som.Smooth(X, cw, ch, uv, settings.smoothness, settings.smoothIterations,
                     t => Progress(SVCLoc.T("地図をなめらかに中", "Smoothing index"), 0.45f + 0.2f * t), gw);
-                log.AppendLine($"Smooth: {sw.Elapsed.TotalSeconds:F1}s");
+                Lap("smooth");
 
                 // ---------------------------------------------------------- index image
                 var index = new Color32[N];
@@ -477,6 +488,7 @@ namespace SpriteVariantCompressor.Editor
                     uvDec[p * 2 + 1] = decoded[p].a * toGrid;
                 }
 
+                Lap("compress index");
                 Progress(SVCLoc.T("パレットを計算中", "Solving palettes"), 0.75f);
                 var palettePx = new Color32[G * G * K];
                 {
@@ -500,7 +512,8 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
-                // ---------------------------------------------------------- overlay atlas (装飾タイル)
+                Lap("palettes");
+                // ---------------------------------------------------------- overlay atlas (差分タイル)
                 Color32[] atlasPx = null, atlasDecoded = null;
                 byte[] mapRaw = null, overlayAstc = null;
                 int atlasCols = 0, atlasRows = 0;
@@ -536,6 +549,7 @@ namespace SpriteVariantCompressor.Editor
                     slot = tileSlot, atlas = atlasDecoded,
                 };
 
+                Lap("overlay atlas");
                 // ---------------------------------------------------------- report (CPU で再構成して PSNR)
                 var report = new SpriteVariantReport
                 {
@@ -564,6 +578,7 @@ namespace SpriteVariantCompressor.Editor
                         report.psnr[k] = Quality.PsnrReconstruction(src[k], W, H, crop, decoded, palettePx, G, k, overlay));
                 }
 
+                Lap("quality");
                 if (settings.measureBaseline)
                 {
                     report.baselineMeasured = true;
@@ -576,6 +591,7 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
+                Lap("baseline");
                 report.notes = usedDecoded ? "" : SVCLoc.T("ASTC の展開結果を取得できず、圧縮前の座標で推定しました。",
                     "Could not decode ASTC; palettes were solved against uncompressed coordinates.");
 
@@ -613,7 +629,8 @@ namespace SpriteVariantCompressor.Editor
                     overlayMap = mapRaw,
                 };
 
-                log.AppendLine($"Total: {sw.Elapsed.TotalSeconds:F1}s");
+                Lap("encode png");
+                log.AppendLine($"Total: {sw.Elapsed.TotalSeconds:F2}s");
                 logText = log.ToString();
                 return data;
             }
@@ -675,7 +692,7 @@ namespace SpriteVariantCompressor.Editor
         }
 
         static float[] ProjectUnique(SomEmbedding som, float[] X, int N, int D, Color32[][] src, RectInt crop, int W,
-            float[] gw)
+            float[] gw, bool useGpu)
         {
             int K = src.Length;
             int cw = crop.width;
@@ -737,7 +754,7 @@ namespace SpriteVariantCompressor.Editor
             }
 
             var uvu = new float[U * 2];
-            som.Project(xu, U, uvu, null, wu);
+            som.Project(xu, U, uvu, null, wu, useGpu);
 
             var uv = new float[N * 2];
             for (int p = 0; p < N; p++)

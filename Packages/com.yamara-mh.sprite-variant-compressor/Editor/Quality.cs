@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace SpriteVariantCompressor.Editor
 {
-    /// <summary>装飾タイルの情報 (CPU 再構成用)。</summary>
+    /// <summary>差分タイルの情報 (CPU 再構成用)。</summary>
     public sealed class OverlayInfo
     {
         public int tileSize;
