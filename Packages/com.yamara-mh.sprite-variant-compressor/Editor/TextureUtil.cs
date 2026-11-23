@@ -74,6 +74,91 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
+        public static TextureImporterFormat ToImporterFormat(AstcBlockSize b)
+        {
+            switch (b)
+            {
+                case AstcBlockSize.ASTC_4x4: return TextureImporterFormat.ASTC_4x4;
+                case AstcBlockSize.ASTC_5x5: return TextureImporterFormat.ASTC_5x5;
+                case AstcBlockSize.ASTC_6x6: return TextureImporterFormat.ASTC_6x6;
+                case AstcBlockSize.ASTC_10x10: return TextureImporterFormat.ASTC_10x10;
+                case AstcBlockSize.ASTC_12x12: return TextureImporterFormat.ASTC_12x12;
+                default: return TextureImporterFormat.ASTC_8x8;
+            }
+        }
+
+        /// <summary>
+        /// アルファから輪郭 (Sprite の外形・Physics Shape 用) を作る。座標は Sprite の矩形の中心を原点としたピクセル単位。
+        /// Sprite Editor と同じ Unity 内部の輪郭生成を使う。使えなければ null。
+        /// </summary>
+        public static System.Collections.Generic.List<Vector2[]> GenerateOutline(byte[] alpha, int w, int h,
+            float detail = 0.25f, byte alphaTolerance = 0)
+        {
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false, true);
+            try
+            {
+                var px = new Color32[w * h];
+                for (int i = 0; i < px.Length; i++) px[i] = new Color32(255, 255, 255, alpha[i]);
+                tex.SetPixels32(px);
+                tex.Apply(false, false);
+                // Unity の版によって引数 (zeroExtrusion) の有無が違うので、名前と先頭の型で探す
+                System.Reflection.MethodInfo m = null;
+                foreach (var c in typeof(UnityEditor.Sprites.SpriteUtility).GetMethods(
+                             System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic))
+                {
+                    var ps = c.GetParameters();
+                    if (c.Name == "GenerateOutline" && ps.Length >= 6 && ps[0].ParameterType == typeof(Texture2D) && ps[5].ParameterType.IsByRef)
+                    {
+                        m = c;
+                        break;
+                    }
+                }
+
+                if (m == null)
+                {
+                    Debug.LogWarning("[SpriteVariantCompressor] outline generator not found");
+                    return null;
+                }
+
+                var args = new object[m.GetParameters().Length];
+                args[0] = tex;
+                args[1] = new Rect(0, 0, w, h);
+                args[2] = detail;
+                args[3] = alphaTolerance;
+                args[4] = true;  // 穴も検出する
+                for (int i = 6; i < args.Length; i++) args[i] = false; // zeroExtrusion など
+                m.Invoke(null, args);
+                var paths = args[5] as Vector2[][];
+                if (paths == null) return null;
+                // ふちのかすかな画素などでできる、ごく小さな島 (16 px² 未満) は捨てる
+                var list = new System.Collections.Generic.List<Vector2[]>();
+                foreach (var p in paths)
+                {
+                    if (p == null || p.Length < 3) continue;
+                    float area = 0;
+                    for (int i = 0; i < p.Length; i++)
+                    {
+                        var a = p[i];
+                        var b = p[(i + 1) % p.Length];
+                        area += a.x * b.y - b.x * a.y;
+                    }
+
+                    if (Mathf.Abs(area) * 0.5f >= 16f) list.Add(p);
+                }
+
+                return list.Count == 0 ? null : list;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[SpriteVariantCompressor] outline: " + (e.InnerException?.Message ?? e.Message));
+                return null;
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(tex);
+            }
+        }
+
         public static long AstcBytes(int width, int height, int block)
         {
             long bx = (width + block - 1) / block;

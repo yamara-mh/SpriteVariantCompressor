@@ -28,7 +28,7 @@ namespace SpriteVariantCompressor.Editor
         static readonly string[] BlockLabels = { "ASTC 4x4", "ASTC 5x5", "ASTC 6x6", "ASTC 8x8", "ASTC 10x10", "ASTC 12x12" };
         static readonly int[] BlockValues = { 4, 5, 6, 8, 10, 12 };
 
-        [MenuItem("Window/Sprite Variant Compressor/Builder")]
+        [MenuItem("Window/2D/Sprite Variant Compressor Builder")]
         public static SpriteVariantBuilderWindow Open()
         {
             var w = GetWindow<SpriteVariantBuilderWindow>("Sprite Variant Compressor");
@@ -58,7 +58,7 @@ namespace SpriteVariantCompressor.Editor
                 Path.GetDirectoryName(svcsetPath), svcsetPath);
         }
 
-        /// <summary>元画像 (GUID) と設定を指定して開く。旧形式からの移行にも使う。</summary>
+        /// <summary>元画像 (GUID) と設定を指定して開く。</summary>
         public static void Load(IList<string> guids, IList<string> fallbackPaths, SpriteVariantBuildSettings s,
             string name, string folder, string lastPath = null)
         {
@@ -126,7 +126,13 @@ namespace SpriteVariantCompressor.Editor
             _so.Update();
             _scroll = EditorGUILayout.BeginScrollView(_scroll);
 
-            SVCLoc.LanguagePopup();
+            // 1 行目: GPU (左) と 言語 (右)
+            SVCLoc.LanguagePopup(() =>
+            {
+                settings.useGpu = GUILayout.Toggle(settings.useGpu, SVCTexts.UseGpu);
+                if (settings.useGpu && !SpriteVariantCompressor.Editor.Core.GpuBmu.Available)
+                    GUILayout.Label(SVCLoc.T("(この環境では CPU)", "(CPU here)"), EditorStyles.miniLabel);
+            });
             EditorGUILayout.HelpBox(SVCTexts.WindowIntro.Text, MessageType.None);
 
             _list.DoLayoutList();
@@ -248,15 +254,6 @@ namespace SpriteVariantCompressor.Editor
             s.measureBaseline = EditorGUILayout.Toggle(SVCTexts.MeasureBaseline, s.measureBaseline);
             using (new EditorGUI.DisabledScope(!s.measureBaseline))
                 s.baselineBlock = BlockPopup(SVCTexts.BaselineBlock, s.baselineBlock);
-
-            EditorGUILayout.Space();
-            EditorGUILayout.LabelField(SVCTexts.SectionSpeed, EditorStyles.boldLabel);
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                s.useGpu = EditorGUILayout.Toggle(SVCTexts.UseGpu, s.useGpu);
-                if (s.useGpu && !SpriteVariantCompressor.Editor.Core.GpuBmu.Available)
-                    GUILayout.Label(SVCLoc.T("(この環境では CPU を使います)", "(CPU will be used here)"), EditorStyles.miniLabel);
-            }
 
             EditorGUILayout.Space();
             showAdvanced = EditorGUILayout.Foldout(showAdvanced, SVCTexts.SectionAdvanced, true);

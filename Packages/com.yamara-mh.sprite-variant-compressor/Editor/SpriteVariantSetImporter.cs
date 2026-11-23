@@ -6,15 +6,15 @@ using UnityEngine;
 namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
-    /// .svcset を SpriteVariantSet (メイン) と、インデックス / パレット / 差分タイル / 差分タイルの地図 /
-    /// Sprite / マテリアル (サブアセット) に展開する。
-    /// テクスチャ形式はビルド先に合わせて選ぶ (モバイル = ASTC、PC = BC7)。ビルド先を切り替えると自動で作り直される。
+    /// .svcset を SpriteVariantSet (メイン) と、パレット / 差分タイル / 差分タイルの地図 / マテリアル (サブアセット) に展開する。
+    /// インデックス画像は同じフォルダの <名前>_Index.png (普通のテクスチャ / Sprite) を参照する。
+    /// 差分タイルの形式はビルド先に合わせて選ぶ (モバイル = ASTC、PC = BC7)。ビルド先を切り替えると自動で作り直される。
     /// ASTC はビルダーが作った圧縮済みデータをそのまま使うので、インポートは速い。
     /// </summary>
     [ScriptedImporter(Version, SvcSetFile.Extension)]
     public sealed class SpriteVariantSetImporter : ScriptedImporter
     {
-        public const int Version = 1;
+        public const int Version = 2;
 
         public override void OnImportAsset(AssetImportContext ctx)
         {
@@ -32,15 +32,17 @@ namespace SpriteVariantCompressor.Editor
             string baseName = System.IO.Path.GetFileNameWithoutExtension(ctx.assetPath);
             bool pc = data.standaloneUseBC7 && IsPcLike(ctx.selectedBuildTarget);
 
-            // ---- インデックス + Sprite
-            var index = MakeColorTexture(data.indexPng, data.indexAstc, data.indexWidth, data.indexHeight,
-                pc ? TextureFormat.BC7 : TextureUtil.ToTextureFormat(data.indexBlock), data.compressionQuality,
-                FilterMode.Point, baseName + "_Index");
-            ctx.AddObjectToAsset("index", index);
-            var sprite = Sprite.Create(index, new Rect(0, 0, data.indexWidth, data.indexHeight), data.pivot, data.pixelsPerUnit,
-                0, SpriteMeshType.FullRect, Vector4.zero, false);
-            sprite.name = baseName;
-            ctx.AddObjectToAsset("sprite", sprite);
+            // ---- インデックス: 別ファイルの普通の画像 (<名前>_Index.png)。Physics Shape や Skinning を自由に設定できる
+            string indexPath = ResolveIndexPath(ctx.assetPath, data);
+            Sprite sprite = null;
+            if (indexPath != null)
+            {
+                ctx.DependsOnArtifact(indexPath); // インデックスが変わったら作り直す
+                sprite = AssetDatabase.LoadAssetAtPath<Sprite>(indexPath);
+            }
+
+            if (sprite == null)
+                ctx.LogImportWarning(SVCLoc.T("インデックス画像 (Sprite) が見つかりません: ", "Index sprite not found: ") + (indexPath ?? data.indexFile));
 
             // ---- パレット (非圧縮)
             var paletteRgba = TextureUtil.DecodePng(data.palettePng, out int pw, out int ph);
@@ -114,6 +116,19 @@ namespace SpriteVariantCompressor.Editor
 
             ctx.AddObjectToAsset("set", set);
             ctx.SetMainObject(set);
+        }
+
+        /// <summary>インデックス画像のパス (GUID → 同じフォルダのファイル名 の順に探す)。</summary>
+        public static string ResolveIndexPath(string svcsetPath, SvcSetData data)
+        {
+            if (!string.IsNullOrEmpty(data.indexGuid))
+            {
+                string p = AssetDatabase.GUIDToAssetPath(data.indexGuid);
+                if (!string.IsNullOrEmpty(p)) return p;
+            }
+
+            if (string.IsNullOrEmpty(data.indexFile)) return null;
+            return $"{System.IO.Path.GetDirectoryName(svcsetPath)?.Replace('\\', '/')}/{data.indexFile}";
         }
 
         /// <summary>ASTC が使えない (PC 系の) ビルド先か。</summary>

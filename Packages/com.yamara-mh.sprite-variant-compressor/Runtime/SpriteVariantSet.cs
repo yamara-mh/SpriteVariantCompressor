@@ -43,8 +43,6 @@ namespace SpriteVariantCompressor
         public Material[] spriteVariantMaterials = Array.Empty<Material>();
         public Material uiMaterial;
 
-        [NonSerialized] Material[] _runtimeVariantMaterials;
-
         public int VariantCount => variantNames != null ? variantNames.Length : 0;
 
         public int IndexOf(string variantName) => variantNames == null ? -1 : Array.IndexOf(variantNames, variantName);
@@ -72,26 +70,6 @@ namespace SpriteVariantCompressor
                 var tex = sprite != null ? sprite.texture : null;
                 return tex != null ? new Vector4(tex.width, tex.height, 0, 0) : new Vector4(1, 1, 0, 0);
             }
-        }
-
-        void OnEnable()
-        {
-            // 旧版 (0.1) で生成したマテリアルには _IndexParams が無い (既定値 1x1 のまま) ので、そのときだけ埋める。
-            // 設定済みのマテリアルは決して書き換えない (複製したセットなどから共有マテリアルを壊さないため)
-            if (sprite == null || sprite.texture == null) return;
-            var ip = IndexParams;
-            MigrateIfUnset(spriteMaterial, 0, ip);
-            MigrateIfUnset(uiMaterial, 0, ip);
-            if (spriteVariantMaterials != null)
-                for (int k = 0; k < spriteVariantMaterials.Length; k++)
-                    MigrateIfUnset(spriteVariantMaterials[k], k, ip);
-        }
-
-        void MigrateIfUnset(Material m, int variant, Vector4 ip)
-        {
-            if (m == null || !m.HasProperty(IndexParamsId)) return;
-            var cur = m.GetVector(IndexParamsId);
-            if (cur.x <= 1f && cur.y <= 1f && ip.x > 1f) ApplyTo(m, variant);
         }
 
         /// <summary>
@@ -126,18 +104,7 @@ namespace SpriteVariantCompressor
             if (spriteVariantMaterials != null && variant < spriteVariantMaterials.Length && spriteVariantMaterials[variant] != null)
                 return spriteVariantMaterials[variant];
 
-            // 旧版のアセット (バリアント別マテリアルなし) 用の代替。保存はされないので再ビルドを推奨
-            if (spriteMaterial == null) return null;
-            if (_runtimeVariantMaterials == null || _runtimeVariantMaterials.Length != count)
-                _runtimeVariantMaterials = new Material[count];
-            var m = _runtimeVariantMaterials[variant];
-            if (m == null)
-            {
-                m = new Material(spriteMaterial) { name = spriteMaterial.name + "_" + variant, hideFlags = HideFlags.DontSave };
-                ApplyTo(m, variant);
-                _runtimeVariantMaterials[variant] = m;
-            }
-            return m;
+            return spriteMaterial;
         }
 
         /// <summary>
@@ -150,8 +117,6 @@ namespace SpriteVariantCompressor
             if (renderer.sprite != sprite) renderer.sprite = sprite;
             var mat = GetSpriteMaterial(variant);
             if (mat != null && renderer.sharedMaterial != mat) renderer.sharedMaterial = mat;
-            // 旧版が残した MaterialPropertyBlock は SRP Batcher を無効にするので消す
-            if (renderer.HasPropertyBlock()) renderer.SetPropertyBlock(null);
         }
     }
 }

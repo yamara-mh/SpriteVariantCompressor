@@ -38,9 +38,11 @@ namespace SpriteVariantCompressor.Editor
     [Serializable]
     public sealed class SvcSetData
     {
-        public const int FormatVersion = 1;
+        public const int FormatVersion = 2;
 
         // ---- ゲーム用データの元
+        public string indexFile;   // インデックス画像のファイル名 (.svcset と同じフォルダ)
+        public string indexGuid;   // インデックス画像の GUID (分かっていれば。移動・名前変更に強い)
         public int gridSize;
         public string[] variantNames = Array.Empty<string>();
         public int indexWidth;
@@ -72,9 +74,11 @@ namespace SpriteVariantCompressor.Editor
         // ---- blob の長さ (書き込み時に自動設定)
         public int[] blobLengths = Array.Empty<int>();
 
+        // ---- ビルド中だけ使う (ファイルには書かない)
+        [NonSerialized] public Color32[] indexPixels;          // インデックス画像 (<名前>_Index.png に書き出す)
+        [NonSerialized] public List<Vector2[]> indexOutline;   // 元画像のアルファから作った輪郭
+
         // ---- blob (JSON には含めない)
-        [NonSerialized] public byte[] indexPng;       // 圧縮前のインデックス (RGBA)
-        [NonSerialized] public byte[] indexAstc;      // indexBlock で圧縮済みの生データ
         [NonSerialized] public byte[] palettePng;     // パレット (RGBA、非圧縮で使う)
         [NonSerialized] public byte[] overlayPng;     // 差分タイルのアトラス (RGBA)
         [NonSerialized] public byte[] overlayAstc;    // overlayBlock で圧縮済みの生データ
@@ -132,8 +136,9 @@ namespace SpriteVariantCompressor.Editor
             if (bytes.Length < PrefixLength || !StartsWithMagic(bytes))
                 throw new InvalidDataException("Not a .svcset file: " + pathForErrors);
             int version = bytes[5];
-            if (version > SvcSetData.FormatVersion)
-                throw new InvalidDataException($"Unsupported .svcset version {version}: {pathForErrors}");
+            if (version != SvcSetData.FormatVersion)
+                throw new InvalidDataException(SVCLoc.T($"対応していない .svcset の版です ({version})。ビルダーで作り直してください: ",
+                    $"Unsupported .svcset version ({version}). Rebuild it with the Builder: ") + pathForErrors);
             var hash = ReadHash(bytes, 6);
 
             using (var ms = new MemoryStream(bytes, PrefixLength, bytes.Length - PrefixLength))
@@ -143,7 +148,6 @@ namespace SpriteVariantCompressor.Editor
                 int jsonLen = br.ReadInt32();
                 string json = Encoding.UTF8.GetString(br.ReadBytes(jsonLen));
                 var data = JsonUtility.FromJson<SvcSetData>(json);
-                data.settings?.ApplyLegacyKeys(json); // 0.3.0 で作ったファイルの旧名の設定
                 data.inputHash = hash;
                 var blobs = new byte[data.blobLengths.Length][];
                 for (int i = 0; i < blobs.Length; i++)
@@ -196,17 +200,15 @@ namespace SpriteVariantCompressor.Editor
         }
 
         // ------------------------------------------------------------
-        static byte[][] Blobs(SvcSetData d) => new[] { d.indexPng, d.indexAstc, d.palettePng, d.overlayPng, d.overlayAstc, d.overlayMap };
+        static byte[][] Blobs(SvcSetData d) => new[] { d.palettePng, d.overlayPng, d.overlayAstc, d.overlayMap };
 
         static void SetBlobs(SvcSetData d, byte[][] b)
         {
             byte[] Get(int i) => i < b.Length ? b[i] : null;
-            d.indexPng = Get(0);
-            d.indexAstc = Get(1);
-            d.palettePng = Get(2);
-            d.overlayPng = Get(3);
-            d.overlayAstc = Get(4);
-            d.overlayMap = Get(5);
+            d.palettePng = Get(0);
+            d.overlayPng = Get(1);
+            d.overlayAstc = Get(2);
+            d.overlayMap = Get(3);
         }
 
         static bool StartsWithMagic(byte[] b)
