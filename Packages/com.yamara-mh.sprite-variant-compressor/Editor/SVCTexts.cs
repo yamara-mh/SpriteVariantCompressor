@@ -90,6 +90,22 @@ namespace SpriteVariantCompressor.Editor
             "見つけた差分の周りを何ピクセル広げて切り出すかです。ふちのにじみまで含めるための余白です。" + NoTouchJa,
             "How many pixels to grow each found difference before cutting it out, so that its soft edges are included." + NoTouchEn);
 
+        public static readonly LocText RenderCheck = new LocText("描画結果も確認する", "Check rendered result",
+            "パレットを作ったあとで、実際の描画と同じ方法で各色違いを再現し、元画像と大きく違うタイル (色の境目に出るノイズなど) も差分タイルにします。\n容量は少し増えますが、見た目のノイズが減ります。",
+            "After the palettes are built, each variant is reproduced the same way it is rendered, and tiles that differ a lot from the original (such as noise along color boundaries) also become difference tiles.\nUses a little more data but removes visible noise.");
+
+        public static readonly LocText RenderErrorThreshold = new LocText("描画のずれの許容量", "Render error tolerance",
+            "描画結果と元画像の色の差 (0〜1) がこれより大きい画素を「ずれている」とみなします。小さくするとタイルが増え、きれいになりますが容量が増えます。" + NoTouchJa,
+            "Pixels whose rendered color differs from the original by more than this (0–1) count as wrong. Smaller = more tiles: cleaner but more data." + NoTouchEn);
+
+        public static readonly LocText RenderErrorMinPixels = new LocText("ずれた画素がこれ以上ならタイルにする", "Min wrong pixels per tile",
+            "1 枚のタイルの中で、ずれた画素がこの数以上あるときだけ差分タイルにします。" + NoTouchJa,
+            "A tile becomes a difference tile only when it contains at least this many wrong pixels." + NoTouchEn);
+
+        public static readonly LocText GenerateUiMaterial = new LocText("uGUI 用マテリアルも作る", "Also create uGUI material",
+            "uGUI (Image) は、オフでも色違いごとのマテリアルで表示できます。\nオンにすると uGUI 専用のマテリアルを作ります。Mask / RectMask2D で切り抜けるようになり、同じセットなら色違いが混ざっても 1 回の描画にまとまります。\nSpriteRenderer だけで使うならオフで構いません。",
+            "uGUI (Image) can show sets with the per-variant materials even when this is off.\nWhen on, a dedicated uGUI material is created: Mask / RectMask2D clipping works, and variants of the same set are drawn in one batch.\nLeave it off if you only use SpriteRenderer.");
+
         public static readonly LocText DifferenceTuning = new LocText("差分検出の細かい調整 (通常は変更不要)", "Difference detection fine-tuning (normally leave as is)");
 
         public static readonly LocText UseGpu = new LocText("GPU で高速化", "Use GPU",
@@ -186,8 +202,8 @@ namespace SpriteVariantCompressor.Editor
             "SpriteRenderer materials, one per variant. They all use the same shader, so mixing them keeps the SRP Batcher working (no extra SetPass calls).");
 
         public static readonly LocText SetUiMaterial = new LocText("UI 用マテリアル", "UI material",
-            "uGUI の Image 用のマテリアルです。色違いの番号は SpriteVariantImage が頂点に書き込みます。",
-            "Material for uGUI Image. The variant number is written into the vertices by SpriteVariantImage.");
+            "uGUI の Image 用のマテリアルです (「uGUI 用マテリアルも作る」をオンにしたときだけ)。色違いの番号は SpriteVariantImage が頂点に書き込みます。無ければ色違いごとのマテリアルで表示します。",
+            "Material for uGUI Image (only when 'Also create uGUI material' is on). The variant number is written into the vertices by SpriteVariantImage. Without it, the per-variant materials are used.");
 
         // ------------------------------------------------------------------ エディタ専用情報
         public static readonly LocText EditorOnly = new LocText("エディタ専用の情報 (ゲームには入りません)", "Editor-only info (not included in the game)",

@@ -34,6 +34,12 @@ namespace SpriteVariantCompressor.Editor
         public float differenceThreshold = 0.3f;
         public int differenceMinPixels = 8;
         public int differenceDilate = 2;
+        public bool renderCheck = true;
+        public float renderErrorThreshold = 0.25f;
+        public int renderErrorMinPixels = 3;
+
+        // ---- uGUI
+        public bool generateUiMaterial;
 
         // ---- 品質レポート
         public bool measureQuality = true;

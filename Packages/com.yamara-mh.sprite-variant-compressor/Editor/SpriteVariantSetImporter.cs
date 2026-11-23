@@ -14,7 +14,7 @@ namespace SpriteVariantCompressor.Editor
     [ScriptedImporter(Version, SvcSetFile.Extension)]
     public sealed class SpriteVariantSetImporter : ScriptedImporter
     {
-        public const int Version = 2;
+        public const int Version = 3;
 
         public override void OnImportAsset(AssetImportContext ctx)
         {
@@ -92,7 +92,7 @@ namespace SpriteVariantCompressor.Editor
             // ---- マテリアル (色違いごと + UI)
             var spriteShader = Shader.Find(SpriteVariantSet.SpriteShaderName);
             var uiShader = Shader.Find(SpriteVariantSet.UIShaderName);
-            if (spriteShader == null || uiShader == null)
+            if (spriteShader == null || (uiShader == null && data.settings != null && data.settings.generateUiMaterial))
             {
                 ctx.LogImportError("Sprite Variant Compressor shaders not found (URP is required).");
                 return;
@@ -110,9 +110,12 @@ namespace SpriteVariantCompressor.Editor
 
             set.spriteMaterial = mats[0];
             set.spriteVariantMaterials = mats;
-            set.uiMaterial = new Material(uiShader) { name = baseName + "_UI" };
-            set.ApplyTo(set.uiMaterial, 0);
-            ctx.AddObjectToAsset("mat_ui", set.uiMaterial);
+            if (data.settings != null && data.settings.generateUiMaterial)
+            {
+                set.uiMaterial = new Material(uiShader) { name = baseName + "_UI" };
+                set.ApplyTo(set.uiMaterial, 0);
+                ctx.AddObjectToAsset("mat_ui", set.uiMaterial);
+            }
 
             ctx.AddObjectToAsset("set", set);
             ctx.SetMainObject(set);

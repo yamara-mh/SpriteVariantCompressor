@@ -27,7 +27,7 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     public static class SpriteVariantBuilder
     {
-        public const string BuilderVersion = "0.5.0";
+        public const string BuilderVersion = "0.6.0";
         public const int DefaultOverlayTileSize = 16;
         public const int MaxOverlayTiles = 255;
 
@@ -566,6 +566,66 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 Lap("palettes");
+
+                // ---------------------------------------------------------- 描画結果の確認 → 差分タイルを追加
+                // シェーダーと同じ方法 (ASTC 展開後のインデックス + パレット) で各色違いを再現し、
+                // 元画像との差が大きいタイル (色の境目のノイズなど) も差分タイルにする
+                int renderTiles = 0;
+                if (settings.detectDifferences && settings.renderCheck)
+                {
+                    Progress(SVCLoc.T("描画結果を確認中", "Checking rendered result"), 0.785f);
+                    float thr = Mathf.Clamp01(settings.renderErrorThreshold);
+                    int minPx = Math.Max(1, settings.renderErrorMinPixels);
+                    var found = new System.Collections.Concurrent.ConcurrentBag<(int k, int tx, int ty, float score)>();
+                    System.Threading.Tasks.Parallel.For(0, K * tilesY, kt =>
+                    {
+                        int k = kt / tilesY, ty = kt % tilesY;
+                        for (int tx = 0; tx < tilesX; tx++)
+                        {
+                            if (tileSlot[(k * tilesY + ty) * tilesX + tx] > 0) continue; // すでに差分タイル
+                            int over = 0;
+                            float score = 0;
+                            for (int y = ty * T; y < Math.Min(ch, ty * T + T); y++)
+                                for (int x = tx * T; x < Math.Min(cw, tx * T + T); x++)
+                                {
+                                    int p = y * cw + x;
+                                    Quality.Lookup(palettePx, G, k, decoded[p].r * toGrid, decoded[p].a * toGrid,
+                                        out float r, out float g, out float b, out float a);
+                                    var o = src[k][(crop.y + y) * W + crop.x + x];
+                                    float oa = o.a / 255f;
+                                    float e = Mathf.Max(Mathf.Max(Mathf.Abs(r - o.r / 255f * oa), Mathf.Abs(g - o.g / 255f * oa)),
+                                        Mathf.Max(Mathf.Abs(b - o.b / 255f * oa), Mathf.Abs(a - oa)));
+                                    if (e > thr)
+                                    {
+                                        over++;
+                                        score += e - thr;
+                                    }
+                                }
+
+                            if (over >= minPx) found.Add((k, tx, ty, score));
+                        }
+                    });
+
+                    int room = MaxOverlayTiles - slots.Count;
+                    var add = found.OrderByDescending(f => f.score).ToList();
+                    if (add.Count > room)
+                    {
+                        Debug.LogWarning("[SpriteVariantCompressor] " + SVCLoc.T(
+                            $"描画結果の確認で見つかったタイル {add.Count} 枚のうち、差の大きい {Math.Max(0, room)} 枚だけを差分タイルにします (上限 {MaxOverlayTiles} 枚)。",
+                            $"{add.Count} tiles failed the render check; only the worst {Math.Max(0, room)} become difference tiles (limit {MaxOverlayTiles})."));
+                        add = add.Take(Math.Max(0, room)).ToList();
+                    }
+
+                    foreach (var f in add.OrderBy(f => f.k).ThenBy(f => f.ty).ThenBy(f => f.tx))
+                    {
+                        slots.Add((f.k, f.tx, f.ty));
+                        tileSlot[(f.k * tilesY + f.ty) * tilesX + f.tx] = slots.Count;
+                    }
+
+                    renderTiles = add.Count;
+                    Lap($"render check (+{renderTiles} tiles)");
+                }
+
                 // ---------------------------------------------------------- overlay atlas (差分タイル)
                 Color32[] atlasPx = null, atlasDecoded = null;
                 byte[] mapRaw = null, overlayAstc = null;
