@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.6.0] - 2026-11-24
+- 差分タイルの判定に「描画結果の確認」を追加。パレット作成後に実際の描画と同じ方法 (ASTC 展開後のインデックス + パレット) で各色違いを再現し、元画像との差が大きいタイル (色の境目のノイズなど) も差分タイルにする。設定 `renderCheck` (既定 ON) / `renderErrorThreshold` (0.25) / `renderErrorMinPixels` (3)
+  - サンプル (6x6): 135 KB / 34.4 dB → 150 KB / 35.0 dB。8x8 以上ではタイルが増えやすいので注意を表示
+- uGUI 用マテリアル (`_UI`) を既定で作らないように変更 (`generateUiMaterial`)。無い場合 `SpriteVariantImage` は色違いごとの Sprite 用マテリアルで描く。Mask / RectMask2D や色違いの一括バッチが必要なときだけ作る
+
 ## [0.5.0] - 2026-11-23
 - インデックスを `.svcset` のサブアセットから、普通の画像 `<名前>_Index.png` (Sprite) に戻した。Physics Shape・Skinning・Pivot などをインポート設定で自由に設定でき、作り直しても保たれる
   - 最初のビルドで、元画像のアルファから作った輪郭を Custom Outline / Custom Physics Shape に設定

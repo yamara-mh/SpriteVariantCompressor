@@ -214,6 +214,7 @@ namespace SpriteVariantCompressor.Editor
             s.cropToContent = EditorGUILayout.Toggle(SVCTexts.Crop, s.cropToContent);
             s.compressionQuality = EditorGUILayout.IntSlider(SVCTexts.Quality, s.compressionQuality, 0, 100);
             s.standaloneUseBC7 = EditorGUILayout.Toggle(SVCTexts.Bc7, s.standaloneUseBC7);
+            s.generateUiMaterial = EditorGUILayout.Toggle(SVCTexts.GenerateUiMaterial, s.generateUiMaterial);
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField(SVCTexts.SectionDifference, EditorStyles.boldLabel);
@@ -237,6 +238,12 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
+                s.renderCheck = EditorGUILayout.Toggle(SVCTexts.RenderCheck, s.renderCheck);
+                if (s.renderCheck && (int)s.indexBlock >= 8)
+                    EditorGUILayout.HelpBox(SVCLoc.T(
+                        "インデックスの圧縮が 8x8 以上だと、圧縮によるぼやけ自体が「ずれ」と判定され、タイルが大幅に増えて容量が増えます (サンプル 8x8: 92 KB → 147 KB)。容量を優先するならオフにするか、許容量を大きくしてください。",
+                        "With 8x8 or coarser index compression, the blur from compression itself is detected as error, adding many tiles and data (sample 8x8: 92 KB → 147 KB). Turn this off or raise the tolerance if size matters more."),
+                        MessageType.Info);
                 showDifferenceTuning = EditorGUILayout.Foldout(showDifferenceTuning, SVCTexts.DifferenceTuning, true);
                 if (showDifferenceTuning)
                 {
@@ -244,6 +251,11 @@ namespace SpriteVariantCompressor.Editor
                     s.differenceThreshold = EditorGUILayout.Slider(SVCTexts.DifferenceThreshold, s.differenceThreshold, 0.02f, 0.9f);
                     s.differenceMinPixels = EditorGUILayout.IntSlider(SVCTexts.DifferenceMinPixels, s.differenceMinPixels, 1, 256);
                     s.differenceDilate = EditorGUILayout.IntSlider(SVCTexts.DifferenceDilate, s.differenceDilate, 0, 8);
+                    using (new EditorGUI.DisabledScope(!s.renderCheck))
+                    {
+                        s.renderErrorThreshold = EditorGUILayout.Slider(SVCTexts.RenderErrorThreshold, s.renderErrorThreshold, 0.02f, 0.9f);
+                        s.renderErrorMinPixels = EditorGUILayout.IntSlider(SVCTexts.RenderErrorMinPixels, s.renderErrorMinPixels, 1, 64);
+                    }
                     EditorGUI.indentLevel--;
                 }
             }
