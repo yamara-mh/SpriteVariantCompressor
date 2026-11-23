@@ -67,8 +67,8 @@ namespace SpriteVariantCompressor.Editor
             "Finds parts that exist in only one variant (like a mark only on the red one), cuts them into small tiles and stores them separately.\nIf off, such parts may faintly show up on other variants.");
 
         public static readonly LocText OverlayBlock = new LocText("差分タイルの圧縮", "Difference tile compression",
-            "差分タイルを ASTC でどれくらい強く圧縮するかです。\n細かい模様が多いことが多いので 4x4 がおすすめです。\nタイルの大きさが ASTC のブロックの大きさで割り切れると、タイルの境目が崩れにくくなります (例: 6x6 ならタイルは 12 / 18 / 24…)。",
-            "How strongly the difference tiles are compressed with ASTC.\nThey often contain fine detail, so 4x4 is recommended.\nIf the tile size is a multiple of the ASTC block size, tile edges stay clean (e.g. for 6x6 use 12 / 18 / 24…).");
+            "差分タイルを ASTC でどれくらい強く圧縮するかです。既定は容量の小さい 8x8 です。\n差分タイルの細かい模様が崩れて見えるときは 6x6 や 4x4 にしてください (容量は増えます)。\nタイルの大きさが ASTC のブロックの大きさで割り切れると、タイルの境目が崩れにくくなります (例: 8x8 ならタイルは 16 / 24 / 32…)。",
+            "How strongly the difference tiles are compressed with ASTC. The default 8x8 keeps them small.\nIf fine detail in the tiles looks broken, use 6x6 or 4x4 (more data).\nIf the tile size is a multiple of the ASTC block size, tile edges stay clean (e.g. for 8x8 use 16 / 24 / 32…).");
 
         public static readonly LocText OverlayTileSize = new LocText("差分タイルの大きさ (ピクセル)", "Difference tile size (pixels)",
             "差分を切り出すタイル 1 枚の 1 辺のピクセル数です (4〜64)。\n小さいと差分の周りの無駄が減りますが、タイルの数が増えます (1 セット最大 255 枚)。大きいとその逆です。\nASTC のブロックの大きさで割り切れる値にすると、境目がきれいになります。",
@@ -78,35 +78,39 @@ namespace SpriteVariantCompressor.Editor
             "タイルの大きさを、選んでいる ASTC のブロックの大きさのいちばん近い倍数にします。",
             "Rounds the tile size to the nearest multiple of the selected ASTC block size.");
 
-        public static readonly LocText DifferenceThreshold = new LocText("差分と判断する色の差", "Difference threshold",
-            "「他の色違いから予想した色」と「本当の色」がこれ以上違うと差分だと判断します (0〜0.9)。\n小さくすると敏感になり、タイルが増えて容量も増えます。大きくすると見逃しが増えます。" + NoTouchJa,
-            "A pixel counts as a difference when its real color differs from the color predicted from the other variants by more than this (0–0.9).\nSmaller = more sensitive (more tiles, more data). Larger = more misses." + NoTouchEn);
+        public static readonly LocText DifferenceThreshold = new LocText("① 違いとみなす色の差", "(1) Difference threshold",
+            "【① 色違いどうしの比較】で使います。\nほかの色違いから「この画素はこの色のはず」と予想し、本当の色との差がこの値より大きい画素を「この色違いにだけある部分」とみなします。\n0.3 = 色の差 30%。小さくすると、うすい違いも拾うのでタイルが増えて容量も増えます。大きくすると、はっきり違う部分だけを拾います。" + NoTouchJa,
+            "Used by (1) comparing the variants.\nFor each pixel, the color is predicted from the other variants. If the real color differs from the prediction by more than this, the pixel is treated as 'only in this variant'.\n0.3 = a 30% color difference. Smaller picks up faint differences too (more tiles, more data). Larger picks up only clear differences." + NoTouchEn);
 
-        public static readonly LocText DifferenceMinPixels = new LocText("小さすぎる差分は無視 (ピクセル)", "Ignore differences smaller than (pixels)",
-            "これより少ないピクセル数の差分は、ノイズとみなして無視します。" + NoTouchJa,
-            "Differences with fewer pixels than this are treated as noise and ignored." + NoTouchEn);
+        public static readonly LocText DifferenceMinPixels = new LocText("① 小さな差を無視 (px)", "(1) Ignore small clusters (px)",
+            "【① 色違いどうしの比較】で使います。\n「違う」とされた画素がつながったかたまりのうち、この数より小さいものはノイズとみなして無視します。\n大きくすると、小さな点のような違いはタイルになりません。" + NoTouchJa,
+            "Used by (1) comparing the variants.\nConnected groups of differing pixels smaller than this are treated as noise and ignored.\nLarger means small dot-like differences do not become tiles." + NoTouchEn);
 
-        public static readonly LocText DifferenceDilate = new LocText("差分の周りの余白 (ピクセル)", "Margin around differences (pixels)",
-            "見つけた差分の周りを何ピクセル広げて切り出すかです。ふちのにじみまで含めるための余白です。" + NoTouchJa,
-            "How many pixels to grow each found difference before cutting it out, so that its soft edges are included." + NoTouchEn);
+        public static readonly LocText DifferenceDilate = new LocText("① 差の周りの余白 (px)", "(1) Margin around clusters (px)",
+            "【① 色違いどうしの比較】で使います。\n見つけたかたまりを、この幅だけ外へ広げてからタイルにします。ふちのにじみ (アンチエイリアス) まで差分タイルに入れるための余白です。" + NoTouchJa,
+            "Used by (1) comparing the variants.\nEach found cluster is grown outward by this many pixels before cutting tiles, so its soft (anti-aliased) edges are included." + NoTouchEn);
 
         public static readonly LocText RenderCheck = new LocText("描画結果も確認する", "Check rendered result",
-            "パレットを作ったあとで、実際の描画と同じ方法で各色違いを再現し、元画像と大きく違うタイル (色の境目に出るノイズなど) も差分タイルにします。\n容量は少し増えますが、見た目のノイズが減ります。",
-            "After the palettes are built, each variant is reproduced the same way it is rendered, and tiles that differ a lot from the original (such as noise along color boundaries) also become difference tiles.\nUses a little more data but removes visible noise.");
+            "【② 描画の確認】をするかどうかです。\nパレットを作ったあとで、実際の描画と同じ方法で各色違いを描いてみて、元画像とずれている場所 (色の境目のノイズなど) も差分タイルにします。\n容量は少し増えますが、見た目のノイズが減ります。",
+            "Whether to run (2) checking the rendered result.\nAfter the palettes are built, each variant is drawn the same way it is rendered, and places that differ from the original (such as noise along color boundaries) also become difference tiles.\nUses a little more data but removes visible noise.");
 
-        public static readonly LocText RenderErrorThreshold = new LocText("描画のずれの許容量", "Render error tolerance",
-            "描画結果と元画像の色の差 (0〜1) がこれより大きい画素を「ずれている」とみなします。小さくするとタイルが増え、きれいになりますが容量が増えます。" + NoTouchJa,
-            "Pixels whose rendered color differs from the original by more than this (0–1) count as wrong. Smaller = more tiles: cleaner but more data." + NoTouchEn);
+        public static readonly LocText RenderErrorThreshold = new LocText("② ずれとみなす色の差", "(2) Error threshold",
+            "【② 描画の確認】で使います。\n描いてみた色と元画像の色の差がこの値より大きい画素を「ずれた画素」とみなします。\n0.25 = 色の差 25%。小さくすると、わずかなずれも直すのでタイルが増え、きれいになりますが容量が増えます。" + NoTouchJa,
+            "Used by (2) checking the rendered result.\nPixels whose drawn color differs from the original by more than this count as 'wrong'.\n0.25 = a 25% color difference. Smaller fixes even slight errors: more tiles, cleaner, more data." + NoTouchEn);
 
-        public static readonly LocText RenderErrorMinPixels = new LocText("ずれた画素がこれ以上ならタイルにする", "Min wrong pixels per tile",
-            "1 枚のタイルの中で、ずれた画素がこの数以上あるときだけ差分タイルにします。" + NoTouchJa,
-            "A tile becomes a difference tile only when it contains at least this many wrong pixels." + NoTouchEn);
+        public static readonly LocText RenderErrorMinRatio = new LocText("② ずれた画素の割合", "(2) Share of wrong pixels",
+            "【② 描画の確認】で使います。\n1 枚のタイルの中で、ずれた画素の割合がこの値以上なら、そのタイルを差分タイルにします (0.010〜0.200)。\n0.02 = 2%。16x16 のタイル (256 画素) なら約 5 画素です。半透明の画素は見えにくいので、不透明度に応じて少なく数えます。\n小さくするとタイルが増え、大きくすると目立つ場所だけがタイルになります。" + NoTouchJa,
+            "Used by (2) checking the rendered result.\nA tile becomes a difference tile when at least this share of its pixels are wrong (0.010–0.200).\n0.02 = 2%, about 5 pixels in a 16x16 tile (256 pixels). Semi-transparent pixels are hard to see, so they count less according to their opacity.\nSmaller = more tiles; larger = only noticeable places become tiles." + NoTouchEn);
 
         public static readonly LocText GenerateUiMaterial = new LocText("uGUI 用マテリアルも作る", "Also create uGUI material",
             "uGUI (Image) は、オフでも色違いごとのマテリアルで表示できます。\nオンにすると uGUI 専用のマテリアルを作ります。Mask / RectMask2D で切り抜けるようになり、同じセットなら色違いが混ざっても 1 回の描画にまとまります。\nSpriteRenderer だけで使うならオフで構いません。",
             "uGUI (Image) can show sets with the per-variant materials even when this is off.\nWhen on, a dedicated uGUI material is created: Mask / RectMask2D clipping works, and variants of the same set are drawn in one batch.\nLeave it off if you only use SpriteRenderer.");
 
-        public static readonly LocText DifferenceTuning = new LocText("差分検出の細かい調整 (通常は変更不要)", "Difference detection fine-tuning (normally leave as is)");
+        public static readonly LocText DifferenceTuning = new LocText("差分タイルの選び方の細かい調整 (通常は変更不要)", "How difference tiles are chosen: fine-tuning (normally leave as is)");
+
+        public static readonly LocText DifferenceTuningHelp = new LocText(
+            "差分タイルは次の 2 段階で選ばれます。\n① 色違いどうしの比較: ほかの色違いから予想した色と大きく違う部分 (ある色違いにだけある模様など) を探します。\n② 描画の確認: パレットで実際に描いてみて、元画像とずれる場所を探します (「描画結果も確認する」がオンのとき)。\nタイルが上限 (255 枚) を超えるときは、違う画素の割合が高いタイルを最優先し、次に明るさの差が大きいタイルを優先します。半透明の画素は軽く数えます。",
+            "Difference tiles are chosen in two steps.\n(1) Comparing the variants: finds parts that differ a lot from the color predicted from the other variants (such as a pattern only one variant has).\n(2) Checking the rendered result: draws each variant with its palette and finds places that differ from the original (when 'Check rendered result' is on).\nIf there are more than 255 tiles, tiles with a higher share of differing pixels win first, then tiles with a larger brightness difference. Semi-transparent pixels count less.");
 
         public static readonly LocText UseGpu = new LocText("GPU で高速化", "Use GPU",
             "時間のかかる計算 (色の並べ方の学習など) をグラフィックボードで行い、ビルドを速くします。\n使えない環境 (コマンドラインのバッチモードなど) では自動で CPU に切り替わります。\n結果はほぼ同じですが、ごくわずかに違うことがあります。",
@@ -137,6 +141,10 @@ namespace SpriteVariantCompressor.Editor
         public static readonly LocText SmoothIterations = new LocText("なめらかにする回数", "Smoothing iterations",
             "なめらかにする計算を何回くり返すかです。多いほど時間がかかります。" + NoTouchJa,
             "How many times the smoothing step is repeated. More takes longer." + NoTouchEn);
+
+        public static readonly LocText IndexBlockSearch = new LocText("インデックスを丁寧に圧縮", "Careful index compression",
+            "インデックスを少しずつ変えて何通りか圧縮し、ASTC のブロックごとに元の色に一番近くなるものを選んで組み合わせます。\nグラデーションの縞模様が減ります (ビルド時間は少し延びますが、データの大きさは変わりません)。" + NoTouchJa,
+            "Compresses the index several times with slight variations and, for each ASTC block, keeps the one whose colors are closest to the original.\nReduces banding in gradients (builds take a bit longer; data size is unchanged)." + NoTouchEn);
 
         public static readonly LocText SomIterations = new LocText("色の並べ方の学習回数", "Color layout training rounds",
             "似た色どうしがパレットの近くに並ぶように学習 (SOM) する回数です。多いほど安定しますが時間がかかります。" + NoTouchJa,
