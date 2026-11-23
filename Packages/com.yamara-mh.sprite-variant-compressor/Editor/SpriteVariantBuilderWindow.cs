@@ -239,22 +239,24 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 s.renderCheck = EditorGUILayout.Toggle(SVCTexts.RenderCheck, s.renderCheck);
-                if (s.renderCheck && (int)s.indexBlock >= 8)
+                if (s.renderCheck && (int)s.indexBlock >= 10)
                     EditorGUILayout.HelpBox(SVCLoc.T(
-                        "インデックスの圧縮が 8x8 以上だと、圧縮によるぼやけ自体が「ずれ」と判定され、タイルが大幅に増えて容量が増えます (サンプル 8x8: 92 KB → 147 KB)。容量を優先するならオフにするか、許容量を大きくしてください。",
-                        "With 8x8 or coarser index compression, the blur from compression itself is detected as error, adding many tiles and data (sample 8x8: 92 KB → 147 KB). Turn this off or raise the tolerance if size matters more."),
+                        "インデックスの圧縮が 10x10 以上だと、圧縮によるぼやけ自体が「ずれ」と判定され、タイルが大幅に増えて容量が増えます (サンプル 10x10: 64 KB → 74 KB)。容量を優先するならオフにするか、許容量を大きくしてください。",
+                        "With 10x10 or coarser index compression, the blur from compression itself is detected as error, adding many tiles and data (sample 10x10: 64 KB → 74 KB). Turn this off or raise the tolerance if size matters more."),
                         MessageType.Info);
                 showDifferenceTuning = EditorGUILayout.Foldout(showDifferenceTuning, SVCTexts.DifferenceTuning, true);
                 if (showDifferenceTuning)
                 {
                     EditorGUI.indentLevel++;
+                    EditorGUILayout.HelpBox(SVCTexts.DifferenceTuningHelp.Text, MessageType.None);
                     s.differenceThreshold = EditorGUILayout.Slider(SVCTexts.DifferenceThreshold, s.differenceThreshold, 0.02f, 0.9f);
                     s.differenceMinPixels = EditorGUILayout.IntSlider(SVCTexts.DifferenceMinPixels, s.differenceMinPixels, 1, 256);
                     s.differenceDilate = EditorGUILayout.IntSlider(SVCTexts.DifferenceDilate, s.differenceDilate, 0, 8);
                     using (new EditorGUI.DisabledScope(!s.renderCheck))
                     {
                         s.renderErrorThreshold = EditorGUILayout.Slider(SVCTexts.RenderErrorThreshold, s.renderErrorThreshold, 0.02f, 0.9f);
-                        s.renderErrorMinPixels = EditorGUILayout.IntSlider(SVCTexts.RenderErrorMinPixels, s.renderErrorMinPixels, 1, 64);
+                        s.renderErrorMinRatio = EditorGUILayout.Slider(SVCTexts.RenderErrorMinRatio, s.renderErrorMinRatio,
+                            SpriteVariantBuildSettings.MinRenderErrorRatio, SpriteVariantBuildSettings.MaxRenderErrorRatio);
                     }
                     EditorGUI.indentLevel--;
                 }
@@ -274,6 +276,7 @@ namespace SpriteVariantCompressor.Editor
                 EditorGUI.indentLevel++;
                 s.smoothness = EditorGUILayout.FloatField(SVCTexts.Smoothness, s.smoothness);
                 s.smoothIterations = EditorGUILayout.IntSlider(SVCTexts.SmoothIterations, s.smoothIterations, 0, 100);
+                s.indexBlockSearch = EditorGUILayout.Toggle(SVCTexts.IndexBlockSearch, s.indexBlockSearch);
                 s.somIterations = EditorGUILayout.IntSlider(SVCTexts.SomIterations, s.somIterations, 5, 60);
                 s.somSamples = EditorGUILayout.IntField(SVCTexts.SomSamples, s.somSamples);
                 s.somFinalSigma = EditorGUILayout.Slider(SVCTexts.SomSigma, s.somFinalSigma, 0.3f, 4f);

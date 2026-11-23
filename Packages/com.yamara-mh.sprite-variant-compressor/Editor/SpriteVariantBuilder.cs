@@ -27,7 +27,7 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     public static class SpriteVariantBuilder
     {
-        public const string BuilderVersion = "0.6.0";
+        public const string BuilderVersion = "0.7.0";
         public const int DefaultOverlayTileSize = 16;
         public const int MaxOverlayTiles = 255;
 
@@ -427,22 +427,43 @@ namespace SpriteVariantCompressor.Editor
                     Progress(SVCLoc.T("色違いごとの差分を検出中", "Detecting per-variant differences"), 0.04f);
                     var masks = DifferenceDetector.Detect(X, cw, ch, K, opaque, settings.differenceThreshold,
                         settings.differenceMinPixels, settings.differenceDilate, settings.seed, settings.useGpu);
-                    var candidates = new List<(int k, int tx, int ty, int count)>();
+                    // 候補タイルごとに「違う画素の割合 (半透明は軽く数える)」と「明るさの差」を求める
+                    var candidates = new List<(int k, int tx, int ty, float ratio, float luma)>();
                     for (int k = 0; k < K; k++)
                         for (int ty = 0; ty < tilesY; ty++)
                             for (int tx = 0; tx < tilesX; tx++)
                             {
-                                int c = 0;
+                                float wsum = 0, lsum = 0;
+                                int area = 0;
                                 for (int y = ty * T; y < Math.Min(ch, ty * T + T); y++)
                                     for (int x = tx * T; x < Math.Min(cw, tx * T + T); x++)
-                                        if (masks[k][y * cw + x]) c++;
-                                if (c > 0) candidates.Add((k, tx, ty, c));
+                                    {
+                                        area++;
+                                        int p = y * cw + x;
+                                        if (!masks[k][p]) continue;
+                                        // 他の色違いの平均との差 (乗算済みアルファなので透明に近いほど小さい)
+                                        float lk = Luma(X, p * D + k * 4), lo = 0, ao = 0;
+                                        for (int g = 0; g < K; g++)
+                                        {
+                                            if (g == k) continue;
+                                            lo += Luma(X, p * D + g * 4);
+                                            ao += X[p * D + g * 4 + 3];
+                                        }
+
+                                        lo /= K - 1;
+                                        ao /= K - 1;
+                                        wsum += Math.Max(X[p * D + k * 4 + 3], ao);
+                                        lsum += Math.Abs(lk - lo);
+                                    }
+
+                                if (wsum > 0) candidates.Add((k, tx, ty, wsum / area, lsum / Math.Max(1e-6f, wsum)));
                             }
 
                     if (candidates.Count > MaxOverlayTiles)
                     {
-                        Debug.LogWarning("[SpriteVariantCompressor] " + SVCLoc.T($"差分タイルが多すぎるため {MaxOverlayTiles} 枚に制限します ({candidates.Count} 枚検出)。タイルを大きくするか、差分と判断する色の差を大きくしてください。", $"Too many difference tiles; limited to {MaxOverlayTiles} ({candidates.Count} found). Use a larger tile size or a higher threshold."));
-                        candidates = candidates.OrderByDescending(e => e.count).Take(MaxOverlayTiles).ToList();
+                        Debug.LogWarning("[SpriteVariantCompressor] " + SVCLoc.T($"差分タイルが多すぎるため {MaxOverlayTiles} 枚に制限します ({candidates.Count} 枚検出)。違う画素の割合が高いタイル → 明るさの差が大きいタイルの順に残します。タイルを大きくするか、「違いとみなす色の差」を大きくしてください。",
+                            $"Too many difference tiles; limited to {MaxOverlayTiles} ({candidates.Count} found). Tiles with a higher share of differing pixels, then a larger brightness difference, are kept. Use a larger tile size or a higher difference threshold."));
+                        candidates = candidates.OrderByDescending(e => TileBand(e.ratio)).ThenByDescending(e => e.luma).Take(MaxOverlayTiles).ToList();
                     }
 
                     foreach (var e in candidates.OrderBy(e2 => e2.k).ThenBy(e2 => e2.ty).ThenBy(e2 => e2.tx))
@@ -512,20 +533,150 @@ namespace SpriteVariantCompressor.Editor
                     t => Progress(SVCLoc.T("地図をなめらかに中", "Smoothing index"), 0.45f + 0.2f * t), gw);
                 Lap("smooth");
 
-                // ---------------------------------------------------------- index image
-                var index = new Color32[N];
-                float toByte = 255f / (G - 1);
-                for (int p = 0; p < N; p++)
-                {
-                    byte u8 = (byte)Mathf.Clamp(Mathf.RoundToInt(uv[p * 2] * toByte), 0, 255);
-                    byte v8 = (byte)Mathf.Clamp(Mathf.RoundToInt(uv[p * 2 + 1] * toByte), 0, 255);
-                    index[p] = new Color32(u8, u8, u8, v8);
-                }
-
-                // ---------------------------------------------------------- compress -> decode -> palette refit
+                // ---------------------------------------------------------- index image -> compress -> decode
+                // ASTC はブロックごとに独立して圧縮される。少しずつ違う入力 (丸め方・ずれの打ち消し・ディザ) を
+                // いくつか圧縮し、ブロックごとに「展開後の色が元画像に一番近い」ものを選んで組み合わせる。
+                // 通常の 1 回圧縮より悪くなることはない (グラデーションの縞を減らす)
                 Progress(SVCLoc.T("インデックスを圧縮中", "Compressing index"), 0.68f);
                 var fmt = TextureUtil.ToTextureFormat(settings.indexBlock);
-                var decoded = TextureUtil.CompressAndDecode(index, cw, ch, fmt, settings.compressionQuality, out string err, out byte[] indexAstc);
+                int BS = (int)settings.indexBlock;
+                float toByte = 255f / (G - 1);
+                float toGrid = (G - 1) / 255f;
+                int nbx = (cw + BS - 1) / BS, nby = (ch + BS - 1) / BS;
+                Color32[] index = null, decoded = null;
+                string err = null;
+
+                Color32[] Quantize(Func<int, int, float> fu, Func<int, int, float> fv)
+                {
+                    var idx = new Color32[N];
+                    for (int p = 0; p < N; p++)
+                    {
+                        byte u8 = (byte)Mathf.Clamp(Mathf.RoundToInt(fu(p, p * 2) * toByte), 0, 255);
+                        byte v8 = (byte)Mathf.Clamp(Mathf.RoundToInt(fv(p, p * 2 + 1) * toByte), 0, 255);
+                        idx[p] = new Color32(u8, u8, u8, v8);
+                    }
+
+                    return idx;
+                }
+
+                double[] BlockErrors(Color32[] dec)
+                {
+                    var be = new double[nbx * nby];
+                    System.Threading.Tasks.Parallel.For(0, nby, by =>
+                    {
+                        for (int y = by * BS; y < Math.Min(ch, by * BS + BS); y++)
+                            for (int x = 0; x < cw; x++)
+                            {
+                                int p = y * cw + x;
+                                be[by * nbx + x / BS] += som.Error(dec[p].r * toGrid, dec[p].a * toGrid, X, p * D, gw, p);
+                            }
+                    });
+                    return be;
+                }
+
+                var baseIdx = Quantize((p, i) => uv[i], (p, i) => uv[i]);
+                var baseDec = TextureUtil.CompressAndDecode(baseIdx, cw, ch, fmt, settings.compressionQuality, out err, out _);
+                if (baseDec == null || !settings.indexBlockSearch)
+                {
+                    index = baseIdx;
+                    decoded = baseDec;
+                }
+                else
+                {
+                    index = (Color32[])baseIdx.Clone();
+                    decoded = (Color32[])baseDec.Clone();
+                    var bestE = BlockErrors(baseDec);
+                    double e0 = bestE.Sum();
+                    float h = 0.5f * toGrid; // 8bit の半段
+                    // 3x3 でぼかした座標
+                    var blur = new float[N * 2];
+                    for (int y = 0; y < ch; y++)
+                        for (int x = 0; x < cw; x++)
+                            for (int c = 0; c < 2; c++)
+                            {
+                                float sum = 0; int n = 0;
+                                for (int dy = -1; dy <= 1; dy++)
+                                    for (int dx = -1; dx <= 1; dx++)
+                                    {
+                                        int qx = x + dx, qy = y + dy;
+                                        if (qx < 0 || qy < 0 || qx >= cw || qy >= ch) continue;
+                                        sum += uv[(qy * cw + qx) * 2 + c]; n++;
+                                    }
+                                blur[(y * cw + x) * 2 + c] = sum / n;
+                            }
+
+                    float Dith(int p, int phase) => ((Bayer4[(((p / cw) + phase) & 3) * 4 + ((p % cw + phase * 3) & 3)] + 0.5f) / 16f - 0.5f) * 2 * toGrid;
+                    // 各ブロックで採用中の入力 (float 座標)。次の回はここから少しずつ変えて試す
+                    var inBest = (float[])uv.Clone();
+                    var wins = new List<int>();
+                    int rounds = 3;
+                    for (int round = 0; round < rounds; round++)
+                    {
+                        var cur = (float[])inBest.Clone();
+                        var curDec = (Color32[])decoded.Clone();
+                        float Res(int i) => uv[i] - ((i & 1) == 0 ? curDec[i >> 1].r : curDec[i >> 1].a) * toGrid;
+                        var cands = new List<Func<int, float>>
+                        {
+                            i => cur[i] + 0.5f * Res(i),
+                            i => cur[i] + Res(i),
+                            i => cur[i] + 0.25f * Res(i),
+                            i => cur[i] + ((i & 1) == 0 ? h : 0),
+                            i => cur[i] - ((i & 1) == 0 ? h : 0),
+                            i => cur[i] + ((i & 1) == 1 ? h : 0),
+                            i => cur[i] - ((i & 1) == 1 ? h : 0),
+                            i => cur[i] + Dith(i >> 1, (i & 1) * 2 + round),
+                        };
+                        if (round == 0)
+                        {
+                            cands.Add(i => 0.5f * (uv[i] + blur[i]));
+                            cands.Add(i => blur[i]);
+                        }
+
+                        for (int ci = 0; ci < cands.Count; ci++)
+                        {
+                            var f = cands[ci];
+                            var inF = new float[N * 2];
+                            for (int i = 0; i < N * 2; i++) inF[i] = Mathf.Clamp(f(i), 0, G - 1);
+                            var idx = Quantize((p, i) => inF[i], (p, i) => inF[i]);
+                            var dec = TextureUtil.CompressAndDecode(idx, cw, ch, fmt, settings.compressionQuality, out _, out _);
+                            if (dec == null) continue;
+                            var be = BlockErrors(dec);
+                            int won = 0;
+                            for (int b = 0; b < be.Length; b++)
+                            {
+                                if (be[b] >= bestE[b] * 0.999) continue;
+                                bestE[b] = be[b];
+                                won++;
+                                int bx = b % nbx, by = b / nbx;
+                                for (int y = by * BS; y < Math.Min(ch, by * BS + BS); y++)
+                                    for (int x = bx * BS; x < Math.Min(cw, bx * BS + BS); x++)
+                                    {
+                                        int p = y * cw + x;
+                                        index[p] = idx[p];
+                                        decoded[p] = dec[p];
+                                        inBest[p * 2] = inF[p * 2];
+                                        inBest[p * 2 + 1] = inF[p * 2 + 1];
+                                    }
+                            }
+
+                            wins.Add(won);
+                            Progress(SVCLoc.T("インデックスを圧縮中", "Compressing index"), 0.68f + 0.06f * (round + (ci + 1f) / cands.Count) / rounds);
+                        }
+                    }
+
+                    // 組み合わせた画像を圧縮し直して、ブロックが独立に圧縮されていることを確かめる
+                    var check = TextureUtil.CompressAndDecode(index, cw, ch, fmt, settings.compressionQuality, out _, out _);
+                    int mismatch = 0;
+                    if (check != null)
+                    {
+                        for (int p = 0; p < N; p++)
+                            if (check[p].r != decoded[p].r || check[p].a != decoded[p].a) mismatch++;
+                        decoded = check;
+                    }
+
+                    log.AppendLine($"  index block search: error {e0:F1} -> {BlockErrors(decoded).Sum():F1}, wins [{string.Join(",", wins)}], mismatch {mismatch}");
+                }
+
                 bool usedDecoded = decoded != null;
                 if (!usedDecoded)
                 {
@@ -534,7 +685,6 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 var uvDec = new float[N * 2];
-                float toGrid = (G - 1) / 255f;
                 for (int p = 0; p < N; p++)
                 {
                     uvDec[p * 2] = decoded[p].r * toGrid;
@@ -575,44 +725,48 @@ namespace SpriteVariantCompressor.Editor
                 {
                     Progress(SVCLoc.T("描画結果を確認中", "Checking rendered result"), 0.785f);
                     float thr = Mathf.Clamp01(settings.renderErrorThreshold);
-                    int minPx = Math.Max(1, settings.renderErrorMinPixels);
-                    var found = new System.Collections.Concurrent.ConcurrentBag<(int k, int tx, int ty, float score)>();
+                    float minRatio = Mathf.Clamp(settings.renderErrorMinRatio, SpriteVariantBuildSettings.MinRenderErrorRatio,
+                        SpriteVariantBuildSettings.MaxRenderErrorRatio);
+                    var found = new System.Collections.Concurrent.ConcurrentBag<(int k, int tx, int ty, float ratio, float luma)>();
                     System.Threading.Tasks.Parallel.For(0, K * tilesY, kt =>
                     {
                         int k = kt / tilesY, ty = kt % tilesY;
                         for (int tx = 0; tx < tilesX; tx++)
                         {
                             if (tileSlot[(k * tilesY + ty) * tilesX + tx] > 0) continue; // すでに差分タイル
-                            int over = 0;
-                            float score = 0;
+                            // ずれた画素の割合 (半透明の画素は不透明度の分だけ数える) と、ずれた画素の明るさの差
+                            float wsum = 0, lsum = 0;
+                            int area = 0;
                             for (int y = ty * T; y < Math.Min(ch, ty * T + T); y++)
                                 for (int x = tx * T; x < Math.Min(cw, tx * T + T); x++)
                                 {
+                                    area++;
                                     int p = y * cw + x;
                                     Quality.Lookup(palettePx, G, k, decoded[p].r * toGrid, decoded[p].a * toGrid,
                                         out float r, out float g, out float b, out float a);
                                     var o = src[k][(crop.y + y) * W + crop.x + x];
                                     float oa = o.a / 255f;
-                                    float e = Mathf.Max(Mathf.Max(Mathf.Abs(r - o.r / 255f * oa), Mathf.Abs(g - o.g / 255f * oa)),
-                                        Mathf.Max(Mathf.Abs(b - o.b / 255f * oa), Mathf.Abs(a - oa)));
-                                    if (e > thr)
-                                    {
-                                        over++;
-                                        score += e - thr;
-                                    }
+                                    float orr = o.r / 255f * oa, og = o.g / 255f * oa, ob = o.b / 255f * oa;
+                                    float e = Mathf.Max(Mathf.Max(Mathf.Abs(r - orr), Mathf.Abs(g - og)),
+                                        Mathf.Max(Mathf.Abs(b - ob), Mathf.Abs(a - oa)));
+                                    if (e <= thr) continue;
+                                    wsum += Mathf.Max(oa, a);
+                                    lsum += Mathf.Abs(0.2126f * (r - orr) + 0.7152f * (g - og) + 0.0722f * (b - ob));
                                 }
 
-                            if (over >= minPx) found.Add((k, tx, ty, score));
+                            float ratio = wsum / Math.Max(1, area);
+                            if (ratio >= minRatio) found.Add((k, tx, ty, ratio, lsum / Math.Max(1e-6f, wsum)));
                         }
                     });
 
                     int room = MaxOverlayTiles - slots.Count;
-                    var add = found.OrderByDescending(f => f.score).ToList();
+                    // 違う画素の割合が高いタイルを最優先し、同じくらいなら明るさの差が大きいタイルを優先
+                    var add = found.OrderByDescending(f => TileBand(f.ratio)).ThenByDescending(f => f.luma).ToList();
                     if (add.Count > room)
                     {
                         Debug.LogWarning("[SpriteVariantCompressor] " + SVCLoc.T(
-                            $"描画結果の確認で見つかったタイル {add.Count} 枚のうち、差の大きい {Math.Max(0, room)} 枚だけを差分タイルにします (上限 {MaxOverlayTiles} 枚)。",
-                            $"{add.Count} tiles failed the render check; only the worst {Math.Max(0, room)} become difference tiles (limit {MaxOverlayTiles})."));
+                            $"描画結果の確認で見つかったタイル {add.Count} 枚のうち {Math.Max(0, room)} 枚だけを差分タイルにします (上限 {MaxOverlayTiles} 枚)。ずれた画素の割合が高いタイル → 明るさの差が大きいタイルの順に選びます。",
+                            $"{add.Count} tiles failed the render check; only {Math.Max(0, room)} become difference tiles (limit {MaxOverlayTiles}), chosen by share of wrong pixels, then brightness difference."));
                         add = add.Take(Math.Max(0, room)).ToList();
                     }
 
@@ -803,6 +957,13 @@ namespace SpriteVariantCompressor.Editor
             if (EditorUtility.DisplayCancelableProgressBar("Sprite Variant Compressor", s_progressPrefix + msg, s_progressBase + s_progressSpan * t))
                 throw new OperationCanceledException(SVCLoc.T("キャンセルされました", "Cancelled"));
         }
+
+        static float Luma(float[] x, int o) => 0.2126f * x[o] + 0.7152f * x[o + 1] + 0.0722f * x[o + 2];
+
+        /// <summary>タイルの優先度: 違う画素の割合を 5% 刻みで比べる (同じ刻みなら明るさの差で比べる)</summary>
+        static int TileBand(float ratio) => (int)(ratio * 20f);
+
+        static readonly int[] Bayer4 = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
 
         static float[] ProjectUnique(SomEmbedding som, float[] X, int N, int D, Color32[][] src, RectInt crop, int W,
             float[] gw, bool useGpu)

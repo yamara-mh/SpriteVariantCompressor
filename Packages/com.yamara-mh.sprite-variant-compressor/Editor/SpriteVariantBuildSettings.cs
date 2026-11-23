@@ -29,14 +29,14 @@ namespace SpriteVariantCompressor.Editor
 
         // ---- 差分タイル (色違いごとに異なる部分を、共通インデックスとは別に保存する)
         public bool detectDifferences = true;
-        public AstcBlockSize overlayBlock = AstcBlockSize.ASTC_4x4;
+        public AstcBlockSize overlayBlock = AstcBlockSize.ASTC_8x8;
         public int overlayTileSize = 16;
         public float differenceThreshold = 0.3f;
         public int differenceMinPixels = 8;
         public int differenceDilate = 2;
         public bool renderCheck = true;
         public float renderErrorThreshold = 0.25f;
-        public int renderErrorMinPixels = 3;
+        public float renderErrorMinRatio = 0.02f;
 
         // ---- uGUI
         public bool generateUiMaterial;
@@ -52,7 +52,8 @@ namespace SpriteVariantCompressor.Editor
         // ---- 上級者向け (通常は変更不要)
         public float smoothness = 1e-4f;
         public int smoothIterations = 30;
-        public int somIterations = 25;
+        public bool indexBlockSearch = true;
+        public int somIterations = 30;
         public int somSamples = 40000;
         public float somFinalSigma = 0.6f;
         public float paletteSmoothness = 1e-5f;
@@ -62,6 +63,8 @@ namespace SpriteVariantCompressor.Editor
 
         public const int MinTileSize = 4;
         public const int MaxTileSize = 64;
+        public const float MinRenderErrorRatio = 0.01f;
+        public const float MaxRenderErrorRatio = 0.2f;
 
         public SpriteVariantBuildSettings Clone() => (SpriteVariantBuildSettings)MemberwiseClone();
     }
