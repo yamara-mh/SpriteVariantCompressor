@@ -20,10 +20,15 @@ namespace SpriteVariantCompressor.Editor
     [Serializable]
     public sealed class SpriteVariantBuildSettings
     {
+        // ---- 自動調整 (有効なら、下の「調整される項目」は自動で決める)
+        public bool autoTune = true;
+        public int autoTuneTrials = 5;
+        public float autoTuneBalance = 0.5f;
+
         // ---- 基本
         public AstcBlockSize indexBlock = AstcBlockSize.ASTC_6x6;
         public int gridSize = 32;
-        public bool cropToContent = true;
+        public bool cropToContent;
         public int compressionQuality = 100;
         public bool standaloneUseBC7 = true;
 
@@ -34,9 +39,6 @@ namespace SpriteVariantCompressor.Editor
         public float differenceThreshold = 0.3f;
         public int differenceMinPixels = 8;
         public int differenceDilate = 2;
-        public bool renderCheck = true;
-        public float renderErrorThreshold = 0.25f;
-        public float renderErrorMinRatio = 0.02f;
 
         // ---- uGUI
         public bool generateUiMaterial;
@@ -55,7 +57,7 @@ namespace SpriteVariantCompressor.Editor
         public bool indexBlockSearch = true;
         public bool indexSnap = true;
         public int paletteRefinePasses = 1;
-        public float somContrastWeight = 16f;
+        public float somContrastWeight = 32f;
         public float somBlendSamples = 0.5f;
         public int somIterations = 30;
         public int somSamples = 40000;
@@ -67,8 +69,6 @@ namespace SpriteVariantCompressor.Editor
 
         public const int MinTileSize = 4;
         public const int MaxTileSize = 64;
-        public const float MinRenderErrorRatio = 0.01f;
-        public const float MaxRenderErrorRatio = 0.2f;
 
         public SpriteVariantBuildSettings Clone() => (SpriteVariantBuildSettings)MemberwiseClone();
     }

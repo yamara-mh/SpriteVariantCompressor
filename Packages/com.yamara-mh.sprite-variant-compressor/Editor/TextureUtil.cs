@@ -14,6 +14,21 @@ namespace SpriteVariantCompressor.Editor
         public static Color32[] ReadSourcePixels(Texture2D tex, out int width, out int height)
         {
             string path = AssetDatabase.GetAssetPath(tex);
+            string key = BuildCache.Key("src", path, AssetDatabase.GetAssetDependencyHash(path), File.Exists(path) ? File.GetLastWriteTimeUtc(path).Ticks : 0);
+            if (BuildCache.TryGet(key, out (Color32[] px, int w, int h) hit))
+            {
+                width = hit.w;
+                height = hit.h;
+                return (Color32[])hit.px.Clone();
+            }
+
+            var px = ReadSourcePixelsCore(tex, path, out width, out height);
+            BuildCache.Put(key, ((Color32[])px.Clone(), width, height), px.Length * 4L);
+            return px;
+        }
+
+        static Color32[] ReadSourcePixelsCore(Texture2D tex, string path, out int width, out int height)
+        {
             string ext = Path.GetExtension(path).ToLowerInvariant();
             if (ext == ".png" || ext == ".jpg" || ext == ".jpeg")
             {
@@ -175,6 +190,23 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>同上。圧縮後の生データ (GPU にそのまま渡せるバイト列) も返す。</summary>
         public static Color32[] CompressAndDecode(Color32[] pixels, int width, int height, TextureFormat format,
+            int quality, out string error, out byte[] compressed)
+        {
+            string key = BuildCache.Key("astc", BuildCache.Hash(pixels), width, height, format, quality);
+            if (BuildCache.TryGet(key, out (Color32[] dec, byte[] raw) hit))
+            {
+                error = null;
+                compressed = (byte[])hit.raw.Clone();
+                return (Color32[])hit.dec.Clone();
+            }
+
+            var result = CompressAndDecodeCore(pixels, width, height, format, quality, out error, out compressed);
+            if (result != null && compressed != null)
+                BuildCache.Put(key, ((Color32[])result.Clone(), (byte[])compressed.Clone()), result.Length * 4L + compressed.Length);
+            return result;
+        }
+
+        static Color32[] CompressAndDecodeCore(Color32[] pixels, int width, int height, TextureFormat format,
             int quality, out string error, out byte[] compressed)
         {
             error = null;
