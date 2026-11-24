@@ -277,6 +277,11 @@ namespace SpriteVariantCompressor.Editor
                 s.smoothness = EditorGUILayout.FloatField(SVCTexts.Smoothness, s.smoothness);
                 s.smoothIterations = EditorGUILayout.IntSlider(SVCTexts.SmoothIterations, s.smoothIterations, 0, 100);
                 s.indexBlockSearch = EditorGUILayout.Toggle(SVCTexts.IndexBlockSearch, s.indexBlockSearch);
+                using (new EditorGUI.DisabledScope(!s.indexBlockSearch))
+                    s.indexSnap = EditorGUILayout.Toggle(SVCTexts.IndexSnap, s.indexSnap);
+                s.paletteRefinePasses = EditorGUILayout.IntSlider(SVCTexts.PaletteRefinePasses, s.paletteRefinePasses, 0, 3);
+                s.somBlendSamples = EditorGUILayout.Slider(SVCTexts.SomBlendSamples, s.somBlendSamples, 0f, 1f);
+                s.somContrastWeight = EditorGUILayout.Slider(SVCTexts.SomContrastWeight, s.somContrastWeight, 0f, 64f);
                 s.somIterations = EditorGUILayout.IntSlider(SVCTexts.SomIterations, s.somIterations, 5, 60);
                 s.somSamples = EditorGUILayout.IntField(SVCTexts.SomSamples, s.somSamples);
                 s.somFinalSigma = EditorGUILayout.Slider(SVCTexts.SomSigma, s.somFinalSigma, 0.3f, 4f);

@@ -27,7 +27,7 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     public static class SpriteVariantBuilder
     {
-        public const string BuilderVersion = "0.7.0";
+        public const string BuilderVersion = "0.8.0";
         public const int DefaultOverlayTileSize = 16;
         public const int MaxOverlayTiles = 255;
 
@@ -509,17 +509,84 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 int Z = anyTransparent ? Math.Max(1, Math.Min(2000, S / 20)) : 0;
-                var train = new float[(S + Z) * D];
-                for (int i = 0; i < S; i++) Array.Copy(X, pool[i] * D, train, i * D, D);
-                float[] trainW = null;
-                if (gw != null)
+                // 境目の中間色 (隣り合う 2 画素の平均) も学習させると、ASTC で座標が中途半端になったときに
+                // 無関係な色ではなく「混ざった色」が出やすくなる
+                var blendPairs = new List<(int p, int q)>();
+                if (settings.somBlendSamples > 0)
                 {
-                    trainW = new float[(S + Z) * K];
-                    for (int i = 0; i < trainW.Length; i++) trainW[i] = 1f;
-                    for (int i = 0; i < S; i++) Array.Copy(gw, pool[i] * K, trainW, i * K, K);
+                    for (int y = 0; y < ch; y++)
+                        for (int x = 0; x < cw; x++)
+                        {
+                            int p = y * cw + x;
+                            for (int dir = 0; dir < 2; dir++)
+                            {
+                                int qx = x + (dir == 0 ? 2 : 0), qy = y + (dir == 1 ? 2 : 0);
+                                if (qx >= cw || qy >= ch) continue;
+                                int q = qy * cw + qx;
+                                float m = 0;
+                                for (int c = 0; c < D; c++) m = Math.Max(m, Math.Abs(X[p * D + c] - X[q * D + c]));
+                                if (m > 0.3f) blendPairs.Add((p, q));
+                            }
+                        }
+
+                    for (int i = blendPairs.Count - 1; i > 0; i--)
+                    {
+                        int j = rng.Next(i + 1);
+                        (blendPairs[i], blendPairs[j]) = (blendPairs[j], blendPairs[i]);
+                    }
+
+                    int maxB = (int)(S * settings.somBlendSamples);
+                    if (blendPairs.Count > maxB) blendPairs.RemoveRange(maxB, blendPairs.Count - maxB);
                 }
 
-                var som = SomEmbedding.Train(train, S + Z, D, G, settings.somIterations, settings.somFinalSigma,
+                int Bn = blendPairs.Count;
+                var train = new float[(S + Bn + Z) * D];
+                for (int i = 0; i < S; i++) Array.Copy(X, pool[i] * D, train, i * D, D);
+                for (int i = 0; i < Bn; i++)
+                    for (int c = 0; c < D; c++)
+                        train[(S + i) * D + c] = 0.5f * (X[blendPairs[i].p * D + c] + X[blendPairs[i].q * D + c]);
+                float[] trainW = null;
+                if (gw != null || settings.somContrastWeight > 0)
+                {
+                    trainW = new float[(S + Bn + Z) * K];
+                    for (int i = 0; i < trainW.Length; i++) trainW[i] = 1f;
+                    if (gw != null)
+                    {
+                        for (int i = 0; i < S; i++) Array.Copy(gw, pool[i] * K, trainW, i * K, K);
+                        for (int i = 0; i < Bn; i++)
+                            for (int k = 0; k < K; k++)
+                                trainW[(S + i) * K + k] = Math.Min(gw[blendPairs[i].p * K + k], gw[blendPairs[i].q * K + k]);
+                    }
+
+                    if (settings.somContrastWeight > 0)
+                    {
+                        // 色違いで明暗が大きく違う境目の画素ほど重く学習する (パレット上で場所を広く取る)
+                        for (int i = 0; i < S; i++)
+                        {
+                            int p = pool[i], x = p % cw, y = p / cw;
+                            float lmin = 1, lmax = 0;
+                            for (int k = 0; k < K; k++)
+                            {
+                                float l = Luma(X, p * D + k * 4);
+                                lmin = Math.Min(lmin, l); lmax = Math.Max(lmax, l);
+                            }
+
+                            float edge = 0;
+                            for (int dir = 0; dir < 4; dir++)
+                            {
+                                int qx = x + (dir == 0 ? 1 : dir == 1 ? -1 : 0), qy = y + (dir == 2 ? 1 : dir == 3 ? -1 : 0);
+                                if (qx < 0 || qy < 0 || qx >= cw || qy >= ch) continue;
+                                int q = qy * cw + qx;
+                                for (int c = 0; c < D; c++) edge = Math.Max(edge, Math.Abs(X[p * D + c] - X[q * D + c]));
+                            }
+
+                            float wmul = 1 + settings.somContrastWeight * edge * (lmax - lmin);
+                            for (int k = 0; k < K; k++) trainW[i * K + k] *= wmul;
+                        }
+                    }
+                }
+
+                var som = SomEmbedding.Train(train, S + Bn + Z, D, G, settings.somIterations, settings.somFinalSigma,
                     t => Progress(SVCLoc.T("色の並べ方を学習中 (SOM)", "Training color layout (SOM)"), 0.05f + 0.25f * t), trainW, K, settings.useGpu);
                 Lap("SOM");
 
@@ -534,9 +601,9 @@ namespace SpriteVariantCompressor.Editor
                 Lap("smooth");
 
                 // ---------------------------------------------------------- index image -> compress -> decode
-                // ASTC はブロックごとに独立して圧縮される。少しずつ違う入力 (丸め方・ずれの打ち消し・ディザ) を
-                // いくつか圧縮し、ブロックごとに「展開後の色が元画像に一番近い」ものを選んで組み合わせる。
-                // 通常の 1 回圧縮より悪くなることはない (グラデーションの縞を減らす)
+                // ASTC はブロックごとに独立して圧縮される。少しずつ違う入力 (丸め方・ずれの打ち消し・ディザ・
+                // ブロック内の展開済み座標への寄せ) をいくつか圧縮し、ブロックごとに「展開後の色が元画像に
+                // 一番近い」ものを選んで組み合わせる。通常の 1 回圧縮より悪くなることはない
                 Progress(SVCLoc.T("インデックスを圧縮中", "Compressing index"), 0.68f);
                 var fmt = TextureUtil.ToTextureFormat(settings.indexBlock);
                 int BS = (int)settings.indexBlock;
@@ -544,15 +611,22 @@ namespace SpriteVariantCompressor.Editor
                 float toGrid = (G - 1) / 255f;
                 int nbx = (cw + BS - 1) / BS, nby = (ch + BS - 1) / BS;
                 Color32[] index = null, decoded = null;
+                float[] inBest = null;
+                double[] bestE = null;
                 string err = null;
+                // 誤差を測る「パレット」。最初は SOM、パレットを計算したあとはそのパレット
+                SomEmbedding evalSom = som;
+                float[] target = uv;
+                var wins = new List<int>();
+                int mismatch = 0;
 
-                Color32[] Quantize(Func<int, int, float> fu, Func<int, int, float> fv)
+                Color32[] Quantize(float[] f)
                 {
                     var idx = new Color32[N];
                     for (int p = 0; p < N; p++)
                     {
-                        byte u8 = (byte)Mathf.Clamp(Mathf.RoundToInt(fu(p, p * 2) * toByte), 0, 255);
-                        byte v8 = (byte)Mathf.Clamp(Mathf.RoundToInt(fv(p, p * 2 + 1) * toByte), 0, 255);
+                        byte u8 = (byte)Mathf.Clamp(Mathf.RoundToInt(f[p * 2] * toByte), 0, 255);
+                        byte v8 = (byte)Mathf.Clamp(Mathf.RoundToInt(f[p * 2 + 1] * toByte), 0, 255);
                         idx[p] = new Color32(u8, u8, u8, v8);
                     }
 
@@ -568,27 +642,97 @@ namespace SpriteVariantCompressor.Editor
                             for (int x = 0; x < cw; x++)
                             {
                                 int p = y * cw + x;
-                                be[by * nbx + x / BS] += som.Error(dec[p].r * toGrid, dec[p].a * toGrid, X, p * D, gw, p);
+                                be[by * nbx + x / BS] += evalSom.Error(dec[p].r * toGrid, dec[p].a * toGrid, X, p * D, gw, p);
                             }
                     });
                     return be;
                 }
 
-                var baseIdx = Quantize((p, i) => uv[i], (p, i) => uv[i]);
-                var baseDec = TextureUtil.CompressAndDecode(baseIdx, cw, ch, fmt, settings.compressionQuality, out err, out _);
-                if (baseDec == null || !settings.indexBlockSearch)
+                // 入力を 1 つ試し、良くなったブロックだけ採用する
+                int TryInput(float[] inF)
                 {
-                    index = baseIdx;
-                    decoded = baseDec;
+                    for (int i = 0; i < N * 2; i++) inF[i] = Mathf.Clamp(inF[i], 0, G - 1);
+                    var idx = Quantize(inF);
+                    var dec = TextureUtil.CompressAndDecode(idx, cw, ch, fmt, settings.compressionQuality, out _, out _);
+                    if (dec == null) return 0;
+                    var be = BlockErrors(dec);
+                    int won = 0;
+                    for (int b = 0; b < be.Length; b++)
+                    {
+                        if (be[b] >= bestE[b] * 0.999) continue;
+                        bestE[b] = be[b];
+                        won++;
+                        int bx = b % nbx, by = b / nbx;
+                        for (int y = by * BS; y < Math.Min(ch, by * BS + BS); y++)
+                            for (int x = bx * BS; x < Math.Min(cw, bx * BS + BS); x++)
+                            {
+                                int p = y * cw + x;
+                                index[p] = idx[p];
+                                decoded[p] = dec[p];
+                                inBest[p * 2] = inF[p * 2];
+                                inBest[p * 2 + 1] = inF[p * 2 + 1];
+                            }
+                    }
+
+                    wins.Add(won);
+                    return won;
                 }
-                else
+
+                // ブロック内の展開済み座標 (= ASTC が表せる座標) のうち、色が一番近いものへ各画素を寄せる。
+                // 色違いで明暗が大きく違う境目では、中途半端な座標が別の色を拾ってノイズになるのを防ぐ
+                float[] Snap(Color32[] dec, float[] cur)
                 {
-                    index = (Color32[])baseIdx.Clone();
-                    decoded = (Color32[])baseDec.Clone();
-                    var bestE = BlockErrors(baseDec);
-                    double e0 = bestE.Sum();
+                    var outF = (float[])cur.Clone();
+                    System.Threading.Tasks.Parallel.For(0, nbx * nby, b =>
+                    {
+                        int bx = b % nbx, by = b / nbx;
+                        var cand = new List<(float u, float v)>();
+                        var seen = new HashSet<int>();
+                        for (int y = by * BS; y < Math.Min(ch, by * BS + BS); y++)
+                            for (int x = bx * BS; x < Math.Min(cw, bx * BS + BS); x++)
+                            {
+                                var c = dec[y * cw + x];
+                                if (seen.Add(c.r | (c.a << 8))) cand.Add((c.r * toGrid, c.a * toGrid));
+                            }
+
+                        for (int y = by * BS; y < Math.Min(ch, by * BS + BS); y++)
+                            for (int x = bx * BS; x < Math.Min(cw, bx * BS + BS); x++)
+                            {
+                                int p = y * cw + x;
+                                float be = evalSom.Error(dec[p].r * toGrid, dec[p].a * toGrid, X, p * D, gw, p);
+                                foreach (var c in cand)
+                                {
+                                    float e = evalSom.Error(c.u, c.v, X, p * D, gw, p);
+                                    if (e < be * 0.98f)
+                                    {
+                                        be = e;
+                                        outF[p * 2] = c.u;
+                                        outF[p * 2 + 1] = c.v;
+                                    }
+                                }
+                            }
+                    });
+                    return outF;
+                }
+
+                void Search(int rounds, bool fresh)
+                {
+                    if (fresh)
+                    {
+                        inBest = (float[])target.Clone();
+                        index = Quantize(inBest);
+                        decoded = TextureUtil.CompressAndDecode(index, cw, ch, fmt, settings.compressionQuality, out err, out _);
+                        if (decoded == null) return;
+                        bestE = BlockErrors(decoded);
+                    }
+                    else
+                    {
+                        bestE = BlockErrors(decoded);
+                        TryInput((float[])target.Clone());
+                    }
+
+                    if (!settings.indexBlockSearch) return;
                     float h = 0.5f * toGrid; // 8bit の半段
-                    // 3x3 でぼかした座標
                     var blur = new float[N * 2];
                     for (int y = 0; y < ch; y++)
                         for (int x = 0; x < cw; x++)
@@ -600,21 +744,17 @@ namespace SpriteVariantCompressor.Editor
                                     {
                                         int qx = x + dx, qy = y + dy;
                                         if (qx < 0 || qy < 0 || qx >= cw || qy >= ch) continue;
-                                        sum += uv[(qy * cw + qx) * 2 + c]; n++;
+                                        sum += target[(qy * cw + qx) * 2 + c]; n++;
                                     }
                                 blur[(y * cw + x) * 2 + c] = sum / n;
                             }
 
                     float Dith(int p, int phase) => ((Bayer4[(((p / cw) + phase) & 3) * 4 + ((p % cw + phase * 3) & 3)] + 0.5f) / 16f - 0.5f) * 2 * toGrid;
-                    // 各ブロックで採用中の入力 (float 座標)。次の回はここから少しずつ変えて試す
-                    var inBest = (float[])uv.Clone();
-                    var wins = new List<int>();
-                    int rounds = 3;
                     for (int round = 0; round < rounds; round++)
                     {
                         var cur = (float[])inBest.Clone();
                         var curDec = (Color32[])decoded.Clone();
-                        float Res(int i) => uv[i] - ((i & 1) == 0 ? curDec[i >> 1].r : curDec[i >> 1].a) * toGrid;
+                        float Res(int i) => target[i] - ((i & 1) == 0 ? curDec[i >> 1].r : curDec[i >> 1].a) * toGrid;
                         var cands = new List<Func<int, float>>
                         {
                             i => cur[i] + 0.5f * Res(i),
@@ -626,9 +766,9 @@ namespace SpriteVariantCompressor.Editor
                             i => cur[i] - ((i & 1) == 1 ? h : 0),
                             i => cur[i] + Dith(i >> 1, (i & 1) * 2 + round),
                         };
-                        if (round == 0)
+                        if (round == 0 && fresh)
                         {
-                            cands.Add(i => 0.5f * (uv[i] + blur[i]));
+                            cands.Add(i => 0.5f * (target[i] + blur[i]));
                             cands.Add(i => blur[i]);
                         }
 
@@ -636,65 +776,25 @@ namespace SpriteVariantCompressor.Editor
                         {
                             var f = cands[ci];
                             var inF = new float[N * 2];
-                            for (int i = 0; i < N * 2; i++) inF[i] = Mathf.Clamp(f(i), 0, G - 1);
-                            var idx = Quantize((p, i) => inF[i], (p, i) => inF[i]);
-                            var dec = TextureUtil.CompressAndDecode(idx, cw, ch, fmt, settings.compressionQuality, out _, out _);
-                            if (dec == null) continue;
-                            var be = BlockErrors(dec);
-                            int won = 0;
-                            for (int b = 0; b < be.Length; b++)
-                            {
-                                if (be[b] >= bestE[b] * 0.999) continue;
-                                bestE[b] = be[b];
-                                won++;
-                                int bx = b % nbx, by = b / nbx;
-                                for (int y = by * BS; y < Math.Min(ch, by * BS + BS); y++)
-                                    for (int x = bx * BS; x < Math.Min(cw, bx * BS + BS); x++)
-                                    {
-                                        int p = y * cw + x;
-                                        index[p] = idx[p];
-                                        decoded[p] = dec[p];
-                                        inBest[p * 2] = inF[p * 2];
-                                        inBest[p * 2 + 1] = inF[p * 2 + 1];
-                                    }
-                            }
-
-                            wins.Add(won);
-                            Progress(SVCLoc.T("インデックスを圧縮中", "Compressing index"), 0.68f + 0.06f * (round + (ci + 1f) / cands.Count) / rounds);
+                            for (int i = 0; i < N * 2; i++) inF[i] = f(i);
+                            TryInput(inF);
                         }
-                    }
 
-                    // 組み合わせた画像を圧縮し直して、ブロックが独立に圧縮されていることを確かめる
-                    var check = TextureUtil.CompressAndDecode(index, cw, ch, fmt, settings.compressionQuality, out _, out _);
-                    int mismatch = 0;
-                    if (check != null)
+                        if (settings.indexSnap) TryInput(Snap(curDec, cur));
+                        Progress(SVCLoc.T("インデックスを圧縮中", "Compressing index"), 0.68f + 0.06f * (round + 1f) / rounds);
+                    }
+                }
+
+                Color32[] SolvePalettes()
+                {
+                    var uvDec = new float[N * 2];
+                    for (int p = 0; p < N; p++)
                     {
-                        for (int p = 0; p < N; p++)
-                            if (check[p].r != decoded[p].r || check[p].a != decoded[p].a) mismatch++;
-                        decoded = check;
+                        uvDec[p * 2] = decoded[p].r * toGrid;
+                        uvDec[p * 2 + 1] = decoded[p].a * toGrid;
                     }
 
-                    log.AppendLine($"  index block search: error {e0:F1} -> {BlockErrors(decoded).Sum():F1}, wins [{string.Join(",", wins)}], mismatch {mismatch}");
-                }
-
-                bool usedDecoded = decoded != null;
-                if (!usedDecoded)
-                {
-                    Debug.LogWarning("[SpriteVariantCompressor] ASTC の展開結果を取得できなかったため、圧縮前の座標でパレットを推定します: " + err);
-                    decoded = index;
-                }
-
-                var uvDec = new float[N * 2];
-                for (int p = 0; p < N; p++)
-                {
-                    uvDec[p * 2] = decoded[p].r * toGrid;
-                    uvDec[p * 2 + 1] = decoded[p].a * toGrid;
-                }
-
-                Lap("compress index");
-                Progress(SVCLoc.T("パレットを計算中", "Solving palettes"), 0.75f);
-                var palettePx = new Color32[G * G * K];
-                {
+                    var px = new Color32[G * G * K];
                     var xk = new float[N * 4];
                     var wk = new float[N];
                     var initK = new float[G * G * 4];
@@ -706,15 +806,74 @@ namespace SpriteVariantCompressor.Editor
                             wk[p] = gw == null ? 1f : gw[p * K + k] + 1e-6f;
                         }
 
-                        for (int i = 0; i < G * G; i++) Array.Copy(som.Nodes, i * D + k * 4, initK, i * 4, 4);
+                        for (int i = 0; i < G * G; i++) Array.Copy(evalSom.Nodes, i * D + k * 4, initK, i * 4, 4);
                         var pal = PaletteSolver.Solve(xk, N, 4, uvDec, G, initK, settings.paletteSmoothness, wk);
                         for (int i = 0; i < G * G; i++)
-                            palettePx[k * G * G + i] = new Color32(ToByte(pal[i * 4]), ToByte(pal[i * 4 + 1]),
+                            px[k * G * G + i] = new Color32(ToByte(pal[i * 4]), ToByte(pal[i * 4 + 1]),
                                 ToByte(pal[i * 4 + 2]), ToByte(pal[i * 4 + 3]));
-                        Progress(SVCLoc.T("パレットを計算中", "Solving palettes"), 0.75f + 0.03f * (k + 1) / K);
                     }
+
+                    return px;
                 }
 
+                SomEmbedding PaletteAsSom(Color32[] px)
+                {
+                    var e = new SomEmbedding(G, D) { Groups = K };
+                    for (int k = 0; k < K; k++)
+                        for (int i = 0; i < G * G; i++)
+                        {
+                            var c = px[k * G * G + i];
+                            int o = i * D + k * 4;
+                            e.Nodes[o] = c.r / 255f; e.Nodes[o + 1] = c.g / 255f; e.Nodes[o + 2] = c.b / 255f; e.Nodes[o + 3] = c.a / 255f;
+                        }
+
+                    return e;
+                }
+
+                Search(3, true);
+                if (decoded == null)
+                {
+                    Debug.LogWarning("[SpriteVariantCompressor] ASTC の展開結果を取得できなかったため、圧縮前の座標でパレットを推定します: " + err);
+                    decoded = index;
+                }
+
+                double e0 = BlockErrors(decoded).Sum();
+                Lap("compress index");
+                Progress(SVCLoc.T("パレットを計算中", "Solving palettes"), 0.75f);
+                var palettePx = SolvePalettes();
+                // パレット ⇔ インデックスを交互に見直す: できたパレットで画素を置き直し、そのパレットで
+                // 誤差を測ってブロックを選び直し、パレットを計算し直す
+                for (int pass = 0; pass < settings.paletteRefinePasses && decoded != index; pass++)
+                {
+                    evalSom = PaletteAsSom(palettePx);
+                    double before = BlockErrors(decoded).Sum();
+                    target = ProjectUnique(evalSom, X, N, D, src, crop, W, gw, settings.useGpu);
+                    evalSom.Smooth(X, cw, ch, target, settings.smoothness, settings.smoothIterations, null, gw);
+                    Search(2, false);
+                    double after = BlockErrors(decoded).Sum();
+                    palettePx = SolvePalettes();
+                    log.AppendLine($"  refine pass {pass}: error {before:F1} -> {after:F1}");
+                }
+
+                // 組み合わせた画像を圧縮し直して、ブロックが独立に圧縮されていることを確かめる
+                if (settings.indexBlockSearch && decoded != index)
+                {
+                    var check = TextureUtil.CompressAndDecode(index, cw, ch, fmt, settings.compressionQuality, out _, out _);
+                    if (check != null)
+                    {
+                        for (int p = 0; p < N; p++)
+                            if (check[p].r != decoded[p].r || check[p].a != decoded[p].a) mismatch++;
+                        if (mismatch > 0)
+                        {
+                            decoded = check;
+                            palettePx = SolvePalettes();
+                        }
+                    }
+
+                    log.AppendLine($"  index block search: first error {e0:F1}, wins [{string.Join(",", wins)}], mismatch {mismatch}");
+                }
+
+                bool usedDecoded = decoded != index;
                 Lap("palettes");
 
                 // ---------------------------------------------------------- 描画結果の確認 → 差分タイルを追加

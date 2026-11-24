@@ -53,6 +53,10 @@ namespace SpriteVariantCompressor.Editor
         public float smoothness = 1e-4f;
         public int smoothIterations = 30;
         public bool indexBlockSearch = true;
+        public bool indexSnap = true;
+        public int paletteRefinePasses = 1;
+        public float somContrastWeight = 16f;
+        public float somBlendSamples = 0.5f;
         public int somIterations = 30;
         public int somSamples = 40000;
         public float somFinalSigma = 0.6f;
