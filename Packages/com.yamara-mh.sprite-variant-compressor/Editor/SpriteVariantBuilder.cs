@@ -27,7 +27,7 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     public static class SpriteVariantBuilder
     {
-        public const string BuilderVersion = "0.9.0";
+        public const string BuilderVersion = "0.10.0";
         public const int DefaultOverlayTileSize = 16;
         public const int MaxOverlayTiles = 255;
 
@@ -277,7 +277,16 @@ namespace SpriteVariantCompressor.Editor
 
             // ---- 更新不要なら飛ばす
             var inputHash = ComputeInputHash(sourcePaths, settings, variantNames);
-            if (options.skipIfUpToDate && File.Exists(indexPath) && SvcSetFile.TryReadInputHash(path, out var oldHash) && oldHash == inputHash)
+            if (settings.HasBase)
+            {
+                // ベースが作り直されたら、こちらも作り直す
+                string basePath = AssetDatabase.GUIDToAssetPath(settings.baseSetGuid);
+                if (!string.IsNullOrEmpty(basePath) && SvcSetFile.TryReadInputHash(basePath, out var baseHash))
+                    HashUtilities.AppendHash(ref baseHash, ref inputHash);
+            }
+
+            bool indexReady = settings.HasBase || File.Exists(indexPath);
+            if (options.skipIfUpToDate && indexReady && SvcSetFile.TryReadInputHash(path, out var oldHash) && oldHash == inputHash)
             {
                 res.skipped = true;
                 res.log = "up to date";
@@ -307,6 +316,19 @@ namespace SpriteVariantCompressor.Editor
 
             Progress(SVCLoc.T("書き出し中", "Writing"), 0.97f);
 
+            if (data.IsAddOn)
+            {
+                // 追加の色違い: インデックスはベースのものを参照するだけ
+                res.indexPath = SpriteVariantSetImporter.ResolveIndexPath(AssetDatabase.GUIDToAssetPath(data.baseSetGuid), data);
+                SvcSetFile.Write(path, data);
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+                res.data = data;
+                res.log = log + Describe(data);
+                if (options.logResult)
+                    Debug.Log($"[SpriteVariantCompressor] {Path.GetFileName(path)} ({sw.Elapsed.TotalSeconds:F1}s)\n{res.log}");
+                return;
+            }
+
             // ---- インデックスは普通の画像 (<名前>_Index.png) として書き出す。
             // インポート設定 (Physics Shape、Skinning、Pivot など) は利用者が自由に変えられ、作り直しても保たれる
             var ti = AssetImporter.GetAtPath(indexPath) as TextureImporter;
@@ -330,10 +352,10 @@ namespace SpriteVariantCompressor.Editor
             data.indexFile = Path.GetFileName(indexPath);
             data.indexGuid = ti != null ? AssetDatabase.AssetPathToGUID(indexPath) : "";
 
-            string dataPath = SvcSetFile.DataPathFor(path);
-            data.dataGuid = AssetDatabase.AssetPathToGUID(dataPath, AssetPathToGUIDOptions.OnlyExistingAssets);
             SvcSetFile.Write(path, data);
-            AssetDatabase.ImportAsset(dataPath, ImportAssetOptions.ForceUpdate);
+            // 0.9 で別ファイルにしていた画像本体 (.svcdata) が残っていれば消す
+            string oldData = Path.ChangeExtension(path, "svcdata");
+            if (File.Exists(oldData)) AssetDatabase.DeleteAsset(oldData);
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate); // StartAssetEditing 中は予約だけされる
 
             res.data = data;
@@ -346,7 +368,6 @@ namespace SpriteVariantCompressor.Editor
         public static SvcSetData BuildData(IList<Texture2D> sources, IList<string> sourcePaths,
             SpriteVariantBuildSettings settings, IList<string> variantNames, out string logText)
         {
-            int G = Mathf.Clamp(settings.gridSize, 4, 128);
             int K = sources.Count;
             int D = 4 * K;
             var log = new System.Text.StringBuilder();
@@ -378,9 +399,14 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
+                // ---------------------------------------------------------- 追加の色違い: ベースのインデックスを使う
+                var bi = settings.HasBase ? LoadBase(settings.baseSetGuid, W, H) : null;
+                int G = bi != null ? bi.data.gridSize : Mathf.Clamp(settings.gridSize, 4, 128);
+
                 // ---------------------------------------------------------- crop
                 RectInt crop = new RectInt(0, 0, W, H);
-                if (settings.cropToContent)
+                if (bi != null) crop = bi.data.report.indexRect;
+                else if (settings.cropToContent)
                 {
                     int minX = W, minY = H, maxX = -1, maxY = -1;
                     for (int y = 0; y < H; y++)
@@ -406,7 +432,7 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 // 幅・高さを 4 の倍数に広げる (PC 向けの BC7 などブロック圧縮のため)。インデックスは普通の画像として書き出す
-                crop = AlignTo4(crop, W, H);
+                if (bi == null) crop = AlignTo4(crop, W, H);
 
                 int cw = crop.width, ch = crop.height, N = cw * ch;
 
@@ -442,7 +468,7 @@ namespace SpriteVariantCompressor.Editor
                 int tilesX = (cw + T - 1) / T, tilesY = (ch + T - 1) / T;
                 var tileSlot = new int[K * tilesX * tilesY]; // 0 = なし, それ以外 = アトラス内の番号 + 1
                 var slots = new List<(int k, int tx, int ty)>();
-                if (settings.detectDifferences && K >= 2)
+                if (settings.detectDifferences && K >= 2 && bi == null)
                 {
                     Progress(SVCLoc.T("色違いごとの差分を検出中", "Detecting per-variant differences"), 0.04f);
                     string dkey = BuildCache.Key("diff", BuildCache.Hash(X), cw, ch, K, settings.differenceThreshold,
@@ -523,6 +549,19 @@ namespace SpriteVariantCompressor.Editor
                         }
                 }
 
+                Color32[] indexF, decodedF, paletteF;
+                bool usedDecodedF;
+                if (bi != null)
+                {
+                    // 追加の色違い: インデックスはベースのものをそのまま使い、パレットと差分タイルだけ作る
+                    indexF = null;
+                    decodedF = bi.decoded;
+                    usedDecodedF = true;
+                    paletteF = AddOnPalettes(bi, X, D, K, cw, ch, T, tilesX, tilesY, tileSlot, slots, settings, log);
+                    Lap($"add-on palettes ({slots.Count} tiles)");
+                }
+                else
+                {
                 // ---------------------------------------------------------- SOM
                 var rng = new System.Random(settings.seed);
                 int S = Math.Min(opaque.Count, Math.Max(1000, settings.somSamples));
@@ -930,6 +969,20 @@ namespace SpriteVariantCompressor.Editor
 
                 bool usedDecoded = decoded != index;
                 Lap("palettes");
+                    indexF = index;
+                    decodedF = decoded;
+                    paletteF = palettePx;
+                    usedDecodedF = usedDecoded;
+                }
+
+                // 自動調整で「少し足りない」とき: 描いてみて大きくずれる場所も差分タイルにする
+                if (bi == null && settings.errorTileThreshold > 0)
+                {
+                    int before = slots.Count;
+                    AddErrorTiles(paletteF, G, decodedF, X, D, K, cw, ch, T, tilesX, tilesY, tileSlot, slots,
+                        settings.errorTileThreshold, settings.differenceMinPixels, settings.differenceDilate);
+                    Lap($"error tiles (+{slots.Count - before})");
+                }
 
                 // ---------------------------------------------------------- overlay atlas (差分タイル)
                 Color32[] atlasPx = null, atlasDecoded = null;
@@ -974,15 +1027,15 @@ namespace SpriteVariantCompressor.Editor
                     sourceWidth = W,
                     sourceHeight = H,
                     indexRect = crop,
-                    indexFormat = settings.indexBlock.ToString(),
-                    indexBytes = TextureUtil.AstcBytes(cw, ch, settings.BlockSize),
+                    indexFormat = bi != null ? SVCLoc.T("ベースと共通 ", "shared with base ") + bi.data.indexBlock : settings.indexBlock.ToString(),
+                    indexBytes = bi != null ? 0 : TextureUtil.AstcBytes(cw, ch, settings.BlockSize),
                     paletteBytes = (long)G * G * K * 4,
                     overlayFormat = settings.overlayBlock.ToString(),
                     overlayTiles = slots.Count,
                     overlayBytes = slots.Count > 0
                         ? TextureUtil.AstcBytes(atlasCols * T, atlasRows * T, (int)settings.overlayBlock) + (long)tilesX * tilesY * K
                         : 0,
-                    decodedIndexUsed = usedDecoded,
+                    decodedIndexUsed = usedDecodedF,
                     baselineFormat = settings.baselineBlock.ToString(),
                     baselineBytesTotal = K * TextureUtil.AstcBytes(W, H, (int)settings.baselineBlock),
                 };
@@ -993,7 +1046,7 @@ namespace SpriteVariantCompressor.Editor
                     report.measured = true;
                     report.psnr = new float[K];
                     System.Threading.Tasks.Parallel.For(0, K, k =>
-                        report.psnr[k] = Quality.PsnrReconstruction(src[k], W, H, crop, decoded, palettePx, G, k, overlay));
+                        report.psnr[k] = Quality.PsnrReconstruction(src[k], W, H, crop, decodedF, paletteF, G, k, overlay));
                 }
 
                 Lap("quality");
@@ -1010,13 +1063,23 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 Lap("baseline");
-                report.notes = usedDecoded ? "" : SVCLoc.T("ASTC の展開結果を取得できず、圧縮前の座標で推定しました。",
+                report.notes = usedDecodedF ? "" : SVCLoc.T("ASTC の展開結果を取得できず、圧縮前の座標で推定しました。",
                     "Could not decode ASTC; palettes were solved against uncompressed coordinates.");
 
                 // ---------------------------------------------------------- 書き出す内容
                 GetSpriteInfo(sources[0], W, H, out Vector2 pivotPx, out float ppu);
+                if (bi != null)
+                {
+                    ppu = bi.data.pixelsPerUnit;
+                    pivotPx = new Vector2(bi.data.pivot.x * cw + crop.x, bi.data.pivot.y * ch + crop.y);
+                }
+
                 var data = new SvcSetData
                 {
+                    baseSetGuid = bi?.guid,
+                    baseInputHash = bi?.data.inputHash,
+                    indexGuid = bi?.data.indexGuid,
+                    indexFile = bi?.data.indexFile,
                     gridSize = G,
                     variantNames = variantNames.ToArray(),
                     indexWidth = cw,
@@ -1030,7 +1093,7 @@ namespace SpriteVariantCompressor.Editor
                     overlayTiles = slots.Count,
                     atlasWidth = atlasCols * T,
                     atlasHeight = atlasRows * T,
-                    indexBlock = settings.indexBlock,
+                    indexBlock = bi != null ? bi.data.indexBlock : settings.indexBlock,
                     overlayBlock = settings.overlayBlock,
                     compressionQuality = settings.compressionQuality,
                     standaloneUseBC7 = settings.standaloneUseBC7,
@@ -1039,9 +1102,9 @@ namespace SpriteVariantCompressor.Editor
                     settings = settings,
                     report = report,
                     builderVersion = BuilderVersion,
-                    indexPixels = index,
-                    indexOutline = TextureUtil.GenerateOutline(UnionAlpha(src, crop, W), cw, ch),
-                    palettePng = TextureUtil.EncodePng(palettePx, G, G * K),
+                    indexPixels = indexF,
+                    indexOutline = bi != null ? null : TextureUtil.GenerateOutline(UnionAlpha(src, crop, W), cw, ch),
+                    palettePng = TextureUtil.EncodePng(paletteF, G, G * K),
                     overlayPng = slots.Count > 0 ? TextureUtil.EncodePng(atlasPx, atlasCols * T, atlasRows * T) : null,
                     overlayAstc = slots.Count > 0 ? overlayAstc : null,
                     overlayMap = mapRaw,
@@ -1052,6 +1115,236 @@ namespace SpriteVariantCompressor.Editor
                 logText = log.ToString();
                 return data;
             }
+        }
+
+        // ------------------------------------------------------------------ 追加の色違い (ベースのインデックスを共通で使う)
+        /// <summary>ベースのセットから、インデックスを使うのに必要な情報。</summary>
+        internal sealed class BaseIndex
+        {
+            public string guid;
+            public string path;
+            public SvcSetData data;
+            public Color32[] decoded;      // インデックスを ASTC で圧縮・展開したもの (実際に描画で使われる値)
+            public Color32[] palette;      // ベースのパレット (初期値に使う)
+            public int baseVariants;
+        }
+
+        /// <summary>ベースのセットを読む。ベース自身が追加の色違いなら、さらにそのベースをたどる。</summary>
+        internal static BaseIndex LoadBase(string guid, int W, int H)
+        {
+            for (int depth = 0; depth < 8; depth++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                if (string.IsNullOrEmpty(path) || !File.Exists(path))
+                    throw new InvalidOperationException(SVCLoc.T("ベースのセットが見つかりません (GUID ", "Base set not found (GUID ") + guid + ")");
+                var d = SvcSetFile.Read(path);
+                if (d.IsAddOn)
+                {
+                    guid = d.baseSetGuid;
+                    continue;
+                }
+
+                if (d.report.sourceWidth != W || d.report.sourceHeight != H)
+                    throw new InvalidOperationException(SVCLoc.T(
+                        $"画像サイズがベースのセットと違います (ベース {d.report.sourceWidth}x{d.report.sourceHeight} / 追加 {W}x{H})",
+                        $"Image size differs from the base set (base {d.report.sourceWidth}x{d.report.sourceHeight} / add-on {W}x{H})"));
+                string indexPath = SpriteVariantSetImporter.ResolveIndexPath(path, d);
+                var tex = indexPath != null ? AssetDatabase.LoadAssetAtPath<Texture2D>(indexPath) : null;
+                if (tex == null)
+                    throw new InvalidOperationException(SVCLoc.T("ベースのインデックス画像が見つかりません: ", "Base index image not found: ") + indexPath);
+                var px = TextureUtil.ReadSourcePixels(tex, out int iw, out int ih);
+                if (iw != d.indexWidth || ih != d.indexHeight)
+                    throw new InvalidOperationException(SVCLoc.T("ベースのインデックス画像の大きさが記録と違います。ベースを作り直してください: ",
+                        "The base index image size does not match. Rebuild the base: ") + indexPath);
+                var dec = TextureUtil.CompressAndDecode(px, iw, ih, TextureUtil.ToTextureFormat(d.indexBlock), d.compressionQuality, out string err);
+                if (dec == null) throw new InvalidOperationException("ASTC: " + err);
+                var pal = d.palettePng != null ? TextureUtil.DecodePng(d.palettePng, out _, out _) : null;
+                return new BaseIndex { guid = guid, path = path, data = d, decoded = dec, palette = pal, baseVariants = d.VariantCount };
+            }
+
+            throw new InvalidOperationException(SVCLoc.T("ベースのセットのたどりが深すぎます", "Base set chain is too deep"));
+        }
+
+        /// <summary>
+        /// 追加の色違いのパレットを作る。インデックスは固定なので、色違いごとに最小二乗でパレットを解くだけ。
+        /// 「違いを見つけて別に保存」がオンなら、パレットで描いてみて大きくずれる場所を差分タイルにし、
+        /// その画素を除いてパレットを解き直す。
+        /// </summary>
+        static Color32[] AddOnPalettes(BaseIndex bi, float[] X, int D, int K, int cw, int ch, int T, int tilesX, int tilesY,
+            int[] tileSlot, List<(int k, int tx, int ty)> slots, SpriteVariantBuildSettings settings, System.Text.StringBuilder log)
+        {
+            int G = bi.data.gridSize, N = cw * ch;
+            float toGrid = (G - 1) / 255f;
+            var uvDec = new float[N * 2];
+            for (int p = 0; p < N; p++)
+            {
+                uvDec[p * 2] = bi.decoded[p].r * toGrid;
+                uvDec[p * 2 + 1] = bi.decoded[p].a * toGrid;
+            }
+
+            // パレットの初期値: ベースの色違いの平均 (使われないマスの色が自然になる)
+            var init = new float[G * G * 4];
+            if (bi.palette != null && bi.baseVariants > 0)
+            {
+                for (int k = 0; k < bi.baseVariants; k++)
+                    for (int i = 0; i < G * G; i++)
+                    {
+                        var c = bi.palette[k * G * G + i];
+                        init[i * 4] += c.r / 255f / bi.baseVariants;
+                        init[i * 4 + 1] += c.g / 255f / bi.baseVariants;
+                        init[i * 4 + 2] += c.b / 255f / bi.baseVariants;
+                        init[i * 4 + 3] += c.a / 255f / bi.baseVariants;
+                    }
+            }
+
+            Color32[] Solve(bool[][] exclude)
+            {
+                var px = new Color32[G * G * K];
+                System.Threading.Tasks.Parallel.For(0, K, k =>
+                {
+                    var xk = new float[N * 4];
+                    var wk = new float[N];
+                    for (int p = 0; p < N; p++)
+                    {
+                        Array.Copy(X, p * D + k * 4, xk, p * 4, 4);
+                        wk[p] = exclude != null && exclude[k][p] ? 1e-6f : 1f;
+                    }
+
+                    var pal = PaletteSolver.Solve(xk, N, 4, uvDec, G, init, settings.paletteSmoothness, wk);
+                    for (int i = 0; i < G * G; i++)
+                        px[k * G * G + i] = new Color32(ToByte(pal[i * 4]), ToByte(pal[i * 4 + 1]), ToByte(pal[i * 4 + 2]), ToByte(pal[i * 4 + 3]));
+                });
+                return px;
+            }
+
+            var palette = Solve(null);
+            if (!settings.detectDifferences) return palette;
+
+            // パレットで描いてみて、大きくずれる画素 → かたまり → タイル
+            AddErrorTiles(palette, G, bi.decoded, X, D, K, cw, ch, T, tilesX, tilesY, tileSlot, slots,
+                Mathf.Clamp(settings.differenceThreshold * 0.6f, 0.02f, 0.9f), settings.differenceMinPixels, settings.differenceDilate);
+
+            if (slots.Count == 0) return palette;
+            // タイルに入る画素を除いて解き直す (タイルの中身にパレットが引っ張られないように)
+            var exclude = new bool[K][];
+            for (int k = 0; k < K; k++)
+            {
+                exclude[k] = new bool[N];
+                for (int p = 0; p < N; p++)
+                    exclude[k][p] = tileSlot[(k * tilesY + (p / cw) / T) * tilesX + (p % cw) / T] > 0;
+            }
+
+            return Solve(exclude);
+        }
+
+        /// <summary>
+        /// パレットで描いてみて元画像と大きくずれる場所を、差分タイルに加える (すでにタイルの場所は除く。上限 255 枚)。
+        /// 追加の色違いと、自動調整で「少し足りない」ときに使う。
+        /// </summary>
+        static void AddErrorTiles(Color32[] palette, int G, Color32[] decoded, float[] X, int D, int K, int cw, int ch, int T,
+            int tilesX, int tilesY, int[] tileSlot, List<(int k, int tx, int ty)> slots, float thr, int minPx, int dilate)
+        {
+            int N = cw * ch;
+            float toGrid = (G - 1) / 255f;
+            var masks = new bool[K][];
+            var err = new float[K][];
+            System.Threading.Tasks.Parallel.For(0, K, k =>
+            {
+                var m = new bool[N];
+                var e = new float[N];
+                for (int p = 0; p < N; p++)
+                {
+                    Quality.Lookup(palette, G, k, decoded[p].r * toGrid, decoded[p].a * toGrid, out float r, out float g, out float b, out float a);
+                    int o = p * D + k * 4;
+                    float d = Mathf.Max(Mathf.Max(Mathf.Abs(r - X[o]), Mathf.Abs(g - X[o + 1])), Mathf.Max(Mathf.Abs(b - X[o + 2]), Mathf.Abs(a - X[o + 3])));
+                    e[p] = d;
+                    m[p] = d > thr;
+                }
+
+                masks[k] = FilterMask(m, cw, ch, minPx, dilate);
+                err[k] = e;
+            });
+
+            var candidates = new List<(int k, int tx, int ty, float ratio, float luma)>();
+            for (int k = 0; k < K; k++)
+                for (int ty = 0; ty < tilesY; ty++)
+                    for (int tx = 0; tx < tilesX; tx++)
+                    {
+                        if (tileSlot[(k * tilesY + ty) * tilesX + tx] > 0) continue;
+                        float wsum = 0, lsum = 0;
+                        int area = 0;
+                        for (int y = ty * T; y < Math.Min(ch, ty * T + T); y++)
+                            for (int x = tx * T; x < Math.Min(cw, tx * T + T); x++)
+                            {
+                                area++;
+                                int p = y * cw + x;
+                                if (!masks[k][p]) continue;
+                                wsum += Mathf.Max(X[p * D + k * 4 + 3], 0.25f);
+                                lsum += err[k][p];
+                            }
+
+                        if (wsum > 0) candidates.Add((k, tx, ty, wsum / area, lsum / Math.Max(1e-6f, wsum)));
+                    }
+
+            int room = MaxOverlayTiles - slots.Count;
+            if (room <= 0) return;
+            foreach (var e in candidates.OrderByDescending(e => TileBand(e.ratio)).ThenByDescending(e => e.luma).Take(room)
+                         .OrderBy(e2 => e2.k).ThenBy(e2 => e2.ty).ThenBy(e2 => e2.tx))
+            {
+                slots.Add((e.k, e.tx, e.ty));
+                tileSlot[(e.k * tilesY + e.ty) * tilesX + e.tx] = slots.Count;
+            }
+        }
+
+        /// <summary>小さなかたまりを消し、残りを dilate 画素だけ広げる。</summary>
+        static bool[] FilterMask(bool[] m, int w, int h, int minPx, int dilate)
+        {
+            var keep = new bool[m.Length];
+            var seen = new bool[m.Length];
+            var stack = new Stack<int>();
+            var comp = new List<int>();
+            for (int s0 = 0; s0 < m.Length; s0++)
+            {
+                if (!m[s0] || seen[s0]) continue;
+                comp.Clear();
+                stack.Push(s0);
+                seen[s0] = true;
+                while (stack.Count > 0)
+                {
+                    int p = stack.Pop();
+                    comp.Add(p);
+                    int x = p % w, y = p / w;
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++)
+                        {
+                            int qx = x + dx, qy = y + dy;
+                            if (qx < 0 || qy < 0 || qx >= w || qy >= h) continue;
+                            int q = qy * w + qx;
+                            if (!m[q] || seen[q]) continue;
+                            seen[q] = true;
+                            stack.Push(q);
+                        }
+                }
+
+                if (comp.Count >= minPx)
+                    foreach (int p in comp) keep[p] = true;
+            }
+
+            if (dilate <= 0) return keep;
+            var outM = (bool[])keep.Clone();
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    if (!keep[y * w + x]) continue;
+                    for (int dy = -dilate; dy <= dilate; dy++)
+                        for (int dx = -dilate; dx <= dilate; dx++)
+                        {
+                            int qx = x + dx, qy = y + dy;
+                            if (qx >= 0 && qy >= 0 && qx < w && qy < h) outM[qy * w + qx] = true;
+                        }
+                }
+
+            return outM;
         }
 
         /// <summary>レポートの要約文。</summary>

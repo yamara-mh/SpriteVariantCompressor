@@ -45,32 +45,40 @@ namespace SpriteVariantCompressor.Editor
             "ビルドの途中結果 (元画像の読み込み・色の並べ方の学習・圧縮の結果など) をメモリに残しておき、設定を少し変えて作り直すときに、変わっていない工程を飛ばして速くします。結果はキャッシュが無いときと同じです。\nこのボタンで消すとメモリが空きます (エディタを閉じたり、スクリプトが再コンパイルされても消えます)。",
             "Intermediate results (reading the sources, the color-layout training, compression results and so on) are kept in memory so that rebuilding with slightly different settings skips the steps that did not change. Results are identical to building without the cache.\nThis button clears it to free memory (it is also cleared when the editor closes or scripts recompile).");
 
+        public static readonly LocText BaseSet = S("ベースのセット (追加の色違い)", "Base set (add-on variants)",
+            "ここにセットを指定すると「追加の色違い」になります。インデックス画像はベースのセットのものを共通で使い、このセットはパレットと差分タイルだけを持ちます。あとから AssetBundle などで色違いを追加で配るときに使います。指定すると、インデックスに関わる項目 (灰色) はベースと同じになり変えられません。",
+            "追加の色違い 1 つあたりの容量がパレット (4 KB) + 差分タイルだけになり、とても小さくなります。ベースを作り直さずに色違いを増やせます。",
+            "インデックスは追加の色違いに合わせて作られていないので、ベースに無い色や形の部分は差分タイルで補うことになり、容量が増えたり画質が下がったりします。ベースを作り直すとインデックスが変わるので、追加のセットもすべて作り直しが必要です (配布済みのものは作り直して配り直す必要があります)。画像サイズはベースと同じにしてください。",
+            "Setting a set here makes this an add-on. The index image of the base set is shared, and this set only holds palettes and difference tiles. Use it to ship extra color variants later (e.g. via AssetBundles). Index-related items (grayed out) follow the base and cannot be changed.",
+            "Each add-on variant costs only a palette (4 KB) plus difference tiles. You can add variants without rebuilding the base.",
+            "The index was not made for the add-on variants, so colors or shapes the base lacks are covered by difference tiles, which costs size or quality. Rebuilding the base changes its index, so every add-on must be rebuilt (and redistributed). Use the same image size as the base.");
+
         // ------------------------------------------------------------------ 設定: 自動調整
         public static readonly LocText SectionAutoTune = new LocText("自動調整", "Auto-tune");
 
         public static readonly LocText AutoTune = S("設定を自動で決める", "Choose settings automatically",
-            "画像の特徴 (グラデーションの多さ・色の数など) から最初の設定を決め、実際にビルドして容量と画質を測りながら、設定を 1 つずつ変えて一番良いものを探します。オンの間は、自動で決まる項目 (灰色) は手で変えられません。",
-            "どんな画像でも、ほどよい設定を手間なく選べます。試した設定と結果はレポートに残ります。",
-            "試す回数の分だけビルドに時間がかかります (2 回目以降はキャッシュで速くなります)。細かいこだわりがあるときは、オフにして手で決めてください。",
-            "Picks a starting point from the image's features (amount of gradients, number of colors, …), then builds for real, measures size and quality, and changes one setting at a time to find the best. While on, the automatically chosen items (grayed out) cannot be edited.",
-            "Finds reasonable settings for any image without effort. The settings tried and their results are kept in the report.",
-            "Building takes longer by the number of trials (later builds are faster thanks to the cache). Turn it off to choose settings by hand when you have specific needs.");
+            "「比較用の形式 (元画像をそのまま ASTC にした場合) を、すべての色違いで少し上回る」ことを目標に、設定を自動で決めます。画像の特徴 (色の種類、明るさ・彩度・色相のばらつき、グラデーションの多さ) から上級者向けの値まで決めてビルドし、色違いごとの画質を比較用と比べながら見直します。途中の試行はインデックスを比較用と同じブロックの大きさで作り、最後の 1 回で、少し足りなければ差分タイルを増やし、大きく足りなければインデックスを 1 段きれいにします (十分上回っていれば 1 段小さくして容量を減らせるか試します)。オンの間は、自動で決まる項目 (灰色) は手で変えられません。",
+            "画像に合った設定を手間なく選べ、どの色違いも比較用より劣りにくくなります。試した設定と結果はレポートに残ります。",
+            "試す回数の分だけビルドに時間がかかります (2 回目以降はキャッシュで速くなります)。比較用の計測が必ず行われます。",
+            "Chooses settings automatically with the goal of beating the baseline format (each original simply compressed with ASTC) for every variant. It decides even the advanced values from the image's features (number of colors, spread of lightness / saturation / hue, amount of gradients), builds, and revises while comparing each variant's quality with the baseline. The intermediate trials use the same index block size as the baseline; in the last trial it adds difference tiles if slightly short, or uses a one-step finer index if far short (or tries a one-step coarser index to save size if well above). While on, the automatically chosen items (grayed out) cannot be edited.",
+            "Finds settings that suit the image without effort, so no variant falls below the baseline easily. The settings tried and their results are kept in the report.",
+            "Building takes longer by the number of trials (later builds are faster thanks to the cache). The baseline is always measured.");
 
         public static readonly LocText AutoTuneTrials = S("試す回数", "Trials",
-            "自動調整で、設定を変えて何回ビルドしてみるかです (1〜10)。1 なら画像の特徴から決めた設定で 1 回だけビルドします。",
+            "自動調整で何回ビルドしてみるかです (1〜10、既定 3)。1 なら画像の特徴から決めた設定で 1 回だけビルドします。2 回以上なら、最後の 1 回で結果を見てインデックスや差分タイルを変えます。",
             "多いほど、より良い設定が見つかりやすくなります。",
             "多いほどビルドに時間がかかります (1 回あたり数秒)。",
-            "How many builds auto-tune tries with different settings (1–10). With 1, it builds once with the settings guessed from the image's features.",
+            "How many builds auto-tune tries (1–10, default 3). With 1, it builds once with the settings guessed from the image's features. With 2 or more, the last trial changes the index or difference tiles based on the results.",
             "More trials are more likely to find better settings.",
             "More trials take longer (a few seconds each).");
 
         public static readonly LocText AutoTuneBalance = S("品質とサイズのバランス", "Quality / size balance",
-            "自動調整で何を重視するかです。0 に近いほどデータの小ささ、1 に近いほど画質を重視します。画質は上がるほど重みが小さくなるように数えるので、0.5 なら多くの画像で中くらいの設定 (インデックス 6x6 前後) が選ばれます。",
+            "どれくらい比較用を上回れば良しとするかです。0 → 比較用より 1 dB 劣ってもよい (容量優先)、0.5 → 比較用より 0.25 dB 以上 (少し上回る)、1 → 比較用より 1.5 dB 以上 (画質優先)。目標を満たした設定の中で一番小さいものが選ばれます。",
             "用途 (容量を削りたい / きれいさを保ちたい) に合わせて、スライダー 1 本で方針を決められます。",
-            "極端な値にすると、もう一方 (画質または容量) が大きく犠牲になります。",
-            "What auto-tune favors. Closer to 0 favors smaller data, closer to 1 favors quality. Quality gains count less as quality gets higher, so 0.5 picks a middle setting (around index 6x6) for most images.",
+            "画質優先にするほどインデックスが細かくなりやすく、容量が増えます。",
+            "How far above the baseline counts as good enough. 0 → may be 1 dB worse than the baseline (size first), 0.5 → at least 0.25 dB better (slightly better), 1 → at least 1.5 dB better (quality first). The smallest settings that meet the target are chosen.",
             "One slider sets the direction to match your needs (save space / keep quality).",
-            "Extreme values sacrifice the other side (quality or size) a lot.");
+            "Favoring quality tends to pick a finer index and more data.");
 
         // ------------------------------------------------------------------ 設定: 基本
         public static readonly LocText SectionBasic = new LocText("基本設定", "Basic settings");
