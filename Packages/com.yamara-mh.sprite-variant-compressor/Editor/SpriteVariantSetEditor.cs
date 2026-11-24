@@ -182,6 +182,13 @@ namespace SpriteVariantCompressor.Editor
                 EditorGUILayout.HelpBox(SVCTexts.NoReport.Text, MessageType.None);
             }
 
+            if (r.autoTune != null && r.autoTune.Length > 0)
+            {
+                EditorGUILayout.Space(4);
+                EditorGUILayout.LabelField(SVCLoc.T("自動調整で試した設定 (★ = 採用)", "Settings tried by auto-tune (★ = chosen)"), EditorStyles.miniBoldLabel);
+                foreach (var line in r.autoTune) EditorGUILayout.LabelField(line, EditorStyles.miniLabel);
+            }
+
             if (!string.IsNullOrEmpty(r.notes)) EditorGUILayout.HelpBox(r.notes, MessageType.Warning);
             EditorGUILayout.LabelField(SVCLoc.T("ビルド", "Built"), $"{data.buildTime}  ({r.buildSeconds:F1}s, v{data.builderVersion})", EditorStyles.miniLabel);
         }

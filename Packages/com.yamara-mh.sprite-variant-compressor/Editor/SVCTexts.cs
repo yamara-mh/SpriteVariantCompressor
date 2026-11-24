@@ -34,153 +34,281 @@ namespace SpriteVariantCompressor.Editor
         public static readonly LocText ResetDefaults = new LocText("既定値に戻す", "Reset to defaults",
             "設定をすべて最初の値に戻します。", "Resets every setting to its default value.");
 
+        // ------------------------------------------------------------------ 設定の説明 (説明 / メリット / デメリット)
+        static LocText S(string ja, string en, string descJa, string proJa, string conJa, string descEn, string proEn, string conEn,
+            bool noTouch = false) =>
+            new LocText(ja, en,
+                $"{descJa}\n\n◎ メリット: {proJa}\n△ デメリット: {conJa}" + (noTouch ? NoTouchJa : ""),
+                $"{descEn}\n\nPros: {proEn}\nCons: {conEn}" + (noTouch ? NoTouchEn : ""));
+
+        public static readonly LocText ClearCache = new LocText("キャッシュを消す", "Clear cache",
+            "ビルドの途中結果 (元画像の読み込み・色の並べ方の学習・圧縮の結果など) をメモリに残しておき、設定を少し変えて作り直すときに、変わっていない工程を飛ばして速くします。結果はキャッシュが無いときと同じです。\nこのボタンで消すとメモリが空きます (エディタを閉じたり、スクリプトが再コンパイルされても消えます)。",
+            "Intermediate results (reading the sources, the color-layout training, compression results and so on) are kept in memory so that rebuilding with slightly different settings skips the steps that did not change. Results are identical to building without the cache.\nThis button clears it to free memory (it is also cleared when the editor closes or scripts recompile).");
+
+        // ------------------------------------------------------------------ 設定: 自動調整
+        public static readonly LocText SectionAutoTune = new LocText("自動調整", "Auto-tune");
+
+        public static readonly LocText AutoTune = S("設定を自動で決める", "Choose settings automatically",
+            "画像の特徴 (グラデーションの多さ・色の数など) から最初の設定を決め、実際にビルドして容量と画質を測りながら、設定を 1 つずつ変えて一番良いものを探します。オンの間は、自動で決まる項目 (灰色) は手で変えられません。",
+            "どんな画像でも、ほどよい設定を手間なく選べます。試した設定と結果はレポートに残ります。",
+            "試す回数の分だけビルドに時間がかかります (2 回目以降はキャッシュで速くなります)。細かいこだわりがあるときは、オフにして手で決めてください。",
+            "Picks a starting point from the image's features (amount of gradients, number of colors, …), then builds for real, measures size and quality, and changes one setting at a time to find the best. While on, the automatically chosen items (grayed out) cannot be edited.",
+            "Finds reasonable settings for any image without effort. The settings tried and their results are kept in the report.",
+            "Building takes longer by the number of trials (later builds are faster thanks to the cache). Turn it off to choose settings by hand when you have specific needs.");
+
+        public static readonly LocText AutoTuneTrials = S("試す回数", "Trials",
+            "自動調整で、設定を変えて何回ビルドしてみるかです (1〜10)。1 なら画像の特徴から決めた設定で 1 回だけビルドします。",
+            "多いほど、より良い設定が見つかりやすくなります。",
+            "多いほどビルドに時間がかかります (1 回あたり数秒)。",
+            "How many builds auto-tune tries with different settings (1–10). With 1, it builds once with the settings guessed from the image's features.",
+            "More trials are more likely to find better settings.",
+            "More trials take longer (a few seconds each).");
+
+        public static readonly LocText AutoTuneBalance = S("品質とサイズのバランス", "Quality / size balance",
+            "自動調整で何を重視するかです。0 に近いほどデータの小ささ、1 に近いほど画質を重視します。画質は上がるほど重みが小さくなるように数えるので、0.5 なら多くの画像で中くらいの設定 (インデックス 6x6 前後) が選ばれます。",
+            "用途 (容量を削りたい / きれいさを保ちたい) に合わせて、スライダー 1 本で方針を決められます。",
+            "極端な値にすると、もう一方 (画質または容量) が大きく犠牲になります。",
+            "What auto-tune favors. Closer to 0 favors smaller data, closer to 1 favors quality. Quality gains count less as quality gets higher, so 0.5 picks a middle setting (around index 6x6) for most images.",
+            "One slider sets the direction to match your needs (save space / keep quality).",
+            "Extreme values sacrifice the other side (quality or size) a lot.");
+
         // ------------------------------------------------------------------ 設定: 基本
         public static readonly LocText SectionBasic = new LocText("基本設定", "Basic settings");
 
-        public static readonly LocText IndexBlock = new LocText("インデックスの圧縮", "Index compression",
-            "全部の色違いで共通に使う「どこに何色を塗るかの地図」(インデックス画像) を、スマホ向けの ASTC 形式でどれくらい強く圧縮するかです。\n" +
-            "4x4 … 一番きれい・一番大きい\n6x6 … おすすめ (きれいさと小ささのバランス)\n8x8 … 元画像を ASTC 8x8 にしたのと同じくらいの画質で、かなり小さい\n10x10 / 12x12 … とても小さいが、ぼやけやにじみが目立ちやすい\n\n数字は「何ピクセル四方を 16 バイトにまとめるか」です。",
-            "How strongly the index image (the shared 'map' of which color goes where) is compressed with ASTC for mobile.\n" +
-            "4x4 … best quality, largest\n6x6 … recommended balance\n8x8 … about the quality of the original at ASTC 8x8, much smaller\n10x10 / 12x12 … very small, but blur and smearing become noticeable\n\nThe number is the size of the pixel square packed into 16 bytes.");
+        public static readonly LocText IndexBlock = S("インデックスの圧縮", "Index compression",
+            "全部の色違いで共通に使う「どこに何色を塗るかの地図」(インデックス画像) を、スマホ向けの ASTC 形式でどれくらい強く圧縮するかです。数字は「何ピクセル四方を 16 バイトにまとめるか」です。\n4x4 … 一番きれい / 6x6 … バランス型 / 8x8 … かなり小さい / 10x10・12x12 … とても小さい",
+            "数字を大きくするほどデータが小さくなります (4x4 に比べて 6x6 は約 45%、8x8 は約 4 分の 1)。",
+            "数字を大きくするほど、色の境目のノイズやグラデーションの縞、ぼやけが出やすくなります。",
+            "How strongly the index image (the shared 'map' of which color goes where) is compressed with ASTC for mobile. The number is the size of the pixel square packed into 16 bytes.\n4x4 … best quality / 6x6 … balanced / 8x8 … much smaller / 10x10, 12x12 … very small",
+            "Larger numbers make the data smaller (compared with 4x4, 6x6 is about 45% and 8x8 about a quarter).",
+            "Larger numbers make noise at color edges, banding in gradients and blur more likely.");
 
-        public static readonly LocText GridSize = new LocText("パレットの大きさ", "Palette size",
-            "色違いごとに作る「色見本 (パレット)」の 1 辺のマス数です。マスが多いほど細かい色の違いを表せますが、少し大きくなります。\n32 x 32 (1 色あたり 4 KB) で十分なことがほとんどです。",
-            "Number of cells along one side of each variant's color sample sheet (palette). More cells can express finer color differences but take a little more space.\n32 x 32 (4 KB per variant) is enough in most cases.");
+        public static readonly LocText GridSize = S("パレットの大きさ", "Palette size",
+            "色違いごとに作る「色見本 (パレット)」の 1 辺のマス数です。1 色違いあたり 16 x 16 で 1 KB、32 x 32 で 4 KB、64 x 64 で 16 KB です。",
+            "マスが多いほど、細かい色の違いやたくさんの色を正確に表せます。",
+            "マスが多いほどデータが増え、地図の座標が細かくなるぶん圧縮のずれの影響も受けやすくなります。色の少ない画像では無駄になります。",
+            "Number of cells along one side of each variant's color sample sheet (palette): 1 KB per variant at 16 x 16, 4 KB at 32 x 32, 16 KB at 64 x 64.",
+            "More cells represent fine color differences and many colors more accurately.",
+            "More cells use more data and make the map more sensitive to compression errors. Wasted on images with few colors.");
 
-        public static readonly LocText Crop = new LocText("透明な外側を切り取る", "Crop transparent border",
-            "すべての色違いで完全に透明な外側の部分を切り取って、データを小さくします。表示される位置はずれません。",
-            "Cuts off the outer area that is fully transparent in every variant to save space. The displayed position does not change.");
+        public static readonly LocText Crop = S("透明な外側を切り取る", "Crop transparent border",
+            "すべての色違いで完全に透明な外側の部分を切り取ってからインデックスを作ります。表示される位置はずれません。",
+            "透明な余白が多い画像では、インデックスが小さくなります。",
+            "インデックス画像の大きさが元画像と変わるので、Sprite の矩形やピクセル位置を元画像と同じにしたい場合に不便です。余白の少ない画像ではほとんど効果がありません。",
+            "Cuts off the outer area that is fully transparent in every variant before building the index. The displayed position does not change.",
+            "Makes the index smaller for images with a lot of transparent margin.",
+            "The index image no longer has the same size as the sources, which is inconvenient if you need the same sprite rect or pixel positions. Little effect on images with small margins.");
 
-        public static readonly LocText Quality = new LocText("ASTC 圧縮の丁寧さ", "ASTC encoding effort",
-            "圧縮するときにどれだけ時間をかけて丁寧に作るかです (0〜100)。大きいほどきれいになりますが、ビルドに時間がかかります。\nデータの大きさは変わりません。大量に試すときだけ 50 くらいに下げると速くなります。",
-            "How much time the encoder spends to get a good result (0–100). Higher is prettier but builds take longer.\nThe data size does not change. Lower it to around 50 only when you build lots of sets for testing.");
+        public static readonly LocText Quality = S("ASTC 圧縮の丁寧さ", "ASTC encoding effort",
+            "圧縮するときにどれだけ時間をかけて丁寧に作るかです (0〜100)。データの大きさは変わりません。",
+            "大きいほど、同じ大きさのままきれいになります。",
+            "大きいほどビルドに時間がかかります。大量に試すときだけ 50 くらいに下げると速くなります。",
+            "How much time the encoder spends to get a good result (0–100). The data size does not change.",
+            "Higher gives better quality at the same size.",
+            "Higher builds take longer. Lower it to around 50 only when building many sets for testing.");
 
-        public static readonly LocText Bc7 = new LocText("PC では BC7 を使う", "Use BC7 on PC",
-            "PC の多くは ASTC を読めないので、PC 向けに書き出すときは BC7 という PC 用の形式に作り直します。\nオフにすると PC でも ASTC のまま (読み込み時に展開されメモリが増えます)。",
-            "Most PCs can't read ASTC, so for PC builds the data is re-encoded as BC7 (a PC format).\nIf off, ASTC is kept on PC too (it gets decompressed when loaded, using more memory).");
+        public static readonly LocText Bc7 = S("PC では BC7 を使う", "Use BC7 on PC",
+            "PC の多くは ASTC を読めないので、PC 向けに書き出すときは差分タイルとインデックスを BC7 という PC 用の形式に作り直します。",
+            "PC でも圧縮されたまま GPU に載るので、メモリが少なくて済みます。",
+            "PC 向けではインデックスの画質・容量がモバイルと少し変わります。オフにすると PC でも ASTC のままですが、読み込み時に展開されメモリが増えます。",
+            "Most PCs can't read ASTC, so for PC builds the difference tiles and index are re-encoded as BC7 (a PC format).",
+            "Stays compressed on the GPU on PC too, saving memory.",
+            "On PC the index quality and size differ slightly from mobile. If off, ASTC is kept on PC but gets decompressed when loaded, using more memory.");
+
+        public static readonly LocText GenerateUiMaterial = S("uGUI 用マテリアルも作る", "Also create uGUI material",
+            "uGUI (Image) 専用のマテリアルも作ります。オフでも、色違いごとのマテリアルで uGUI に表示できます。",
+            "Mask / RectMask2D で切り抜けるようになり、同じセットなら色違いが混ざっても 1 回の描画にまとまります。",
+            "マテリアルが 1 つ増えます。SpriteRenderer だけで使うなら不要です。",
+            "Also creates a material dedicated to uGUI (Image). Even when off, uGUI can show sets with the per-variant materials.",
+            "Mask / RectMask2D clipping works, and variants of the same set are drawn in one batch.",
+            "Adds one more material. Not needed if you only use SpriteRenderer.");
 
         // ------------------------------------------------------------------ 設定: 差分タイル
         public static readonly LocText SectionDifference = new LocText("差分タイル (色違いごとに異なる部分)", "Difference tiles (parts that differ per variant)");
 
-        public static readonly LocText DetectDifferences = new LocText("差分を見つけて別に保存", "Detect and store differences",
-            "「赤にだけあるマーク」のように、ある色違いにしか無い部分を自動で見つけ、小さなタイルに切り出して別に保存します。\nオフにすると、その部分が他の色違いにうっすら写ってしまうことがあります。",
-            "Finds parts that exist in only one variant (like a mark only on the red one), cuts them into small tiles and stores them separately.\nIf off, such parts may faintly show up on other variants.");
+        public static readonly LocText DetectDifferences = S("差分を見つけて別に保存", "Detect and store differences",
+            "「赤にだけあるマーク」のように、ある色違いにしか無い部分を自動で見つけ、小さなタイルに切り出して元の画像のまま別に保存します。",
+            "色違いごとに形や模様が違う部分も、正確に表示されます。",
+            "タイルの分だけデータが少し増えます。オフにすると、その部分が他の色違いにうっすら写ったり、色が崩れたりすることがあります。",
+            "Finds parts that exist in only one variant (like a mark only on the red one), cuts them into small tiles and stores them separately as they are.",
+            "Parts whose shape or pattern differs per variant are shown accurately.",
+            "The tiles add a little data. If off, such parts may faintly show up on other variants or lose their colors.");
 
-        public static readonly LocText OverlayBlock = new LocText("差分タイルの圧縮", "Difference tile compression",
-            "差分タイルを ASTC でどれくらい強く圧縮するかです。既定は容量の小さい 8x8 です。\n差分タイルの細かい模様が崩れて見えるときは 6x6 や 4x4 にしてください (容量は増えます)。\nタイルの大きさが ASTC のブロックの大きさで割り切れると、タイルの境目が崩れにくくなります (例: 8x8 ならタイルは 16 / 24 / 32…)。",
-            "How strongly the difference tiles are compressed with ASTC. The default 8x8 keeps them small.\nIf fine detail in the tiles looks broken, use 6x6 or 4x4 (more data).\nIf the tile size is a multiple of the ASTC block size, tile edges stay clean (e.g. for 8x8 use 16 / 24 / 32…).");
+        public static readonly LocText OverlayBlock = S("差分タイルの圧縮", "Difference tile compression",
+            "差分タイルを ASTC でどれくらい強く圧縮するかです。",
+            "数字を大きくするほど、差分タイルのデータが小さくなります。",
+            "数字を大きくするほど、差分タイルの細かい模様が崩れやすくなります。タイルの大きさがブロックの大きさで割り切れないと、タイルの境目が少し崩れます。",
+            "How strongly the difference tiles are compressed with ASTC.",
+            "Larger numbers make the difference tiles smaller.",
+            "Larger numbers break fine detail in the tiles more easily. If the tile size is not a multiple of the block size, tile edges degrade slightly.");
 
-        public static readonly LocText OverlayTileSize = new LocText("差分タイルの大きさ (ピクセル)", "Difference tile size (pixels)",
-            "差分を切り出すタイル 1 枚の 1 辺のピクセル数です (4〜64)。\n小さいと差分の周りの無駄が減りますが、タイルの数が増えます (1 セット最大 255 枚)。大きいとその逆です。\nASTC のブロックの大きさで割り切れる値にすると、境目がきれいになります。",
-            "Pixels along one side of each tile used to cut out differences (4–64).\nSmaller wastes less space around the differences but needs more tiles (up to 255 per set). Larger is the opposite.\nA multiple of the ASTC block size keeps tile edges clean.");
+        public static readonly LocText OverlayTileSize = S("差分タイルの大きさ (ピクセル)", "Difference tile size (pixels)",
+            "差分を切り出すタイル 1 枚の 1 辺のピクセル数です (4〜64)。1 セットで使えるタイルは最大 255 枚です。",
+            "小さくすると、差分の周りの無駄な部分が減り、データが小さくなります。大きくすると、広い差分も 255 枚に収まりやすくなります。",
+            "小さすぎると 255 枚を超えやすくなり、超えた分は差分タイルになりません。大きすぎると無駄な部分が増えます。",
+            "Pixels along one side of each tile used to cut out differences (4–64). Up to 255 tiles can be used per set.",
+            "Smaller wastes less space around the differences. Larger fits wide differences into 255 tiles more easily.",
+            "Too small easily exceeds 255 tiles, and the excess is not stored as tiles. Too large wastes space.");
 
         public static readonly LocText AlignTileSize = new LocText("ブロックの倍数に合わせる", "Match block size",
             "タイルの大きさを、選んでいる ASTC のブロックの大きさのいちばん近い倍数にします。",
             "Rounds the tile size to the nearest multiple of the selected ASTC block size.");
 
-        public static readonly LocText DifferenceThreshold = new LocText("① 違いとみなす色の差", "(1) Difference threshold",
-            "【① 色違いどうしの比較】で使います。\nほかの色違いから「この画素はこの色のはず」と予想し、本当の色との差がこの値より大きい画素を「この色違いにだけある部分」とみなします。\n0.3 = 色の差 30%。小さくすると、うすい違いも拾うのでタイルが増えて容量も増えます。大きくすると、はっきり違う部分だけを拾います。" + NoTouchJa,
-            "Used by (1) comparing the variants.\nFor each pixel, the color is predicted from the other variants. If the real color differs from the prediction by more than this, the pixel is treated as 'only in this variant'.\n0.3 = a 30% color difference. Smaller picks up faint differences too (more tiles, more data). Larger picks up only clear differences." + NoTouchEn);
-
-        public static readonly LocText DifferenceMinPixels = new LocText("① 小さな差を無視 (px)", "(1) Ignore small clusters (px)",
-            "【① 色違いどうしの比較】で使います。\n「違う」とされた画素がつながったかたまりのうち、この数より小さいものはノイズとみなして無視します。\n大きくすると、小さな点のような違いはタイルになりません。" + NoTouchJa,
-            "Used by (1) comparing the variants.\nConnected groups of differing pixels smaller than this are treated as noise and ignored.\nLarger means small dot-like differences do not become tiles." + NoTouchEn);
-
-        public static readonly LocText DifferenceDilate = new LocText("① 差の周りの余白 (px)", "(1) Margin around clusters (px)",
-            "【① 色違いどうしの比較】で使います。\n見つけたかたまりを、この幅だけ外へ広げてからタイルにします。ふちのにじみ (アンチエイリアス) まで差分タイルに入れるための余白です。" + NoTouchJa,
-            "Used by (1) comparing the variants.\nEach found cluster is grown outward by this many pixels before cutting tiles, so its soft (anti-aliased) edges are included." + NoTouchEn);
-
-        public static readonly LocText RenderCheck = new LocText("描画結果も確認する", "Check rendered result",
-            "【② 描画の確認】をするかどうかです。\nパレットを作ったあとで、実際の描画と同じ方法で各色違いを描いてみて、元画像とずれている場所 (色の境目のノイズなど) も差分タイルにします。\n容量は少し増えますが、見た目のノイズが減ります。",
-            "Whether to run (2) checking the rendered result.\nAfter the palettes are built, each variant is drawn the same way it is rendered, and places that differ from the original (such as noise along color boundaries) also become difference tiles.\nUses a little more data but removes visible noise.");
-
-        public static readonly LocText RenderErrorThreshold = new LocText("② ずれとみなす色の差", "(2) Error threshold",
-            "【② 描画の確認】で使います。\n描いてみた色と元画像の色の差がこの値より大きい画素を「ずれた画素」とみなします。\n0.25 = 色の差 25%。小さくすると、わずかなずれも直すのでタイルが増え、きれいになりますが容量が増えます。" + NoTouchJa,
-            "Used by (2) checking the rendered result.\nPixels whose drawn color differs from the original by more than this count as 'wrong'.\n0.25 = a 25% color difference. Smaller fixes even slight errors: more tiles, cleaner, more data." + NoTouchEn);
-
-        public static readonly LocText RenderErrorMinRatio = new LocText("② ずれた画素の割合", "(2) Share of wrong pixels",
-            "【② 描画の確認】で使います。\n1 枚のタイルの中で、ずれた画素の割合がこの値以上なら、そのタイルを差分タイルにします (0.010〜0.200)。\n0.02 = 2%。16x16 のタイル (256 画素) なら約 5 画素です。半透明の画素は見えにくいので、不透明度に応じて少なく数えます。\n小さくするとタイルが増え、大きくすると目立つ場所だけがタイルになります。" + NoTouchJa,
-            "Used by (2) checking the rendered result.\nA tile becomes a difference tile when at least this share of its pixels are wrong (0.010–0.200).\n0.02 = 2%, about 5 pixels in a 16x16 tile (256 pixels). Semi-transparent pixels are hard to see, so they count less according to their opacity.\nSmaller = more tiles; larger = only noticeable places become tiles." + NoTouchEn);
-
-        public static readonly LocText GenerateUiMaterial = new LocText("uGUI 用マテリアルも作る", "Also create uGUI material",
-            "uGUI (Image) は、オフでも色違いごとのマテリアルで表示できます。\nオンにすると uGUI 専用のマテリアルを作ります。Mask / RectMask2D で切り抜けるようになり、同じセットなら色違いが混ざっても 1 回の描画にまとまります。\nSpriteRenderer だけで使うならオフで構いません。",
-            "uGUI (Image) can show sets with the per-variant materials even when this is off.\nWhen on, a dedicated uGUI material is created: Mask / RectMask2D clipping works, and variants of the same set are drawn in one batch.\nLeave it off if you only use SpriteRenderer.");
-
-        public static readonly LocText DifferenceTuning = new LocText("差分タイルの選び方の細かい調整 (通常は変更不要)", "How difference tiles are chosen: fine-tuning (normally leave as is)");
+        public static readonly LocText DifferenceTuning = new LocText("差分の見つけ方の細かい調整 (通常は変更不要)", "How differences are found: fine-tuning (normally leave as is)");
 
         public static readonly LocText DifferenceTuningHelp = new LocText(
-            "差分タイルは次の 2 段階で選ばれます。\n① 色違いどうしの比較: ほかの色違いから予想した色と大きく違う部分 (ある色違いにだけある模様など) を探します。\n② 描画の確認: パレットで実際に描いてみて、元画像とずれる場所を探します (「描画結果も確認する」がオンのとき)。\nタイルが上限 (255 枚) を超えるときは、違う画素の割合が高いタイルを最優先し、次に明るさの差が大きいタイルを優先します。半透明の画素は軽く数えます。",
-            "Difference tiles are chosen in two steps.\n(1) Comparing the variants: finds parts that differ a lot from the color predicted from the other variants (such as a pattern only one variant has).\n(2) Checking the rendered result: draws each variant with its palette and finds places that differ from the original (when 'Check rendered result' is on).\nIf there are more than 255 tiles, tiles with a higher share of differing pixels win first, then tiles with a larger brightness difference. Semi-transparent pixels count less.");
+            "色違いどうしを比べて、ほかの色違いから予想した色と大きく違う部分 (ある色違いにだけある模様など) を探し、差分タイルにします。\nタイルが上限 (255 枚) を超えるときは、違う画素の割合が高いタイルを最優先し、次に明るさの差が大きいタイルを優先します。半透明の画素は軽く数えます。\n色の境目のノイズは、差分タイルではなく「パレットとインデックスの見直し」(上級者向け) で減らしています。",
+            "Compares the variants and turns parts that differ a lot from the color predicted from the other variants (such as a pattern only one variant has) into difference tiles.\nIf there are more than 255 tiles, tiles with a higher share of differing pixels win first, then tiles with a larger brightness difference. Semi-transparent pixels count less.\nNoise at color edges is reduced by 'palette / index refinement' (Advanced) rather than by difference tiles.");
 
-        public static readonly LocText UseGpu = new LocText("GPU で高速化", "Use GPU",
-            "時間のかかる計算 (色の並べ方の学習など) をグラフィックボードで行い、ビルドを速くします。\n使えない環境 (コマンドラインのバッチモードなど) では自動で CPU に切り替わります。\n結果はほぼ同じですが、ごくわずかに違うことがあります。",
-            "Runs the slow calculations (such as learning the color layout) on the graphics card to build faster.\nFalls back to the CPU automatically where a GPU isn't available (e.g. command-line batch mode).\nResults are practically the same but can differ very slightly.");
+        public static readonly LocText DifferenceThreshold = S("違いとみなす色の差", "Difference threshold",
+            "ほかの色違いから「この画素はこの色のはず」と予想し、本当の色との差がこの値より大きい画素を「この色違いにだけある部分」とみなします (0.3 = 色の差 30%)。",
+            "小さくすると、うすい違いも差分タイルで正確に残せます。大きくすると、タイルが減ってデータが小さくなります。",
+            "小さくするとタイルが増えてデータが増えます。大きくすると、うすい違いが他の色違いに混ざって見えることがあります。",
+            "For each pixel, the color is predicted from the other variants. If the real color differs from the prediction by more than this, the pixel counts as 'only in this variant' (0.3 = a 30% color difference).",
+            "Smaller keeps faint differences accurate in tiles. Larger means fewer tiles and smaller data.",
+            "Smaller adds tiles and data. Larger may let faint differences bleed into other variants.", true);
+
+        public static readonly LocText DifferenceMinPixels = S("小さな差を無視 (px)", "Ignore small clusters (px)",
+            "「違う」とされた画素がつながったかたまりのうち、この数より小さいものはノイズとみなして無視します。",
+            "大きくすると、圧縮のノイズのような小さな点がタイルにならず、データが減ります。",
+            "大きくしすぎると、本当に必要な小さな模様 (ボタンやマークなど) も無視されます。",
+            "Connected groups of differing pixels smaller than this are treated as noise and ignored.",
+            "Larger keeps tiny dots (like compression noise) from becoming tiles, saving data.",
+            "Too large also ignores small details you need (buttons, marks, …).", true);
+
+        public static readonly LocText DifferenceDilate = S("差の周りの余白 (px)", "Margin around clusters (px)",
+            "見つけたかたまりを、この幅だけ外へ広げてからタイルにします。",
+            "ふちのにじみ (アンチエイリアス) までタイルに入り、境目がきれいになります。",
+            "大きくするとタイルが増えてデータが増えます。",
+            "Each found cluster is grown outward by this many pixels before cutting tiles.",
+            "Soft (anti-aliased) edges are included, so the boundary looks clean.",
+            "Larger adds tiles and data.", true);
+
+        public static readonly LocText UseGpu = S("GPU で高速化", "Use GPU",
+            "時間のかかる計算 (色の並べ方の学習など) をグラフィックボードで行います。使えない環境 (コマンドラインのバッチモードなど) では自動で CPU に切り替わります。",
+            "ビルドが 2 倍くらい速くなります。",
+            "CPU のときと結果がごくわずかに違うことがあります。",
+            "Runs the slow calculations (such as learning the color layout) on the graphics card. Falls back to the CPU automatically where a GPU isn't available (e.g. command-line batch mode).",
+            "Builds about twice as fast.",
+            "Results can differ very slightly from the CPU.");
 
         // ------------------------------------------------------------------ 設定: レポート
         public static readonly LocText SectionReport = new LocText("品質レポート", "Quality report");
 
-        public static readonly LocText MeasureQuality = new LocText("画質を計測する", "Measure quality",
-            "できあがりがどれくらい元画像に近いか (PSNR) を計算して、インスペクタに表示します。ゲームのデータには入りません。",
-            "Calculates how close the result is to the originals (PSNR) and shows it in the Inspector. It is not included in the game data.");
+        public static readonly LocText MeasureQuality = S("画質を計測する", "Measure quality",
+            "できあがりがどれくらい元画像に近いか (PSNR) を計算して、インスペクタに表示します。ゲームのデータには入りません。自動調整がオンのときは必ず計測します。",
+            "設定を変えたときに、画質がどう変わったかを数字で比べられます。",
+            "ビルドが少し遅くなります。",
+            "Calculates how close the result is to the originals (PSNR) and shows it in the Inspector. Not included in the game data. Always measured while auto-tune is on.",
+            "Lets you compare in numbers how quality changes when you change settings.",
+            "Builds become slightly slower.");
 
-        public static readonly LocText MeasureBaseline = new LocText("比較用の圧縮も計測", "Also measure baseline",
-            "比べるために「元画像をそのまま ASTC で圧縮した場合」の画質と容量も計算します。\n元画像を 1 枚ずつ圧縮するので時間がかかります。大量にビルドするときはオフにすると速くなります。",
-            "Also measures quality and size when each original is simply compressed with ASTC, for comparison.\nThis compresses every original, so it takes time. Turn it off to speed up large batch builds.");
+        public static readonly LocText MeasureBaseline = S("比較用の圧縮も計測", "Also measure baseline",
+            "比べるために「元画像をそのまま ASTC で圧縮した場合」の画質と容量も計算します。",
+            "この方式で、どれくらい小さく・きれいになったかが分かります。",
+            "元画像を 1 枚ずつ圧縮するので時間がかかります (2 回目以降はキャッシュされます)。",
+            "Also measures quality and size when each original is simply compressed with ASTC, for comparison.",
+            "Shows how much smaller and better this method is.",
+            "Compresses every original, which takes time (cached after the first time).");
 
-        public static readonly LocText BaselineBlock = new LocText("比較用の形式", "Baseline format",
+        public static readonly LocText BaselineBlock = S("比較用の形式", "Baseline format",
             "比べる相手にする ASTC の形式です。元々使う予定だった形式 (例: 8x8) を選びます。",
-            "The ASTC format to compare against. Choose the format you originally planned to use (e.g. 8x8).");
+            "実際の置き換え前後で比べられます。",
+            "特にありません (ゲームのデータには影響しません)。",
+            "The ASTC format to compare against. Choose the format you originally planned to use (e.g. 8x8).",
+            "Compares against what you would actually replace.",
+            "None (does not affect game data).");
 
         // ------------------------------------------------------------------ 設定: 上級者向け
         public static readonly LocText SectionAdvanced = new LocText("上級者向け (通常は変更不要)", "Advanced (normally leave as is)");
 
-        public static readonly LocText Smoothness = new LocText("地図のなめらかさ", "Map smoothness",
-            "インデックス (地図) をどれくらいなめらかにするかです。大きいと ASTC 圧縮で崩れにくくなりますが、細かいところがぼやけます。" + NoTouchJa,
-            "How smooth the index (map) is made. Larger resists ASTC damage better but blurs fine details." + NoTouchEn);
+        public static readonly LocText Smoothness = S("地図のなめらかさ", "Map smoothness",
+            "インデックス (地図) の隣どうしの座標を、どれくらいそろえるかです。",
+            "大きくすると、ASTC 圧縮で地図が崩れにくくなります。",
+            "大きくしすぎると、細かい色の違いがぼやけます。", "How strongly neighboring coordinates in the index (map) are pulled together.",
+            "Larger makes the map more resistant to ASTC damage.", "Too large blurs fine color differences.", true);
 
-        public static readonly LocText SmoothIterations = new LocText("なめらかにする回数", "Smoothing iterations",
-            "なめらかにする計算を何回くり返すかです。多いほど時間がかかります。" + NoTouchJa,
-            "How many times the smoothing step is repeated. More takes longer." + NoTouchEn);
+        public static readonly LocText SmoothIterations = S("なめらかにする回数", "Smoothing iterations",
+            "なめらかにする計算を何回くり返すかです。",
+            "多いほど、なめらかさがしっかり行き渡ります。",
+            "多いほど時間がかかります。", "How many times the smoothing step is repeated.",
+            "More spreads the smoothing more thoroughly.", "More takes longer.", true);
 
-        public static readonly LocText IndexBlockSearch = new LocText("インデックスを丁寧に圧縮", "Careful index compression",
-            "インデックスを少しずつ変えて何通りか圧縮し、ASTC のブロックごとに元の色に一番近くなるものを選んで組み合わせます。\nグラデーションの縞模様が減ります (ビルド時間は少し延びますが、データの大きさは変わりません)。" + NoTouchJa,
-            "Compresses the index several times with slight variations and, for each ASTC block, keeps the one whose colors are closest to the original.\nReduces banding in gradients (builds take a bit longer; data size is unchanged)." + NoTouchEn);
+        public static readonly LocText IndexBlockSearch = S("インデックスを丁寧に圧縮", "Careful index compression",
+            "インデックスを少しずつ変えて何通りか圧縮し、ASTC のブロックごとに元の色に一番近くなるものを選んで組み合わせます。",
+            "グラデーションの縞や色の境目のノイズが減ります。データの大きさは変わりません。",
+            "ビルドが約 2 秒延びます。",
+            "Compresses the index several times with slight variations and, for each ASTC block, keeps the one whose colors are closest to the original.",
+            "Reduces banding in gradients and noise at color edges. Data size is unchanged.",
+            "Adds about 2 s to the build.", true);
 
-        public static readonly LocText IndexSnap = new LocText("境目の座標をそろえる", "Snap coordinates at edges",
-            "「インデックスを丁寧に圧縮」の候補に、各画素の座標を「同じブロック内で ASTC が実際に出せる座標」のうち色が一番近いものへ寄せた入力を加えます。\n色違いで明暗が大きく違う境目で、中途半端な座標が別の色を拾うノイズを減らします。" + NoTouchJa,
-            "Adds a candidate to careful index compression where each pixel is moved to the coordinate, among those ASTC actually produces in the same block, whose colors are closest.\nReduces noise where a half-way coordinate picks up an unrelated color at edges whose brightness differs a lot between variants." + NoTouchEn);
+        public static readonly LocText IndexSnap = S("境目の座標をそろえる", "Snap coordinates at edges",
+            "「インデックスを丁寧に圧縮」の候補に、各画素の座標を「同じブロック内で ASTC が実際に出せる座標」のうち色が一番近いものへ寄せた入力を加えます。",
+            "色違いで明暗が大きく違う境目で、中途半端な座標が別の色を拾うノイズが減ります。",
+            "ビルドが少し延びます。",
+            "Adds a candidate to careful index compression where each pixel is moved to the coordinate, among those ASTC actually produces in the same block, whose colors are closest.",
+            "Reduces noise where a half-way coordinate picks up an unrelated color at edges whose brightness differs a lot between variants.",
+            "Builds take slightly longer.", true);
 
-        public static readonly LocText PaletteRefinePasses = new LocText("パレットとインデックスの見直し回数", "Palette / index refinement passes",
-            "パレットを作ったあと、そのパレットで画素を置き直し、圧縮後の色で誤差を測り直してインデックスとパレットを作り直す回数です。\n1 回で境目のノイズがはっきり減ります。回数を増やすと少しずつ良くなりますが、1 回ごとにビルドが約 2 秒延びます。" + NoTouchJa,
-            "How many times to re-place pixels with the built palette, re-measure the error after compression, and rebuild the index and palettes.\nOne pass clearly reduces edge noise. More passes help a little more but each adds about 2 s to the build." + NoTouchEn);
+        public static readonly LocText PaletteRefinePasses = S("パレットとインデックスの見直し回数", "Palette / index refinement passes",
+            "パレットを作ったあと、そのパレットで画素を置き直し、圧縮後の色で誤差を測り直してインデックスとパレットを作り直す回数です。",
+            "1 回で色の境目のノイズがはっきり減ります。回数を増やすと少しずつ良くなります。",
+            "1 回ごとにビルドが約 2 秒延びます。2 回目以降の効果は小さめです。",
+            "How many times to re-place pixels with the built palette, re-measure the error after compression, and rebuild the index and palettes.",
+            "One pass clearly reduces noise at color edges. More passes help a little more.",
+            "Each pass adds about 2 s. Passes after the first help less.", true);
 
-        public static readonly LocText SomBlendSamples = new LocText("境目の中間色も学習", "Learn in-between edge colors",
-            "色の境目をはさむ 2 画素の「中間の色」も、色の並べ方の学習に加えます (値は通常の学習画素に対する量の割合)。\nASTC で座標がずれて 2 色の間になっても、無関係な色ではなく混ざった色が出るようになり、境目のノイズが減ります。" + NoTouchJa,
-            "Adds the in-between color of pixel pairs across color edges to the color-layout training (value = amount relative to the normal training pixels).\nWhen ASTC shifts a coordinate between two colors, a blend appears instead of an unrelated color, reducing edge noise." + NoTouchEn);
+        public static readonly LocText SomBlendSamples = S("境目の中間色も学習", "Learn in-between edge colors",
+            "色の境目をはさむ 2 画素の「中間の色」も、色の並べ方の学習に加えます (値は通常の学習画素に対する量の割合)。",
+            "圧縮で座標が 2 色の間にずれても、無関係な色ではなく混ざった色が出るので、境目のノイズが減ります。",
+            "多すぎる (1.0 付近) と、本来の色の学習が薄まって全体の画質が下がります。",
+            "Adds the in-between color of pixel pairs across color edges to the color-layout training (value = amount relative to the normal training pixels).",
+            "When compression shifts a coordinate between two colors, a blend appears instead of an unrelated color, reducing edge noise.",
+            "Too much (around 1.0) dilutes the training of the real colors and lowers overall quality.", true);
 
-        public static readonly LocText SomContrastWeight = new LocText("明暗差の大きい境目を重視", "Favor high-contrast edges",
-            "色違いどうしで明暗が大きく違う境目の画素を、色の並べ方の学習で重く扱います。\nパレット上でその色に広い場所が割り当てられ、圧縮で座標が少しずれても色が変わりにくくなります。0 で無効。" + NoTouchJa,
-            "Gives more weight in the color-layout training to edge pixels whose brightness differs a lot between variants.\nThose colors get more room on the palette, so a small coordinate error after compression changes them less. 0 disables." + NoTouchEn);
+        public static readonly LocText SomContrastWeight = S("明暗差の大きい境目を重視", "Favor high-contrast edges",
+            "色違いどうしで明暗が大きく違う境目の画素を、色の並べ方の学習で重く扱います。0 で無効。",
+            "その色にパレット上で広い場所が割り当てられ、圧縮で座標が少しずれても色が変わりにくくなります。",
+            "大きくしすぎると、ほかの部分 (グラデーションなど) に使えるパレットの場所が減ります。",
+            "Gives more weight in the color-layout training to edge pixels whose brightness differs a lot between variants. 0 disables.",
+            "Those colors get more room on the palette, so a small coordinate error after compression changes them less.",
+            "Too large leaves less palette room for other parts (such as gradients).", true);
 
-        public static readonly LocText SomIterations = new LocText("色の並べ方の学習回数", "Color layout training rounds",
-            "似た色どうしがパレットの近くに並ぶように学習 (SOM) する回数です。多いほど安定しますが時間がかかります。" + NoTouchJa,
-            "How many rounds the self-organizing map (SOM) trains so that similar colors sit next to each other in the palette. More is steadier but slower." + NoTouchEn);
+        public static readonly LocText SomIterations = S("色の並べ方の学習回数", "Color layout training rounds",
+            "似た色どうしがパレットの近くに並ぶように学習 (SOM) する回数です。",
+            "多いほど色の並びが安定し、画質が上がりやすくなります。",
+            "多いほど時間がかかります。", "How many rounds the self-organizing map (SOM) trains so that similar colors sit next to each other in the palette.",
+            "More gives a steadier layout and tends to improve quality.", "More takes longer.", true);
 
-        public static readonly LocText SomSamples = new LocText("学習に使うピクセル数", "Training pixels",
-            "学習に使うピクセルの最大数です。大きな画像でも、この数だけ選んで学習します。多いほど正確ですが遅くなります。" + NoTouchJa,
-            "Maximum number of pixels used for training. Even for large images, only this many are picked. More is more accurate but slower." + NoTouchEn);
+        public static readonly LocText SomSamples = S("学習に使うピクセル数", "Training pixels",
+            "学習に使うピクセルの最大数です。大きな画像でも、この数だけ選んで学習します。",
+            "多いほど、まれな色まで正確に学習できます。",
+            "多いほど時間がかかります。", "Maximum number of pixels used for training. Even for large images, only this many are picked.",
+            "More learns even rare colors accurately.", "More takes longer.", true);
 
-        public static readonly LocText SomSigma = new LocText("学習の仕上げの細かさ", "Training final radius",
-            "学習の最後に、どれくらい狭い範囲だけを調整するかです。小さいほど細かく分かれますが、色の並びが乱れやすくなります。" + NoTouchJa,
-            "How narrow the adjustment area is at the end of training. Smaller separates colors more finely but can make the layout messy." + NoTouchEn);
+        public static readonly LocText SomSigma = S("学習の仕上げの細かさ", "Training final radius",
+            "学習の最後に、どれくらい狭い範囲だけを調整するかです。",
+            "小さいほど色が細かく分かれ、たくさんの色を表せます。",
+            "小さすぎると色の並びが乱れ、圧縮のずれでノイズが出やすくなります。",
+            "How narrow the adjustment area is at the end of training.",
+            "Smaller separates colors more finely, representing more colors.",
+            "Too small makes the layout messy, so compression errors cause more noise.", true);
 
-        public static readonly LocText PaletteSmoothness = new LocText("パレットのなめらかさ", "Palette smoothness",
-            "パレットの隣どうしのマスの色を、どれくらいそろえるかです。" + NoTouchJa,
-            "How much neighboring palette cells are pulled toward similar colors." + NoTouchEn);
+        public static readonly LocText PaletteSmoothness = S("パレットのなめらかさ", "Palette smoothness",
+            "パレットの隣どうしのマスの色を、どれくらいそろえるかです。",
+            "大きくすると、使われていないマスの色が自然になり、ずれたときのノイズが目立ちにくくなります。",
+            "大きくしすぎると、色が正確に再現されにくくなります。",
+            "How much neighboring palette cells are pulled toward similar colors.",
+            "Larger makes unused cells look natural, so errors are less visible.",
+            "Too large reproduces colors less accurately.", true);
 
-        public static readonly LocText Seed = new LocText("乱数の種", "Random seed",
-            "学習で使う乱数のスタート値です。同じ値なら毎回同じ結果になります。結果がいまいちなときに変えてみると、少し良くなることがあります。" + NoTouchJa,
-            "Starting value of the random numbers used for training. The same value always gives the same result. Changing it may slightly improve a disappointing result." + NoTouchEn);
+        public static readonly LocText Seed = S("乱数の種", "Random seed",
+            "学習で使う乱数のスタート値です。同じ値なら毎回同じ結果になります。",
+            "結果がいまいちなときに変えてみると、少し良くなることがあります。",
+            "値によって結果が少し変わるので、作り直すと見た目がわずかに変わることがあります。",
+            "Starting value of the random numbers used for training. The same value always gives the same result.",
+            "Changing it may slightly improve a disappointing result.",
+            "Results vary a little with the value, so rebuilding with a different value may slightly change the look.", true);
 
         // ------------------------------------------------------------------ SpriteVariantSet (ゲームで使うデータ)
         public static readonly LocText SetGameData = new LocText("ゲームで使うデータ", "Data used in game",
