@@ -10,20 +10,17 @@ namespace SpriteVariantCompressor.Editor
     /// インデックス画像は同じフォルダの <名前>_Index.png (普通のテクスチャ / Sprite) を参照する。
     /// 差分タイルの形式はビルド先に合わせて選ぶ (モバイル = ASTC、PC = BC7)。ビルド先を切り替えると自動で作り直される。
     /// ASTC はビルダーが作った圧縮済みデータをそのまま使うので、インポートは速い。
-    /// 画像本体 (パレット・差分タイル) は同じフォルダの <名前>.svcdata から読む。
     /// </summary>
     [ScriptedImporter(Version, SvcSetFile.Extension)]
     public sealed class SpriteVariantSetImporter : ScriptedImporter
     {
-        public const int Version = 4;
+        public const int Version = 5;
 
         public override void OnImportAsset(AssetImportContext ctx)
         {
             SvcSetData data;
             try
             {
-                var header = SvcSetFile.ReadHeaderOnly(ctx.assetPath);
-                ctx.DependsOnSourceAsset(SvcSetFile.ResolveDataPath(ctx.assetPath, header)); // 画像本体 (.svcdata) が変わったら作り直す
                 data = SvcSetFile.Read(ctx.assetPath);
             }
             catch (Exception e)

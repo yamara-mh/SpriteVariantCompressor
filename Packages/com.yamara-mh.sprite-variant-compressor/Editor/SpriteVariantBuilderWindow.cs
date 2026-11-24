@@ -164,6 +164,22 @@ namespace SpriteVariantCompressor.Editor
             HandleNameBlur();
             outputFolder = (DefaultAsset)EditorGUILayout.ObjectField(SVCTexts.OutputFolder, outputFolder, typeof(DefaultAsset), false);
 
+            // 追加の色違い: ベースのセット
+            string basePath = settings.HasBase ? AssetDatabase.GUIDToAssetPath(settings.baseSetGuid) : null;
+            var baseSet = string.IsNullOrEmpty(basePath) ? null : AssetDatabase.LoadAssetAtPath<SpriteVariantSet>(basePath);
+            var newBase = (SpriteVariantSet)EditorGUILayout.ObjectField(SVCTexts.BaseSet, baseSet, typeof(SpriteVariantSet), false);
+            if (newBase != baseSet)
+            {
+                string np = newBase != null ? AssetDatabase.GetAssetPath(newBase) : null;
+                settings.baseSetGuid = np != null && np.EndsWith("." + SvcSetFile.Extension, StringComparison.OrdinalIgnoreCase)
+                    ? AssetDatabase.AssetPathToGUID(np)
+                    : "";
+            }
+
+            if (settings.HasBase)
+                EditorGUILayout.HelpBox(SVCLoc.T("追加の色違いとして作ります。インデックス画像はベースのセットのものを使い、パレットと差分タイルだけを作ります。灰色の項目はベースと同じになります。",
+                    "Builds add-on variants: the base set's index image is shared and only palettes and difference tiles are made. Grayed-out items follow the base."), MessageType.Info);
+
             DrawSettings();
 
             EditorGUILayout.Space();
@@ -234,23 +250,30 @@ namespace SpriteVariantCompressor.Editor
             }
 
             if (s.autoTune)
-                EditorGUILayout.HelpBox(SVCLoc.T("自動調整がオンなので、灰色の項目は自動で決まります (ビルド後に選ばれた値が表示されます)。",
-                    "Auto-tune is on, so the grayed-out items are chosen automatically (the chosen values are shown after building)."), MessageType.None);
+            {
+                float m = SpriteVariantAutoTuner.TargetMargin(s.autoTuneBalance);
+                EditorGUILayout.HelpBox(SVCLoc.T(
+                    $"目標: すべての色違いで、比較用の形式 ({s.baselineBlock}、品質レポートで変更) より {m:+0.00;-0.00} dB 以上きれいにする。灰色の項目は自動で決まります (ビルド後に選ばれた値が表示されます)。",
+                    $"Target: every variant at least {m:+0.00;-0.00} dB better than the baseline format ({s.baselineBlock}, set under Quality report). Grayed-out items are chosen automatically (the chosen values are shown after building)."), MessageType.None);
+            }
             bool locked = s.autoTune;
+            bool baseLocked = s.HasBase; // 追加の色違いでは、インデックスに関わる項目はベースと同じ
 
             // ---- 基本
             EditorGUILayout.Space();
             EditorGUILayout.LabelField(SVCTexts.SectionBasic, EditorStyles.boldLabel);
-            using (new EditorGUI.DisabledScope(locked))
+            using (new EditorGUI.DisabledScope(locked || baseLocked))
             {
                 s.indexBlock = BlockPopup(SVCTexts.IndexBlock, s.indexBlock);
                 s.gridSize = EditorGUILayout.IntPopup(SVCTexts.GridSize, s.gridSize,
                     new[] { new GUIContent("16 x 16"), new GUIContent("32 x 32"), new GUIContent("48 x 48"), new GUIContent("64 x 64") },
                     new[] { 16, 32, 48, 64 });
-                s.compressionQuality = EditorGUILayout.IntSlider(SVCTexts.Quality, s.compressionQuality, 0, 100);
             }
 
-            s.cropToContent = EditorGUILayout.Toggle(SVCTexts.Crop, s.cropToContent);
+            using (new EditorGUI.DisabledScope(locked))
+                s.compressionQuality = EditorGUILayout.IntSlider(SVCTexts.Quality, s.compressionQuality, 0, 100);
+            using (new EditorGUI.DisabledScope(baseLocked))
+                s.cropToContent = EditorGUILayout.Toggle(SVCTexts.Crop, s.cropToContent);
             s.standaloneUseBC7 = EditorGUILayout.Toggle(SVCTexts.Bc7, s.standaloneUseBC7);
             s.generateUiMaterial = EditorGUILayout.Toggle(SVCTexts.GenerateUiMaterial, s.generateUiMaterial);
 
@@ -294,7 +317,8 @@ namespace SpriteVariantCompressor.Editor
             EditorGUILayout.LabelField(SVCTexts.SectionReport, EditorStyles.boldLabel);
             using (new EditorGUI.DisabledScope(locked))
                 s.measureQuality = EditorGUILayout.Toggle(SVCTexts.MeasureQuality, s.measureQuality || locked);
-            s.measureBaseline = EditorGUILayout.Toggle(SVCTexts.MeasureBaseline, s.measureBaseline);
+            using (new EditorGUI.DisabledScope(locked))
+                s.measureBaseline = EditorGUILayout.Toggle(SVCTexts.MeasureBaseline, s.measureBaseline || locked);
             using (new EditorGUI.DisabledScope(!s.measureBaseline))
                 s.baselineBlock = BlockPopup(SVCTexts.BaselineBlock, s.baselineBlock);
 
@@ -305,6 +329,8 @@ namespace SpriteVariantCompressor.Editor
             {
                 EditorGUI.indentLevel++;
                 using (new EditorGUI.DisabledScope(locked))
+                    s.paletteSmoothness = EditorGUILayout.FloatField(SVCTexts.PaletteSmoothness, s.paletteSmoothness);
+                using (new EditorGUI.DisabledScope(locked || baseLocked))
                 {
                     s.smoothness = EditorGUILayout.FloatField(SVCTexts.Smoothness, s.smoothness);
                     s.smoothIterations = EditorGUILayout.IntSlider(SVCTexts.SmoothIterations, s.smoothIterations, 0, 100);
@@ -317,7 +343,6 @@ namespace SpriteVariantCompressor.Editor
                     s.somIterations = EditorGUILayout.IntSlider(SVCTexts.SomIterations, s.somIterations, 5, 60);
                     s.somSamples = EditorGUILayout.IntField(SVCTexts.SomSamples, s.somSamples);
                     s.somFinalSigma = EditorGUILayout.Slider(SVCTexts.SomSigma, s.somFinalSigma, 0.3f, 4f);
-                    s.paletteSmoothness = EditorGUILayout.FloatField(SVCTexts.PaletteSmoothness, s.paletteSmoothness);
                     s.seed = EditorGUILayout.IntField(SVCTexts.Seed, s.seed);
                 }
 
@@ -395,6 +420,10 @@ namespace SpriteVariantCompressor.Editor
                 return SVCLoc.T("名前に使えない文字が含まれています。", "The name contains invalid characters.");
             if (outputFolder == null || !AssetDatabase.IsValidFolder(AssetDatabase.GetAssetPath(outputFolder)))
                 return SVCLoc.T("出力フォルダ (Assets 内) を指定してください。", "Choose an output folder inside Assets.");
+            if (settings.HasBase && AssetDatabase.GUIDToAssetPath(settings.baseSetGuid) ==
+                $"{AssetDatabase.GetAssetPath(outputFolder)}/{setName}.{SvcSetFile.Extension}")
+                return SVCLoc.T("自分自身をベースのセットにはできません。名前か出力フォルダを変えてください。",
+                    "A set cannot be its own base. Change the name or output folder.");
             return null;
         }
     }

@@ -34,11 +34,15 @@ namespace SpriteVariantCompressor.Editor
         public float SizeRatio => baselineBytesTotal > 0 ? TotalBytes / (float)baselineBytesTotal : 0f;
     }
 
-    /// <summary>.svcset の中身。.svcset には読みやすい JSON で設定・結果を書き、画像本体は <名前>.svcdata に入れる。</summary>
+    /// <summary>
+    /// .svcset の中身。1 つのファイルに、読みやすい JSON で設定・結果を書き、画像本体 (パレット・差分タイル) は
+    /// 末尾の Base64 文字列に入れる。インデックス画像だけは別ファイル (&lt;名前&gt;_Index.png)。
+    /// 「追加の色違い」セットは、ベースのセットのインデックス画像を参照する (自分のインデックスは持たない)。
+    /// </summary>
     [Serializable]
     public sealed class SvcSetData
     {
-        public const int FormatVersion = 3;
+        public const int FormatVersion = 4;
 
         public int formatVersion = FormatVersion;
         public string inputHash;   // 元画像・設定のハッシュ (同じなら作り直さない)
@@ -46,8 +50,8 @@ namespace SpriteVariantCompressor.Editor
         // ---- ゲーム用データの元
         public string indexFile;   // インデックス画像のファイル名 (.svcset と同じフォルダ)
         public string indexGuid;   // インデックス画像の GUID (分かっていれば。移動・名前変更に強い)
-        public string dataFile;    // 画像本体 (パレット・差分タイル) のファイル名 (<名前>.svcdata)
-        public string dataGuid;
+        public string baseSetGuid; // 追加の色違いのとき: ベースのセット (.svcset) の GUID。インデックスはベースのものを使う
+        public string baseInputHash; // 作ったときのベースの inputHash (ベースが作り直されたら、こちらも作り直しが必要)
         public int gridSize;
         public string[] variantNames = Array.Empty<string>();
         public int indexWidth;
@@ -76,8 +80,6 @@ namespace SpriteVariantCompressor.Editor
         public string builderVersion;
         public string buildTime;
 
-        // ---- .svcdata 内の blob の長さ (書き込み時に自動設定。-1 = なし)
-        public int[] blobLengths = Array.Empty<int>();
 
         // ---- ビルド中だけ使う (ファイルには書かない)
         [NonSerialized] public Color32[] indexPixels;          // インデックス画像 (<名前>_Index.png に書き出す)
@@ -90,21 +92,23 @@ namespace SpriteVariantCompressor.Editor
         [NonSerialized] public byte[] overlayMap;     // R8 生データ (幅 tilesX, 高さ tilesY × 色数)
 
 
+        // ---- 画像本体 (Base64。ファイルの末尾に置くため最後に宣言する。読み込み時に上の byte[] へ戻す)
+        public string palettePngBase64;
+        public string overlayPngBase64;
+        public string overlayAstcBase64;
+        public string overlayMapBase64;
+
+        public bool IsAddOn => !string.IsNullOrEmpty(baseSetGuid);
         public int VariantCount => variantNames?.Length ?? 0;
         public bool HasOverlay => overlayTiles > 0 && overlayPng != null && overlayMap != null;
     }
 
     /// <summary>
-    /// .svcset ファイルの読み書き。
-    /// .svcset = 整形した JSON (設定・結果・参照するファイル名)。Git で差分が読める。
-    /// &lt;名前&gt;.svcdata = 画像本体 ("SVCDATA" + 版数 1 byte + [長さ int32 + 中身]...)。
+    /// .svcset ファイルの読み書き。中身は整形した JSON 1 つ (Git で設定や結果の差分が読める)。
     /// </summary>
     public static class SvcSetFile
     {
         public const string Extension = "svcset";
-        public const string DataExtension = "svcdata";
-        static readonly byte[] DataMagic = Encoding.ASCII.GetBytes("SVCDATA");
-        const byte DataVersion = 1;
 
         [Serializable]
         sealed class Header
@@ -113,84 +117,39 @@ namespace SpriteVariantCompressor.Editor
             public string inputHash;
         }
 
-        /// <summary>.svcset と同じフォルダの &lt;名前&gt;.svcdata。</summary>
-        public static string DataPathFor(string svcsetPath) =>
-            Path.ChangeExtension(svcsetPath.Replace('\\', '/'), DataExtension).Replace('\\', '/');
-
-        /// <summary>.svcset が参照する .svcdata のパス (GUID → 記録されたファイル名 → 既定の名前 の順で探す)。</summary>
-        public static string ResolveDataPath(string svcsetPath, SvcSetData data)
-        {
-            if (!string.IsNullOrEmpty(data?.dataGuid))
-            {
-                string p = UnityEditor.AssetDatabase.GUIDToAssetPath(data.dataGuid);
-                if (!string.IsNullOrEmpty(p) && File.Exists(p)) return p;
-            }
-
-            string dir = Path.GetDirectoryName(svcsetPath)?.Replace('\\', '/') ?? "";
-            if (!string.IsNullOrEmpty(data?.dataFile))
-            {
-                string p = $"{dir}/{data.dataFile}";
-                if (File.Exists(p)) return p;
-            }
-
-            return DataPathFor(svcsetPath);
-        }
-
-        /// <summary>.svcset (JSON) と .svcdata (画像本体) を書く。</summary>
+        /// <summary>.svcset を書く。</summary>
         public static void Write(string path, SvcSetData data)
         {
-            string dataPath = DataPathFor(path);
-            var blobs = Blobs(data);
             data.formatVersion = SvcSetData.FormatVersion;
-            data.dataFile = Path.GetFileName(dataPath);
-            data.blobLengths = new int[blobs.Length];
-            using (var ms = new MemoryStream())
-            using (var bw = new BinaryWriter(ms))
+            string B64(byte[] b) => b != null ? Convert.ToBase64String(b) : "";
+            data.palettePngBase64 = B64(data.palettePng);
+            data.overlayPngBase64 = B64(data.overlayPng);
+            data.overlayAstcBase64 = B64(data.overlayAstc);
+            data.overlayMapBase64 = B64(data.overlayMap);
+            try
             {
-                bw.Write(DataMagic);
-                bw.Write(DataVersion);
-                for (int i = 0; i < blobs.Length; i++)
-                {
-                    data.blobLengths[i] = blobs[i]?.Length ?? -1;
-                    bw.Write(data.blobLengths[i]);
-                    if (blobs[i] != null) bw.Write(blobs[i]);
-                }
-
-                bw.Flush();
-                File.WriteAllBytes(dataPath, ms.ToArray());
+                File.WriteAllText(path, JsonUtility.ToJson(data, true) + "\n", new UTF8Encoding(false));
             }
-
-            File.WriteAllText(path, JsonUtility.ToJson(data, true) + "\n", new UTF8Encoding(false));
+            finally
+            {
+                data.palettePngBase64 = data.overlayPngBase64 = data.overlayAstcBase64 = data.overlayMapBase64 = null;
+            }
         }
 
+        /// <summary>.svcset を読む (画像本体も)。</summary>
         public static SvcSetData Read(string path)
         {
             var data = ReadHeaderOnly(path);
-            string dataPath = ResolveDataPath(path, data);
-            if (!File.Exists(dataPath))
-                throw new FileNotFoundException(SVCLoc.T("画像本体 (.svcdata) が見つかりません: ", "Image data (.svcdata) not found: ") + dataPath);
-            var bytes = File.ReadAllBytes(dataPath);
-            using (var br = new BinaryReader(new MemoryStream(bytes)))
-            {
-                var magic = br.ReadBytes(DataMagic.Length);
-                for (int i = 0; i < DataMagic.Length; i++)
-                    if (i >= magic.Length || magic[i] != DataMagic[i])
-                        throw new InvalidDataException("Not a .svcdata file: " + dataPath);
-                br.ReadByte();
-                var blobs = new byte[data.blobLengths.Length][];
-                for (int i = 0; i < blobs.Length; i++)
-                {
-                    int len = br.ReadInt32();
-                    blobs[i] = len >= 0 ? br.ReadBytes(len) : null;
-                }
-
-                SetBlobs(data, blobs);
-            }
-
+            byte[] Bytes(string s) => string.IsNullOrEmpty(s) ? null : Convert.FromBase64String(s);
+            data.palettePng = Bytes(data.palettePngBase64);
+            data.overlayPng = Bytes(data.overlayPngBase64);
+            data.overlayAstc = Bytes(data.overlayAstcBase64);
+            data.overlayMap = Bytes(data.overlayMapBase64);
+            data.palettePngBase64 = data.overlayPngBase64 = data.overlayAstcBase64 = data.overlayMapBase64 = null;
             return data;
         }
 
-        /// <summary>.svcset (JSON) だけを読む (画像本体は読まない)。</summary>
+        /// <summary>.svcset の設定・結果を読む (画像本体の byte[] は作らない)。</summary>
         public static SvcSetData ReadHeaderOnly(string path)
         {
             string json = File.ReadAllText(path);
@@ -210,7 +169,6 @@ namespace SpriteVariantCompressor.Editor
                 if (!File.Exists(path)) return false;
                 var h = JsonUtility.FromJson<Header>(File.ReadAllText(path));
                 if (h == null || h.formatVersion != SvcSetData.FormatVersion || string.IsNullOrEmpty(h.inputHash)) return false;
-                if (!File.Exists(DataPathFor(path)) && !File.Exists(ResolveDataPath(path, ReadHeaderOnly(path)))) return false;
                 hash = Hash128.Parse(h.inputHash);
                 return true;
             }
@@ -243,15 +201,5 @@ namespace SpriteVariantCompressor.Editor
         }
 
         // ------------------------------------------------------------
-        static byte[][] Blobs(SvcSetData d) => new[] { d.palettePng, d.overlayPng, d.overlayAstc, d.overlayMap };
-
-        static void SetBlobs(SvcSetData d, byte[][] b)
-        {
-            byte[] Get(int i) => i < b.Length ? b[i] : null;
-            d.palettePng = Get(0);
-            d.overlayPng = Get(1);
-            d.overlayAstc = Get(2);
-            d.overlayMap = Get(3);
-        }
     }
 }

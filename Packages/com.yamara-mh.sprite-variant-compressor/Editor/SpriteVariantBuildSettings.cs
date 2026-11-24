@@ -20,9 +20,14 @@ namespace SpriteVariantCompressor.Editor
     [Serializable]
     public sealed class SpriteVariantBuildSettings
     {
+        // ---- 追加の色違い: ベースのセット (.svcset) の GUID。空なら通常のセット (自分のインデックスを作る)
+        public string baseSetGuid = "";
+
+        public bool HasBase => !string.IsNullOrEmpty(baseSetGuid);
+
         // ---- 自動調整 (有効なら、下の「調整される項目」は自動で決める)
         public bool autoTune = true;
-        public int autoTuneTrials = 5;
+        public int autoTuneTrials = 3;
         public float autoTuneBalance = 0.5f;
 
         // ---- 基本
@@ -38,6 +43,8 @@ namespace SpriteVariantCompressor.Editor
         public int overlayTileSize = 16;
         public float differenceThreshold = 0.3f;
         public int differenceMinPixels = 8;
+        // 描いてみて大きくずれる場所も差分タイルにする色の差 (0 = しない)。自動調整が「少し足りない」ときに使う (ウィンドウには出さない)
+        public float errorTileThreshold;
         public int differenceDilate = 2;
 
         // ---- uGUI
@@ -62,7 +69,7 @@ namespace SpriteVariantCompressor.Editor
         public int somIterations = 30;
         public int somSamples = 40000;
         public float somFinalSigma = 0.6f;
-        public float paletteSmoothness = 1e-5f;
+        public float paletteSmoothness = 1e-3f;
         public int seed = 1;
 
         public int BlockSize => (int)indexBlock;

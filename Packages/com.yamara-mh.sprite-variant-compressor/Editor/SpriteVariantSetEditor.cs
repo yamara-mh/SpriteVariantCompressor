@@ -44,6 +44,19 @@ namespace SpriteVariantCompressor.Editor
                     if (GUILayout.Button(SVCLoc.T("選択", "Select"), GUILayout.Width(60))) Selection.activeObject = indexTex;
             }
 
+            if (data.IsAddOn)
+            {
+                string basePath = AssetDatabase.GUIDToAssetPath(data.baseSetGuid);
+                var baseSet = string.IsNullOrEmpty(basePath) ? null : AssetDatabase.LoadAssetAtPath<SpriteVariantSet>(basePath);
+                using (new EditorGUI.DisabledScope(true))
+                    EditorGUILayout.ObjectField(SVCTexts.BaseSet, baseSet, typeof(SpriteVariantSet), false);
+                if (baseSet == null)
+                    EditorGUILayout.HelpBox(SVCLoc.T("ベースのセットが見つかりません。", "The base set was not found."), MessageType.Error);
+                else if (SvcSetFile.TryReadInputHash(basePath, out var bh) && bh.ToString() != data.baseInputHash)
+                    EditorGUILayout.HelpBox(SVCLoc.T("ベースのセットがこのセットを作ったあとに作り直されました。インデックスが変わっている可能性があるので、このセットも作り直してください。",
+                        "The base set was rebuilt after this set was built. Its index may have changed, so rebuild this set too."), MessageType.Warning);
+            }
+
             EditorGUILayout.Space();
             EditorGUILayout.LabelField(SVCTexts.EditorOnly, EditorStyles.boldLabel);
             SVCInspectorGUI.DrawSources(data.sourceGuids, data.sourcePaths, data.variantNames);
@@ -156,6 +169,20 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
+                // 差がいちばん小さい色違いを太字に。プラスは青、マイナスは赤
+                int worst = -1;
+                float worstDiff = float.MaxValue;
+                if (r.baselineMeasured)
+                    for (int k = 0; k < K; k++)
+                    {
+                        float d = (k < r.psnr.Length ? r.psnr[k] : float.NaN) - (k < r.baselinePsnr.Length ? r.baselinePsnr[k] : float.NaN);
+                        if (!float.IsNaN(d) && d < worstDiff)
+                        {
+                            worstDiff = d;
+                            worst = k;
+                        }
+                    }
+
                 for (int k = 0; k < K; k++)
                 {
                     float a = k < r.psnr.Length ? r.psnr[k] : float.NaN;
@@ -167,7 +194,13 @@ namespace SpriteVariantCompressor.Editor
                         if (r.baselineMeasured)
                         {
                             GUILayout.Label($"{b:F2} dB", GUILayout.Width(80));
-                            GUILayout.Label($"{a - b:+0.00;-0.00}", GUILayout.Width(55));
+                            float d = a - b;
+                            var style = new GUIStyle(k == worst ? EditorStyles.boldLabel : EditorStyles.label);
+                            if (!float.IsNaN(d))
+                                style.normal.textColor = d >= 0
+                                    ? (EditorGUIUtility.isProSkin ? new Color(0.45f, 0.7f, 1f) : new Color(0.1f, 0.3f, 0.85f))
+                                    : (EditorGUIUtility.isProSkin ? new Color(1f, 0.45f, 0.45f) : new Color(0.8f, 0.1f, 0.1f));
+                            GUILayout.Label($"{d:+0.00;-0.00}", style, GUILayout.Width(55));
                         }
                     }
                 }
