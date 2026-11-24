@@ -146,6 +146,22 @@ namespace SpriteVariantCompressor.Editor
             "インデックスを少しずつ変えて何通りか圧縮し、ASTC のブロックごとに元の色に一番近くなるものを選んで組み合わせます。\nグラデーションの縞模様が減ります (ビルド時間は少し延びますが、データの大きさは変わりません)。" + NoTouchJa,
             "Compresses the index several times with slight variations and, for each ASTC block, keeps the one whose colors are closest to the original.\nReduces banding in gradients (builds take a bit longer; data size is unchanged)." + NoTouchEn);
 
+        public static readonly LocText IndexSnap = new LocText("境目の座標をそろえる", "Snap coordinates at edges",
+            "「インデックスを丁寧に圧縮」の候補に、各画素の座標を「同じブロック内で ASTC が実際に出せる座標」のうち色が一番近いものへ寄せた入力を加えます。\n色違いで明暗が大きく違う境目で、中途半端な座標が別の色を拾うノイズを減らします。" + NoTouchJa,
+            "Adds a candidate to careful index compression where each pixel is moved to the coordinate, among those ASTC actually produces in the same block, whose colors are closest.\nReduces noise where a half-way coordinate picks up an unrelated color at edges whose brightness differs a lot between variants." + NoTouchEn);
+
+        public static readonly LocText PaletteRefinePasses = new LocText("パレットとインデックスの見直し回数", "Palette / index refinement passes",
+            "パレットを作ったあと、そのパレットで画素を置き直し、圧縮後の色で誤差を測り直してインデックスとパレットを作り直す回数です。\n1 回で境目のノイズがはっきり減ります。回数を増やすと少しずつ良くなりますが、1 回ごとにビルドが約 2 秒延びます。" + NoTouchJa,
+            "How many times to re-place pixels with the built palette, re-measure the error after compression, and rebuild the index and palettes.\nOne pass clearly reduces edge noise. More passes help a little more but each adds about 2 s to the build." + NoTouchEn);
+
+        public static readonly LocText SomBlendSamples = new LocText("境目の中間色も学習", "Learn in-between edge colors",
+            "色の境目をはさむ 2 画素の「中間の色」も、色の並べ方の学習に加えます (値は通常の学習画素に対する量の割合)。\nASTC で座標がずれて 2 色の間になっても、無関係な色ではなく混ざった色が出るようになり、境目のノイズが減ります。" + NoTouchJa,
+            "Adds the in-between color of pixel pairs across color edges to the color-layout training (value = amount relative to the normal training pixels).\nWhen ASTC shifts a coordinate between two colors, a blend appears instead of an unrelated color, reducing edge noise." + NoTouchEn);
+
+        public static readonly LocText SomContrastWeight = new LocText("明暗差の大きい境目を重視", "Favor high-contrast edges",
+            "色違いどうしで明暗が大きく違う境目の画素を、色の並べ方の学習で重く扱います。\nパレット上でその色に広い場所が割り当てられ、圧縮で座標が少しずれても色が変わりにくくなります。0 で無効。" + NoTouchJa,
+            "Gives more weight in the color-layout training to edge pixels whose brightness differs a lot between variants.\nThose colors get more room on the palette, so a small coordinate error after compression changes them less. 0 disables." + NoTouchEn);
+
         public static readonly LocText SomIterations = new LocText("色の並べ方の学習回数", "Color layout training rounds",
             "似た色どうしがパレットの近くに並ぶように学習 (SOM) する回数です。多いほど安定しますが時間がかかります。" + NoTouchJa,
             "How many rounds the self-organizing map (SOM) trains so that similar colors sit next to each other in the palette. More is steadier but slower." + NoTouchEn);
