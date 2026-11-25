@@ -27,9 +27,15 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     public static class SpriteVariantBuilder
     {
-        public const string BuilderVersion = "0.10.0";
+        public const string BuilderVersion = "0.11.0";
         public const int DefaultOverlayTileSize = 16;
         public const int MaxOverlayTiles = 255;
+
+        /// <summary>「線対称で扱う」がオンでも、一致度がこれ未満なら普通に作る。</summary>
+        public const float MinMirrorScore = 0.5f;
+
+        /// <summary>線対称でパレットを共通にしたとき、描いてみてこれ以上ずれる場所を差分タイルにする。</summary>
+        const float SharedPaletteErrorTile = 0.15f;
 
         /// <summary>1 セット分のビルド指定。</summary>
         public sealed class BuildRequest
@@ -403,8 +409,92 @@ namespace SpriteVariantCompressor.Editor
                 var bi = settings.HasBase ? LoadBase(settings.baseSetGuid, W, H) : null;
                 int G = bi != null ? bi.data.gridSize : Mathf.Clamp(settings.gridSize, 4, 128);
 
+                // ---------------------------------------------------------- 線対称
+                // 色違い k を「そのまま側 (2k)」と「反転側 (2k+1)」の 2 枚にする。どちらも広い側だけを残した画像で、
+                // 反転側は対称線で折り返した画像。以後は 2K 枚の色違いとして普通に作る (インデックスは広い側だけ)。
+                int K0 = K;
+                var orig = src;
+                var mir = new MirrorDetector.Result();
+                RectInt keepRect = new RectInt(0, 0, W, H);
+                int mirrorLo = 0, mirrorHi = -1; // 反転側で描く範囲 (元画像の座標。縦の対称線なら x、横なら y)
+                string mirrorNote = null;
+                if (bi != null)
+                {
+                    if (bi.data.IsMirrored)
+                    {
+                        mir = new MirrorDetector.Result { axis = (MirrorDetector.Axis)bi.data.mirrorAxis, sum = bi.data.mirrorSum, score = bi.data.mirrorScore };
+                    }
+                }
+                else if (settings.useMirror)
+                {
+                    Progress(SVCLoc.T("対称線を探しています", "Finding the mirror line"), 0.03f);
+                    var found = MirrorDetector.Detect(src, W, H);
+                    string where = found.axis == MirrorDetector.Axis.Vertical
+                        ? SVCLoc.T($"縦の対称線 x = {found.Line:0.#} (幅 {W})", $"vertical line x = {found.Line:0.#} (width {W})")
+                        : SVCLoc.T($"横の対称線 y = {found.Line:0.#} (高さ {H})", $"horizontal line y = {found.Line:0.#} (height {H})");
+                    if (found.score >= MinMirrorScore)
+                    {
+                        mir = found;
+                        mirrorNote = SVCLoc.T($"線対称で記録: {where}、一致度 {found.score:P1}", $"Mirrored: {where}, match {found.score:P1}");
+                    }
+                    else
+                    {
+                        mirrorNote = SVCLoc.T($"対称でないため普通に記録: 一番近い {where} でも一致度 {found.score:P1}",
+                            $"Not symmetric enough, built normally: best {where} matches only {found.score:P1}");
+                    }
+
+                    log.AppendLine("  " + mirrorNote);
+                }
+
+                if (mir.axis != MirrorDetector.Axis.None)
+                {
+                    bool vert = mir.axis == MirrorDetector.Axis.Vertical;
+                    int n = vert ? W : H, A = mir.sum;
+                    int e = Math.Min(n - 1, A / 2), st = Math.Max(0, (A + 1) / 2); // 左 (下) 側 0..e / 右 (上) 側 st..n-1
+                    bool keepLow = e + 1 >= n - st;
+                    // そのまま側は広い側に加えて、対称線の向こうへ 1 画素はみ出して残す (バイリニアで継ぎ目が透けないように)
+                    int o0 = keepLow ? 0 : Math.Max(0, st - 1), o1 = keepLow ? Math.Min(n - 1, e + 1) : n - 1;
+                    // 反転側で描く範囲: 広い側のうち、相手 (A − c) が画像の中にあり、対称線上ではない画素。
+                    // 範囲外はシェーダーで透明にする (反転すると画像の外にはみ出す / 対称線上を二重に描くため)
+                    mirrorLo = keepLow ? Math.Max(0, A - n + 1) : (A % 2 == 0 ? A / 2 + 1 : st);
+                    mirrorHi = keepLow ? (A % 2 == 0 ? A / 2 - 1 : e) : Math.Min(n - 1, A);
+                    keepRect = vert ? new RectInt(o0, 0, o1 - o0 + 1, H) : new RectInt(0, o0, W, o1 - o0 + 1);
+                    var views = new Color32[2 * K0][];
+                    for (int k = 0; k < K0; k++)
+                    {
+                        var a = new Color32[W * H];
+                        var b = new Color32[W * H];
+                        var o = orig[k];
+                        for (int y = 0; y < H; y++)
+                            for (int x = 0; x < W; x++)
+                            {
+                                int i = y * W + x, c = vert ? x : y;
+                                if (c < o0 || c > o1) continue;
+                                a[i] = o[i];
+                                if (c >= mirrorLo && c <= mirrorHi)
+                                {
+                                    int m = A - c;
+                                    b[i] = o[vert ? y * W + m : m * W + x];
+                                }
+                                else
+                                {
+                                    // 描かれない画素: 学習を邪魔しないよう、そのまま側と同じ色にしておく
+                                    b[i] = o[i];
+                                }
+                            }
+
+                        views[2 * k] = a;
+                        views[2 * k + 1] = b;
+                    }
+
+                    src = views;
+                    K = 2 * K0;
+                    D = 4 * K;
+                }
+
+
                 // ---------------------------------------------------------- crop
-                RectInt crop = new RectInt(0, 0, W, H);
+                RectInt crop = keepRect;
                 if (bi != null) crop = bi.data.report.indexRect;
                 else if (settings.cropToContent)
                 {
@@ -435,6 +525,21 @@ namespace SpriteVariantCompressor.Editor
                 if (bi == null) crop = AlignTo4(crop, W, H);
 
                 int cw = crop.width, ch = crop.height, N = cw * ch;
+
+                // 線対称: 反転側 (奇数の段) の、シェーダーで透明にされる画素は描かれないので気にしなくてよい
+                float[] care = null;
+                if (mir.axis != MirrorDetector.Axis.None)
+                {
+                    care = new float[N * K];
+                    bool vertAxis = mir.axis == MirrorDetector.Axis.Vertical;
+                    for (int y = 0; y < ch; y++)
+                        for (int x = 0; x < cw; x++)
+                        {
+                            int p = y * cw + x, c = vertAxis ? x + crop.x : y + crop.y;
+                            float flip = c >= mirrorLo && c <= mirrorHi ? 1f : 0f;
+                            for (int k = 0; k < K; k++) care[p * K + k] = (k & 1) == 0 ? 1f : flip;
+                        }
+                }
 
                 // ---------------------------------------------------------- features
                 var X = new float[N * D];
@@ -492,7 +597,7 @@ namespace SpriteVariantCompressor.Editor
                                     {
                                         area++;
                                         int p = y * cw + x;
-                                        if (!masks[k][p]) continue;
+                                        if (!masks[k][p] || (care != null && care[p * K + k] == 0)) continue;
                                         // 他の色違いの平均との差 (乗算済みアルファなので透明に近いほど小さい)
                                         float lk = Luma(X, p * D + k * 4), lo = 0, ao = 0;
                                         for (int g = 0; g < K; g++)
@@ -975,12 +1080,46 @@ namespace SpriteVariantCompressor.Editor
                     usedDecodedF = usedDecoded;
                 }
 
-                // 自動調整で「少し足りない」とき: 描いてみて大きくずれる場所も差分タイルにする
-                if (bi == null && settings.errorTileThreshold > 0)
+                // 線対称でパレットを共通にする: 色違いごとに、そのまま側と反転側の画素をまとめて 1 枚のパレットを解く。
+                // 左右で色が違う所は合わなくなるので、下で差分タイルにする
+                bool sharePal = bi == null && mir.axis != MirrorDetector.Axis.None && settings.mirrorSharePalette;
+                string shareNote = null;
+                if (sharePal)
+                {
+                    // 共通にしても差分タイルに収まり、それ以外の画素の誤差もあまり増えない (約 1 dB 以内) ときだけ採用する
+                    var shared = SharePalettes(paletteF, decodedF, X, D, K, N, G, care, tileSlot, tilesX, tilesY, T, cw, settings.paletteSmoothness);
+                    var slots2 = new List<(int k, int tx, int ty)>(slots);
+                    var tileSlot2 = (int[])tileSlot.Clone();
+                    int need = AddErrorTiles(shared, G, decodedF, X, D, K, cw, ch, T, tilesX, tilesY, tileSlot2, slots2,
+                        SharedPaletteErrorTile, settings.differenceMinPixels, settings.differenceDilate, care);
+                    double eSep = PaletteSse(paletteF, decodedF, X, D, K, N, G, care, tileSlot2, tilesX, tilesY, T, cw);
+                    double eShared = PaletteSse(shared, decodedF, X, D, K, N, G, care, tileSlot2, tilesX, tilesY, T, cw);
+                    bool fits = slots.Count + need <= MaxOverlayTiles;
+                    if (fits && eShared <= eSep * 1.25 + 1e-9)
+                    {
+                        paletteF = shared;
+                        slots.Clear();
+                        slots.AddRange(slots2);
+                        Array.Copy(tileSlot2, tileSlot, tileSlot.Length);
+                        shareNote = SVCLoc.T($"パレットは左右で共通 (違う所は差分タイル {slots.Count} 枚)", $"palettes shared by both sides (differences in {slots.Count} tiles)");
+                    }
+                    else
+                    {
+                        sharePal = false;
+                        shareNote = SVCLoc.T("左右の違いが大きいため、パレットは左右で別々", "sides differ too much, so each side has its own palettes");
+                    }
+
+                    log.AppendLine($"  shared palettes: need {need} tiles, error ratio {eShared / Math.Max(1e-12, eSep):F2} -> {(sharePal ? "shared" : "separate")}");
+                    Lap("shared palettes");
+                }
+
+                // 自動調整で「少し足りない」とき / パレットを共通にしたとき: 描いてみて大きくずれる場所も差分タイルにする
+                float errThr = settings.errorTileThreshold;
+                if (bi == null && errThr > 0)
                 {
                     int before = slots.Count;
                     AddErrorTiles(paletteF, G, decodedF, X, D, K, cw, ch, T, tilesX, tilesY, tileSlot, slots,
-                        settings.errorTileThreshold, settings.differenceMinPixels, settings.differenceDilate);
+                        errThr, settings.differenceMinPixels, settings.differenceDilate, care);
                     Lap($"error tiles (+{slots.Count - before})");
                 }
 
@@ -1029,7 +1168,7 @@ namespace SpriteVariantCompressor.Editor
                     indexRect = crop,
                     indexFormat = bi != null ? SVCLoc.T("ベースと共通 ", "shared with base ") + bi.data.indexBlock : settings.indexBlock.ToString(),
                     indexBytes = bi != null ? 0 : TextureUtil.AstcBytes(cw, ch, settings.BlockSize),
-                    paletteBytes = (long)G * G * K * 4,
+                    paletteBytes = (long)G * G * (sharePal ? K0 : K) * 4,
                     overlayFormat = settings.overlayBlock.ToString(),
                     overlayTiles = slots.Count,
                     overlayBytes = slots.Count > 0
@@ -1037,28 +1176,33 @@ namespace SpriteVariantCompressor.Editor
                         : 0,
                     decodedIndexUsed = usedDecodedF,
                     baselineFormat = settings.baselineBlock.ToString(),
-                    baselineBytesTotal = K * TextureUtil.AstcBytes(W, H, (int)settings.baselineBlock),
+                    baselineBytesTotal = K0 * TextureUtil.AstcBytes(W, H, (int)settings.baselineBlock),
+                    mirror = mirrorNote != null && shareNote != null ? mirrorNote + SVCLoc.T("、", ", ") + shareNote : mirrorNote ?? (mir.axis != MirrorDetector.Axis.None ? SVCLoc.T("線対称 (ベースと共通)", "Mirrored (shared with base)") : ""),
                 };
 
                 if (settings.measureQuality)
                 {
                     Progress(SVCLoc.T("画質を計測中", "Measuring quality"), 0.8f);
                     report.measured = true;
-                    report.psnr = new float[K];
-                    System.Threading.Tasks.Parallel.For(0, K, k =>
-                        report.psnr[k] = Quality.PsnrReconstruction(src[k], W, H, crop, decodedF, paletteF, G, k, overlay));
+                    report.psnr = new float[K0];
+                    if (mir.axis != MirrorDetector.Axis.None)
+                        System.Threading.Tasks.Parallel.For(0, K0, k =>
+                            report.psnr[k] = Quality.PsnrReconstructionMirror(orig[k], W, H, crop, decodedF, paletteF, G, k, overlay, (int)mir.axis, mir.sum, mirrorLo, mirrorHi));
+                    else
+                        System.Threading.Tasks.Parallel.For(0, K, k =>
+                            report.psnr[k] = Quality.PsnrReconstruction(src[k], W, H, crop, decodedF, paletteF, G, k, overlay));
                 }
 
                 Lap("quality");
                 if (settings.measureBaseline)
                 {
                     report.baselineMeasured = true;
-                    report.baselinePsnr = new float[K];
+                    report.baselinePsnr = new float[K0];
                     var baseFmt = TextureUtil.ToTextureFormat(settings.baselineBlock);
-                    for (int k = 0; k < K; k++)
+                    for (int k = 0; k < K0; k++)
                     {
-                        report.baselinePsnr[k] = BaselinePsnr(sourcePaths[k], src[k], W, H, baseFmt, settings.compressionQuality);
-                        Progress(SVCLoc.T("比較用の圧縮を計測中", "Measuring baseline"), 0.82f + 0.12f * (k + 1) / K);
+                        report.baselinePsnr[k] = BaselinePsnr(sourcePaths[k], orig[k], W, H, baseFmt, settings.compressionQuality);
+                        Progress(SVCLoc.T("比較用の圧縮を計測中", "Measuring baseline"), 0.82f + 0.12f * (k + 1) / K0);
                     }
                 }
 
@@ -1104,10 +1248,16 @@ namespace SpriteVariantCompressor.Editor
                     builderVersion = BuilderVersion,
                     indexPixels = indexF,
                     indexOutline = bi != null ? null : TextureUtil.GenerateOutline(UnionAlpha(src, crop, W), cw, ch),
-                    palettePng = TextureUtil.EncodePng(paletteF, G, G * K),
+                    palettePng = sharePal ? TextureUtil.EncodePng(EvenRows(paletteF, G, K0), G, G * K0) : TextureUtil.EncodePng(paletteF, G, G * K),
+                    mirrorSharedPalette = sharePal,
                     overlayPng = slots.Count > 0 ? TextureUtil.EncodePng(atlasPx, atlasCols * T, atlasRows * T) : null,
                     overlayAstc = slots.Count > 0 ? overlayAstc : null,
                     overlayMap = mapRaw,
+                    mirrorAxis = (int)mir.axis,
+                    mirrorSum = mir.sum,
+                    mirrorScore = mir.score,
+                    mirrorMin = mirrorLo,
+                    mirrorMax = mirrorHi,
                 };
 
                 Lap("encode png");
@@ -1159,7 +1309,7 @@ namespace SpriteVariantCompressor.Editor
                 var dec = TextureUtil.CompressAndDecode(px, iw, ih, TextureUtil.ToTextureFormat(d.indexBlock), d.compressionQuality, out string err);
                 if (dec == null) throw new InvalidOperationException("ASTC: " + err);
                 var pal = d.palettePng != null ? TextureUtil.DecodePng(d.palettePng, out _, out _) : null;
-                return new BaseIndex { guid = guid, path = path, data = d, decoded = dec, palette = pal, baseVariants = d.VariantCount };
+                return new BaseIndex { guid = guid, path = path, data = d, decoded = dec, palette = pal, baseVariants = pal != null ? pal.Length / Math.Max(1, d.gridSize * d.gridSize) : 0 };
             }
 
             throw new InvalidOperationException(SVCLoc.T("ベースのセットのたどりが深すぎます", "Base set chain is too deep"));
@@ -1241,8 +1391,70 @@ namespace SpriteVariantCompressor.Editor
         /// パレットで描いてみて元画像と大きくずれる場所を、差分タイルに加える (すでにタイルの場所は除く。上限 255 枚)。
         /// 追加の色違いと、自動調整で「少し足りない」ときに使う。
         /// </summary>
-        static void AddErrorTiles(Color32[] palette, int G, Color32[] decoded, float[] X, int D, int K, int cw, int ch, int T,
-            int tilesX, int tilesY, int[] tileSlot, List<(int k, int tx, int ty)> slots, float thr, int minPx, int dilate)
+        /// <summary>段 0, 2, 4, … (そのまま側) のパレットだけを取り出す。</summary>
+        static Color32[] EvenRows(Color32[] palette, int G, int K0)
+        {
+            var r = new Color32[G * G * K0];
+            for (int k = 0; k < K0; k++) Array.Copy(palette, 2 * k * G * G, r, k * G * G, G * G);
+            return r;
+        }
+
+        /// <summary>
+        /// 線対称: 色違いごとに、そのまま側 (段 2k) と反転側 (段 2k+1) の画素をまとめて 1 枚のパレットを解き、両方の段に入れる。
+        /// 描かれない画素・差分タイルに入る画素は数えない。
+        /// </summary>
+        static Color32[] SharePalettes(Color32[] palette, Color32[] decoded, float[] X, int D, int K, int N, int G, float[] care,
+            int[] tileSlot, int tilesX, int tilesY, int T, int cw, float smoothness)
+        {
+            float toGrid = (G - 1) / 255f;
+            var uv = new float[N * 4];
+            for (int p = 0; p < N; p++)
+            {
+                uv[p * 2] = uv[(N + p) * 2] = decoded[p].r * toGrid;
+                uv[p * 2 + 1] = uv[(N + p) * 2 + 1] = decoded[p].a * toGrid;
+            }
+
+            var result = (Color32[])palette.Clone();
+            System.Threading.Tasks.Parallel.For(0, K / 2, k0 =>
+            {
+                var xk = new float[2 * N * 4];
+                var wk = new float[2 * N];
+                var init = new float[G * G * 4];
+                for (int side = 0; side < 2; side++)
+                {
+                    int v = 2 * k0 + side;
+                    for (int p = 0; p < N; p++)
+                    {
+                        Array.Copy(X, p * D + v * 4, xk, (side * N + p) * 4, 4);
+                        int x = p % cw, y = p / cw;
+                        bool tile = tileSlot[(v * tilesY + y / T) * tilesX + x / T] > 0;
+                        wk[side * N + p] = (care == null ? 1f : care[p * K + v]) * (tile ? 0f : 1f) + 1e-6f;
+                    }
+
+                    for (int i = 0; i < G * G; i++)
+                    {
+                        var c = palette[v * G * G + i];
+                        init[i * 4] += c.r / 510f;
+                        init[i * 4 + 1] += c.g / 510f;
+                        init[i * 4 + 2] += c.b / 510f;
+                        init[i * 4 + 3] += c.a / 510f;
+                    }
+                }
+
+                var pal = PaletteSolver.Solve(xk, 2 * N, 4, uv, G, init, smoothness, wk);
+                for (int i = 0; i < G * G; i++)
+                {
+                    var c = new Color32(ToByte(pal[i * 4]), ToByte(pal[i * 4 + 1]), ToByte(pal[i * 4 + 2]), ToByte(pal[i * 4 + 3]));
+                    result[2 * k0 * G * G + i] = c;
+                    result[(2 * k0 + 1) * G * G + i] = c;
+                }
+            });
+            return result;
+        }
+
+        /// <returns>タイルにしたい場所の数 (入りきらなかった分も含む)。</returns>
+        static int AddErrorTiles(Color32[] palette, int G, Color32[] decoded, float[] X, int D, int K, int cw, int ch, int T,
+            int tilesX, int tilesY, int[] tileSlot, List<(int k, int tx, int ty)> slots, float thr, int minPx, int dilate, float[] care = null)
         {
             int N = cw * ch;
             float toGrid = (G - 1) / 255f;
@@ -1257,6 +1469,7 @@ namespace SpriteVariantCompressor.Editor
                     Quality.Lookup(palette, G, k, decoded[p].r * toGrid, decoded[p].a * toGrid, out float r, out float g, out float b, out float a);
                     int o = p * D + k * 4;
                     float d = Mathf.Max(Mathf.Max(Mathf.Abs(r - X[o]), Mathf.Abs(g - X[o + 1])), Mathf.Max(Mathf.Abs(b - X[o + 2]), Mathf.Abs(a - X[o + 3])));
+                    if (care != null && care[p * K + k] == 0) d = 0; // 描かれない画素
                     e[p] = d;
                     m[p] = d > thr;
                 }
@@ -1287,13 +1500,39 @@ namespace SpriteVariantCompressor.Editor
                     }
 
             int room = MaxOverlayTiles - slots.Count;
-            if (room <= 0) return;
+            if (room <= 0) return candidates.Count;
             foreach (var e in candidates.OrderByDescending(e => TileBand(e.ratio)).ThenByDescending(e => e.luma).Take(room)
                          .OrderBy(e2 => e2.k).ThenBy(e2 => e2.ty).ThenBy(e2 => e2.tx))
             {
                 slots.Add((e.k, e.tx, e.ty));
                 tileSlot[(e.k * tilesY + e.ty) * tilesX + e.tx] = slots.Count;
             }
+
+            return candidates.Count;
+        }
+
+        /// <summary>差分タイルの外で、描かれる画素の誤差 (乗算済み RGBA の 2 乗和)。</summary>
+        static double PaletteSse(Color32[] palette, Color32[] decoded, float[] X, int D, int K, int N, int G, float[] care,
+            int[] tileSlot, int tilesX, int tilesY, int T, int cw)
+        {
+            float toGrid = (G - 1) / 255f;
+            var part = new double[K];
+            System.Threading.Tasks.Parallel.For(0, K, k =>
+            {
+                double sum = 0;
+                for (int p = 0; p < N; p++)
+                {
+                    if (care != null && care[p * K + k] == 0) continue;
+                    int x = p % cw, y = p / cw;
+                    if (tileSlot[(k * tilesY + y / T) * tilesX + x / T] > 0) continue;
+                    Quality.Lookup(palette, G, k, decoded[p].r * toGrid, decoded[p].a * toGrid, out float r, out float g, out float b, out float a);
+                    int o = p * D + k * 4;
+                    sum += (r - X[o]) * (r - X[o]) + (g - X[o + 1]) * (g - X[o + 1]) + (b - X[o + 2]) * (b - X[o + 2]) + (a - X[o + 3]) * (a - X[o + 3]);
+                }
+
+                part[k] = sum;
+            });
+            return part.Sum();
         }
 
         /// <summary>小さなかたまりを消し、残りを dilate 画素だけ広げる。</summary>
@@ -1355,6 +1594,7 @@ namespace SpriteVariantCompressor.Editor
             sb.Append(SVCLoc.T("容量: ", "Size: ")).Append($"{r.TotalBytes:N0} B (index {r.indexBytes:N0} + palette {r.paletteBytes:N0} + overlay {r.overlayTiles} tiles {r.overlayBytes:N0})");
             if (r.baselineBytesTotal > 0) sb.Append($" / {r.baselineFormat}×{d.VariantCount} {r.baselineBytesTotal:N0} B = {r.SizeRatio * 100:F1}%");
             sb.AppendLine();
+            if (!string.IsNullOrEmpty(r.mirror)) sb.AppendLine("  " + r.mirror);
             for (int k = 0; k < d.VariantCount; k++)
             {
                 float a = r.measured && k < r.psnr.Length ? r.psnr[k] : float.NaN;

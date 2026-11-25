@@ -65,23 +65,40 @@ namespace SpriteVariantCompressor.Editor
             for (int y = 0; y < H; y++)
                 for (int x = 0; x < W; x++)
                 {
-                    float r = 0, g = 0, b = 0, a = 0;
-                    if (crop.Contains(new Vector2Int(x, y)))
+                    Sample(crop, index, palette, G, variant, overlay, x, y, out float r, out float g, out float b, out float a);
+                    var o = original[y * W + x];
+                    if (o.a == 0 && a <= 0) continue;
+                    Accumulate(acc, o, r, g, b, a);
+                    count++;
+                }
+
+            return ToPsnr(acc, count);
+        }
+
+        /// <summary>
+        /// 線対称で記録したセットの色違い k の PSNR。そのまま側 (段 2k) の上に、対称線で折り返した反転側 (段 2k+1) を
+        /// 重ねた結果 (乗算済みアルファの合成) を元画像と比べる。axis: 1 = 縦の対称線、2 = 横。画素 i の相手は sum − i。
+        /// 反転側は clipMin〜clipMax (元画像の座標) の画素だけを描く (シェーダーと同じ)。
+        /// </summary>
+        public static float PsnrReconstructionMirror(Color32[] original, int W, int H, RectInt crop, Color32[] index,
+            Color32[] palette, int G, int variant, OverlayInfo overlay, int axis, int sum, int clipMin, int clipMax)
+        {
+            var acc = new double[3];
+            long count = 0;
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    Sample(crop, index, palette, G, variant * 2, overlay, x, y, out float r, out float g, out float b, out float a);
+                    int mx = axis == 1 ? sum - x : x, my = axis == 2 ? sum - y : y;
+                    int mc = axis == 1 ? mx : my;
+                    if (mx >= 0 && mx < W && my >= 0 && my < H && mc >= clipMin && mc <= clipMax)
                     {
-                        int lx = x - crop.x, ly = y - crop.y;
-                        if (overlay != null && overlay.TryGet(variant, lx, ly, out var oc))
-                        {
-                            a = oc.a / 255f;
-                            r = oc.r / 255f * a;
-                            g = oc.g / 255f * a;
-                            b = oc.b / 255f * a;
-                            if (a < 0.75f / 255f) r = g = b = a = 0;
-                        }
-                        else
-                        {
-                            var idx = index[ly * crop.width + lx];
-                            Lookup(palette, G, variant, idx.r / 255f * (G - 1), idx.a / 255f * (G - 1), out r, out g, out b, out a);
-                        }
+                        Sample(crop, index, palette, G, variant * 2 + 1, overlay, mx, my, out float r2, out float g2, out float b2, out float a2);
+                        float t = 1 - a;
+                        r += r2 * t;
+                        g += g2 * t;
+                        b += b2 * t;
+                        a += a2 * t;
                     }
 
                     var o = original[y * W + x];
@@ -91,6 +108,28 @@ namespace SpriteVariantCompressor.Editor
                 }
 
             return ToPsnr(acc, count);
+        }
+
+        /// <summary>元画像の座標 (x, y) で、段 variant を描いたときの色 (乗算済み)。インデックスの外は透明。</summary>
+        static void Sample(RectInt crop, Color32[] index, Color32[] palette, int G, int variant, OverlayInfo overlay,
+            int x, int y, out float r, out float g, out float b, out float a)
+        {
+            r = g = b = a = 0;
+            if (x < crop.x || y < crop.y || x >= crop.xMax || y >= crop.yMax) return;
+            int lx = x - crop.x, ly = y - crop.y;
+            if (overlay != null && overlay.TryGet(variant, lx, ly, out var oc))
+            {
+                a = oc.a / 255f;
+                r = oc.r / 255f * a;
+                g = oc.g / 255f * a;
+                b = oc.b / 255f * a;
+                if (a < 0.75f / 255f) r = g = b = a = 0;
+            }
+            else
+            {
+                var idx = index[ly * crop.width + lx];
+                Lookup(palette, G, variant, idx.r / 255f * (G - 1), idx.a / 255f * (G - 1), out r, out g, out b, out a);
+            }
         }
 
         /// <summary>シェーダーの SVC_Lookup + クランプ処理と同じ計算 (結果は乗算済み)。</summary>

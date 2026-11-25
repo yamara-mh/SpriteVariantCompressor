@@ -14,7 +14,18 @@ namespace SpriteVariantCompressor.Editor
     [ScriptedImporter(Version, SvcSetFile.Extension)]
     public sealed class SpriteVariantSetImporter : ScriptedImporter
     {
-        public const int Version = 5;
+        public const int Version = 6;
+
+        /// <summary>
+        /// 反転側を描く SpriteRenderer の位置ずらし (ローカル座標、ワールド単位)。
+        /// Sprite の反転はピボットを中心に行われるので、対称線との差の 2 倍だけずらす。
+        /// </summary>
+        internal static float MirrorOffset(SvcSetData data)
+        {
+            var r = data.report.indexRect;
+            float pivotPx = data.mirrorAxis == 1 ? r.x + data.pivot.x * data.indexWidth : r.y + data.pivot.y * data.indexHeight;
+            return (data.mirrorSum + 1 - 2 * pivotPx) / Mathf.Max(1e-3f, data.pixelsPerUnit);
+        }
 
         public override void OnImportAsset(AssetImportContext ctx)
         {
@@ -64,7 +75,7 @@ namespace SpriteVariantCompressor.Editor
                     FilterMode.Point, baseName + "_Overlay");
                 ctx.AddObjectToAsset("overlay", atlas);
 
-                int mw = data.overlayTilesX, mh = data.overlayTilesY * data.VariantCount;
+                int mw = data.overlayTilesX, mh = data.overlayTilesY * data.ViewCount;
                 map = new Texture2D(mw, mh, TextureFormat.R8, false, true)
                 {
                     name = baseName + "_OverlayMap", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp,
@@ -88,29 +99,44 @@ namespace SpriteVariantCompressor.Editor
             set.overlayTilesX = data.overlayTilesX;
             set.overlayTilesY = data.overlayTilesY;
             set.overlayColumns = data.overlayColumns;
+            set.mirrorAxis = data.mirrorAxis;
+            set.mirrorSharedPalette = data.mirrorSharedPalette;
+            set.mirrorOffset = data.IsMirrored ? MirrorOffset(data) : 0f;
+            if (data.IsMirrored)
+            {
+                var ir = data.report.indexRect;
+                float line = (data.mirrorSum + 1) * 0.5f;
+                set.mirrorLineUV = data.mirrorAxis == 1 ? (line - ir.x) / Mathf.Max(1, data.indexWidth) : (line - ir.y) / Mathf.Max(1, data.indexHeight);
+                int origin = data.mirrorAxis == 1 ? ir.x : ir.y;
+                set.mirrorMin = data.mirrorMin - origin;
+                set.mirrorMax = data.mirrorMax - origin;
+            }
 
             // ---- マテリアル (色違いごと + UI)
             var spriteShader = Shader.Find(SpriteVariantSet.SpriteShaderName);
             var uiShader = Shader.Find(SpriteVariantSet.UIShaderName);
-            if (spriteShader == null || (uiShader == null && data.settings != null && data.settings.generateUiMaterial))
+            if (spriteShader == null || (uiShader == null && data.settings != null && (data.settings.generateUiMaterial || data.IsMirrored)))
             {
                 ctx.LogImportError("Sprite Variant Compressor shaders not found (URP is required).");
                 return;
             }
 
             int K = Mathf.Max(1, data.VariantCount);
-            var mats = new Material[K];
-            for (int k = 0; k < K; k++)
+            int V = data.IsMirrored ? K * 2 : K; // 線対称なら色違いごとに「そのまま側」「反転側」の 2 つ
+            var mats = new Material[V];
+            for (int v = 0; v < V; v++)
             {
+                int k = data.IsMirrored ? v / 2 : v;
                 string vn = k < data.VariantCount ? data.variantNames[k] : k.ToString();
-                mats[k] = new Material(spriteShader) { name = $"{baseName}_Sprite_{k}_{vn}" };
-                set.ApplyTo(mats[k], k);
-                ctx.AddObjectToAsset("mat_sprite_" + k, mats[k]);
+                string side = data.IsMirrored ? (v % 2 == 0 ? "" : "_Flip") : "";
+                mats[v] = new Material(spriteShader) { name = $"{baseName}_Sprite_{k}_{vn}{side}" };
+                set.ApplyTo(mats[v], v);
+                ctx.AddObjectToAsset("mat_sprite_" + v, mats[v]);
             }
 
             set.spriteMaterial = mats[0];
             set.spriteVariantMaterials = mats;
-            if (data.settings != null && data.settings.generateUiMaterial)
+            if (data.settings != null && (data.settings.generateUiMaterial || data.IsMirrored))
             {
                 set.uiMaterial = new Material(uiShader) { name = baseName + "_UI" };
                 set.ApplyTo(set.uiMaterial, 0);

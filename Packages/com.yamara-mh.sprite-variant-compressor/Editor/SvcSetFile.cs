@@ -29,6 +29,7 @@ namespace SpriteVariantCompressor.Editor
         public float buildSeconds;
         public string notes;
         public string[] autoTune = Array.Empty<string>(); // 自動調整で試した設定と結果 (★ = 採用)
+        public string mirror;      // 線対称の判定結果 (空 = 調べていない)
 
         public long TotalBytes => indexBytes + paletteBytes + overlayBytes;
         public float SizeRatio => baselineBytesTotal > 0 ? TotalBytes / (float)baselineBytesTotal : 0f;
@@ -66,6 +67,14 @@ namespace SpriteVariantCompressor.Editor
         public int atlasWidth;
         public int atlasHeight;
 
+        // ---- 線対称 (左右対称・上下対称) で扱うとき
+        public int mirrorAxis;     // 0 = なし, 1 = 縦の対称線 (左右対称), 2 = 横の対称線 (上下対称)
+        public int mirrorSum;      // 元画像の画素 i の相手 = mirrorSum − i (縦なら x、横なら y)
+        public float mirrorScore;  // 対称の一致度 (0〜1)
+        public int mirrorMin;      // 反転側で描く範囲 (元画像の座標。縦の対称線なら x、横なら y)。範囲外は透明
+        public int mirrorMax;
+        public bool mirrorSharedPalette; // そのまま側と反転側でパレットを共通にした (パレットは色違いの数だけ)
+
         // ---- テクスチャ形式 (インポート時にプラットフォームごとに選ぶ)
         public AstcBlockSize indexBlock;
         public AstcBlockSize overlayBlock;
@@ -100,6 +109,10 @@ namespace SpriteVariantCompressor.Editor
 
         public bool IsAddOn => !string.IsNullOrEmpty(baseSetGuid);
         public int VariantCount => variantNames?.Length ?? 0;
+        public bool IsMirrored => mirrorAxis != 0;
+        /// <summary>パレットと差分タイルの段数。線対称なら色違いごとに「そのまま側」と「反転側」の 2 段。</summary>
+        public int ViewCount => IsMirrored ? VariantCount * 2 : VariantCount;
+        public int PaletteRows => IsMirrored && !mirrorSharedPalette ? VariantCount * 2 : VariantCount;
         public bool HasOverlay => overlayTiles > 0 && overlayPng != null && overlayMap != null;
     }
 

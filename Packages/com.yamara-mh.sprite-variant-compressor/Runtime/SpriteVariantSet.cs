@@ -23,6 +23,7 @@ namespace SpriteVariantCompressor
         static readonly int OverlayMapId = Shader.PropertyToID("_OverlayMap");
         static readonly int OverlayParamsId = Shader.PropertyToID("_OverlayParams");
         static readonly int VariantId = Shader.PropertyToID("_Variant");
+        static readonly int MirrorParamsId = Shader.PropertyToID("_MirrorParams");
 
         // 各項目の説明はインスペクタ (SpriteVariantSetEditor) に日英で表示する
         public Sprite sprite;
@@ -39,21 +40,55 @@ namespace SpriteVariantCompressor
 
         public bool HasOverlay => overlayAtlas != null && overlayMap != null;
 
+        /// <summary>線対称: 0 = なし, 1 = 縦の対称線 (左右対称), 2 = 横の対称線 (上下対称)。</summary>
+        public int mirrorAxis;
+        /// <summary>反転側の位置ずらし (ローカル座標、ワールド単位。縦の対称線なら X、横なら Y)。</summary>
+        public float mirrorOffset;
+        /// <summary>対称線の位置 (インデックス画像の UV。縦の対称線なら u、横なら v)。uGUI で使う。</summary>
+        public float mirrorLineUV;
+        /// <summary>反転側で描くテクセルの範囲 (インデックス画像の座標。範囲外は透明)。</summary>
+        public int mirrorMin;
+        public int mirrorMax;
+        /// <summary>反転側もそのまま側と同じパレットを使う (パレットは色違いの数だけ)。</summary>
+        public bool mirrorSharedPalette;
+
+        /// <summary>
+        /// 線対称で記録されているか。そのときインデックスは片側だけで、反転した 2 枚目を重ねて全体を描く
+        /// (SpriteVariantRenderer / SpriteVariantImage が自動で行う)。
+        /// </summary>
+        public bool IsMirrored => mirrorAxis != 0;
+        public bool MirrorFlipX => mirrorAxis == 1;
+        public bool MirrorFlipY => mirrorAxis == 2;
+
+        /// <summary>反転側のローカル位置ずらし。</summary>
+        public Vector3 MirrorLocalOffset => mirrorAxis == 1 ? new Vector3(mirrorOffset, 0, 0)
+            : mirrorAxis == 2 ? new Vector3(0, mirrorOffset, 0) : Vector3.zero;
+
         public Material spriteMaterial;
         public Material[] spriteVariantMaterials = Array.Empty<Material>();
         public Material uiMaterial;
 
         public int VariantCount => variantNames != null ? variantNames.Length : 0;
 
+        /// <summary>パレットの段数 (線対称なら色違いごとに「そのまま側」「反転側」の 2 段)。</summary>
+        public int ViewCount => IsMirrored ? VariantCount * 2 : VariantCount;
+
+        /// <summary>シェーダーに渡す段の番号 (_Variant / UI の uv1)。</summary>
+        public int ViewIndex(int variant, bool flippedSide = false)
+        {
+            variant = Mathf.Clamp(variant, 0, Mathf.Max(1, VariantCount) - 1);
+            return IsMirrored ? variant * 2 + (flippedSide ? 1 : 0) : variant;
+        }
+
         public int IndexOf(string variantName) => variantNames == null ? -1 : Array.IndexOf(variantNames, variantName);
 
-        /// <summary>シェーダーに渡すパレット情報 (G, バリアント数, 1/G, 1/(G*数))。</summary>
+        /// <summary>シェーダーに渡すパレット情報 (G, パレットの段数, 1/G, 1/(G*段数))。</summary>
         public Vector4 PaletteParams
         {
             get
             {
                 float g = Mathf.Max(2, gridSize);
-                float k = Mathf.Max(1, VariantCount);
+                float k = Mathf.Max(1, IsMirrored && !mirrorSharedPalette ? ViewCount : VariantCount);
                 return new Vector4(g, k, 1f / g, 1f / (g * k));
             }
         }
@@ -91,18 +126,19 @@ namespace SpriteVariantCompressor
             material.SetTexture(OverlayAtlasId, HasOverlay ? overlayAtlas : null);
             material.SetTexture(OverlayMapId, HasOverlay ? overlayMap : null);
             material.SetVector(OverlayParamsId, OverlayParams);
+            material.SetVector(MirrorParamsId, IsMirrored ? new Vector4(mirrorAxis, mirrorMin, mirrorMax, mirrorSharedPalette ? 1 : 0) : Vector4.zero);
         }
 
         /// <summary>
         /// バリアント k を描く SpriteRenderer 用マテリアル。マテリアルが違ってもシェーダーバリアントは同じなので、
         /// SRP Batcher では SetPass Call を増やさずに切り替わる。
+        /// 線対称のセットでは flippedSide = true で反転側 (2 枚目) 用のマテリアルを返す。
         /// </summary>
-        public Material GetSpriteMaterial(int variant)
+        public Material GetSpriteMaterial(int variant, bool flippedSide = false)
         {
-            int count = Mathf.Max(1, VariantCount);
-            variant = Mathf.Clamp(variant, 0, count - 1);
-            if (spriteVariantMaterials != null && variant < spriteVariantMaterials.Length && spriteVariantMaterials[variant] != null)
-                return spriteVariantMaterials[variant];
+            int v = ViewIndex(variant, flippedSide && IsMirrored);
+            if (spriteVariantMaterials != null && v < spriteVariantMaterials.Length && spriteVariantMaterials[v] != null)
+                return spriteVariantMaterials[v];
 
             return spriteMaterial;
         }
@@ -110,12 +146,14 @@ namespace SpriteVariantCompressor
         /// <summary>
         /// SpriteRenderer にこのセットとバリアントを設定する (コンポーネントを使わない場合用)。
         /// MaterialPropertyBlock は使わない (SRP Batcher が無効になるため)。
+        /// 線対称のセットでは片側しか描かれないので、反転側は SpriteVariantRenderer を使うか、
+        /// 2 つ目の SpriteRenderer に flippedSide = true で設定し、flipX/flipY と MirrorLocalOffset を与える。
         /// </summary>
-        public void ApplyTo(SpriteRenderer renderer, int variant)
+        public void ApplyTo(SpriteRenderer renderer, int variant, bool flippedSide = false)
         {
             if (renderer == null) return;
             if (renderer.sprite != sprite) renderer.sprite = sprite;
-            var mat = GetSpriteMaterial(variant);
+            var mat = GetSpriteMaterial(variant, flippedSide);
             if (mat != null && renderer.sharedMaterial != mat) renderer.sharedMaterial = mat;
         }
     }
