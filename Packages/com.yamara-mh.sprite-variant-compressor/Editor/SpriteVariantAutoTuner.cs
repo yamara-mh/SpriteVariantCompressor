@@ -78,6 +78,9 @@ namespace SpriteVariantCompressor.Editor
             public float hueSpread;        // 色相のばらつき (0〜1、彩度のある画素の色相の円周上の広がり)
             public float variantLumStd;    // 同じ画素での色違いどうしの明るさの差 (平均)
             public float colorRichness;    // 色の豊かさ (上の値をまとめた 0〜1 の目安)
+            public float mirrorScore;      // 線対称の一致度 (0〜1)
+            public int mirrorAxis;         // 一番合う対称線 (1 = 縦, 2 = 横)
+            public float mirrorLine;
         }
 
         static readonly AstcBlockSize[] IndexBlocks =
@@ -123,6 +126,7 @@ namespace SpriteVariantCompressor.Editor
             to.somFinalSigma = from.somFinalSigma;
             to.paletteSmoothness = from.paletteSmoothness;
             to.seed = from.seed;
+            to.useMirror = from.useMirror;
         }
 
         /// <summary>画像を調べて特徴を返す。</summary>
@@ -196,6 +200,7 @@ namespace SpriteVariantCompressor.Editor
             float satMean = ln > 0 ? (float)(ssum / ln) : 0;
             float hueSpread = hw > 0 ? 1f - Mathf.Sqrt((float)(hx * hx + hy * hy)) / (float)hw : 0; // 0 = 一色、1 = 全方向
             int distinct = colors.Count;
+            var mir = MirrorDetector.Detect(src, W, H);
             float richness = Mathf.Clamp01(0.35f * Mathf.InverseLerp(500, 60000, distinct) + 0.25f * Mathf.Clamp01(lumStd / 0.3f) +
                                            0.2f * hueSpread + 0.2f * Mathf.Clamp01(satMean / 0.6f));
             return new Features
@@ -212,12 +217,20 @@ namespace SpriteVariantCompressor.Editor
                 gradientRatio = grad / (float)Math.Max(1, opaque),
                 edgeRatio = edge / (float)Math.Max(1, opaque),
                 distinctColors = colors.Count,
+                mirrorScore = mir.score,
+                mirrorAxis = (int)mir.axis,
+                mirrorLine = mir.Line,
             };
         }
 
         static bool IsRich(Features f) => f.distinctColors >= 20000 || f.colorRichness >= 0.65f;
         static bool IsGradient(Features f) => f.gradientRatio >= 0.3f;
         static bool IsFlat(Features f) => f.distinctColors < 1000;
+
+        /// <summary>これ以上対称なら、最初から線対称で試す。</summary>
+        public const float MirrorFirstScore = 0.9f;
+        /// <summary>これ以上対称なら、線対称を試す候補に入れる。</summary>
+        public const float MirrorTryScore = 0.7f;
 
         /// <summary>
         /// 画像の特徴から最初の設定を決める (インデックスは比較用と同じブロックの大きさ)。
@@ -237,6 +250,8 @@ namespace SpriteVariantCompressor.Editor
             s.smoothIterations = IsGradient(f) ? 30 : 60;
             s.overlayTileSize = Mathf.Max(f.width, f.height) <= 256 ? 8 : 16;
             s.overlayBlock = AstcBlockSize.ASTC_8x8;
+            // 十分に対称なら片側だけで作る (インデックスがほぼ半分になる)
+            s.useMirror = f.mirrorScore >= MirrorFirstScore;
             return s;
         }
 
@@ -386,6 +401,16 @@ namespace SpriteVariantCompressor.Editor
                 var first = InitialGuess(result.features, settings);
                 Evaluate(first, "features");
 
+                // 線対称: 試した結果が大きく足りなければ普通に作り直す。普通に作って余裕があり、そこそこ対称なら線対称も試す
+                if (!addOn && result.trials.Count < budget)
+                {
+                    var f = result.features;
+                    if (best.settings.useMirror && best.worstDiff < target - 0.5f)
+                        Evaluate(With(best.settings, x => x.useMirror = false), "mirror falls short → no mirror");
+                    else if (!best.settings.useMirror && f.mirrorScore >= MirrorTryScore && best.worstDiff >= target + 0.5f)
+                        Evaluate(With(best.settings, x => x.useMirror = true), "fairly symmetric → try mirror");
+                }
+
                 // 2 〜 n−1 回目: 比較用と同じブロックの大きさのまま見直す
                 var moves = Moves(result.features, addOn);
                 int mi = 0;
@@ -431,11 +456,11 @@ namespace SpriteVariantCompressor.Editor
 
         static string Label(SpriteVariantBuildSettings s) =>
             $"index {(int)s.indexBlock}x{(int)s.indexBlock}, palette {s.gridSize}, tiles {(int)s.overlayBlock}x{(int)s.overlayBlock}, diff {s.differenceThreshold:0.00}/{s.differenceMinPixels}{(s.errorTileThreshold > 0 ? $"+err{s.errorTileThreshold:0.00}" : "")}, " +
-            $"refine {s.paletteRefinePasses}, sigma {s.somFinalSigma:0.0#}, smooth {s.smoothness:0e0}/{s.smoothIterations}, palSmooth {s.paletteSmoothness:0e0}, seed {s.seed}";
+            $"refine {s.paletteRefinePasses}, sigma {s.somFinalSigma:0.0#}, smooth {s.smoothness:0e0}/{s.smoothIterations}, palSmooth {s.paletteSmoothness:0e0}, seed {s.seed}{(s.useMirror ? ", mirror" : "")}";
 
         static string FeatureLine(Features f, float target) => f == null ? "" :
-            SVCLoc.T($"特徴: 色 {f.distinctColors:N0} 種、明るさのばらつき {f.lumStd:F2}、彩度 {f.satMean:F2}、色相の広がり {f.hueSpread:F2}、グラデーション {f.gradientRatio:P0}、色の豊かさ {f.colorRichness:F2} / 目標: 比較用 {target:+0.00;-0.00} dB 以上",
-                $"Features: {f.distinctColors:N0} colors, lightness spread {f.lumStd:F2}, saturation {f.satMean:F2}, hue spread {f.hueSpread:F2}, gradients {f.gradientRatio:P0}, richness {f.colorRichness:F2} / target: baseline {target:+0.00;-0.00} dB or better");
+            SVCLoc.T($"特徴: 色 {f.distinctColors:N0} 種、明るさのばらつき {f.lumStd:F2}、彩度 {f.satMean:F2}、色相の広がり {f.hueSpread:F2}、グラデーション {f.gradientRatio:P0}、色の豊かさ {f.colorRichness:F2}、対称 {f.mirrorScore:P0} / 目標: 比較用 {target:+0.00;-0.00} dB 以上",
+                $"Features: {f.distinctColors:N0} colors, lightness spread {f.lumStd:F2}, saturation {f.satMean:F2}, hue spread {f.hueSpread:F2}, gradients {f.gradientRatio:P0}, richness {f.colorRichness:F2}, symmetry {f.mirrorScore:P0} / target: baseline {target:+0.00;-0.00} dB or better");
 
         public static string Describe(Trial t) =>
             $"{(t.best ? "★" : "  ")} #{t.number} [{t.reason}] {t.label}: {t.bytes:N0} B, {t.psnr:F2} dB, worst {t.worstDiff:+0.00;-0.00} dB ({t.seconds:F1}s)";

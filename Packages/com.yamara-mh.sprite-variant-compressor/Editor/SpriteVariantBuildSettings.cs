@@ -34,6 +34,8 @@ namespace SpriteVariantCompressor.Editor
         public AstcBlockSize indexBlock = AstcBlockSize.ASTC_6x6;
         public int gridSize = 32;
         public bool cropToContent;
+        public bool useMirror;     // 線対称 (左右対称・上下対称) で扱う: インデックスは広い側だけ。対称線は自動で探す
+        public bool mirrorSharePalette = true; // 線対称のとき、反転側も同じパレットを使う (違う所は差分タイル)
         public int compressionQuality = 100;
         public bool standaloneUseBC7 = true;
 

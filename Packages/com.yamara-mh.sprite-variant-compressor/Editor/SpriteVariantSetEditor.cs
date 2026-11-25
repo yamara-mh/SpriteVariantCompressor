@@ -215,6 +215,9 @@ namespace SpriteVariantCompressor.Editor
                 EditorGUILayout.HelpBox(SVCTexts.NoReport.Text, MessageType.None);
             }
 
+            if (!string.IsNullOrEmpty(r.mirror))
+                EditorGUILayout.LabelField(SVCLoc.T("線対称", "Mirror"), r.mirror, EditorStyles.wordWrappedMiniLabel);
+
             if (r.autoTune != null && r.autoTune.Length > 0)
             {
                 EditorGUILayout.Space(4);
@@ -231,7 +234,7 @@ namespace SpriteVariantCompressor.Editor
             if (set == null || set.sprite == null) return;
             var root = new GameObject(set.name + " Preview");
             Undo.RegisterCreatedObjectUndo(root, "Create Sprite Variant Preview");
-            float width = set.sprite.bounds.size.x * 1.05f;
+            float width = (set.sprite.bounds.size.x + (set.MirrorFlipX ? Mathf.Abs(set.mirrorOffset) : 0)) * 1.05f;
             for (int k = 0; k < set.VariantCount; k++)
             {
                 var go = new GameObject(set.variantNames[k], typeof(SpriteRenderer));

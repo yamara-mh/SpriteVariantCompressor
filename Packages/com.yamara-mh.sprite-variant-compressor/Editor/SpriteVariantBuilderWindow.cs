@@ -274,6 +274,8 @@ namespace SpriteVariantCompressor.Editor
                 s.compressionQuality = EditorGUILayout.IntSlider(SVCTexts.Quality, s.compressionQuality, 0, 100);
             using (new EditorGUI.DisabledScope(baseLocked))
                 s.cropToContent = EditorGUILayout.Toggle(SVCTexts.Crop, s.cropToContent);
+            using (new EditorGUI.DisabledScope(locked || baseLocked))
+                s.useMirror = EditorGUILayout.Toggle(SVCTexts.Mirror, s.useMirror);
             s.standaloneUseBC7 = EditorGUILayout.Toggle(SVCTexts.Bc7, s.standaloneUseBC7);
             s.generateUiMaterial = EditorGUILayout.Toggle(SVCTexts.GenerateUiMaterial, s.generateUiMaterial);
 

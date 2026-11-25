@@ -12,6 +12,7 @@ Shader "SpriteVariantCompressor/Sprite"
         _IndexParams ("Index Size (w, h)", Vector) = (1, 1, 0, 0)
         _PaletteParams ("Palette Params (G, K, 1/G, 1/(G*K))", Vector) = (32, 1, 0.03125, 0.03125)
         _OverlayParams ("Overlay Params (tilesX, tilesY, cols, tileSize)", Vector) = (0, 0, 1, 16)
+        _MirrorParams ("Mirror Params (axis, min, max, shared palette)", Vector) = (0, 0, 0, 0)
         _Variant ("Variant", Float) = 0
         _Color ("Tint", Color) = (1,1,1,1)
     }

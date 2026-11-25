@@ -107,6 +107,14 @@ namespace SpriteVariantCompressor.Editor
             "Makes the index smaller for images with a lot of transparent margin.",
             "The index image no longer has the same size as the sources, which is inconvenient if you need the same sprite rect or pixel positions. Little effect on images with small margins.");
 
+        public static readonly LocText Mirror = S("線対称で扱う", "Treat as mirror-symmetric",
+            "左右対称・上下対称に近い画像で、インデックスを片側 (広い側) だけで作ります。表示するときは反転した 2 枚目を重ねて、もう片側を描きます。対称線 (縦か横) の位置は自動で探し、真ん中でなくてもかまいません。左右の違いが小さければパレットを左右で共通にして違う所だけ差分タイルで直し、違いが大きければ反転側にも色違いごとのパレットを持たせます (自動で選びます)。",
+            "インデックスがほぼ半分になります。ほぼ対称な画像では、画質をほとんど落とさずに全体が 3〜4 割小さくなります。",
+            "描画が増えます (SpriteRenderer がもう 1 つ / uGUI は三角形が倍)。陰影などで左右が少しずつ違う画像では画質が下がり、対称でない部分が多いとかえって悪くなります (自動調整では、比べて良い方を選びます)。uGUI では Image Type の Sliced / Tiled に対応しません。",
+            "For images that are nearly left-right or top-bottom symmetric, builds the index for one side (the wider one) only. At display time a flipped second copy is drawn on top to show the other side. The mirror line (vertical or horizontal) is found automatically and does not have to be centered. If the sides differ only a little, both sides share the palettes and the differences are fixed with difference tiles; otherwise the flipped side gets its own palette per variant (chosen automatically).",
+            "The index becomes roughly half the size. For nearly symmetric images the whole set gets 30-40% smaller with almost no quality loss.",
+            "Adds drawing (one more SpriteRenderer / twice the triangles in uGUI). Images whose sides differ slightly everywhere (shading etc.) lose quality, and images with many asymmetric parts can get worse (auto-tune compares and keeps the better one). uGUI does not support the Sliced / Tiled image types.");
+
         public static readonly LocText Quality = S("ASTC 圧縮の丁寧さ", "ASTC encoding effort",
             "圧縮するときにどれだけ時間をかけて丁寧に作るかです (0〜100)。データの大きさは変わりません。",
             "大きいほど、同じ大きさのままきれいになります。",
