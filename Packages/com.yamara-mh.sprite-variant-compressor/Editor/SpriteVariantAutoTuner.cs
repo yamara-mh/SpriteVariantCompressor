@@ -6,16 +6,16 @@ using UnityEngine;
 namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
-    /// 設定の自動調整。「比較用の形式 (元画像をそのまま ASTC にしたもの) を、すべての色違いで少し上回る」ことを目標に、
+    /// 設定の自動調整。「目安の画質 (元画像をそのまま ASTC にしたもの) を、すべての色違いで少し上回る」ことを目標に、
     /// 画像の特徴から最初の設定を決め、実際にビルドして色違いごとの画質 (PSNR) を比べながら設定を見直す。
     ///
     /// 流れ (試す回数 n):
     /// 1. 画像の特徴 (色の種類・明るさ / 彩度 / 色相のばらつき・グラデーションの多さ) から上級者向けの値まで決め、
-    ///    インデックスを比較用と同じブロックの大きさにして 1 回目をビルド。
-    /// 2. 2 〜 n−1 回目も比較用と同じブロックの大きさのまま、特徴に合った見直し (見直し回数・パレットの大きさ・
+    ///    インデックスを目安と同じブロックの大きさにして 1 回目をビルド。
+    /// 2. 2 〜 n−1 回目も目安と同じブロックの大きさのまま、特徴に合った見直し (見直し回数・パレットの大きさ・
     ///    乱数の種・学習の仕上げの細かさ など) を 1 つずつ試し、一番悪い色違いが良くなったものを残す。
-    /// 3. 最後の 1 回: 一番悪い色違いが目標に届かず、比較用より 0.5 dB 以内の不足なら差分タイルの条件を緩め
-    ///    (色違いどうしの差をより拾い、描いてみて大きくずれる場所もタイルにし、タイルの圧縮を比較用より 1 段きれいにする)、それより悪ければ
+    /// 3. 最後の 1 回: 一番悪い色違いが目標に届かず、目安より 0.5 dB 以内の不足なら差分タイルの条件を緩め
+    ///    (色違いどうしの差をより拾い、描いてみて大きくずれる場所もタイルにし、タイルの圧縮を目安より 1 段きれいにする)、それより悪ければ
     ///    インデックスを 1 段高画質なブロックにする。目標を満たしていれば、残りの見直しをもう 1 つ試す。
     /// 目標を満たしたものの中で一番小さいもの、満たすものが無ければ一番悪い色違いが一番良いものを採用する。
     ///
@@ -41,7 +41,7 @@ namespace SpriteVariantCompressor.Editor
             public SpriteVariantBuildSettings settings;
             public long bytes;
             public float psnr;
-            public float worstDiff;  // 比較用との差が一番小さい (悪い) 色違いの差 (dB)
+            public float worstDiff;  // 目安との差が一番小さい (悪い) 色違いの差 (dB)
             public float meanDiff;
             public float seconds;
             public bool best;
@@ -87,7 +87,7 @@ namespace SpriteVariantCompressor.Editor
             { AstcBlockSize.ASTC_4x4, AstcBlockSize.ASTC_5x5, AstcBlockSize.ASTC_6x6, AstcBlockSize.ASTC_8x8, AstcBlockSize.ASTC_10x10, AstcBlockSize.ASTC_12x12 };
 
         /// <summary>
-        /// 目標: 一番悪い色違いが比較用を何 dB 上回ればよいか。バランス 0 → −1 dB (容量優先)、0.5 → +0.25 dB、1 → +1.5 dB。
+        /// 目標: 一番悪い色違いが目安を何 dB 上回ればよいか。バランス 0 → −1 dB (容量優先)、0.5 → +0.25 dB、1 → +1.5 dB。
         /// </summary>
         public static float TargetMargin(float balance) => Mathf.Lerp(-1f, 1.5f, Mathf.Clamp01(balance));
 
@@ -233,7 +233,7 @@ namespace SpriteVariantCompressor.Editor
         public const float MirrorTryScore = 0.7f;
 
         /// <summary>
-        /// 画像の特徴から最初の設定を決める (インデックスは比較用と同じブロックの大きさ)。
+        /// 画像の特徴から最初の設定を決める (インデックスは目安と同じブロックの大きさ)。
         /// 値は、性質の違う画像 (少ない色のベタ塗り・グラデーション・明暗差の大きい色違い・模様違い・色の豊かなテクスチャ・
         /// 検証用の衣装) で、上級者向けの値を極端に振って PSNR を比べた結果から決めた。
         /// </summary>
@@ -252,6 +252,84 @@ namespace SpriteVariantCompressor.Editor
             s.overlayBlock = AstcBlockSize.ASTC_8x8;
             // 十分に対称なら片側だけで作る (インデックスがほぼ半分になる)
             s.useMirror = f.mirrorScore >= MirrorFirstScore;
+            return s;
+        }
+
+        /// <summary>
+        /// 「画像の特徴から値を設定」: ビルドせずに、自動調整と同じ考え方で値を決める (自動調整はオフにして返す)。
+        /// previous (同じ元画像で前に作った結果) があれば、その設定と結果 (目安との差) から 1 段階調整する。
+        /// </summary>
+        public static SpriteVariantBuildSettings Suggest(IList<Texture2D> sources, SpriteVariantBuildSettings current,
+            SvcSetData previous, out string message)
+        {
+            var f = Analyze(sources);
+            float target = TargetMargin(current.autoTuneBalance);
+            bool plain = current.noVariants && sources.Count == 1 && !current.HasBase;
+            if (plain) target = Mathf.Min(target, -0.1f);
+            var r = previous?.report;
+            bool hasResult = r != null && r.measured && r.baselineMeasured && r.psnr.Length > 0 && r.baselinePsnr.Length == r.psnr.Length;
+            SpriteVariantBuildSettings s;
+            if (!hasResult)
+            {
+                s = InitialGuess(f, current);
+                message = SVCLoc.T($"画像の特徴から値を設定しました (色 {f.distinctColors:N0} 種、色の豊かさ {f.colorRichness:F2}、グラデーション {f.gradientRatio:P0}、対称 {f.mirrorScore:P0})。",
+                    $"Set values from the image's features ({f.distinctColors:N0} colors, richness {f.colorRichness:F2}, gradients {f.gradientRatio:P0}, symmetry {f.mirrorScore:P0}).");
+            }
+            else
+            {
+                // 前回の設定 (手で変えた値も含む) から出発する
+                s = current.Clone();
+                CopyTuned(previous.settings, s);
+                float worst = Enumerable.Range(0, r.psnr.Length).Min(k => r.psnr[k] - r.baselinePsnr[k]);
+                string what;
+                AstcBlockSize? Step(AstcBlockSize b, int dir)
+                {
+                    int i = Array.IndexOf(IndexBlocks, b) + dir;
+                    return i >= 0 && i < IndexBlocks.Length ? IndexBlocks[i] : (AstcBlockSize?)null;
+                }
+
+                if (worst >= target + 1.5f && Step(s.indexBlock, 1) is AstcBlockSize coarser)
+                {
+                    s.indexBlock = coarser;
+                    what = SVCLoc.T($"目標より十分きれいなので、インデックスを 1 段小さく ({coarser}) しました", $"well above the target, so the index is one step smaller ({coarser})");
+                }
+                else if (worst >= target + 0.5f && !s.useMirror && f.mirrorScore >= MirrorTryScore && !current.HasBase)
+                {
+                    s.useMirror = true;
+                    what = SVCLoc.T("目標に余裕があり、そこそこ対称なので、線対称で扱うようにしました", "above the target and fairly symmetric, so mirroring is turned on");
+                }
+                else if (worst >= target)
+                {
+                    what = SVCLoc.T("目標を満たしているので、前回の値のままです", "the target is met, so the previous values are kept");
+                }
+                else if (s.useMirror && worst < target - 0.5f)
+                {
+                    s.useMirror = false;
+                    what = SVCLoc.T("線対称で大きく足りなかったので、線対称をやめました", "mirroring fell well short, so it is turned off");
+                }
+                else if (worst >= target - 0.5f && !plain)
+                {
+                    s.differenceThreshold = Mathf.Max(0.1f, s.differenceThreshold * 0.5f);
+                    s.differenceMinPixels = Math.Max(2, s.differenceMinPixels / 2);
+                    s.errorTileThreshold = 0.12f;
+                    if (Step(s.baselineBlock, -1) is AstcBlockSize ob && (int)s.overlayBlock > (int)ob) s.overlayBlock = ob;
+                    what = SVCLoc.T("目標に少し足りないので、差分タイルの条件を緩めました", "slightly below the target, so difference tiles are relaxed");
+                }
+                else if (Step(s.indexBlock, -1) is AstcBlockSize finer)
+                {
+                    s.indexBlock = finer;
+                    what = SVCLoc.T($"目標に足りないので、インデックスを 1 段きれい ({finer}) にしました", $"below the target, so the index is one step finer ({finer})");
+                }
+                else
+                {
+                    what = SVCLoc.T("これ以上きれいにできる値がありません", "no finer values are available");
+                }
+
+                message = SVCLoc.T($"前回の結果 (一番悪い色違い: 目安 {worst:+0.00;-0.00} dB、目標 {target:+0.00;-0.00} dB) から: {what}。",
+                    $"From the previous result (worst variant {worst:+0.00;-0.00} dB vs reference, target {target:+0.00;-0.00} dB): {what}.");
+            }
+
+            s.autoTune = false;
             return s;
         }
 
@@ -330,6 +408,9 @@ namespace SpriteVariantCompressor.Editor
             int budget = Mathf.Clamp(settings.autoTuneTrials, MinTrials, MaxTrials);
             float target = TargetMargin(settings.autoTuneBalance);
             bool addOn = settings.HasBase;
+            // パレットなし (色違いを作る予定がない) は目安と同じ形式で圧縮するので、目安と同じくらいなら良しとする
+            bool plain = settings.noVariants && sources.Count == 1 && !addOn;
+            if (plain) target = Mathf.Min(target, -0.1f);
             result.target = target;
             result.features = Analyze(sources);
             var tried = new Dictionary<string, Trial>();
@@ -411,8 +492,8 @@ namespace SpriteVariantCompressor.Editor
                         Evaluate(With(best.settings, x => x.useMirror = true), "fairly symmetric → try mirror");
                 }
 
-                // 2 〜 n−1 回目: 比較用と同じブロックの大きさのまま見直す
-                var moves = Moves(result.features, addOn);
+                // 2 〜 n−1 回目: 目安と同じブロックの大きさのまま見直す
+                var moves = plain ? new List<(string reason, Func<SpriteVariantBuildSettings, SpriteVariantBuildSettings> apply)>() : Moves(result.features, addOn);
                 int mi = 0;
                 while (result.trials.Count < budget - 1 && mi < moves.Count)
                 {
@@ -430,14 +511,14 @@ namespace SpriteVariantCompressor.Editor
                     {
                         // 目標は満たしている。見直す項目も無いので終わり
                     }
-                    else if (w >= -0.5f || addOn)
+                    else if ((w >= -0.5f || addOn) && !plain)
                         Evaluate(With(best.settings, x =>
                         {
                             // 差分タイルの条件を緩める: 色違いどうしの差をより拾い、描いてみて大きくずれる場所もタイルにする
                             x.differenceThreshold = Mathf.Max(0.1f, x.differenceThreshold * 0.5f);
                             x.differenceMinPixels = Math.Max(2, x.differenceMinPixels / 2);
                             x.errorTileThreshold = 0.12f;
-                            // タイルを比較用と同じ形式で圧縮すると、比較用を超えられない。1 段きれいにする
+                            // タイルを目安と同じ形式で圧縮すると、目安を超えられない。1 段きれいにする
                             if (StepIndex(settings.baselineBlock, -1) is AstcBlockSize ob && (int)x.overlayBlock > (int)ob) x.overlayBlock = ob;
                         }), "slightly below → more difference tiles");
                     else if (StepIndex(best.settings.indexBlock, -1) is AstcBlockSize finer)
@@ -456,11 +537,11 @@ namespace SpriteVariantCompressor.Editor
 
         static string Label(SpriteVariantBuildSettings s) =>
             $"index {(int)s.indexBlock}x{(int)s.indexBlock}, palette {s.gridSize}, tiles {(int)s.overlayBlock}x{(int)s.overlayBlock}, diff {s.differenceThreshold:0.00}/{s.differenceMinPixels}{(s.errorTileThreshold > 0 ? $"+err{s.errorTileThreshold:0.00}" : "")}, " +
-            $"refine {s.paletteRefinePasses}, sigma {s.somFinalSigma:0.0#}, smooth {s.smoothness:0e0}/{s.smoothIterations}, palSmooth {s.paletteSmoothness:0e0}, seed {s.seed}{(s.useMirror ? ", mirror" : "")}";
+            $"refine {s.paletteRefinePasses}, sigma {s.somFinalSigma:0.0#}, smooth {s.smoothness:0e0}/{s.smoothIterations}, palSmooth {s.paletteSmoothness:0e0}, seed {s.seed}{(s.useMirror ? ", mirror" : "")}{(s.dice ? $", dice {s.diceBlockSize}" : "")}{(s.noVariants ? ", plain" : "")}";
 
         static string FeatureLine(Features f, float target) => f == null ? "" :
-            SVCLoc.T($"特徴: 色 {f.distinctColors:N0} 種、明るさのばらつき {f.lumStd:F2}、彩度 {f.satMean:F2}、色相の広がり {f.hueSpread:F2}、グラデーション {f.gradientRatio:P0}、色の豊かさ {f.colorRichness:F2}、対称 {f.mirrorScore:P0} / 目標: 比較用 {target:+0.00;-0.00} dB 以上",
-                $"Features: {f.distinctColors:N0} colors, lightness spread {f.lumStd:F2}, saturation {f.satMean:F2}, hue spread {f.hueSpread:F2}, gradients {f.gradientRatio:P0}, richness {f.colorRichness:F2}, symmetry {f.mirrorScore:P0} / target: baseline {target:+0.00;-0.00} dB or better");
+            SVCLoc.T($"特徴: 色 {f.distinctColors:N0} 種、明るさのばらつき {f.lumStd:F2}、彩度 {f.satMean:F2}、色相の広がり {f.hueSpread:F2}、グラデーション {f.gradientRatio:P0}、色の豊かさ {f.colorRichness:F2}、対称 {f.mirrorScore:P0} / 目標: 目安 {target:+0.00;-0.00} dB 以上",
+                $"Features: {f.distinctColors:N0} colors, lightness spread {f.lumStd:F2}, saturation {f.satMean:F2}, hue spread {f.hueSpread:F2}, gradients {f.gradientRatio:P0}, richness {f.colorRichness:F2}, symmetry {f.mirrorScore:P0} / target: reference {target:+0.00;-0.00} dB or better");
 
         public static string Describe(Trial t) =>
             $"{(t.best ? "★" : "  ")} #{t.number} [{t.reason}] {t.label}: {t.bytes:N0} B, {t.psnr:F2} dB, worst {t.worstDiff:+0.00;-0.00} dB ({t.seconds:F1}s)";

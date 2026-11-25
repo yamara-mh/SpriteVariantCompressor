@@ -122,7 +122,8 @@ namespace SpriteVariantCompressor
             var r = _renderer;
             var m = _mirror;
             if (r == null || m == null || variantSet == null) return;
-            if (m.sprite != r.sprite) m.sprite = r.sprite;
+            var fs = variantSet.FlippedSprite;
+            if (m.sprite != fs) m.sprite = fs;
             m.enabled = r.enabled;
             m.color = r.color;
             m.sortingLayerID = r.sortingLayerID;

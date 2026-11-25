@@ -44,13 +44,23 @@ namespace SpriteVariantCompressor
         public int mirrorAxis;
         /// <summary>反転側の位置ずらし (ローカル座標、ワールド単位。縦の対称線なら X、横なら Y)。</summary>
         public float mirrorOffset;
-        /// <summary>対称線の位置 (インデックス画像の UV。縦の対称線なら u、横なら v)。uGUI で使う。</summary>
-        public float mirrorLineUV;
+        /// <summary>対称線の位置 (Sprite のローカル座標、ワールド単位。縦の対称線なら X、横なら Y)。ピボットを対称線に置けば 0。</summary>
+        public float mirrorLineUnits;
+        /// <summary>反転側を描く Sprite (反転すると画像の外にはみ出す部分を除いたもの)。null なら sprite と同じ。</summary>
+        public Sprite mirrorSprite;
         /// <summary>反転側で描くテクセルの範囲 (インデックス画像の座標。範囲外は透明)。</summary>
         public int mirrorMin;
         public int mirrorMax;
         /// <summary>反転側もそのまま側と同じパレットを使う (パレットは色違いの数だけ)。</summary>
         public bool mirrorSharedPalette;
+
+        /// <summary>パレットを使わない (色違いを作る予定がない画像)。インデックス画像に色がそのまま入っている。</summary>
+        public bool plain;
+        /// <summary>インデックスをダイシングしている (sprite はブロックごとの四角形でアトラスを指す)。uGUI では Use Sprite Mesh が必要。</summary>
+        public bool diced;
+
+        /// <summary>反転側に使う Sprite。</summary>
+        public Sprite FlippedSprite => mirrorSprite != null ? mirrorSprite : sprite;
 
         /// <summary>
         /// 線対称で記録されているか。そのときインデックスは片側だけで、反転した 2 枚目を重ねて全体を描く
@@ -82,11 +92,12 @@ namespace SpriteVariantCompressor
 
         public int IndexOf(string variantName) => variantNames == null ? -1 : Array.IndexOf(variantNames, variantName);
 
-        /// <summary>シェーダーに渡すパレット情報 (G, パレットの段数, 1/G, 1/(G*段数))。</summary>
+        /// <summary>シェーダーに渡すパレット情報 (G, パレットの段数, 1/G, 1/(G*段数))。パレットを使わないなら 0。</summary>
         public Vector4 PaletteParams
         {
             get
             {
+                if (plain) return Vector4.zero; // x = 0: パレットを使わない
                 float g = Mathf.Max(2, gridSize);
                 float k = Mathf.Max(1, IsMirrored && !mirrorSharedPalette ? ViewCount : VariantCount);
                 return new Vector4(g, k, 1f / g, 1f / (g * k));
@@ -147,12 +158,14 @@ namespace SpriteVariantCompressor
         /// SpriteRenderer にこのセットとバリアントを設定する (コンポーネントを使わない場合用)。
         /// MaterialPropertyBlock は使わない (SRP Batcher が無効になるため)。
         /// 線対称のセットでは片側しか描かれないので、反転側は SpriteVariantRenderer を使うか、
-        /// 2 つ目の SpriteRenderer に flippedSide = true で設定し、flipX/flipY と MirrorLocalOffset を与える。
+        /// 2 つ目の SpriteRenderer に flippedSide = true で設定し、flipX/flipY と MirrorLocalOffset を与える
+        /// (ピボットが対称線にあれば MirrorLocalOffset は 0)。
         /// </summary>
         public void ApplyTo(SpriteRenderer renderer, int variant, bool flippedSide = false)
         {
             if (renderer == null) return;
-            if (renderer.sprite != sprite) renderer.sprite = sprite;
+            var sp = flippedSide && IsMirrored ? FlippedSprite : sprite;
+            if (renderer.sprite != sp) renderer.sprite = sp;
             var mat = GetSpriteMaterial(variant, flippedSide);
             if (mat != null && renderer.sharedMaterial != mat) renderer.sharedMaterial = mat;
         }

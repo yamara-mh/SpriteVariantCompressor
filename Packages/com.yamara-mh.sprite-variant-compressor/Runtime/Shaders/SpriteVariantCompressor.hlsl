@@ -52,7 +52,12 @@ inline half4 SVC_Texel(int2 t, float variant)
         if (a < _MirrorParams.y || a > _MirrorParams.z) return half4(0, 0, 0, 0);
     }
 
-    half4 c = SVC_Lookup(LOAD_TEXTURE2D_LOD(_MainTex, t, 0), variant);
+    half4 idx = LOAD_TEXTURE2D_LOD(_MainTex, t, 0);
+    half4 c;
+    // パレットを使わないセット (_PaletteParams.x = 0) はインデックスに色がそのまま入っている
+    UNITY_BRANCH
+    if (_PaletteParams.x < 0.5) c = half4(idx.rgb * idx.a, idx.a);
+    else c = SVC_Lookup(idx, variant);
 
     // マテリアル定数による分岐なので全ピクセルで同じ側を通る (分岐コストはほぼない)
     UNITY_BRANCH

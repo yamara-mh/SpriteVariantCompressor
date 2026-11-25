@@ -144,14 +144,27 @@ namespace SpriteVariantCompressor.Editor
             int K = data.VariantCount;
             EditorGUILayout.LabelField(SVCTexts.Report, EditorStyles.boldLabel);
             EditorGUILayout.LabelField(SVCLoc.T("元画像", "Sources"), $"{r.sourceWidth} x {r.sourceHeight} × {K}");
-            EditorGUILayout.LabelField(SVCLoc.T("インデックス", "Index"), $"{r.indexRect.width} x {r.indexRect.height}  {r.indexFormat}  {r.indexBytes:N0} B");
-            EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), $"{data.gridSize} x {data.gridSize * K}  RGBA32  {r.paletteBytes:N0} B");
+            string idxSize = data.IsDiced
+                ? SVCLoc.T($"{data.indexWidth} x {data.indexHeight} (ダイシング: {r.indexRect.width} x {r.indexRect.height} を {data.diceRects.Length / 6} 区間に)",
+                    $"{data.indexWidth} x {data.indexHeight} (diced: {r.indexRect.width} x {r.indexRect.height} into {data.diceRects.Length / 6} pieces)")
+                : $"{r.indexRect.width} x {r.indexRect.height}";
+            EditorGUILayout.LabelField(SVCLoc.T("インデックス", "Index"), $"{idxSize}  {r.indexFormat}  {r.indexBytes:N0} B");
+            if (data.plain)
+                EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), SVCLoc.T("なし (色をそのまま記録)", "none (colors stored as is)"));
+            else
+                EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), $"{data.gridSize} x {data.gridSize * data.PaletteRows}  RGBA32  {r.paletteBytes:N0} B");
             EditorGUILayout.LabelField(SVCLoc.T("差分タイル", "Difference tiles"),
                 r.overlayTiles > 0 ? $"{r.overlayTiles}  {r.overlayFormat}  {r.overlayBytes:N0} B" : "-");
+            EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("マテリアルなど", "Materials etc."),
+                    SVCLoc.T("画像以外でゲームに入るもの (マテリアル・SpriteVariantSet・Sprite のメッシュ・テクスチャの画素以外) の推定",
+                        "Estimated size of non-image data included in the game (materials, the SpriteVariantSet, sprite meshes, texture headers)")),
+                new GUIContent($"{r.otherBytes:N0} B"));
             EditorGUILayout.LabelField(SVCLoc.T("合計 (モバイル)", "Total (mobile)"), $"{r.TotalBytes:N0} B", EditorStyles.boldLabel);
             if (r.baselineBytesTotal > 0)
             {
-                EditorGUILayout.LabelField(SVCLoc.T($"比較 ({r.baselineFormat} × {K})", $"Baseline ({r.baselineFormat} × {K})"), $"{r.baselineBytesTotal:N0} B");
+                EditorGUILayout.LabelField(new GUIContent(SVCLoc.T($"目安 ({r.baselineFormat} × {K})", $"Reference ({r.baselineFormat} × {K})"),
+                        SVCLoc.T("元画像をそのまま圧縮した場合。画像 + Sprite などの推定", "Each original simply compressed: images + sprites etc. (estimated)")),
+                    new GUIContent($"{r.BaselineTotal:N0} B"));
                 EditorGUILayout.LabelField(SVCLoc.T("容量比", "Size ratio"), $"{r.SizeRatio * 100:F1} %", EditorStyles.boldLabel);
             }
 
@@ -234,7 +247,8 @@ namespace SpriteVariantCompressor.Editor
             if (set == null || set.sprite == null) return;
             var root = new GameObject(set.name + " Preview");
             Undo.RegisterCreatedObjectUndo(root, "Create Sprite Variant Preview");
-            float width = (set.sprite.bounds.size.x + (set.MirrorFlipX ? Mathf.Abs(set.mirrorOffset) : 0)) * 1.05f;
+            // 線対称のセットは反転側も合わせて約 2 倍の幅になるので、間隔も 2 倍にする
+            float width = set.sprite.bounds.size.x * (set.MirrorFlipX ? 2f : 1f) * 1.05f;
             for (int k = 0; k < set.VariantCount; k++)
             {
                 var go = new GameObject(set.variantNames[k], typeof(SpriteRenderer));

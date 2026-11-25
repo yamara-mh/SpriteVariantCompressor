@@ -43,7 +43,7 @@ namespace SpriteVariantCompressor.Editor
         void OnPreprocessTexture()
         {
             if (!SpriteVariantBuilder.TryTakePendingIndex(assetPath, out var info)) return;
-            SpriteVariantBuilder.ConfigureIndexImporter((TextureImporter)assetImporter, info.settings, info.ppu, info.pivot, true);
+            SpriteVariantBuilder.ConfigureIndexImporter((TextureImporter)assetImporter, info.settings, info.ppu, info.pivot, true, info.diced);
         }
     }
 }
