@@ -34,6 +34,10 @@ namespace SpriteVariantCompressor.Editor
         public static readonly LocText ResetDefaults = new LocText("既定値に戻す", "Reset to defaults",
             "設定をすべて最初の値に戻します。", "Resets every setting to its default value.");
 
+        public static readonly LocText SuggestSettings = new LocText("画像の特徴から値を設定", "Set values from image features",
+            "自動調整の考え方で、目安の画質を少し上回れそうな値をウィンドウに入れます (ビルドはしません。自動調整はオフになります)。同じ元画像で作った結果がすでにあれば、その結果 (一番悪い色違いと目安との差) から値を 1 段階調整します。",
+            "Fills in values that should slightly beat the reference quality, the same way auto-tune does (does not build; auto-tune is turned off). If a result built from the same sources already exists, adjusts the values one step based on it (the worst variant vs the reference).");
+
         // ------------------------------------------------------------------ 設定の説明 (説明 / メリット / デメリット)
         static LocText S(string ja, string en, string descJa, string proJa, string conJa, string descEn, string proEn, string conEn,
             bool noTouch = false) =>
@@ -57,12 +61,12 @@ namespace SpriteVariantCompressor.Editor
         public static readonly LocText SectionAutoTune = new LocText("自動調整", "Auto-tune");
 
         public static readonly LocText AutoTune = S("設定を自動で決める", "Choose settings automatically",
-            "「比較用の形式 (元画像をそのまま ASTC にした場合) を、すべての色違いで少し上回る」ことを目標に、設定を自動で決めます。画像の特徴 (色の種類、明るさ・彩度・色相のばらつき、グラデーションの多さ) から上級者向けの値まで決めてビルドし、色違いごとの画質を比較用と比べながら見直します。途中の試行はインデックスを比較用と同じブロックの大きさで作り、最後の 1 回で、少し足りなければ差分タイルを増やし、大きく足りなければインデックスを 1 段きれいにします (十分上回っていれば 1 段小さくして容量を減らせるか試します)。オンの間は、自動で決まる項目 (灰色) は手で変えられません。",
-            "画像に合った設定を手間なく選べ、どの色違いも比較用より劣りにくくなります。試した設定と結果はレポートに残ります。",
-            "試す回数の分だけビルドに時間がかかります (2 回目以降はキャッシュで速くなります)。比較用の計測が必ず行われます。",
-            "Chooses settings automatically with the goal of beating the baseline format (each original simply compressed with ASTC) for every variant. It decides even the advanced values from the image's features (number of colors, spread of lightness / saturation / hue, amount of gradients), builds, and revises while comparing each variant's quality with the baseline. The intermediate trials use the same index block size as the baseline; in the last trial it adds difference tiles if slightly short, or uses a one-step finer index if far short (or tries a one-step coarser index to save size if well above). While on, the automatically chosen items (grayed out) cannot be edited.",
-            "Finds settings that suit the image without effort, so no variant falls below the baseline easily. The settings tried and their results are kept in the report.",
-            "Building takes longer by the number of trials (later builds are faster thanks to the cache). The baseline is always measured.");
+            "「目安の画質 (元画像をそのまま ASTC にした場合) を、すべての色違いで少し上回る」ことを目標に、設定を自動で決めます。画像の特徴 (色の種類、明るさ・彩度・色相のばらつき、グラデーションの多さ) から上級者向けの値まで決めてビルドし、色違いごとの画質を目安と比べながら見直します。途中の試行はインデックスを目安と同じブロックの大きさで作り、最後の 1 回で、少し足りなければ差分タイルを増やし、大きく足りなければインデックスを 1 段きれいにします (十分上回っていれば 1 段小さくして容量を減らせるか試します)。オンの間は、自動で決まる項目 (灰色) は手で変えられません。",
+            "画像に合った設定を手間なく選べ、どの色違いも目安より劣りにくくなります。試した設定と結果はレポートに残ります。",
+            "試す回数の分だけビルドに時間がかかります (2 回目以降はキャッシュで速くなります)。目安の計測が必ず行われます。",
+            "Chooses settings automatically with the goal of beating the reference quality (each original simply compressed with ASTC) for every variant. It decides even the advanced values from the image's features (number of colors, spread of lightness / saturation / hue, amount of gradients), builds, and revises while comparing each variant's quality with the reference. The intermediate trials use the same index block size as the baseline; in the last trial it adds difference tiles if slightly short, or uses a one-step finer index if far short (or tries a one-step coarser index to save size if well above). While on, the automatically chosen items (grayed out) cannot be edited.",
+            "Finds settings that suit the image without effort, so no variant falls below the reference easily. The settings tried and their results are kept in the report.",
+            "Building takes longer by the number of trials (later builds are faster thanks to the cache). The reference is always measured.");
 
         public static readonly LocText AutoTuneTrials = S("試す回数", "Trials",
             "自動調整で何回ビルドしてみるかです (1〜10、既定 3)。1 なら画像の特徴から決めた設定で 1 回だけビルドします。2 回以上なら、最後の 1 回で結果を見てインデックスや差分タイルを変えます。",
@@ -73,10 +77,10 @@ namespace SpriteVariantCompressor.Editor
             "More trials take longer (a few seconds each).");
 
         public static readonly LocText AutoTuneBalance = S("品質とサイズのバランス", "Quality / size balance",
-            "どれくらい比較用を上回れば良しとするかです。0 → 比較用より 1 dB 劣ってもよい (容量優先)、0.5 → 比較用より 0.25 dB 以上 (少し上回る)、1 → 比較用より 1.5 dB 以上 (画質優先)。目標を満たした設定の中で一番小さいものが選ばれます。",
+            "どれくらい目安を上回れば良しとするかです。0 → 目安より 1 dB 劣ってもよい (容量優先)、0.5 → 目安より 0.25 dB 以上 (少し上回る)、1 → 目安より 1.5 dB 以上 (画質優先)。目標を満たした設定の中で一番小さいものが選ばれます。",
             "用途 (容量を削りたい / きれいさを保ちたい) に合わせて、スライダー 1 本で方針を決められます。",
             "画質優先にするほどインデックスが細かくなりやすく、容量が増えます。",
-            "How far above the baseline counts as good enough. 0 → may be 1 dB worse than the baseline (size first), 0.5 → at least 0.25 dB better (slightly better), 1 → at least 1.5 dB better (quality first). The smallest settings that meet the target are chosen.",
+            "How far above the reference counts as good enough. 0 → may be 1 dB worse than the reference (size first), 0.5 → at least 0.25 dB better (slightly better), 1 → at least 1.5 dB better (quality first). The smallest settings that meet the target are chosen.",
             "One slider sets the direction to match your needs (save space / keep quality).",
             "Favoring quality tends to pick a finer index and more data.");
 
@@ -108,12 +112,36 @@ namespace SpriteVariantCompressor.Editor
             "The index image no longer has the same size as the sources, which is inconvenient if you need the same sprite rect or pixel positions. Little effect on images with small margins.");
 
         public static readonly LocText Mirror = S("線対称で扱う", "Treat as mirror-symmetric",
-            "左右対称・上下対称に近い画像で、インデックスを片側 (広い側) だけで作ります。表示するときは反転した 2 枚目を重ねて、もう片側を描きます。対称線 (縦か横) の位置は自動で探し、真ん中でなくてもかまいません。左右の違いが小さければパレットを左右で共通にして違う所だけ差分タイルで直し、違いが大きければ反転側にも色違いごとのパレットを持たせます (自動で選びます)。",
+            "左右対称・上下対称に近い画像で、インデックスを片側 (広い側) だけで作ります。表示するときは反転した 2 枚目を重ねて、もう片側を描きます。対称線 (縦か横、画素の境目) の位置は自動で探し、真ん中でなくてもかまいません。インデックスは対称線ちょうどで切り (余白なし)、ピボットを対称線に置くので、反転側はピボットを中心に反転するだけで重なりなくつながります。左右の違いが小さければパレットを左右で共通にして違う所だけ差分タイルで直し、違いが大きければ反転側にも色違いごとのパレットを持たせます (自動で選びます)。",
             "インデックスがほぼ半分になります。ほぼ対称な画像では、画質をほとんど落とさずに全体が 3〜4 割小さくなります。",
             "描画が増えます (SpriteRenderer がもう 1 つ / uGUI は三角形が倍)。陰影などで左右が少しずつ違う画像では画質が下がり、対称でない部分が多いとかえって悪くなります (自動調整では、比べて良い方を選びます)。uGUI では Image Type の Sliced / Tiled に対応しません。",
-            "For images that are nearly left-right or top-bottom symmetric, builds the index for one side (the wider one) only. At display time a flipped second copy is drawn on top to show the other side. The mirror line (vertical or horizontal) is found automatically and does not have to be centered. If the sides differ only a little, both sides share the palettes and the differences are fixed with difference tiles; otherwise the flipped side gets its own palette per variant (chosen automatically).",
+            "For images that are nearly left-right or top-bottom symmetric, builds the index for one side (the wider one) only. At display time a flipped second copy is drawn on top to show the other side. The mirror line (vertical or horizontal, on a pixel boundary) is found automatically and does not have to be centered. The index is cut exactly at the line (no margin) and the pivot is placed on the line, so the flipped side joins without overlap by just flipping around the pivot. If the sides differ only a little, both sides share the palettes and the differences are fixed with difference tiles; otherwise the flipped side gets its own palette per variant (chosen automatically).",
             "The index becomes roughly half the size. For nearly symmetric images the whole set gets 30-40% smaller with almost no quality loss.",
             "Adds drawing (one more SpriteRenderer / twice the triangles in uGUI). Images whose sides differ slightly everywhere (shading etc.) lose quality, and images with many asymmetric parts can get worse (auto-tune compares and keeps the better one). uGUI does not support the Sliced / Tiled image types.");
+
+        public static readonly LocText Dice = S("ダイシングを行う", "Dice the index",
+            "インデックスをブロックに分け、どの色違いでも透明なブロックを除いて 1 枚の画像に詰めます (各ブロックの周りに 1px ののりしろ付き)。描くときはブロックごとの四角形で元の位置に並べるので、大きさ・ピボットは元の画像と同じです (Scale を変える必要はありません)。差分タイル・線対称と一緒に使えます。",
+            "透明な部分が多い画像 (細長い・穴の多い形など) ほど、インデックスが小さくなります。",
+            "のりしろの分だけ画素が増えるので、透明な部分が少ない画像ではかえって大きくなります。頂点が増えます (ブロック 1 つに 4 つ)。インデックス画像は Sprite ではなくテクスチャになるので、Sprite Editor の Physics Shape・ボーンは編集できません (Physics Shape は元画像の形から自動で作ります)。uGUI では Use Sprite Mesh が自動でオンになります。",
+            "Splits the index into blocks and packs only the blocks that are not transparent in any variant into one image (with a 1px border around each block). At draw time each block is placed back as a quad, so the size and pivot are the same as the original (no Scale change needed). Works together with difference tiles and mirroring.",
+            "The more transparent area (long thin shapes, shapes with holes), the smaller the index.",
+            "The borders add pixels, so images with little transparency can get larger. Adds vertices (4 per block). The index image becomes a plain texture instead of a Sprite, so its Physics Shape and bones cannot be edited in the Sprite Editor (the Physics Shape is made automatically from the original's shape). In uGUI, Use Sprite Mesh is turned on automatically.");
+
+        public static readonly LocText DiceBlockSize = S("ダイシングのブロックサイズ", "Dicing block size",
+            "ダイシングのブロックの大きさ (ピクセル) の目安です。のりしろ 2px を足した大きさが ASTC のブロックの倍数になるように少し大きくそろえます (例: 32 → ASTC 6x6 なら 34)。",
+            "小さいほど形にぴったり詰められます。",
+            "小さいほどのりしろと頂点の割合が増えます。8〜16 では、のりしろの分で大きくなりがちです。",
+            "Approximate size (pixels) of a dicing block. It is rounded up slightly so that the block plus its 2px border is a multiple of the ASTC block (e.g. 32 → 34 for ASTC 6x6).",
+            "Smaller blocks fit the shape more tightly.",
+            "Smaller blocks mean more borders and vertices. At 8-16 the borders often make it larger.");
+
+        public static readonly LocText NoVariants = S("色違いを作る予定がない", "No color variants planned",
+            "色違い画像が 1 枚だけで、今後も色違いを作る予定がないときに使います。パレットを使わず、元画像の色をそのまま (インデックスの形式で) 圧縮して素直に描きます。線対称・ダイシングと一緒に使えます。",
+            "パレットの分だけ小さくなり、色の再現も元画像を直接圧縮したのと同じになります。線対称・ダイシング・透明な外側の切り取りで、普通の Sprite より小さくできます。",
+            "あとから色違いを足せません (追加の色違いのベースにもできません)。作り直しが必要です。",
+            "Use when there is only one image and no color variants are planned. No palette is used: the original's colors are compressed as is (in the index format) and drawn directly. Works with mirroring and dicing.",
+            "Saves the palette, and colors match compressing the original directly. With mirroring, dicing and cropping it can be smaller than a normal sprite.",
+            "Color variants cannot be added later (it cannot be a base for add-ons either); it has to be rebuilt.");
 
         public static readonly LocText Quality = S("ASTC 圧縮の丁寧さ", "ASTC encoding effort",
             "圧縮するときにどれだけ時間をかけて丁寧に作るかです (0〜100)。データの大きさは変わりません。",
@@ -219,7 +247,7 @@ namespace SpriteVariantCompressor.Editor
             "Lets you compare in numbers how quality changes when you change settings.",
             "Builds become slightly slower.");
 
-        public static readonly LocText MeasureBaseline = S("比較用の圧縮も計測", "Also measure baseline",
+        public static readonly LocText MeasureBaseline = S("目安の画質も計測", "Also measure the reference",
             "比べるために「元画像をそのまま ASTC で圧縮した場合」の画質と容量も計算します。",
             "この方式で、どれくらい小さく・きれいになったかが分かります。",
             "元画像を 1 枚ずつ圧縮するので時間がかかります (2 回目以降はキャッシュされます)。",
@@ -227,7 +255,7 @@ namespace SpriteVariantCompressor.Editor
             "Shows how much smaller and better this method is.",
             "Compresses every original, which takes time (cached after the first time).");
 
-        public static readonly LocText BaselineBlock = S("比較用の形式", "Baseline format",
+        public static readonly LocText BaselineBlock = S("目安の画質", "Reference quality",
             "比べる相手にする ASTC の形式です。元々使う予定だった形式 (例: 8x8) を選びます。",
             "実際の置き換え前後で比べられます。",
             "特にありません (ゲームのデータには影響しません)。",

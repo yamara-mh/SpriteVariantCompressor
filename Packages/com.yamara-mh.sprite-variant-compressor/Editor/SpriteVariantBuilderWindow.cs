@@ -253,11 +253,22 @@ namespace SpriteVariantCompressor.Editor
             {
                 float m = SpriteVariantAutoTuner.TargetMargin(s.autoTuneBalance);
                 EditorGUILayout.HelpBox(SVCLoc.T(
-                    $"目標: すべての色違いで、比較用の形式 ({s.baselineBlock}、品質レポートで変更) より {m:+0.00;-0.00} dB 以上きれいにする。灰色の項目は自動で決まります (ビルド後に選ばれた値が表示されます)。",
-                    $"Target: every variant at least {m:+0.00;-0.00} dB better than the baseline format ({s.baselineBlock}, set under Quality report). Grayed-out items are chosen automatically (the chosen values are shown after building)."), MessageType.None);
+                    $"目標: すべての色違いで、目安の画質 ({s.baselineBlock}、品質レポートで変更) より {m:+0.00;-0.00} dB 以上きれいにする。灰色の項目は自動で決まります (ビルド後に選ばれた値が表示されます)。",
+                    $"Target: every variant at least {m:+0.00;-0.00} dB better than the reference quality ({s.baselineBlock}, set under Quality report). Grayed-out items are chosen automatically (the chosen values are shown after building)."), MessageType.None);
             }
             bool locked = s.autoTune;
             bool baseLocked = s.HasBase; // 追加の色違いでは、インデックスに関わる項目はベースと同じ
+
+            // ---- 品質レポート (目安の画質は自動調整の目標にも使う)
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField(SVCTexts.SectionReport, EditorStyles.boldLabel);
+            using (new EditorGUI.DisabledScope(locked))
+                s.measureQuality = EditorGUILayout.Toggle(SVCTexts.MeasureQuality, s.measureQuality || locked);
+            using (new EditorGUI.DisabledScope(locked))
+                s.measureBaseline = EditorGUILayout.Toggle(SVCTexts.MeasureBaseline, s.measureBaseline || locked);
+            using (new EditorGUI.DisabledScope(!s.measureBaseline))
+                s.baselineBlock = BlockPopup(SVCTexts.BaselineBlock, s.baselineBlock);
+
 
             // ---- 基本
             EditorGUILayout.Space();
@@ -265,6 +276,7 @@ namespace SpriteVariantCompressor.Editor
             using (new EditorGUI.DisabledScope(locked || baseLocked))
             {
                 s.indexBlock = BlockPopup(SVCTexts.IndexBlock, s.indexBlock);
+                using (new EditorGUI.DisabledScope(PlainActive))
                 s.gridSize = EditorGUILayout.IntPopup(SVCTexts.GridSize, s.gridSize,
                     new[] { new GUIContent("16 x 16"), new GUIContent("32 x 32"), new GUIContent("48 x 48"), new GUIContent("64 x 64") },
                     new[] { 16, 32, 48, 64 });
@@ -276,6 +288,17 @@ namespace SpriteVariantCompressor.Editor
                 s.cropToContent = EditorGUILayout.Toggle(SVCTexts.Crop, s.cropToContent);
             using (new EditorGUI.DisabledScope(locked || baseLocked))
                 s.useMirror = EditorGUILayout.Toggle(SVCTexts.Mirror, s.useMirror);
+            using (new EditorGUI.DisabledScope(baseLocked))
+            {
+                s.dice = EditorGUILayout.Toggle(SVCTexts.Dice, s.dice);
+                using (new EditorGUI.DisabledScope(!s.dice))
+                    s.diceBlockSize = EditorGUILayout.IntSlider(SVCTexts.DiceBlockSize, s.diceBlockSize,
+                        SpriteVariantBuildSettings.MinDiceBlock, SpriteVariantBuildSettings.MaxDiceBlock);
+            }
+
+            // 色違いが 1 枚だけのときだけ: 色違いを作る予定がなければパレットを使わない
+            if (sources.Count == 1 && !s.HasBase)
+                s.noVariants = EditorGUILayout.Toggle(SVCTexts.NoVariants, s.noVariants);
             s.standaloneUseBC7 = EditorGUILayout.Toggle(SVCTexts.Bc7, s.standaloneUseBC7);
             s.generateUiMaterial = EditorGUILayout.Toggle(SVCTexts.GenerateUiMaterial, s.generateUiMaterial);
 
@@ -314,16 +337,6 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            // ---- レポート
-            EditorGUILayout.Space();
-            EditorGUILayout.LabelField(SVCTexts.SectionReport, EditorStyles.boldLabel);
-            using (new EditorGUI.DisabledScope(locked))
-                s.measureQuality = EditorGUILayout.Toggle(SVCTexts.MeasureQuality, s.measureQuality || locked);
-            using (new EditorGUI.DisabledScope(locked))
-                s.measureBaseline = EditorGUILayout.Toggle(SVCTexts.MeasureBaseline, s.measureBaseline || locked);
-            using (new EditorGUI.DisabledScope(!s.measureBaseline))
-                s.baselineBlock = BlockPopup(SVCTexts.BaselineBlock, s.baselineBlock);
-
             // ---- 上級者向け
             EditorGUILayout.Space();
             showAdvanced = EditorGUILayout.Foldout(showAdvanced, SVCTexts.SectionAdvanced, true);
@@ -351,7 +364,44 @@ namespace SpriteVariantCompressor.Editor
                 EditorGUI.indentLevel--;
             }
 
-            if (GUILayout.Button(SVCTexts.ResetDefaults, GUILayout.Width(160))) settings = new SpriteVariantBuildSettings();
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button(SVCTexts.ResetDefaults, GUILayout.Width(160))) settings = new SpriteVariantBuildSettings();
+                using (new EditorGUI.DisabledScope(sources.Count == 0 || sources.Any(x => x == null)))
+                    if (GUILayout.Button(SVCTexts.SuggestSettings, GUILayout.Width(200))) SuggestSettings();
+            }
+        }
+
+        bool PlainActive => settings.noVariants && sources.Count == 1 && !settings.HasBase;
+
+        /// <summary>
+        /// 「画像の特徴から値を設定」: 自動調整の考え方で値を決めてウィンドウに入れる (ビルドはしない)。
+        /// 同じ元画像で作った結果があれば、その結果 (目安との差) から値を調整する。
+        /// </summary>
+        void SuggestSettings()
+        {
+            try
+            {
+                SvcSetData previous = null;
+                if (outputFolder != null && !string.IsNullOrWhiteSpace(setName))
+                {
+                    string path = $"{AssetDatabase.GetAssetPath(outputFolder)}/{setName.Trim()}.{SvcSetFile.Extension}";
+                    var d = File.Exists(path) ? SvcSetFile.ReadCached(path) : null;
+                    var paths = sources.Select(x => AssetDatabase.GetAssetPath(x)).ToArray();
+                    if (d?.sourcePaths != null && d.sourcePaths.SequenceEqual(paths) && d.settings != null) previous = d;
+                }
+
+                var s = SpriteVariantAutoTuner.Suggest(sources, settings, previous, out string message);
+                settings = s;
+                ShowNotification(new GUIContent(message), 4);
+                Debug.Log("[SpriteVariantCompressor] " + message);
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+            }
+
+            GUIUtility.ExitGUI();
         }
 
         /// <summary>タイルの大きさを、ブロックの大きさのいちばん近い倍数 (範囲内) にする。</summary>

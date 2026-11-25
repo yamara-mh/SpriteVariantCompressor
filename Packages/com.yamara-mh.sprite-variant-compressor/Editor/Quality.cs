@@ -56,21 +56,22 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>
         /// インデックス (展開後) + パレットから、シェーダーと同じ計算でテクセル中心の色を再構成して PSNR を求める。
+        /// o2w: 元画像の画素 → インデックス画像の画素 (-1 = 描かれない)。canvasW はインデックス画像の幅。
+        /// palette = null ならパレットを使わない (インデックスが色そのもの)。
         /// </summary>
-        public static float PsnrReconstruction(Color32[] original, int W, int H, RectInt crop, Color32[] index,
+        public static float PsnrReconstruction(Color32[] original, int W, int H, int[] o2w, int canvasW, Color32[] index,
             Color32[] palette, int G, int variant, OverlayInfo overlay = null)
         {
             var acc = new double[3];
             long count = 0;
-            for (int y = 0; y < H; y++)
-                for (int x = 0; x < W; x++)
-                {
-                    Sample(crop, index, palette, G, variant, overlay, x, y, out float r, out float g, out float b, out float a);
-                    var o = original[y * W + x];
-                    if (o.a == 0 && a <= 0) continue;
-                    Accumulate(acc, o, r, g, b, a);
-                    count++;
-                }
+            for (int i = 0; i < W * H; i++)
+            {
+                Sample(o2w[i], canvasW, index, palette, G, variant, overlay, out float r, out float g, out float b, out float a);
+                var o = original[i];
+                if (o.a == 0 && a <= 0) continue;
+                Accumulate(acc, o, r, g, b, a);
+                count++;
+            }
 
             return ToPsnr(acc, count);
         }
@@ -78,9 +79,9 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>
         /// 線対称で記録したセットの色違い k の PSNR。そのまま側 (段 2k) の上に、対称線で折り返した反転側 (段 2k+1) を
         /// 重ねた結果 (乗算済みアルファの合成) を元画像と比べる。axis: 1 = 縦の対称線、2 = 横。画素 i の相手は sum − i。
-        /// 反転側は clipMin〜clipMax (元画像の座標) の画素だけを描く (シェーダーと同じ)。
+        /// 反転側は clipMin〜clipMax (元画像の座標) の画素だけを描く。
         /// </summary>
-        public static float PsnrReconstructionMirror(Color32[] original, int W, int H, RectInt crop, Color32[] index,
+        public static float PsnrReconstructionMirror(Color32[] original, int W, int H, int[] o2w, int canvasW, Color32[] index,
             Color32[] palette, int G, int variant, OverlayInfo overlay, int axis, int sum, int clipMin, int clipMax)
         {
             var acc = new double[3];
@@ -88,12 +89,12 @@ namespace SpriteVariantCompressor.Editor
             for (int y = 0; y < H; y++)
                 for (int x = 0; x < W; x++)
                 {
-                    Sample(crop, index, palette, G, variant * 2, overlay, x, y, out float r, out float g, out float b, out float a);
+                    Sample(o2w[y * W + x], canvasW, index, palette, G, variant * 2, overlay, out float r, out float g, out float b, out float a);
                     int mx = axis == 1 ? sum - x : x, my = axis == 2 ? sum - y : y;
                     int mc = axis == 1 ? mx : my;
                     if (mx >= 0 && mx < W && my >= 0 && my < H && mc >= clipMin && mc <= clipMax)
                     {
-                        Sample(crop, index, palette, G, variant * 2 + 1, overlay, mx, my, out float r2, out float g2, out float b2, out float a2);
+                        Sample(o2w[my * W + mx], canvasW, index, palette, G, variant * 2 + 1, overlay, out float r2, out float g2, out float b2, out float a2);
                         float t = 1 - a;
                         r += r2 * t;
                         g += g2 * t;
@@ -110,13 +111,13 @@ namespace SpriteVariantCompressor.Editor
             return ToPsnr(acc, count);
         }
 
-        /// <summary>元画像の座標 (x, y) で、段 variant を描いたときの色 (乗算済み)。インデックスの外は透明。</summary>
-        static void Sample(RectInt crop, Color32[] index, Color32[] palette, int G, int variant, OverlayInfo overlay,
-            int x, int y, out float r, out float g, out float b, out float a)
+        /// <summary>インデックス画像の画素 w (-1 = なし) で、段 variant を描いたときの色 (乗算済み)。</summary>
+        static void Sample(int w, int canvasW, Color32[] index, Color32[] palette, int G, int variant, OverlayInfo overlay,
+            out float r, out float g, out float b, out float a)
         {
             r = g = b = a = 0;
-            if (x < crop.x || y < crop.y || x >= crop.xMax || y >= crop.yMax) return;
-            int lx = x - crop.x, ly = y - crop.y;
+            if (w < 0) return;
+            int lx = w % canvasW, ly = w / canvasW;
             if (overlay != null && overlay.TryGet(variant, lx, ly, out var oc))
             {
                 a = oc.a / 255f;
@@ -127,9 +128,27 @@ namespace SpriteVariantCompressor.Editor
             }
             else
             {
-                var idx = index[ly * crop.width + lx];
-                Lookup(palette, G, variant, idx.r / 255f * (G - 1), idx.a / 255f * (G - 1), out r, out g, out b, out a);
+                Recon(index[w], palette, G, variant, out r, out g, out b, out a);
             }
+        }
+
+        /// <summary>
+        /// インデックスの 1 画素から色 (乗算済み) を作る。palette = null ならインデックスが色そのもの
+        /// (「色違いを作る予定がない」とき)。
+        /// </summary>
+        public static void Recon(Color32 idx, Color32[] palette, int G, int variant, out float r, out float g, out float b, out float a)
+        {
+            if (palette == null)
+            {
+                a = idx.a / 255f;
+                r = idx.r / 255f * a;
+                g = idx.g / 255f * a;
+                b = idx.b / 255f * a;
+                if (a < 0.75f / 255f) r = g = b = a = 0;
+                return;
+            }
+
+            Lookup(palette, G, variant, idx.r / 255f * (G - 1), idx.a / 255f * (G - 1), out r, out g, out b, out a);
         }
 
         /// <summary>シェーダーの SVC_Lookup + クランプ処理と同じ計算 (結果は乗算済み)。</summary>

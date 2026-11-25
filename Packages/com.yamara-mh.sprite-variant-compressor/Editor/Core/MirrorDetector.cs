@@ -16,7 +16,7 @@ namespace SpriteVariantCompressor.Editor
         public enum Axis
         {
             None = 0,
-            /// <summary>縦の対称線 (左右対称)。画素 x の相手は A − x。</summary>
+            /// <summary>縦の対称線 (左右対称)。画素 x の相手は A − x (A は奇数 = 対称線は画素の境目)。</summary>
             Vertical = 1,
             /// <summary>横の対称線 (上下対称)。画素 y の相手は A − y。</summary>
             Horizontal = 2,
@@ -84,6 +84,7 @@ namespace SpriteVariantCompressor.Editor
             // 一番粗い段: 対称線が中央付近 (幅の 15%〜85%) にある候補をすべて調べる
             for (int A = (int)(n0 * 0.3f) - 1; A <= (int)(n0 * 1.7f) - 1; A++)
             {
+                if (top == 0 && (A & 1) == 0) continue; // 元の解像度では、対称線は画素の境目 (A は奇数)
                 float e = Error(levels[top], D, A, vertical);
                 if (e < bestErr)
                 {
@@ -99,6 +100,7 @@ namespace SpriteVariantCompressor.Editor
                 bestErr = float.MaxValue;
                 for (int A = center - 3; A <= center + 3; A++)
                 {
+                    if (l == 0 && (A & 1) == 0) continue; // 元の解像度では、対称線は画素の境目 (A は奇数)
                     float e = Error(levels[l], D, A, vertical);
                     if (e < bestErr)
                     {

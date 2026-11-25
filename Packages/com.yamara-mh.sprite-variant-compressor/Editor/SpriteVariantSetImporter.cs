@@ -14,18 +14,7 @@ namespace SpriteVariantCompressor.Editor
     [ScriptedImporter(Version, SvcSetFile.Extension)]
     public sealed class SpriteVariantSetImporter : ScriptedImporter
     {
-        public const int Version = 6;
-
-        /// <summary>
-        /// 反転側を描く SpriteRenderer の位置ずらし (ローカル座標、ワールド単位)。
-        /// Sprite の反転はピボットを中心に行われるので、対称線との差の 2 倍だけずらす。
-        /// </summary>
-        internal static float MirrorOffset(SvcSetData data)
-        {
-            var r = data.report.indexRect;
-            float pivotPx = data.mirrorAxis == 1 ? r.x + data.pivot.x * data.indexWidth : r.y + data.pivot.y * data.indexHeight;
-            return (data.mirrorSum + 1 - 2 * pivotPx) / Mathf.Max(1e-3f, data.pixelsPerUnit);
-        }
+        public const int Version = 7;
 
         public override void OnImportAsset(AssetImportContext ctx)
         {
@@ -43,28 +32,50 @@ namespace SpriteVariantCompressor.Editor
             string baseName = System.IO.Path.GetFileNameWithoutExtension(ctx.assetPath);
             bool pc = data.standaloneUseBC7 && IsPcLike(ctx.selectedBuildTarget);
 
-            // ---- インデックス: 別ファイルの普通の画像 (<名前>_Index.png)。Physics Shape や Skinning を自由に設定できる
+            // ---- インデックス: 別ファイルの普通の画像 (<名前>_Index.png)。Physics Shape や Skinning を自由に設定できる。
+            // ダイシングしたインデックスはアトラスなので、元の大きさで描く Sprite (ブロックごとの四角形) をここで作る
             string indexPath = ResolveIndexPath(ctx.assetPath, data);
-            Sprite sprite = null;
+            Sprite sprite = null, mirrorSprite = null;
             if (indexPath != null)
             {
                 ctx.DependsOnArtifact(indexPath); // インデックスが変わったら作り直す
-                sprite = AssetDatabase.LoadAssetAtPath<Sprite>(indexPath);
+                if (data.IsDiced)
+                {
+                    var indexTex = AssetDatabase.LoadAssetAtPath<Texture2D>(indexPath);
+                    if (indexTex != null)
+                    {
+                        sprite = DicedSprite.Create(indexTex, data, false, baseName + "_Sprite");
+                        ctx.AddObjectToAsset("sprite", sprite);
+                        if (data.IsMirrored && DicedSprite.NeedsMirrorClip(data))
+                        {
+                            mirrorSprite = DicedSprite.Create(indexTex, data, true, baseName + "_SpriteFlip");
+                            ctx.AddObjectToAsset("spriteFlip", mirrorSprite);
+                        }
+                    }
+                }
+                else
+                {
+                    sprite = AssetDatabase.LoadAssetAtPath<Sprite>(indexPath);
+                }
             }
 
             if (sprite == null)
                 ctx.LogImportWarning(SVCLoc.T("インデックス画像 (Sprite) が見つかりません: ", "Index sprite not found: ") + (indexPath ?? data.indexFile));
 
-            // ---- パレット (非圧縮)
-            var paletteRgba = TextureUtil.DecodePng(data.palettePng, out int pw, out int ph);
-            var palette = new Texture2D(pw, ph, TextureFormat.RGBA32, false, true)
+            // ---- パレット (非圧縮)。パレットを使わないセットには無い
+            Texture2D palette = null;
+            if (!data.plain && data.palettePng != null)
             {
-                name = baseName + "_Palette", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp,
-            };
-            palette.SetPixels32(paletteRgba);
-            palette.Apply(false, false);
-            MarkNotReadable(palette);
-            ctx.AddObjectToAsset("palette", palette);
+                var paletteRgba = TextureUtil.DecodePng(data.palettePng, out int pw, out int ph);
+                palette = new Texture2D(pw, ph, TextureFormat.RGBA32, false, true)
+                {
+                    name = baseName + "_Palette", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp,
+                };
+                palette.SetPixels32(paletteRgba);
+                palette.Apply(false, false);
+                MarkNotReadable(palette);
+                ctx.AddObjectToAsset("palette", palette);
+            }
 
             // ---- 差分タイル
             Texture2D atlas = null, map = null;
@@ -101,15 +112,42 @@ namespace SpriteVariantCompressor.Editor
             set.overlayColumns = data.overlayColumns;
             set.mirrorAxis = data.mirrorAxis;
             set.mirrorSharedPalette = data.mirrorSharedPalette;
-            set.mirrorOffset = data.IsMirrored ? MirrorOffset(data) : 0f;
-            if (data.IsMirrored)
+            set.mirrorSprite = mirrorSprite;
+            set.plain = data.plain;
+            set.diced = data.IsDiced;
+            if (data.IsMirrored && sprite != null)
             {
+                // 対称線の位置 (Sprite のローカル座標、ワールド単位)。ピボットを対称線に置けば 0
                 var ir = data.report.indexRect;
-                float line = (data.mirrorSum + 1) * 0.5f;
-                set.mirrorLineUV = data.mirrorAxis == 1 ? (line - ir.x) / Mathf.Max(1, data.indexWidth) : (line - ir.y) / Mathf.Max(1, data.indexHeight);
-                int origin = data.mirrorAxis == 1 ? ir.x : ir.y;
-                set.mirrorMin = data.mirrorMin - origin;
-                set.mirrorMax = data.mirrorMax - origin;
+                bool v = data.mirrorAxis == 1;
+                float linePx = (data.mirrorSum + 1) * 0.5f - (v ? ir.x : ir.y); // 切り取った範囲の画素座標
+                float pivotPx, ppu;
+                if (data.IsDiced)
+                {
+                    pivotPx = v ? data.pivot.x * ir.width : data.pivot.y * ir.height;
+                    ppu = data.pixelsPerUnit;
+                }
+                else
+                {
+                    // インデックス画像のインポート設定 (ピボット・PPU) は利用者が変えられるので、実際の Sprite から読む
+                    pivotPx = v ? sprite.pivot.x : sprite.pivot.y;
+                    ppu = sprite.pixelsPerUnit;
+                }
+
+                set.mirrorLineUnits = (linePx - pivotPx) / Mathf.Max(1e-3f, ppu);
+                set.mirrorOffset = 2 * set.mirrorLineUnits;
+                if (data.IsDiced)
+                {
+                    // アトラスの座標では範囲を判定できない。反転側の範囲は Sprite (mirrorSprite) の形で切る
+                    set.mirrorMin = -1000000;
+                    set.mirrorMax = 1000000;
+                }
+                else
+                {
+                    int origin = v ? ir.x : ir.y;
+                    set.mirrorMin = data.mirrorMin - origin;
+                    set.mirrorMax = data.mirrorMax - origin;
+                }
             }
 
             // ---- マテリアル (色違いごと + UI)

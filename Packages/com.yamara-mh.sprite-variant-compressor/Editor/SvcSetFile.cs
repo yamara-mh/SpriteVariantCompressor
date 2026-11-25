@@ -30,9 +30,15 @@ namespace SpriteVariantCompressor.Editor
         public string notes;
         public string[] autoTune = Array.Empty<string>(); // 自動調整で試した設定と結果 (★ = 採用)
         public string mirror;      // 線対称の判定結果 (空 = 調べていない)
+        public long otherBytes;          // 画像以外でゲームに入るもの (マテリアル・ScriptableObject・Sprite のメッシュなど。推定)
+        public long baselineOtherBytes;  // 比較用: 画像以外 (Sprite) の推定
 
-        public long TotalBytes => indexBytes + paletteBytes + overlayBytes;
-        public float SizeRatio => baselineBytesTotal > 0 ? TotalBytes / (float)baselineBytesTotal : 0f;
+        /// <summary>画像 (インデックス・パレット・差分タイル) の合計。</summary>
+        public long TextureBytes => indexBytes + paletteBytes + overlayBytes;
+        /// <summary>ゲームに入るものの合計 (画像 + マテリアルなど)。</summary>
+        public long TotalBytes => TextureBytes + otherBytes;
+        public long BaselineTotal => baselineBytesTotal + baselineOtherBytes;
+        public float SizeRatio => BaselineTotal > 0 ? TotalBytes / (float)BaselineTotal : 0f;
     }
 
     /// <summary>
@@ -75,6 +81,17 @@ namespace SpriteVariantCompressor.Editor
         public int mirrorMax;
         public bool mirrorSharedPalette; // そのまま側と反転側でパレットを共通にした (パレットは色違いの数だけ)
 
+        // ---- パレットを使わない (色違いを作る予定がない)。インデックスに色をそのまま入れる
+        public bool plain;
+
+        // ---- インデックスのダイシング。diceRects = 区間ごとの (x0, y0, w, h, ax, ay): 切り取った範囲での位置と大きさ、
+        // アトラス (インデックス画像) での位置 (のりしろの内側)
+        public int diceBlock;   // 帯の高さ (作業用の画像の画素)
+        public int[] diceRects;
+        public float[] diceOutline;       // ダイシング時の Physics Shape (作業用の画像の画素座標 x, y の並び。GenerateOutline の座標系)
+        public int[] diceOutlineCounts;   // 輪郭ごとの点の数
+        public bool IsDiced => diceRects != null && diceRects.Length > 0;
+
         // ---- テクスチャ形式 (インポート時にプラットフォームごとに選ぶ)
         public AstcBlockSize indexBlock;
         public AstcBlockSize overlayBlock;
@@ -112,7 +129,7 @@ namespace SpriteVariantCompressor.Editor
         public bool IsMirrored => mirrorAxis != 0;
         /// <summary>パレットと差分タイルの段数。線対称なら色違いごとに「そのまま側」と「反転側」の 2 段。</summary>
         public int ViewCount => IsMirrored ? VariantCount * 2 : VariantCount;
-        public int PaletteRows => IsMirrored && !mirrorSharedPalette ? VariantCount * 2 : VariantCount;
+        public int PaletteRows => plain ? 0 : IsMirrored && !mirrorSharedPalette ? VariantCount * 2 : VariantCount;
         public bool HasOverlay => overlayTiles > 0 && overlayPng != null && overlayMap != null;
     }
 

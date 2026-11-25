@@ -36,6 +36,9 @@ namespace SpriteVariantCompressor.Editor
         public bool cropToContent;
         public bool useMirror;     // 線対称 (左右対称・上下対称) で扱う: インデックスは広い側だけ。対称線は自動で探す
         public bool mirrorSharePalette = true; // 線対称のとき、反転側も同じパレットを使う (違う所は差分タイル)
+        public bool dice;              // インデックスのダイシング: ブロックに分け、透明なブロックを除いて詰める
+        public int diceBlockSize = 32; // ダイシングのブロックの大きさ (目安。のりしろ込みで ASTC のブロックの倍数にそろえる)
+        public bool noVariants;        // 色違いを作る予定がない (元画像が 1 枚のときだけ): パレットを使わず素直に描く
         public int compressionQuality = 100;
         public bool standaloneUseBC7 = true;
 
@@ -77,6 +80,8 @@ namespace SpriteVariantCompressor.Editor
         public int BlockSize => (int)indexBlock;
 
         public const int MinTileSize = 4;
+        public const int MinDiceBlock = 8;
+        public const int MaxDiceBlock = 128;
         public const int MaxTileSize = 64;
 
         public SpriteVariantBuildSettings Clone() => (SpriteVariantBuildSettings)MemberwiseClone();
