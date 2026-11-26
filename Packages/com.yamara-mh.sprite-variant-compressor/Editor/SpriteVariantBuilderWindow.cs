@@ -25,8 +25,6 @@ namespace SpriteVariantCompressor.Editor
         Vector2 _scroll;
         string _lastFocused;
 
-        static readonly string[] BlockLabels = { "ASTC 4x4", "ASTC 5x5", "ASTC 6x6", "ASTC 8x8", "ASTC 10x10", "ASTC 12x12" };
-        static readonly int[] BlockValues = { 4, 5, 6, 8, 10, 12 };
 
         [MenuItem("Window/2D/Sprite Variant Compressor Builder")]
         public static SpriteVariantBuilderWindow Open()
@@ -270,7 +268,7 @@ namespace SpriteVariantCompressor.Editor
             using (new EditorGUI.DisabledScope(locked))
                 s.measureBaseline = EditorGUILayout.Toggle(SVCTexts.MeasureBaseline, s.measureBaseline || locked);
             using (new EditorGUI.DisabledScope(!s.measureBaseline))
-                s.baselineBlock = BlockPopup(SVCTexts.BaselineBlock, s.baselineBlock);
+                s.baselineBlock = FormatPopup(SVCTexts.BaselineBlock, s.baselineBlock, SVCFormats.ForColor);
 
 
             // ---- 基本
@@ -278,7 +276,8 @@ namespace SpriteVariantCompressor.Editor
             EditorGUILayout.LabelField(SVCTexts.SectionBasic, EditorStyles.boldLabel);
             using (new EditorGUI.DisabledScope(locked || baseLocked))
             {
-                s.indexBlock = BlockPopup(SVCTexts.IndexBlock, s.indexBlock);
+                s.indexBlock = FormatPopup(SVCTexts.IndexBlock, s.indexBlock,
+                    PlainActive ? Array.FindAll(SVCFormats.ForColor, SVCFormats.HasAlpha) : SVCFormats.ForIndex);
                 using (new EditorGUI.DisabledScope(PlainActive))
                 s.gridSize = EditorGUILayout.IntPopup(SVCTexts.GridSize, s.gridSize,
                     new[] { new GUIContent("16 x 16"), new GUIContent("32 x 32"), new GUIContent("48 x 48"), new GUIContent("64 x 64") },
@@ -291,28 +290,56 @@ namespace SpriteVariantCompressor.Editor
                 s.cropToContent = EditorGUILayout.Toggle(SVCTexts.Crop, s.cropToContent);
             using (new EditorGUI.DisabledScope(locked || baseLocked))
                 s.useMirror = EditorGUILayout.Toggle(SVCTexts.Mirror, s.useMirror);
-            using (new EditorGUI.DisabledScope(baseLocked))
+            using (new EditorGUI.DisabledScope(baseLocked || s.meshType == SVCMeshType.FullRect))
             {
-                s.dice = EditorGUILayout.Toggle(SVCTexts.Dice, s.dice);
-                using (new EditorGUI.DisabledScope(!s.dice))
-                    s.diceBlockSize = EditorGUILayout.IntSlider(SVCTexts.DiceBlockSize, s.diceBlockSize,
-                        SpriteVariantBuildSettings.MinDiceBlock, SpriteVariantBuildSettings.MaxDiceBlock);
-                if (s.dice)
-                {
-                    // のりしろ込みで ASTC のブロックの倍数に自動でそろえるので、画質には影響しない。実際の大きさだけ示す
-                    int astc = (int)s.indexBlock;
-                    int band = SpriteVariantBuilder.DiceLayout.CellSize(s.diceBlockSize, astc) - 2;
-                    if (band != s.diceBlockSize)
-                        EditorGUILayout.LabelField(" ", SVCLoc.T($"実際は {band} px (のりしろ 2px を足して ASTC {astc}x{astc} の倍数にそろえるため。画質への影響はありません)",
-                            $"Actually {band} px (rounded so that it plus the 2 px margin is a multiple of ASTC {astc}x{astc}; no effect on quality)"), EditorStyles.miniLabel);
-                }
+                var choices = new[] { 0, -1 }.Concat(SpriteVariantBuildSettings.DiceBlockChoices).ToArray();
+                var labels = choices.Select(c => new GUIContent(c == 0 ? SVCLoc.T("自動 (一番小さくなるもの)", "Auto (smallest)") : c < 0 ? SVCLoc.T("詰めない", "Don't pack") : $"{c} px")).ToArray();
+                s.diceBlockSize = EditorGUILayout.IntPopup(SVCTexts.DiceBlockSize, s.diceBlockSize, labels, choices);
+                using (new EditorGUI.DisabledScope(s.diceBlockSize < 0))
+                    s.reuseBlocks = EditorGUILayout.Toggle(SVCTexts.ReuseBlocks, s.reuseBlocks);
             }
 
             // 色違いが 1 枚だけのときだけ: 色違いを作る予定がなければパレットを使わない
             if (sources.Count == 1 && !s.HasBase)
                 s.noVariants = EditorGUILayout.Toggle(SVCTexts.NoVariants, s.noVariants);
-            s.standaloneUseBC7 = EditorGUILayout.Toggle(SVCTexts.Bc7, s.standaloneUseBC7);
+            s.standaloneFormat = (SVCStandaloneFormat)EditorGUILayout.IntPopup(SVCTexts.StandaloneFormat, (int)s.standaloneFormat,
+                new[] { new GUIContent("BC7"), new GUIContent(SVCLoc.T("モバイルと同じ", "Same as mobile")), new GUIContent("RGBA 32 bit") }, new[] { 0, 1, 2 });
             s.generateUiMaterial = EditorGUILayout.Toggle(SVCTexts.GenerateUiMaterial, s.generateUiMaterial);
+
+            // ---- 描画用の Sprite・テクスチャ (画像のインポート設定に相当)
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField(SVCTexts.SectionSprite, EditorStyles.boldLabel);
+            s.filterMode = (FilterMode)EditorGUILayout.IntPopup(SVCTexts.FilterMode, (int)s.filterMode,
+                new[] { new GUIContent(SVCLoc.T("バイリニア", "Bilinear")), new GUIContent(SVCLoc.T("ポイント (補間なし)", "Point (no filter)")) },
+                new[] { (int)FilterMode.Bilinear, (int)FilterMode.Point });
+            using (new EditorGUI.DisabledScope(baseLocked))
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    bool own = EditorGUILayout.Toggle(SVCTexts.PixelsPerUnit, s.pixelsPerUnit > 0);
+                    if (!own) s.pixelsPerUnit = 0;
+                    else
+                    {
+                        if (s.pixelsPerUnit <= 0) s.pixelsPerUnit = 100;
+                        s.pixelsPerUnit = Mathf.Max(0.01f, EditorGUILayout.FloatField(s.pixelsPerUnit));
+                    }
+                }
+
+                var pivotNames = SVCLoc.IsJapanese
+                    ? new[] { "元画像と同じ", "中央", "左上", "上", "右上", "左", "右", "左下", "下", "右下", "指定" }
+                    : new[] { "Same as source", "Center", "Top Left", "Top", "Top Right", "Left", "Right", "Bottom Left", "Bottom", "Bottom Right", "Custom" };
+                s.pivot = (SVCPivot)EditorGUILayout.Popup(SVCTexts.Pivot, (int)s.pivot, pivotNames.Select(n => new GUIContent(n)).ToArray());
+                if (s.pivot == SVCPivot.Custom)
+                {
+                    EditorGUI.indentLevel++;
+                    s.customPivot = EditorGUILayout.Vector2Field(GUIContent.none, s.customPivot);
+                    EditorGUI.indentLevel--;
+                }
+
+                s.generatePhysicsShape = EditorGUILayout.Toggle(SVCTexts.GeneratePhysicsShape, s.generatePhysicsShape);
+                s.meshType = (SVCMeshType)EditorGUILayout.IntPopup(SVCTexts.MeshType, (int)s.meshType,
+                    new[] { new GUIContent("Tight"), new GUIContent("Full Rect") }, new[] { 0, 1 });
+            }
 
             // ---- 差分タイル
             EditorGUILayout.Space();
@@ -320,11 +347,11 @@ namespace SpriteVariantCompressor.Editor
             s.detectDifferences = EditorGUILayout.Toggle(SVCTexts.DetectDifferences, s.detectDifferences);
             using (new EditorGUI.DisabledScope(!s.detectDifferences || locked))
             {
-                s.overlayBlock = BlockPopup(SVCTexts.OverlayBlock, s.overlayBlock);
+                s.overlayBlock = FormatPopup(SVCTexts.OverlayBlock, s.overlayBlock, SVCFormats.ForOverlay);
                 s.overlayTileSize = EditorGUILayout.IntSlider(SVCTexts.OverlayTileSize, s.overlayTileSize,
                     SpriteVariantBuildSettings.MinTileSize, SpriteVariantBuildSettings.MaxTileSize);
-                int block = (int)s.overlayBlock;
-                if (s.overlayTileSize % block != 0 && !locked)
+                int block = SVCFormats.Block(s.overlayBlock);
+                if (block > 1 && s.overlayTileSize % block != 0 && !locked)
                 {
                     using (new EditorGUILayout.HorizontalScope())
                     {
@@ -426,10 +453,11 @@ namespace SpriteVariantCompressor.Editor
             return Mathf.Max(block, r);
         }
 
-        static AstcBlockSize BlockPopup(LocText label, AstcBlockSize value)
+        static SVCFormat FormatPopup(LocText label, SVCFormat value, SVCFormat[] choices)
         {
-            var labels = BlockLabels.Select(l => new GUIContent(l)).ToArray();
-            return (AstcBlockSize)EditorGUILayout.IntPopup(label, (int)value, labels, BlockValues);
+            if (Array.IndexOf(choices, value) < 0) choices = choices.Concat(new[] { value }).ToArray();
+            var labels = choices.Select(f => new GUIContent(SVCFormats.Label(f))).ToArray();
+            return (SVCFormat)EditorGUILayout.IntPopup(label, (int)value, labels, choices.Select(f => (int)f).ToArray());
         }
 
         void DoBuild()

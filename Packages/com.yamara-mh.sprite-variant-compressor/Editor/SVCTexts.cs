@@ -91,13 +91,13 @@ namespace SpriteVariantCompressor.Editor
         // ------------------------------------------------------------------ 設定: 基本
         public static readonly LocText SectionBasic = new LocText("基本設定", "Basic settings");
 
-        public static readonly LocText IndexBlock = S("インデックスの圧縮", "Index compression",
-            "全部の色違いで共通に使う「どこに何色を塗るかの地図」(インデックス画像) を、スマホ向けの ASTC 形式でどれくらい強く圧縮するかです。数字は「何ピクセル四方を 16 バイトにまとめるか」です。\n4x4 … 一番きれい / 6x6 … バランス型 / 8x8 … かなり小さい / 10x10・12x12 … とても小さい",
-            "数字を大きくするほどデータが小さくなります (4x4 に比べて 6x6 は約 45%、8x8 は約 4 分の 1)。",
-            "数字を大きくするほど、色の境目のノイズやグラデーションの縞、ぼやけが出やすくなります。",
-            "How strongly the index image (the shared 'map' of which color goes where) is compressed with ASTC for mobile. The number is the size of the pixel square packed into 16 bytes.\n4x4 … best quality / 6x6 … balanced / 8x8 … much smaller / 10x10, 12x12 … very small",
-            "Larger numbers make the data smaller (compared with 4x4, 6x6 is about 45% and 8x8 about a quarter).",
-            "Larger numbers make noise at color edges, banding in gradients and blur more likely.");
+        public static readonly LocText IndexBlock = S("インデックスの形式", "Index format",
+            "全部の色違いで共通に使う「どこに何色を塗るかの地図」(インデックス画像) の形式です。\nASTC … 数字は「何ピクセル四方を 16 バイトにまとめるか」(4x4 一番きれい / 6x6 バランス型 / 8x8 かなり小さい / 10x10・12x12 とても小さい)\nASTC HDR … HDR 用の ASTC (LDR の画像では ASTC と同じくらい)\nETC2・EAC … ASTC が使えない古い端末向け。EAC RG は 2 チャンネルを各 11 ビットで持つので、インデックスに向いています (8 bpp)\nRGB 16 bit (565)・RG 16 bit・RGBA 16 bit (4444)・RGBA 32 bit … 圧縮しない形式 (RG 16 bit は劣化なし)",
+            "ASTC の数字を大きくするほどデータが小さくなります (4x4 に比べて 6x6 は約 45%、8x8 は約 4 分の 1)。",
+            "ASTC の数字を大きくするほど、色の境目のノイズやグラデーションの縞、ぼやけが出やすくなります。RGBA 16 bit (4444) はパレットの位置が 16 段階しかないので、パレットが 16 x 16 でないと崩れます。",
+            "Format of the index image (the shared 'map' of which color goes where).\nASTC … the number is the size of the pixel square packed into 16 bytes (4x4 best / 6x6 balanced / 8x8 much smaller / 10x10, 12x12 very small)\nASTC HDR … ASTC for HDR (about the same as ASTC for LDR images)\nETC2 / EAC … for older devices without ASTC. EAC RG stores two 11-bit channels, which suits the index (8 bpp)\nRGB 16 bit (565), RG 16 bit, RGBA 16 bit (4444), RGBA 32 bit … uncompressed (RG 16 bit is lossless)",
+            "Larger ASTC numbers make the data smaller (compared with 4x4, 6x6 is about 45% and 8x8 about a quarter).",
+            "Larger ASTC numbers make noise at color edges, banding in gradients and blur more likely. RGBA 16 bit (4444) has only 16 palette positions, so it breaks unless the palette is 16 x 16.");
 
         public static readonly LocText GridSize = S("パレットの大きさ", "Palette size",
             "色違いごとに作る「色見本 (パレット)」の 1 辺のマス数です。1 色違いあたり 16 x 16 で 1 KB、32 x 32 で 4 KB、64 x 64 で 16 KB です。",
@@ -123,21 +123,21 @@ namespace SpriteVariantCompressor.Editor
             "The index becomes roughly half the size. For nearly symmetric images the whole set gets 30-40% smaller with almost no quality loss.",
             "Adds drawing (one more SpriteRenderer / twice the triangles in uGUI). Images whose sides differ slightly everywhere (shading etc.) lose quality, and images with many asymmetric parts can get worse (auto-tune compares and keeps the better one). uGUI does not support the Sliced / Tiled image types.");
 
-        public static readonly LocText Dice = S("ダイシングを行う", "Dice the index",
-            "インデックスをブロック (帯) に分け、どの色違いでも透明な部分を除いて 1 枚の画像に詰めます (各区間の周りに 1px ののりしろ付き)。描くときは区間ごとの四角形で元の位置に並べるので、大きさ・ピボットは元の画像と同じです (Scale を変える必要はありません)。差分タイル・線対称と一緒に使えます。\n描く画素数 (GPU の負荷) はダイシングしなくても同じように減らします (透明な所を描かない形のメッシュを作るため)。",
+        public static readonly LocText DiceBlockSize = S("インデックスを詰める (ダイシング)", "Pack the index (dicing)",
+            "インデックスを高さがこの大きさの帯に分け、どの色違いでも透明な部分を除いて 1 枚の画像に詰めます (各区間の周りに 1px ののりしろ付き)。描くときは区間ごとの四角形で元の位置に並べるので、大きさ・ピボットは元の画像と同じです。\n自動 … 「詰めない」と各大きさを試し、インデックス + Sprite の容量と描く画素数が一番小さいものを選びます (速いので普段はこれで十分です)。\n描く画素数 (GPU の負荷) は、詰めなくても同じように減ります (透明な所を描かないメッシュを作るため)。",
             "透明な部分が多い画像 (細長い・穴の多い形など) ほど、インデックス (容量・メモリ) が小さくなります。",
-            "のりしろの分だけ画素が増えるので、透明な部分が少ない画像ではかえって大きくなります。頂点が増えます (区間 1 つに 4 つ)。Physics Shape は先頭の元画像のものを使います (直すときは編集用の画像で)。uGUI では Use Sprite Mesh が自動でオンになります。",
-            "Splits the index into bands and packs only the parts that are not transparent in any variant into one image (with a 1px border around each span). At draw time each span is placed back as a quad, so the size and pivot are the same as the original (no Scale change needed). Works together with difference tiles and mirroring.\nThe number of pixels drawn (GPU cost) is reduced the same way without dicing (a mesh that skips transparent areas is made anyway).",
+            "大きさを指定すると、透明な部分が少ない画像ではのりしろの分だけかえって大きくなることがあります。頂点が増えます (区間 1 つに 4 つ)。uGUI では Use Sprite Mesh が自動でオンになります。",
+            "Splits the index into bands of this height and packs only the parts that are not transparent in any variant into one image (with a 1px border around each span). At draw time each span is placed back as a quad, so the size and pivot are the same as the original.\nAuto … tries 'don't pack' and each size and picks the one with the smallest index + sprite size and drawn pixels (fast; usually enough).\nThe number of pixels drawn (GPU cost) goes down the same way without packing (a mesh that skips transparent areas is made anyway).",
             "The more transparent area (long thin shapes, shapes with holes), the smaller the index (size and memory).",
-            "The borders add pixels, so images with little transparency can get larger. Adds vertices (4 per span). The physics shape comes from the first source (edit it via the edit image). In uGUI, Use Sprite Mesh is turned on automatically.");
+            "With a fixed size, images with little transparency can get larger because of the borders. Adds vertices (4 per span). In uGUI, Use Sprite Mesh is turned on automatically.");
 
-        public static readonly LocText DiceBlockSize = S("ダイシングのブロックサイズ", "Dicing block size",
-            "ダイシングのブロックの大きさ (ピクセル) の目安です。のりしろ 2px を足した大きさが ASTC のブロックの倍数になるように少し大きくそろえます (例: 32 → ASTC 6x6 なら 34)。",
-            "小さいほど形にぴったり詰められます。",
-            "小さいほどのりしろと頂点の割合が増えます。8〜16 では、のりしろの分で大きくなりがちです。",
-            "Approximate size (pixels) of a dicing block. It is rounded up slightly so that the block plus its 2px border is a multiple of the ASTC block (e.g. 32 → 34 for ASTC 6x6).",
-            "Smaller blocks fit the shape more tightly.",
-            "Smaller blocks mean more borders and vertices. At 8-16 the borders often make it larger.");
+        public static readonly LocText ReuseBlocks = S("同じブロックを使い回す", "Reuse identical blocks",
+            "詰めるときに、帯の高さと同じ大きさの正方形のブロックごとに、全部の色違いで同じ絵のブロック (左右・上下の反転、90° 回転したものを含む。周り 1px も同じもの) が前にあれば、インデックスに入れずに前のブロックを向きを変えて使います。ベタ塗り・繰り返し模様・対称な部分の多い画像ほど小さくなります。",
+            "インデックス (容量・メモリ) が小さくなります。描く負荷は変わりません。画質も変わりません (完全に同じ絵だけを使い回すため)。",
+            "使い回すブロック 1 つにつき四角形が 1 つ増えます (約 172 B)。得にならないときは使い回しません。手描きの絵では、同じブロックはほとんど見つかりません。",
+            "When packing, for each square block (as tall as a band), if an earlier block is the same picture in every variant (including left-right / up-down flips and 90° rotations, and the 1px around it), the earlier block is reused in that orientation instead of storing it again. Images with flat fills, repeated patterns or symmetric parts get smaller.",
+            "The index (size and memory) gets smaller. Drawing cost is unchanged. Quality is unchanged (only identical pictures are reused).",
+            "Each reused block adds a quad (about 172 B); blocks are only reused when it pays off. Hand-painted art rarely has identical blocks.");
 
         public static readonly LocText NoVariants = S("色違いを作る予定がない", "No color variants planned",
             "色違い画像が 1 枚だけで、今後も色違いを作る予定がないときに使います。パレットを使わず、元画像の色をそのまま (インデックスの形式で) 圧縮して素直に描きます。線対称・ダイシングと一緒に使えます。",
@@ -155,13 +155,35 @@ namespace SpriteVariantCompressor.Editor
             "Higher gives better quality at the same size.",
             "Higher builds take longer. Lower it to around 50 only when building many sets for testing.");
 
-        public static readonly LocText Bc7 = S("PC では BC7 を使う", "Use BC7 on PC",
-            "PC の多くは ASTC を読めないので、PC 向けに書き出すときは差分タイルとインデックスを BC7 という PC 用の形式に作り直します。",
-            "PC でも圧縮されたまま GPU に載るので、メモリが少なくて済みます。",
-            "PC 向けではインデックスの画質・容量がモバイルと少し変わります。オフにすると PC でも ASTC のままですが、読み込み時に展開されメモリが増えます。",
-            "Most PCs can't read ASTC, so for PC builds the difference tiles and index are re-encoded as BC7 (a PC format).",
-            "Stays compressed on the GPU on PC too, saving memory.",
-            "On PC the index quality and size differ slightly from mobile. If off, ASTC is kept on PC but gets decompressed when loaded, using more memory.");
+        public static readonly LocText StandaloneFormat = S("PC での形式", "Format on PC",
+            "PC (Windows・Mac など) の多くは ASTC・ETC2 を読めません。PC 向けに書き出すときのインデックス・差分タイルの形式です。\nBC7 … 圧縮形式を BC7 に作り直す (非圧縮の形式はそのまま) / モバイルと同じ … 読み込み時に展開されメモリが増える / RGBA 32 bit … 非圧縮",
+            "BC7 なら PC でも圧縮されたまま GPU に載るので、メモリが少なくて済みます。",
+            "BC7 では PC のインデックスの画質・容量がモバイルと少し変わります。",
+            "Most PCs (Windows, Mac) can't read ASTC or ETC2. This is the format of the index and difference tiles in PC builds.\nBC7 … re-encode compressed formats as BC7 (uncompressed formats stay) / Same as mobile … decompressed on load, using more memory / RGBA 32 bit … uncompressed",
+            "With BC7 the data stays compressed on the GPU on PC too, saving memory.",
+            "With BC7 the index quality and size on PC differ slightly from mobile.");
+
+        public static readonly LocText SectionSprite = new LocText("描画用の Sprite (インポート設定)", "Drawing sprite (import settings)");
+
+        public static readonly LocText FilterMode = new LocText("フィルターモード", "Filter mode",
+            "バイリニア … 近くの 4 画素を混ぜてなめらかに描く (普通の画像と同じ) / ポイント … 一番近い 1 画素をそのまま描く (ドット絵向け。読み込みも 4 分の 1)。作り直すとすぐに反映されます。",
+            "Bilinear … blends the 4 nearest pixels (like a normal image) / Point … draws the nearest pixel as is (for pixel art; a quarter of the reads). Applied on rebuild.");
+
+        public static readonly LocText PixelsPerUnit = new LocText("Pixels Per Unit を指定", "Set Pixels Per Unit",
+            "オフなら先頭の元画像の Sprite と同じ値を使います。編集用の画像で取り込んだ値があればそちらが優先です。",
+            "If off, the first source sprite's value is used. A value imported from the edit image takes precedence.");
+
+        public static readonly LocText Pivot = new LocText("ピボット", "Pivot",
+            "元画像の範囲での位置です。線対称では、対称線の方向はいつも対称線に置きます。編集用の画像で取り込んだ値があればそちらが優先です。",
+            "Position within the source image. With mirroring, the mirror direction is always on the mirror line. A value imported from the edit image takes precedence.");
+
+        public static readonly LocText GeneratePhysicsShape = new LocText("Physics Shape を作る", "Generate Physics Shape",
+            "先頭の元画像の Sprite の Physics Shape (無ければ全色違いのアルファから作った輪郭) を付けます。編集用の画像で取り込んだ形はオフでも残ります。",
+            "Adds the first source sprite's physics shape (or an outline made from every variant's alpha). A shape imported from the edit image is kept even when off.");
+
+        public static readonly LocText MeshType = new LocText("メッシュの形", "Mesh type",
+            "Tight … 帯ごとの区間の四角形で、透明な所をなるべく描かない (GPU の負荷が下がる) / Full Rect … 四角形 1 枚 (インデックスは詰めない。uGUI の Sliced などに)。",
+            "Tight … one quad per span of each band, skipping transparent areas (lower GPU cost) / Full Rect … a single quad (the index is not packed; for uGUI Sliced and the like).");
 
         public static readonly LocText GenerateUiMaterial = S("uGUI 用マテリアルも作る", "Also create uGUI material",
             "uGUI (Image) 専用のマテリアルも作ります。オフでも、色違いごとのマテリアルで uGUI に表示できます。",
@@ -182,12 +204,12 @@ namespace SpriteVariantCompressor.Editor
             "Parts whose shape or pattern differs per variant are shown accurately.",
             "The tiles add a little data. If off, such parts may faintly show up on other variants or lose their colors.");
 
-        public static readonly LocText OverlayBlock = S("差分タイルの圧縮", "Difference tile compression",
-            "差分タイルを ASTC でどれくらい強く圧縮するかです。",
-            "数字を大きくするほど、差分タイルのデータが小さくなります。",
+        public static readonly LocText OverlayBlock = S("差分タイルの形式", "Difference tile format",
+            "差分タイル (元画像のまま切り出した部分) の形式です。アルファを持つ形式から選びます。",
+            "ASTC の数字を大きくするほど、差分タイルのデータが小さくなります。",
             "数字を大きくするほど、差分タイルの細かい模様が崩れやすくなります。タイルの大きさがブロックの大きさで割り切れないと、タイルの境目が少し崩れます。",
-            "How strongly the difference tiles are compressed with ASTC.",
-            "Larger numbers make the difference tiles smaller.",
+            "Format of the difference tiles (parts cut out of the originals as they are). Choose a format with alpha.",
+            "Larger ASTC numbers make the difference tiles smaller.",
             "Larger numbers break fine detail in the tiles more easily. If the tile size is not a multiple of the block size, tile edges degrade slightly.");
 
         public static readonly LocText OverlayTileSize = S("差分タイルの大きさ (ピクセル)", "Difference tile size (pixels)",
@@ -260,10 +282,10 @@ namespace SpriteVariantCompressor.Editor
             "Compresses every original, which takes time (cached after the first time).");
 
         public static readonly LocText BaselineBlock = S("目安の画質", "Reference quality",
-            "比べる相手にする ASTC の形式です。元々使う予定だった形式 (例: 8x8) を選びます。",
+            "比べる相手にする形式です。元々使う予定だった形式 (例: ASTC 8x8、ETC2 RGBA8) を選びます。",
             "実際の置き換え前後で比べられます。",
             "特にありません (ゲームのデータには影響しません)。",
-            "The ASTC format to compare against. Choose the format you originally planned to use (e.g. 8x8).",
+            "The format to compare against. Choose the format you originally planned to use (e.g. ASTC 8x8, ETC2 RGBA8).",
             "Compares against what you would actually replace.",
             "None (does not affect game data).");
 
@@ -440,6 +462,10 @@ namespace SpriteVariantCompressor.Editor
 
         public static readonly LocText Preview = new LocText("シーンにプレビューを並べる", "Place preview in scene",
             "全部の色違いを横に並べたプレビューをシーンに作ります。", "Creates a preview in the scene with every variant side by side.");
+
+        public static readonly LocText PreviewUi = new LocText("シーンにプレビューを並べる (uGUI)", "Place uGUI preview in scene",
+            "Canvas を作り、全部の色違いを Image (SpriteVariantImage) で横に並べます。UI 用マテリアルがあるセットだけ。",
+            "Creates a Canvas with every variant side by side as Images (SpriteVariantImage). Only for sets with a UI material.");
 
         public static readonly LocText Rebuild = new LocText("ビルダーで開く (作り直す)", "Open in Builder (rebuild)",
             "このセットの元画像と設定をビルダーに読み込みます。設定を変えて作り直せます。",

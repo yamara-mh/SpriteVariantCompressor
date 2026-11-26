@@ -31,8 +31,10 @@ namespace SpriteVariantCompressor.Editor
             {
                 using (new EditorGUI.DisabledScope(set == null))
                     if (GUILayout.Button(SVCTexts.Preview)) SVCInspectorGUI.CreatePreview(set);
-                if (GUILayout.Button(SVCTexts.Rebuild)) SpriteVariantBuilderWindow.OpenForRebuild(path);
+                if (set != null && set.uiMaterial != null && GUILayout.Button(SVCTexts.PreviewUi)) SVCInspectorGUI.CreateUiPreview(set);
             }
+
+            if (GUILayout.Button(SVCTexts.Rebuild)) SpriteVariantBuilderWindow.OpenForRebuild(path);
 
             if (!data.IsAddOn) DrawEditImage(path, data);
 
@@ -183,10 +185,12 @@ namespace SpriteVariantCompressor.Editor
             int K = data.VariantCount;
             EditorGUILayout.LabelField(SVCTexts.Report, EditorStyles.boldLabel);
             EditorGUILayout.LabelField(SVCLoc.T("元画像", "Sources"), $"{r.sourceWidth} x {r.sourceHeight} × {K}");
+            const int RS = SpriteVariantBuilder.DiceLayout.Stride;
+            int reused = data.IsDiced ? Enumerable.Range(0, data.diceRects.Length / RS).Count(i => (data.diceRects[i * RS + 6] & SpriteVariantBuilder.DiceLayout.ReuseFlag) != 0) : 0;
             string idxSize = data.IsDiced
-                ? SVCLoc.T($"{data.indexWidth} x {data.indexHeight} (ダイシング: {r.indexRect.width} x {r.indexRect.height} を {data.diceRects.Length / 6} 区間に)",
-                    $"{data.indexWidth} x {data.indexHeight} (diced: {r.indexRect.width} x {r.indexRect.height} into {data.diceRects.Length / 6} pieces)")
-                : $"{r.indexRect.width} x {r.indexRect.height}";
+                ? SVCLoc.T($"{data.indexWidth} x {data.indexHeight} (ダイシング: {r.indexRect.width} x {r.indexRect.height} を帯 {data.diceBlock} px・{data.diceRects.Length / RS - reused} 区間に" + (reused > 0 ? $"、使い回し {reused} ブロック)" : ")"),
+                    $"{data.indexWidth} x {data.indexHeight} (diced: {r.indexRect.width} x {r.indexRect.height} into {data.diceRects.Length / RS - reused} pieces of {data.diceBlock} px bands" + (reused > 0 ? $", {reused} reused blocks)" : ")"))
+                : SVCLoc.T($"{r.indexRect.width} x {r.indexRect.height} (詰めない)", $"{r.indexRect.width} x {r.indexRect.height} (not packed)");
             EditorGUILayout.LabelField(SVCLoc.T("インデックス", "Index"), $"{idxSize}  {r.indexFormat}  {r.indexBytes:N0} B");
             if (data.plain)
                 EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), SVCLoc.T("なし (色をそのまま記録)", "none (colors stored as is)"));
@@ -220,13 +224,16 @@ namespace SpriteVariantCompressor.Editor
             Sub("テクスチャの画素以外", "Texture headers", "テクスチャ (インデックス・パレット・差分タイルと対応表) 1 枚につき約 210 B (名前・設定など)",
                 "About 210 B per texture (index, palette, tiles and map) for its name and settings", r.textureHeaderBytes);
             EditorGUI.indentLevel--;
-            EditorGUILayout.LabelField(SVCLoc.T("合計 (モバイル)", "Total (mobile)"), $"{r.TotalBytes:N0} B", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("合計 (圧縮前)", "Total (uncompressed)"),
+                SVCLoc.T("モバイル向けの形式で、ビルドに入るものの合計 (圧縮前)。", "Everything included in the build in the mobile formats (before build compression).")),
+                new GUIContent($"{r.TotalBytes:N0} B"), EditorStyles.boldLabel);
             if (r.baselineBytesTotal > 0)
             {
                 EditorGUILayout.LabelField(new GUIContent(SVCLoc.T($"目安 ({r.baselineFormat} × {K})", $"Reference ({r.baselineFormat} × {K})"),
                         SVCLoc.T("元画像をそのまま圧縮した場合。画像 + Sprite などの推定", "Each original simply compressed: images + sprites etc. (estimated)")),
                     new GUIContent($"{r.BaselineTotal:N0} B"));
                 EditorGUILayout.LabelField(SVCLoc.T("容量比", "Size ratio"), $"{r.SizeRatio * 100:F1} %", EditorStyles.boldLabel);
+                DrawSizeComparison(r);
             }
 
             DrawCostEstimate(data);
@@ -309,6 +316,40 @@ namespace SpriteVariantCompressor.Editor
         /// Unity 標準 (Sprite-Unlit-Default のマテリアル + 元画像を目安の形式で圧縮した Sprite、Tight メッシュ) で
         /// SpriteRenderer を描く場合と比べた、メモリと描画の負荷の見積もり。
         /// </summary>
+        /// <summary>配布時 (圧縮後の目安) と実行時のメモリを、目安と並べて出す。</summary>
+        static void DrawSizeComparison(SpriteVariantReport r)
+        {
+            if (r.DistributionTotal <= 0 || r.BaselineRuntimeTotal <= 0) return;
+            EditorGUILayout.Space(2);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.LabelField(" ", GUILayout.Width(EditorGUIUtility.labelWidth - 4));
+                GUILayout.Label(SVCLoc.T("このセット", "This set"), EditorStyles.miniBoldLabel, GUILayout.Width(90));
+                GUILayout.Label(SVCLoc.T("目安", "Reference"), EditorStyles.miniBoldLabel, GUILayout.Width(90));
+                GUILayout.Label(SVCLoc.T("比", "Ratio"), EditorStyles.miniBoldLabel, GUILayout.Width(60));
+            }
+
+            void Line(string ja, string en, string tipJa, string tipEn, long ours, long baseline)
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.LabelField(new GUIContent(SVCLoc.T(ja, en), SVCLoc.T(tipJa, tipEn)), GUILayout.Width(EditorGUIUtility.labelWidth - 4));
+                    GUILayout.Label($"{ours / 1024.0:N1} KB", GUILayout.Width(90));
+                    GUILayout.Label($"{baseline / 1024.0:N1} KB", GUILayout.Width(90));
+                    GUILayout.Label($"{ours * 100.0 / Math.Max(1, baseline):F1} %", EditorStyles.boldLabel, GUILayout.Width(60));
+                }
+            }
+
+            Line("配布時 (圧縮後の目安)", "Distribution (compressed, est.)",
+                "アプリ・アセットバンドルに入れて圧縮したときの大きさの目安。画像はゲームに入る生データを実際に Deflate で圧縮して測り、画像以外は約 3 割とみなします (Unity のビルドの LZ4 だと少し大きめになります)。ASTC などの圧縮形式はほとんど縮まず、パレット (非圧縮) はよく縮みます。",
+                "Estimated size once packed and compressed in the app or an asset bundle. Images are measured by actually Deflate-compressing the data that goes into the game; non-image data is taken as about 30% (Unity's LZ4 build compression is a little larger). Compressed formats such as ASTC barely shrink; palettes (uncompressed) shrink well.",
+                r.DistributionTotal, r.BaselineDistributionTotal);
+            Line("実行時のメモリ", "Runtime memory",
+                "読み込んだときのメモリ。画像は GPU 上の大きさ (読み書き不可なので CPU 側にコピーは残りません)。マテリアル・Sprite などはエディタで測った値からの推定です。",
+                "Memory once loaded. Images count their GPU size (they are not readable, so no CPU copy remains). Materials, sprites and the like are estimated from values measured in the editor.",
+                r.RuntimeTotal, r.BaselineRuntimeTotal);
+        }
+
         public static void DrawCostEstimate(SvcSetData data)
         {
             var r = data.report;
@@ -324,7 +365,8 @@ namespace SpriteVariantCompressor.Editor
                 EditorGUILayout.LabelField(new GUIContent(SVCLoc.T(ja, en), SVCLoc.T(tipJa, tipEn)), new GUIContent(value));
 
             // メモリ (テクスチャ + マテリアルなど)。セットは色違いを全部まとめて読み込む
-            double ours = r.TotalBytes, stdAll = r.BaselineTotal, stdOne = r.BaselineTotal / (double)K;
+            double ours = r.RuntimeTotal > 0 ? r.RuntimeTotal : r.TotalBytes;
+            double stdAll = r.BaselineRuntimeTotal > 0 ? r.BaselineRuntimeTotal : r.BaselineTotal, stdOne = stdAll / K;
             Row("メモリ (全色を使う)", "Memory (all variants)",
                 "全部の色違いを読み込んだときのメモリ (テクスチャ + マテリアル・Sprite など) の比。",
                 "Memory ratio when every variant is loaded (textures + materials, sprites, etc.).",
@@ -340,9 +382,10 @@ namespace SpriteVariantCompressor.Editor
             if (r.overlayTiles > 0 && data.indexWidth > 0)
                 tileFrac = Mathf.Clamp01(r.overlayTiles * (float)data.overlayTileSize * data.overlayTileSize
                                          / ((float)data.indexWidth * data.indexHeight * Math.Max(1, data.ViewCount)));
-            float reads = 4 + (data.plain ? 0 : 4) + (r.overlayTiles > 0 ? 4 + 4 * tileFrac : 0);
+            int taps = data.settings != null && data.settings.filterMode == FilterMode.Point ? 1 : 4; // Point なら 1 テクセルだけ
+            float reads = taps * (1 + (data.plain ? 0 : 1) + (r.overlayTiles > 0 ? 1 + tileFrac : 0));
             Row("1 画素の読み込み", "Reads per pixel",
-                "1 画素を描くのに読むテクスチャの回数 (標準はバイリニア 1 回)。インデックス 4 回 + パレット 4 回、差分タイルがあれば対応表 4 回 + タイルのある所だけタイル 4 回。計算 (補間・分岐) もそのぶん増えます。",
+                "1 画素を描くのに読むテクスチャの回数 (標準はバイリニア 1 回)。インデックス 4 回 + パレット 4 回、差分タイルがあれば対応表 4 回 + タイルのある所だけタイル 4 回 (フィルターモード Point ならそれぞれ 1 回)。計算 (補間・分岐) もそのぶん増えます。",
                 "Texture reads to draw one pixel (standard: one bilinear sample). Index 4 + palette 4; with difference tiles, map 4 + tile 4 only where a tile exists. Arithmetic grows similarly.",
                 $"×{reads:0.#}");
 
@@ -364,6 +407,40 @@ namespace SpriteVariantCompressor.Editor
                 "1 つ表示するのに使う SpriteRenderer の数と頂点数。線対称では反転側の SpriteRenderer (隠れた子) が増えます。シェーダーはどのセット・色違いでも同じなので、SRP Batcher で SetPass Call は増えにくいです。",
                 "SpriteRenderers and vertices per displayed object. Mirroring adds a hidden child SpriteRenderer for the flipped side. The shader is the same for every set and variant, so the SRP Batcher keeps SetPass calls low.",
                 SVCLoc.T($"×{renderers}  (頂点 {verts})", $"×{renderers}  ({verts} vertices)"));
+        }
+
+        /// <summary>uGUI のプレビュー: Canvas (Screen Space - Overlay) に、全部の色違いを Image で横に並べる。</summary>
+        public static void CreateUiPreview(SpriteVariantSet set)
+        {
+            if (set == null || set.sprite == null) return;
+            var root = new GameObject(set.name + " UI Preview", typeof(RectTransform), typeof(Canvas), typeof(UnityEngine.UI.CanvasScaler));
+            Undo.RegisterCreatedObjectUndo(root, "Create Sprite Variant UI Preview");
+            var canvas = root.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.additionalShaderChannels |= AdditionalCanvasShaderChannels.TexCoord1;
+            var scaler = root.GetComponent<UnityEngine.UI.CanvasScaler>();
+            scaler.uiScaleMode = UnityEngine.UI.CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920, 1080);
+            scaler.matchWidthOrHeight = 0.5f;
+
+            // 大きさは Sprite の元の大きさ (ピクセル)。全部が画面に収まるように縮める
+            var size = set.sprite.rect.size / Mathf.Max(1e-3f, set.sprite.pixelsPerUnit) * 100f;
+            float step = size.x * (set.MirrorFlipX ? 2f : 1f) * 1.05f;
+            float fit = Mathf.Min(1f, 1800f / Mathf.Max(1f, step * set.VariantCount), 900f / Mathf.Max(1f, size.y * (set.MirrorFlipY ? 2f : 1f)));
+            for (int k = 0; k < set.VariantCount; k++)
+            {
+                var go = new GameObject(set.variantNames[k], typeof(RectTransform), typeof(UnityEngine.UI.Image));
+                go.transform.SetParent(root.transform, false);
+                var rt = (RectTransform)go.transform;
+                rt.sizeDelta = size * fit;
+                rt.pivot = set.sprite.pivot / set.sprite.rect.size;
+                rt.anchoredPosition = new Vector2((k - (set.VariantCount - 1) * 0.5f) * step * fit, 0);
+                var sv = go.AddComponent<SpriteVariantImage>();
+                sv.VariantSet = set;
+                sv.Variant = k;
+            }
+
+            Selection.activeGameObject = root;
         }
 
         public static void CreatePreview(SpriteVariantSet set)

@@ -76,31 +76,7 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
-        public static TextureFormat ToTextureFormat(AstcBlockSize b)
-        {
-            switch (b)
-            {
-                case AstcBlockSize.ASTC_4x4: return TextureFormat.ASTC_4x4;
-                case AstcBlockSize.ASTC_5x5: return TextureFormat.ASTC_5x5;
-                case AstcBlockSize.ASTC_6x6: return TextureFormat.ASTC_6x6;
-                case AstcBlockSize.ASTC_10x10: return TextureFormat.ASTC_10x10;
-                case AstcBlockSize.ASTC_12x12: return TextureFormat.ASTC_12x12;
-                default: return TextureFormat.ASTC_8x8;
-            }
-        }
-
-        public static TextureImporterFormat ToImporterFormat(AstcBlockSize b)
-        {
-            switch (b)
-            {
-                case AstcBlockSize.ASTC_4x4: return TextureImporterFormat.ASTC_4x4;
-                case AstcBlockSize.ASTC_5x5: return TextureImporterFormat.ASTC_5x5;
-                case AstcBlockSize.ASTC_6x6: return TextureImporterFormat.ASTC_6x6;
-                case AstcBlockSize.ASTC_10x10: return TextureImporterFormat.ASTC_10x10;
-                case AstcBlockSize.ASTC_12x12: return TextureImporterFormat.ASTC_12x12;
-                default: return TextureImporterFormat.ASTC_8x8;
-            }
-        }
+        public static TextureFormat ToTextureFormat(SVCFormat f) => SVCFormats.ToTextureFormat(f);
 
         /// <summary>
         /// アルファから輪郭 (Sprite の外形・Physics Shape 用) を作る。座標は Sprite の矩形の中心を原点としたピクセル単位。
@@ -174,15 +150,8 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
-        public static long AstcBytes(int width, int height, int block)
-        {
-            long bx = (width + block - 1) / block;
-            long by = (height + block - 1) / block;
-            return bx * by * 16;
-        }
-
         /// <summary>
-        /// 画素を指定形式で圧縮し、展開した結果を返す (Unity 標準の ASTC エンコーダを使用)。
+        /// 画素を指定形式で圧縮し、展開した結果を返す (Unity 標準のエンコーダを使用。非圧縮の形式は変換するだけ)。
         /// 失敗した場合は null。
         /// </summary>
         public static Color32[] CompressAndDecode(Color32[] pixels, int width, int height, TextureFormat format,
@@ -211,6 +180,28 @@ namespace SpriteVariantCompressor.Editor
         {
             error = null;
             compressed = null;
+            if (format == TextureFormat.RGBA32 || format == TextureFormat.RGB565 || format == TextureFormat.RGBA4444 || format == TextureFormat.RG16)
+            {
+                // 非圧縮の形式: その形式のテクスチャに入れれば Unity が変換する
+                var raw = new Texture2D(width, height, format, false, true);
+                try
+                {
+                    raw.SetPixels32(pixels);
+                    raw.Apply(false, false);
+                    compressed = raw.GetRawTextureData();
+                    return raw.GetPixels32();
+                }
+                catch (Exception e)
+                {
+                    error = format + ": " + e.Message;
+                    return null;
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(raw);
+                }
+            }
+
             var tex = new Texture2D(width, height, TextureFormat.RGBA32, false, true);
             try
             {
@@ -235,7 +226,7 @@ namespace SpriteVariantCompressor.Editor
                     error = "GetPixels32: " + e.Message;
                 }
 
-                if (!LooksValid(decoded, pixels))
+                if (!LooksValid(decoded, pixels, format))
                 {
                     try
                     {
@@ -249,7 +240,7 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
-                if (!LooksValid(decoded, pixels))
+                if (!LooksValid(decoded, pixels, format))
                 {
                     error = (error != null ? error + " / " : "") + "展開結果が不正です";
                     return null;
@@ -263,8 +254,10 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
-        static bool LooksValid(Color32[] decoded, Color32[] reference)
+        static bool LooksValid(Color32[] decoded, Color32[] reference, TextureFormat format)
         {
+            // 形式が持たないチャンネル (アルファの無い形式のアルファ、2 チャンネル形式の B・A) は比べない
+            bool noAlpha = !SVCFormats.HasAlpha(format), twoChannel = format == TextureFormat.EAC_RG || format == TextureFormat.RG16;
             if (decoded == null || decoded.Length != reference.Length) return false;
             long diff = 0;
             int step = Math.Max(1, reference.Length / 4096);
@@ -272,11 +265,26 @@ namespace SpriteVariantCompressor.Editor
             for (int i = 0; i < reference.Length; i += step, n++)
             {
                 diff += Math.Abs(decoded[i].r - reference[i].r) + Math.Abs(decoded[i].g - reference[i].g) +
-                        Math.Abs(decoded[i].b - reference[i].b) + Math.Abs(decoded[i].a - reference[i].a);
+                        (twoChannel ? 0 : Math.Abs(decoded[i].b - reference[i].b)) + (noAlpha || twoChannel ? 0 : Math.Abs(decoded[i].a - reference[i].a));
             }
 
             return n > 0 && diff / (double)(n * 4) < 24.0;
         }
+
+        /// <summary>Deflate で圧縮した大きさ (配布時の大きさの目安。Unity のビルドの LZ4 だと少し大きめになる)。</summary>
+        public static long DeflatedSize(byte[] data)
+        {
+            if (data == null || data.Length == 0) return 0;
+            using (var ms = new MemoryStream())
+            {
+                using (var ds = new System.IO.Compression.DeflateStream(ms, System.IO.Compression.CompressionLevel.Optimal, true))
+                    ds.Write(data, 0, data.Length);
+                return ms.Length;
+            }
+        }
+
+        public static long DeflatedSize(Color32[] px) =>
+            px == null ? 0 : DeflatedSize(System.Runtime.InteropServices.MemoryMarshal.AsBytes(px.AsSpan()).ToArray());
 
         public static byte[] EncodePng(Color32[] pixels, int width, int height)
         {
@@ -308,6 +316,128 @@ namespace SpriteVariantCompressor.Editor
             {
                 UnityEngine.Object.DestroyImmediate(tex);
             }
+        }
+    }
+
+    /// <summary>テクスチャの形式 (SVCFormat) の性質。</summary>
+    public static class SVCFormats
+    {
+        public static bool IsAstc(SVCFormat f) => (int)f >= 4 && (int)f <= 12;
+        public static bool IsAstcHdr(SVCFormat f) => (int)f >= 104 && (int)f <= 112;
+        public static bool IsCompressed(SVCFormat f) => (int)f < 300;
+
+        /// <summary>圧縮のブロックの一辺 (ASTC は 4〜12、ETC2・EAC は 4、非圧縮は 1)。</summary>
+        public static int Block(SVCFormat f) => IsAstc(f) ? (int)f : IsAstcHdr(f) ? (int)f - 100 : (int)f < 300 ? 4 : 1;
+
+        /// <summary>メモリ (GPU) 上の大きさ。</summary>
+        public static long Bytes(SVCFormat f, int w, int h)
+        {
+            int b = Block(f);
+            long blocks = (long)((w + b - 1) / b) * ((h + b - 1) / b);
+            switch (f)
+            {
+                case SVCFormat.ETC2_RGB:
+                case SVCFormat.ETC2_RGBA1: return blocks * 8;
+                case SVCFormat.RGBA32: return (long)w * h * 4;
+                case SVCFormat.RGB565:
+                case SVCFormat.RGBA4444:
+                case SVCFormat.RG16: return (long)w * h * 2;
+                default: return blocks * 16; // ASTC (HDR も), ETC2_RGBA8, EAC_RG
+            }
+        }
+
+        /// <summary>1 画素あたりのビット数 (表示用)。</summary>
+        public static float BitsPerPixel(SVCFormat f) => Bytes(f, 120, 120) * 8f / (120 * 120);
+
+        /// <summary>アルファを持つか。</summary>
+        public static bool HasAlpha(SVCFormat f) => f != SVCFormat.ETC2_RGB && f != SVCFormat.RGB565 && f != SVCFormat.EAC_RG && f != SVCFormat.RG16;
+
+        public static bool HasAlpha(TextureFormat f) =>
+            f != TextureFormat.ETC2_RGB && f != TextureFormat.RGB565 && f != TextureFormat.EAC_RG && f != TextureFormat.RG16 &&
+            f != TextureFormat.ETC_RGB4 && f != TextureFormat.RGB24;
+
+        /// <summary>色の画像 (目安・差分タイル・パレットなし) に使えるか (RGB を持つ)。</summary>
+        public static bool IsColor(SVCFormat f) => f != SVCFormat.EAC_RG && f != SVCFormat.RG16;
+
+        /// <summary>
+        /// インデックスでパレットの縦の位置 (v) を G に入れる形式か (アルファが無い・2 チャンネルの形式)。
+        /// それ以外は RGB = 横の位置 (u)、A = v。
+        /// </summary>
+        public static bool IndexVInGreen(SVCFormat f) => !HasAlpha(f);
+
+        public static TextureFormat ToTextureFormat(SVCFormat f)
+        {
+            switch (f)
+            {
+                case SVCFormat.ASTC_4x4: return TextureFormat.ASTC_4x4;
+                case SVCFormat.ASTC_5x5: return TextureFormat.ASTC_5x5;
+                case SVCFormat.ASTC_6x6: return TextureFormat.ASTC_6x6;
+                case SVCFormat.ASTC_8x8: return TextureFormat.ASTC_8x8;
+                case SVCFormat.ASTC_10x10: return TextureFormat.ASTC_10x10;
+                case SVCFormat.ASTC_12x12: return TextureFormat.ASTC_12x12;
+                case SVCFormat.ASTC_HDR_4x4: return TextureFormat.ASTC_HDR_4x4;
+                case SVCFormat.ASTC_HDR_5x5: return TextureFormat.ASTC_HDR_5x5;
+                case SVCFormat.ASTC_HDR_6x6: return TextureFormat.ASTC_HDR_6x6;
+                case SVCFormat.ASTC_HDR_8x8: return TextureFormat.ASTC_HDR_8x8;
+                case SVCFormat.ASTC_HDR_10x10: return TextureFormat.ASTC_HDR_10x10;
+                case SVCFormat.ASTC_HDR_12x12: return TextureFormat.ASTC_HDR_12x12;
+                case SVCFormat.ETC2_RGBA8: return TextureFormat.ETC2_RGBA8;
+                case SVCFormat.ETC2_RGB: return TextureFormat.ETC2_RGB;
+                case SVCFormat.ETC2_RGBA1: return TextureFormat.ETC2_RGBA1;
+                case SVCFormat.EAC_RG: return TextureFormat.EAC_RG;
+                case SVCFormat.RGBA32: return TextureFormat.RGBA32;
+                case SVCFormat.RGB565: return TextureFormat.RGB565;
+                case SVCFormat.RGBA4444: return TextureFormat.RGBA4444;
+                case SVCFormat.RG16: return TextureFormat.RG16;
+                default: return TextureFormat.ASTC_8x8;
+            }
+        }
+
+        /// <summary>表示名 (1 画素あたりのビット数つき)。</summary>
+        public static string Label(SVCFormat f)
+        {
+            string name = IsAstc(f) ? $"ASTC {(int)f}x{(int)f}" : IsAstcHdr(f) ? $"ASTC HDR {(int)f - 100}x{(int)f - 100}"
+                : f == SVCFormat.ETC2_RGBA8 ? "ETC2 RGBA8" : f == SVCFormat.ETC2_RGB ? "ETC2 RGB" : f == SVCFormat.ETC2_RGBA1 ? "ETC2 RGB A1"
+                : f == SVCFormat.EAC_RG ? "EAC RG" : f == SVCFormat.RGBA32 ? "RGBA 32 bit" : f == SVCFormat.RGB565 ? "RGB 16 bit (565)"
+                : f == SVCFormat.RGBA4444 ? "RGBA 16 bit (4444)" : f == SVCFormat.RG16 ? "RG 16 bit" : f.ToString();
+            return $"{name}  ({BitsPerPixel(f):0.##} bpp)";
+        }
+
+        static readonly SVCFormat[] s_all = (SVCFormat[])Enum.GetValues(typeof(SVCFormat));
+
+        /// <summary>インデックスに使える形式 (すべて)。</summary>
+        public static SVCFormat[] ForIndex => s_all;
+
+        /// <summary>色の画像 (目安・パレットなしのインデックス) に使える形式。</summary>
+        public static SVCFormat[] ForColor => Array.FindAll(s_all, IsColor);
+
+        /// <summary>差分タイルに使える形式 (アルファが必要)。</summary>
+        public static SVCFormat[] ForOverlay => Array.FindAll(s_all, f => IsColor(f) && HasAlpha(f));
+
+        /// <summary>インデックスの (u, u, u, v) をテクスチャに入れる並びにする。</summary>
+        public static Color32[] IndexToTexture(Color32[] canonical, SVCFormat f)
+        {
+            if (!IndexVInGreen(f)) return canonical;
+            var r = new Color32[canonical.Length];
+            for (int i = 0; i < r.Length; i++) r[i] = new Color32(canonical[i].r, canonical[i].a, canonical[i].r, 255);
+            return r;
+        }
+
+        /// <summary>テクスチャから読んだインデックスを (u, u, u, v) に戻す。</summary>
+        public static Color32[] IndexFromTexture(Color32[] tex, SVCFormat f)
+        {
+            var r = new Color32[tex.Length];
+            bool g = IndexVInGreen(f);
+            for (int i = 0; i < r.Length; i++)
+                r[i] = g ? new Color32(tex[i].r, tex[i].r, tex[i].r, tex[i].g) : new Color32(tex[i].r, tex[i].r, tex[i].r, tex[i].a);
+            return r;
+        }
+
+        /// <summary>インデックスを圧縮して展開する ((u, u, u, v) で受け取り、(u, u, u, v) で返す)。raw は圧縮後の生データ。</summary>
+        public static Color32[] CompressIndex(Color32[] canonical, int w, int h, SVCFormat f, int quality, out string error, out byte[] raw)
+        {
+            var dec = TextureUtil.CompressAndDecode(IndexToTexture(canonical, f), w, h, ToTextureFormat(f), quality, out error, out raw);
+            return dec == null ? null : IndexFromTexture(dec, f);
         }
     }
 }

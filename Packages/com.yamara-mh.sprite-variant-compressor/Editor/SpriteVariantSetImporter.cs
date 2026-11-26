@@ -30,7 +30,7 @@ namespace SpriteVariantCompressor.Editor
             }
 
             string baseName = System.IO.Path.GetFileNameWithoutExtension(ctx.assetPath);
-            bool pc = data.standaloneUseBC7 && IsPcLike(ctx.selectedBuildTarget);
+            bool pc = IsPcLike(ctx.selectedBuildTarget);
 
             // ---- インデックス (.svcset の中)。ビルダーが品質を測ったのと同じ圧縮済みデータをそのまま使う (PC は BC7 に圧縮)。
             // 元の大きさで描く Sprite もここで作る (ダイシングしていれば区間ごとの四角形)
@@ -56,7 +56,7 @@ namespace SpriteVariantCompressor.Editor
             else if (data.indexPng != null)
             {
                 var indexTex = MakeColorTexture(data.indexPng, data.indexAstc, data.indexWidth, data.indexHeight,
-                    pc ? TextureFormat.BC7 : TextureUtil.ToTextureFormat(data.indexBlock), data.compressionQuality,
+                    data.indexBlock, pc ? data.standaloneFormat : (SVCStandaloneFormat?)null, data.compressionQuality,
                     FilterMode.Point, baseName + "_Index");
                 ctx.AddObjectToAsset("index", indexTex);
                 sprite = DicedSprite.Create(indexTex, data, false, baseName + "_Sprite");
@@ -92,7 +92,7 @@ namespace SpriteVariantCompressor.Editor
             if (data.HasOverlay)
             {
                 atlas = MakeColorTexture(data.overlayPng, data.overlayAstc, data.atlasWidth, data.atlasHeight,
-                    pc ? TextureFormat.BC7 : TextureUtil.ToTextureFormat(data.overlayBlock), data.compressionQuality,
+                    data.overlayBlock, pc ? data.standaloneFormat : (SVCStandaloneFormat?)null, data.compressionQuality,
                     FilterMode.Point, baseName + "_Overlay");
                 ctx.AddObjectToAsset("overlay", atlas);
 
@@ -124,6 +124,8 @@ namespace SpriteVariantCompressor.Editor
             set.mirrorSharedPalette = data.mirrorSharedPalette;
             set.mirrorSprite = mirrorSprite;
             set.plain = data.plain;
+            set.indexVInGreen = !data.plain && SVCFormats.IndexVInGreen(data.indexBlock);
+            set.pointFilter = data.settings != null && data.settings.filterMode == FilterMode.Point;
             set.diced = data.IsDiced;
             set.spriteMesh = data.QuadRects.Length > 6;
             if (data.IsMirrored && sprite != null)
@@ -200,18 +202,31 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
-        static Texture2D MakeColorTexture(byte[] png, byte[] precompressed, int w, int h, TextureFormat format,
+        /// <param name="mobile">モバイル向けの形式 (raw はこの形式で圧縮済み)。</param>
+        /// <param name="pc">PC 向けに読み込むときの形式の選び方 (null = モバイル向け)。</param>
+        static Texture2D MakeColorTexture(byte[] png, byte[] raw, int w, int h, SVCFormat mobile, SVCStandaloneFormat? pc,
             int quality, FilterMode filter, string name)
         {
+            var format = SVCFormats.ToTextureFormat(mobile);
+            if (pc == SVCStandaloneFormat.RGBA32) format = TextureFormat.RGBA32;
+            else if (pc == SVCStandaloneFormat.BC7 && SVCFormats.IsCompressed(mobile)) format = TextureFormat.BC7;
+            bool sameAsBuilt = format == SVCFormats.ToTextureFormat(mobile);
+
             Texture2D tex;
-            if (precompressed != null && IsAstc(format) && precompressed.Length == ExpectedAstcBytes(w, h, format))
+            if (sameAsBuilt && raw != null && raw.Length == SVCFormats.Bytes(mobile, w, h))
             {
-                // ビルダーが同じ形式で圧縮済み → そのまま使う (本格的な再圧縮はしない)。
-                // ASTC 非対応の GPU (PC) で ASTC 形式を直接 new すると警告が出るため、
-                // 空の画像を最低品質で圧縮して器を作り、中身を差し替える
-                tex = new Texture2D(w, h, TextureFormat.RGBA32, false, true);
-                EditorUtility.CompressTexture(tex, format, 0);
-                tex.LoadRawTextureData(precompressed);
+                // ビルダーが同じ形式で作ったデータ (品質を測ったものと同じ) をそのまま使う
+                if (SVCFormats.IsCompressed(mobile))
+                {
+                    // その GPU で使えない圧縮形式 (PC での ASTC など) を直接 new すると警告が出るため、
+                    // 空の画像を最低品質で圧縮して器を作り、中身を差し替える
+                    tex = new Texture2D(w, h, TextureFormat.RGBA32, false, true);
+                    EditorUtility.CompressTexture(tex, format, 0);
+                }
+                else tex = new Texture2D(w, h, format, false, true);
+
+                tex.LoadRawTextureData(raw);
+                if (!SVCFormats.IsCompressed(mobile)) tex.Apply(false, false);
             }
             else
             {
@@ -223,10 +238,19 @@ namespace SpriteVariantCompressor.Editor
                     px = PadToMultiple(px, pw, ph, 4, out pw, out ph);
                 }
 
-                tex = new Texture2D(pw, ph, TextureFormat.RGBA32, false, true);
-                tex.SetPixels32(px);
-                tex.Apply(false, false);
-                EditorUtility.CompressTexture(tex, format, quality);
+                if (SVCFormats.IsCompressed(mobile) || format == TextureFormat.BC7)
+                {
+                    tex = new Texture2D(pw, ph, TextureFormat.RGBA32, false, true);
+                    tex.SetPixels32(px);
+                    tex.Apply(false, false);
+                    if (format != TextureFormat.RGBA32) EditorUtility.CompressTexture(tex, format, quality);
+                }
+                else
+                {
+                    tex = new Texture2D(pw, ph, format, false, true);
+                    tex.SetPixels32(px);
+                    tex.Apply(false, false);
+                }
             }
 
             tex.name = name;
@@ -248,25 +272,6 @@ namespace SpriteVariantCompressor.Editor
             }
 
             return o;
-        }
-
-        static bool IsAstc(TextureFormat f) => f.ToString().StartsWith("ASTC_", StringComparison.Ordinal);
-
-        static int ExpectedAstcBytes(int w, int h, TextureFormat f)
-        {
-            int b;
-            switch (f)
-            {
-                case TextureFormat.ASTC_4x4: b = 4; break;
-                case TextureFormat.ASTC_5x5: b = 5; break;
-                case TextureFormat.ASTC_6x6: b = 6; break;
-                case TextureFormat.ASTC_8x8: b = 8; break;
-                case TextureFormat.ASTC_10x10: b = 10; break;
-                case TextureFormat.ASTC_12x12: b = 12; break;
-                default: return -1;
-            }
-
-            return (int)TextureUtil.AstcBytes(w, h, b);
         }
 
         /// <summary>
