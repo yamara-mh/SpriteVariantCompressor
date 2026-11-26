@@ -194,10 +194,32 @@ namespace SpriteVariantCompressor.Editor
                 EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), $"{data.gridSize} x {data.gridSize * data.PaletteRows}  RGBA32  {r.paletteBytes:N0} B");
             EditorGUILayout.LabelField(SVCLoc.T("差分タイル", "Difference tiles"),
                 r.overlayTiles > 0 ? $"{r.overlayTiles}  {r.overlayFormat}  {r.overlayBytes:N0} B" : "-");
-            EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("マテリアルなど", "Materials etc."),
-                    SVCLoc.T("画像以外でゲームに入るもの (マテリアル・SpriteVariantSet・Sprite のメッシュ・テクスチャの画素以外) の推定",
-                        "Estimated size of non-image data included in the game (materials, the SpriteVariantSet, sprite meshes, texture headers)")),
+            EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("画像以外", "Non-image data"),
+                    SVCLoc.T("画像以外でゲームに入るものの推定 (Unity 6 でバイナリにシリアライズした大きさを測った値から)。内訳は下",
+                        "Estimated size of non-image data included in the game (based on measured binary serialized sizes in Unity 6). Breakdown below")),
                 new GUIContent($"{r.otherBytes:N0} B"));
+            EditorGUI.indentLevel++;
+            int views = Math.Max(1, data.ViewCount);
+            bool uiMat = data.IsMirrored || (data.settings != null && data.settings.generateUiMaterial);
+            void Sub(string ja, string en, string tipJa, string tipEn, long bytes)
+            {
+                if (bytes <= 0) return;
+                EditorGUILayout.LabelField(new GUIContent(SVCLoc.T(ja, en), SVCLoc.T(tipJa, tipEn)), new GUIContent($"{bytes:N0} B"), EditorStyles.miniLabel);
+            }
+
+            Sub($"マテリアル × {views + (uiMat ? 1 : 0)}", $"Materials × {views + (uiMat ? 1 : 0)}",
+                "色違いごと (線対称ならそのまま側・反転側) の SpriteRenderer 用と、uGUI 用。1 つ約 560 B",
+                "One per variant (both sides when mirrored) for SpriteRenderer, plus one for uGUI. About 560 B each", r.materialBytes);
+            Sub("SpriteVariantSet", "SpriteVariantSet", "セット本体 (ScriptableObject) と色違いの名前", "The set itself (ScriptableObject) and the variant names", r.setBytes);
+            int q0 = DicedSprite.QuadCount(data, false), q1 = data.IsMirrored && DicedSprite.NeedsMirrorClip(data) ? DicedSprite.QuadCount(data, true) : 0;
+            Sub(q1 > 0 ? $"Sprite × 2 (四角形 {q0} + {q1})" : $"Sprite (四角形 {q0})", q1 > 0 ? $"Sprites × 2 ({q0} + {q1} quads)" : $"Sprite ({q0} quads)",
+                "描画用の Sprite のメッシュ (線対称なら反転側用も)。固定分 約 850 B + 四角形 1 つ約 172 B",
+                "Mesh of the drawing sprite (and the flipped-side sprite when mirrored). About 850 B + 172 B per quad", r.spriteBytes);
+            Sub($"Physics Shape (点 {(data.physicsShapeCounts ?? Array.Empty<int>()).Sum()})", $"Physics Shape ({(data.physicsShapeCounts ?? Array.Empty<int>()).Sum()} points)",
+                "Sprite の Physics Shape。点 1 つ 8 B", "The sprite's physics shape. 8 B per point", r.physicsShapeBytes);
+            Sub("テクスチャの画素以外", "Texture headers", "テクスチャ (インデックス・パレット・差分タイルと対応表) 1 枚につき約 210 B (名前・設定など)",
+                "About 210 B per texture (index, palette, tiles and map) for its name and settings", r.textureHeaderBytes);
+            EditorGUI.indentLevel--;
             EditorGUILayout.LabelField(SVCLoc.T("合計 (モバイル)", "Total (mobile)"), $"{r.TotalBytes:N0} B", EditorStyles.boldLabel);
             if (r.baselineBytesTotal > 0)
             {
@@ -328,20 +350,20 @@ namespace SpriteVariantCompressor.Editor
             double stdPixels = Math.Max(1, r.opaquePixels) * 1.15;
             double pix = r.drawPixels > 0 ? r.drawPixels : (double)r.indexRect.width * r.indexRect.height;
             Row("描く画素数", "Pixels drawn",
-                "メッシュが覆う画素数の比 (標準の Tight メッシュは不透明な部分の約 1.15 倍とみなす)。このセットは四角形で描くので、透明な部分も描きます (ダイシングで減らせます)。線対称では反転側も描きます。",
-                "Ratio of pixels covered by the mesh (a standard Tight mesh is taken as about 1.15× the opaque area). This set draws quads, so transparent areas are drawn too (dicing reduces this). With mirroring, the flipped side is drawn as well.",
+                "メッシュが覆う画素数の比 (標準の Tight メッシュは不透明な部分の約 1.15 倍とみなす)。このセットは帯ごとの区間の四角形で描くので、透明な部分も少し描きます。線対称では反転側も描きます。",
+                "Ratio of pixels covered by the mesh (a standard Tight mesh is taken as about 1.15× the opaque area). This set draws one quad per span of each band, so some transparent area is drawn too. With mirroring, the flipped side is drawn as well.",
                 $"×{pix / stdPixels:0.00}  ({pix:N0} / {stdPixels:N0} px)");
             Row("GPU の描画負荷", "GPU drawing cost",
                 "上の 2 つの積 (テクスチャの読み込みが負荷の中心とみなした目安)。画面に占める割合が小さければ、全体への影響は小さいです。",
                 "Product of the two above (assuming texture reads dominate). If the sprite covers little of the screen, the overall impact is small.",
                 $"×{reads * pix / stdPixels:0.0}");
 
-            int quads = data.IsDiced ? data.diceRects.Length / 6 : 1;
             int renderers = data.IsMirrored ? 2 : 1;
+            int verts = 4 * (DicedSprite.QuadCount(data, false) + (data.IsMirrored ? DicedSprite.QuadCount(data, data.IsMirrored && DicedSprite.NeedsMirrorClip(data)) : 0));
             Row("Renderer・頂点", "Renderers / vertices",
                 "1 つ表示するのに使う SpriteRenderer の数と頂点数。線対称では反転側の SpriteRenderer (隠れた子) が増えます。シェーダーはどのセット・色違いでも同じなので、SRP Batcher で SetPass Call は増えにくいです。",
                 "SpriteRenderers and vertices per displayed object. Mirroring adds a hidden child SpriteRenderer for the flipped side. The shader is the same for every set and variant, so the SRP Batcher keeps SetPass calls low.",
-                SVCLoc.T($"×{renderers}  (頂点 {quads * 4 * renderers})", $"×{renderers}  ({quads * 4 * renderers} vertices)"));
+                SVCLoc.T($"×{renderers}  (頂点 {verts})", $"×{renderers}  ({verts} vertices)"));
         }
 
         public static void CreatePreview(SpriteVariantSet set)

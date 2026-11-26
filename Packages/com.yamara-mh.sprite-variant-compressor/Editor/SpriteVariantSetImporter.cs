@@ -14,7 +14,7 @@ namespace SpriteVariantCompressor.Editor
     [ScriptedImporter(Version, SvcSetFile.Extension)]
     public sealed class SpriteVariantSetImporter : ScriptedImporter
     {
-        public const int Version = 8;
+        public const int Version = 9;
 
         public override void OnImportAsset(AssetImportContext ctx)
         {
@@ -61,7 +61,7 @@ namespace SpriteVariantCompressor.Editor
                 ctx.AddObjectToAsset("index", indexTex);
                 sprite = DicedSprite.Create(indexTex, data, false, baseName + "_Sprite");
                 ctx.AddObjectToAsset("sprite", sprite);
-                if (data.IsDiced && data.IsMirrored && DicedSprite.NeedsMirrorClip(data))
+                if (data.IsMirrored && DicedSprite.NeedsMirrorClip(data))
                 {
                     mirrorSprite = DicedSprite.Create(indexTex, data, true, baseName + "_SpriteFlip");
                     ctx.AddObjectToAsset("spriteFlip", mirrorSprite);
@@ -125,6 +125,7 @@ namespace SpriteVariantCompressor.Editor
             set.mirrorSprite = mirrorSprite;
             set.plain = data.plain;
             set.diced = data.IsDiced;
+            set.spriteMesh = data.QuadRects.Length > 6;
             if (data.IsMirrored && sprite != null)
             {
                 // 対称線の位置 (Sprite のローカル座標、ワールド単位)。ピボットを対称線に置けば 0
