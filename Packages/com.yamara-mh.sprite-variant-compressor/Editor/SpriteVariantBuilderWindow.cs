@@ -231,9 +231,15 @@ namespace SpriteVariantCompressor.Editor
         {
             var s = settings;
 
+            bool locked = s.autoTune;
+            bool baseLocked = s.HasBase; // 追加の色違いでは、インデックスに関わる項目はベースと同じ
+            string On(bool b) => b ? SVCLoc.T("オン", "on") : SVCLoc.T("オフ", "off");
+
             // ---- 自動調整
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField(SVCTexts.SectionAutoTune, EditorStyles.boldLabel);
+            if (Section("autotune", SVCTexts.SectionAutoTune, s.autoTune,
+                    s.autoTune ? SVCLoc.T($"試す回数 {s.autoTuneTrials}・バランス {s.autoTuneBalance:0.00}", $"{s.autoTuneTrials} trials, balance {s.autoTuneBalance:0.00}") : SVCLoc.T("オフ", "Off")))
+            {
             s.autoTune = EditorGUILayout.Toggle(SVCTexts.AutoTune, s.autoTune);
             using (new EditorGUI.DisabledScope(!s.autoTune))
             {
@@ -257,27 +263,35 @@ namespace SpriteVariantCompressor.Editor
                     $"目標: すべての色違いで、目安の画質 ({s.baselineBlock}、品質レポートで変更) より {m:+0.00;-0.00} dB 以上きれいにする。灰色の項目は自動で決まります (ビルド後に選ばれた値が表示されます)。",
                     $"Target: every variant at least {m:+0.00;-0.00} dB better than the reference quality ({s.baselineBlock}, set under Quality report). Grayed-out items are chosen automatically (the chosen values are shown after building)."), MessageType.None);
             }
-            bool locked = s.autoTune;
-            bool baseLocked = s.HasBase; // 追加の色違いでは、インデックスに関わる項目はベースと同じ
+            }
 
             // ---- 品質レポート (目安の画質は自動調整の目標にも使う)
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField(SVCTexts.SectionReport, EditorStyles.boldLabel);
+            bool measuring = s.measureQuality || locked;
+            if (Section("report", SVCTexts.SectionReport, measuring,
+                    measuring ? SVCLoc.T($"目安 {SVCFormats.Label(s.baselineBlock)}", $"reference {SVCFormats.Label(s.baselineBlock)}") : SVCLoc.T("計測しない", "Not measured")))
+            {
             using (new EditorGUI.DisabledScope(locked))
                 s.measureQuality = EditorGUILayout.Toggle(SVCTexts.MeasureQuality, s.measureQuality || locked);
             using (new EditorGUI.DisabledScope(locked))
                 s.measureBaseline = EditorGUILayout.Toggle(SVCTexts.MeasureBaseline, s.measureBaseline || locked);
             using (new EditorGUI.DisabledScope(!s.measureBaseline))
-                s.baselineBlock = FormatPopup(SVCTexts.BaselineBlock, s.baselineBlock, SVCFormats.ForColor);
-
+                s.baselineBlock = FormatPopup(SVCTexts.BaselineBlock, s.baselineBlock);
+            }
 
             // ---- 基本
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField(SVCTexts.SectionBasic, EditorStyles.boldLabel);
+            string pack = s.meshType == SVCMeshType.FullRect || s.diceBlockSize < 0 ? SVCLoc.T("詰めない", "no pack")
+                : s.diceBlockSize == 0 ? SVCLoc.T("詰める 自動", "pack auto") : SVCLoc.T($"詰める {s.diceBlockSize} px", $"pack {s.diceBlockSize} px");
+            if (Section("basic", SVCTexts.SectionBasic, true,
+                    $"{SVCFormats.Label(s.indexBlock)}・" + (PlainActive ? SVCLoc.T("パレットなし", "no palette") : SVCLoc.T($"パレット {s.gridSize}", $"palette {s.gridSize}")) +
+                    $"・{pack}" + (s.reuseBlocks && s.diceBlockSize >= 0 ? SVCLoc.T($"・使い回し {s.reuseTolerance * 100:0.##}%", $", reuse {s.reuseTolerance * 100:0.##}%") : "") +
+                    (s.useMirror ? SVCLoc.T("・線対称", ", mirror") : "") + (s.cropToContent ? SVCLoc.T("・切り取り", ", crop") : "") +
+                    (s.generateUiMaterial ? "・uGUI" : "")))
+            {
             using (new EditorGUI.DisabledScope(locked || baseLocked))
             {
-                s.indexBlock = FormatPopup(SVCTexts.IndexBlock, s.indexBlock,
-                    PlainActive ? Array.FindAll(SVCFormats.ForColor, SVCFormats.HasAlpha) : SVCFormats.ForIndex);
+                s.indexBlock = FormatPopup(SVCTexts.IndexBlock, s.indexBlock);
                 using (new EditorGUI.DisabledScope(PlainActive))
                 s.gridSize = EditorGUILayout.IntPopup(SVCTexts.GridSize, s.gridSize,
                     new[] { new GUIContent("16 x 16"), new GUIContent("32 x 32"), new GUIContent("48 x 48"), new GUIContent("64 x 64") },
@@ -296,19 +310,28 @@ namespace SpriteVariantCompressor.Editor
                 var labels = choices.Select(c => new GUIContent(c == 0 ? SVCLoc.T("自動 (一番小さくなるもの)", "Auto (smallest)") : c < 0 ? SVCLoc.T("詰めない", "Don't pack") : $"{c} px")).ToArray();
                 s.diceBlockSize = EditorGUILayout.IntPopup(SVCTexts.DiceBlockSize, s.diceBlockSize, labels, choices);
                 using (new EditorGUI.DisabledScope(s.diceBlockSize < 0))
+                {
                     s.reuseBlocks = EditorGUILayout.Toggle(SVCTexts.ReuseBlocks, s.reuseBlocks);
+                    using (new EditorGUI.DisabledScope(!s.reuseBlocks))
+                        s.reuseTolerance = PercentSlider(SVCTexts.ReuseTolerance, s.reuseTolerance);
+                }
             }
 
             // 色違いが 1 枚だけのときだけ: 色違いを作る予定がなければパレットを使わない
             if (sources.Count == 1 && !s.HasBase)
                 s.noVariants = EditorGUILayout.Toggle(SVCTexts.NoVariants, s.noVariants);
-            s.standaloneFormat = (SVCStandaloneFormat)EditorGUILayout.IntPopup(SVCTexts.StandaloneFormat, (int)s.standaloneFormat,
-                new[] { new GUIContent("BC7"), new GUIContent(SVCLoc.T("モバイルと同じ", "Same as mobile")), new GUIContent("RGBA 32 bit") }, new[] { 0, 1, 2 });
             s.generateUiMaterial = EditorGUILayout.Toggle(SVCTexts.GenerateUiMaterial, s.generateUiMaterial);
+            }
 
             // ---- 描画用の Sprite・テクスチャ (画像のインポート設定に相当)
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField(SVCTexts.SectionSprite, EditorStyles.boldLabel);
+            if (Section("sprite", SVCTexts.SectionSprite, true,
+                    (s.filterMode == FilterMode.Point ? SVCLoc.T("ポイント", "Point") : SVCLoc.T("バイリニア", "Bilinear")) +
+                    $"・{(s.meshType == SVCMeshType.FullRect ? "Full Rect" : "Tight")}" +
+                    (s.pixelsPerUnit > 0 ? $"・PPU {s.pixelsPerUnit:0.##}" : "") +
+                    (s.pivot != SVCPivot.Source ? SVCLoc.T($"・ピボット {s.pivot}", $", pivot {s.pivot}") : "") +
+                    SVCLoc.T($"・Physics Shape {On(s.generatePhysicsShape)}", $", physics shape {On(s.generatePhysicsShape)}")))
+            {
             s.filterMode = (FilterMode)EditorGUILayout.IntPopup(SVCTexts.FilterMode, (int)s.filterMode,
                 new[] { new GUIContent(SVCLoc.T("バイリニア", "Bilinear")), new GUIContent(SVCLoc.T("ポイント (補間なし)", "Point (no filter)")) },
                 new[] { (int)FilterMode.Bilinear, (int)FilterMode.Point });
@@ -340,18 +363,30 @@ namespace SpriteVariantCompressor.Editor
                 s.meshType = (SVCMeshType)EditorGUILayout.IntPopup(SVCTexts.MeshType, (int)s.meshType,
                     new[] { new GUIContent("Tight"), new GUIContent("Full Rect") }, new[] { 0, 1 });
             }
+            }
 
             // ---- 差分タイル
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField(SVCTexts.SectionDifference, EditorStyles.boldLabel);
+            if (Section("difference", SVCTexts.SectionDifference, s.detectDifferences,
+                    s.detectDifferences
+                        ? $"{SVCFormats.Label(s.overlayBlock)}・{s.overlayTileSize} px" + (s.shareOverlayTiles ? SVCLoc.T($"・使い回し {s.overlayShareTolerance * 100:0.##}%", $", share {s.overlayShareTolerance * 100:0.##}%") : "")
+                        : SVCLoc.T("オフ", "Off")))
+            {
             s.detectDifferences = EditorGUILayout.Toggle(SVCTexts.DetectDifferences, s.detectDifferences);
+            using (new EditorGUI.DisabledScope(!s.detectDifferences))
+            {
+                s.shareOverlayTiles = EditorGUILayout.Toggle(SVCTexts.ShareOverlayTiles, s.shareOverlayTiles);
+                using (new EditorGUI.DisabledScope(!s.shareOverlayTiles))
+                    s.overlayShareTolerance = PercentSlider(SVCTexts.OverlayShareTolerance, s.overlayShareTolerance);
+            }
+
             using (new EditorGUI.DisabledScope(!s.detectDifferences || locked))
             {
-                s.overlayBlock = FormatPopup(SVCTexts.OverlayBlock, s.overlayBlock, SVCFormats.ForOverlay);
+                s.overlayBlock = FormatPopup(SVCTexts.OverlayBlock, s.overlayBlock);
                 s.overlayTileSize = EditorGUILayout.IntSlider(SVCTexts.OverlayTileSize, s.overlayTileSize,
                     SpriteVariantBuildSettings.MinTileSize, SpriteVariantBuildSettings.MaxTileSize);
                 int block = SVCFormats.Block(s.overlayBlock);
-                if (block > 1 && s.overlayTileSize % block != 0 && !locked)
+                if (s.overlayTileSize % block != 0 && !locked)
                 {
                     using (new EditorGUILayout.HorizontalScope())
                     {
@@ -374,6 +409,7 @@ namespace SpriteVariantCompressor.Editor
                     s.differenceDilate = EditorGUILayout.IntSlider(SVCTexts.DifferenceDilate, s.differenceDilate, 0, 8);
                     EditorGUI.indentLevel--;
                 }
+            }
             }
 
             // ---- 上級者向け
@@ -453,11 +489,52 @@ namespace SpriteVariantCompressor.Editor
             return Mathf.Max(block, r);
         }
 
-        static SVCFormat FormatPopup(LocText label, SVCFormat value, SVCFormat[] choices)
+        static readonly int[] BlockSizes = { 4, 5, 6, 8, 10, 12 };
+        static readonly GUIContent[] BlockLabels = BlockSizes.Select(b => new GUIContent($"ASTC {b}x{b}")).ToArray();
+
+        /// <summary>ASTC のブロックの大きさ + 右に HDR のチェック。</summary>
+        static SVCFormat FormatPopup(LocText label, SVCFormat value)
         {
-            if (Array.IndexOf(choices, value) < 0) choices = choices.Concat(new[] { value }).ToArray();
-            var labels = choices.Select(f => new GUIContent(SVCFormats.Label(f))).ToArray();
-            return (SVCFormat)EditorGUILayout.IntPopup(label, (int)value, labels, choices.Select(f => (int)f).ToArray());
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                int b = EditorGUILayout.IntPopup(label, SVCFormats.Block(value), BlockLabels, BlockSizes);
+                bool hdr = GUILayout.Toggle(SVCFormats.IsHdr(value), SVCTexts.Hdr, GUILayout.Width(48));
+                return SVCFormats.With(b, hdr);
+            }
+        }
+
+        /// <summary>0〜10 % のスライダー (値は 0〜0.1)。</summary>
+        static float PercentSlider(LocText label, float value)
+        {
+            float pct = EditorGUILayout.Slider(label, value * 100f, 0f, 10f);
+            return Mathf.Round(pct * 100f) / 10000f;
+        }
+
+        static GUIStyle s_sectionStyle, s_summaryStyle;
+
+        /// <summary>
+        /// 折り畳める設定の見出し。先頭に ◉ (有効) / ◯ (無効)。閉じているときは、見出しの後ろに要点を薄い文字で出す。
+        /// 開いているか (中身を描くか) を返す。開閉は覚えておく。
+        /// </summary>
+        static bool Section(string key, LocText title, bool enabled, string summary)
+        {
+            if (s_sectionStyle == null)
+            {
+                s_sectionStyle = new GUIStyle(EditorStyles.foldout) { fontStyle = FontStyle.Bold };
+                s_summaryStyle = new GUIStyle(EditorStyles.miniLabel) { clipping = TextClipping.Clip };
+                s_summaryStyle.normal.textColor = new Color(0.55f, 0.55f, 0.55f);
+            }
+
+            string pref = "SpriteVariantCompressor.Fold." + key;
+            bool open = EditorPrefs.GetBool(pref, true);
+            var rect = EditorGUILayout.GetControlRect();
+            var content = new GUIContent((enabled ? "◉ " : "◯ ") + title.Text, title.Tooltip);
+            float w = Mathf.Min(rect.width, s_sectionStyle.CalcSize(content).x + 6);
+            bool now = EditorGUI.Foldout(new Rect(rect.x, rect.y, w, rect.height), open, content, true, s_sectionStyle);
+            if (!now && !string.IsNullOrEmpty(summary))
+                EditorGUI.LabelField(new Rect(rect.x + w + 4, rect.y, Mathf.Max(0, rect.width - w - 4), rect.height), summary, s_summaryStyle);
+            if (now != open) EditorPrefs.SetBool(pref, now);
+            return now;
         }
 
         void DoBuild()

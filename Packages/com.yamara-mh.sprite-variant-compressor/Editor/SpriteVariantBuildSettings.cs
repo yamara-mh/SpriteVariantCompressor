@@ -4,8 +4,8 @@ using UnityEngine;
 namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
-    /// テクスチャの形式 (モバイル向け)。ASTC の値はブロックの一辺 (4〜12)。
-    /// インデックスはどの形式でも使える (アルファの無い形式・2 チャンネルの形式では、パレットの縦の位置を G に入れる)。
+    /// テクスチャの形式 (モバイル向け)。ASTC の値はブロックの一辺 (4〜12)、ASTC HDR は + 100。
+    /// PC (ASTC が使えない GPU) 向けには BC7 に作り直す。
     /// </summary>
     public enum SVCFormat
     {
@@ -21,22 +21,6 @@ namespace SpriteVariantCompressor.Editor
         ASTC_HDR_8x8 = 108,
         ASTC_HDR_10x10 = 110,
         ASTC_HDR_12x12 = 112,
-        ETC2_RGBA8 = 201,
-        ETC2_RGB = 202,
-        ETC2_RGBA1 = 203,
-        EAC_RG = 204,
-        RGBA32 = 301,
-        RGB565 = 302,
-        RGBA4444 = 303,
-        RG16 = 304,
-    }
-
-    /// <summary>PC (Standalone など、ASTC・ETC2 が使えない GPU) での形式。</summary>
-    public enum SVCStandaloneFormat
-    {
-        BC7,      // ブロック圧縮 (1 画素 1 バイト)。圧縮形式のテクスチャだけ BC7 にする (非圧縮の形式はそのまま)
-        Same,     // モバイルと同じ形式 (ASTC・ETC2 は PC では読み込み時に展開されてメモリが増える)
-        RGBA32,   // 非圧縮
     }
 
     /// <summary>ピボットの決め方。</summary>
@@ -77,9 +61,9 @@ namespace SpriteVariantCompressor.Editor
         public bool mirrorSharePalette = true; // 線対称のとき、反転側も同じパレットを使う (違う所は差分タイル)
         public int diceBlockSize;      // ダイシングの帯の高さ (目安)。0 = 自動 (容量が一番小さいもの)、-1 = 詰めない
         public bool reuseBlocks;       // 同じ絵のブロックを、複製・反転・回転して使い回す (インデックスが小さくなる)
+        public float reuseTolerance = 0.05f; // 使い回すブロックの許容誤差 (画素ごとの各チャンネルの差の上限、0〜0.1)
         public bool noVariants;        // 色違いを作る予定がない (元画像が 1 枚のときだけ): パレットを使わず素直に描く
         public int compressionQuality = 100;
-        public SVCStandaloneFormat standaloneFormat = SVCStandaloneFormat.BC7;
 
         // ---- 描画用の Sprite・テクスチャ (画像のインポート設定に相当)
         public FilterMode filterMode = FilterMode.Bilinear; // Point なら補間せずに画素をそのまま描く (ドット絵向け)
@@ -98,6 +82,8 @@ namespace SpriteVariantCompressor.Editor
         // 描いてみて大きくずれる場所も差分タイルにする色の差 (0 = しない)。自動調整が「少し足りない」ときに使う (ウィンドウには出さない)
         public float errorTileThreshold;
         public int differenceDilate = 2;
+        public bool shareOverlayTiles = true;       // 同じ (許容誤差内の) 差分タイルを、ほかの色違い・ほかの場所でも使い回す
+        public float overlayShareTolerance = 0.05f; // その許容誤差 (画素ごとの各チャンネルの差の上限、0〜0.1)
 
         // ---- uGUI
         public bool generateUiMaterial;

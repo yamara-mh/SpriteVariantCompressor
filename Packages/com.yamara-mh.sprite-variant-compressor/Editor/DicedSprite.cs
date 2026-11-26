@@ -25,12 +25,64 @@ namespace SpriteVariantCompressor.Editor
             return d.mirrorMin > lo || d.mirrorMax < hi;
         }
 
-        /// <summary>四角形が覆う画素数 (作業用の画像の画素)。mirrorClip なら線対称の反転側で描く範囲だけ。</summary>
+        /// <summary>メッシュが覆う画素数 (作業用の画像の画素)。mirrorClip なら線対称の反転側で描く範囲だけ。</summary>
         public static long CoveredPixels(SvcSetData d, bool mirrorClip)
         {
-            long sum = 0;
-            ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, r) => sum += (long)(x1 - x0) * (y1 - y0));
-            return sum;
+            if (!d.HasCustomMesh)
+            {
+                long sum = 0;
+                ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, r) => sum += (long)(x1 - x0) * (y1 - y0));
+                return sum;
+            }
+
+            var g = Geometry(d, mirrorClip, false);
+            double area = 0;
+            for (int i = 0; i + 2 < g.idx.Count; i += 3)
+            {
+                Vector2 a = g.pos[g.idx[i]], b = g.pos[g.idx[i + 1]], c = g.pos[g.idx[i + 2]];
+                area += Math.Abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) * 0.5;
+            }
+
+            return (long)area;
+        }
+
+        /// <summary>頂点の数。</summary>
+        public static int VertexCount(SvcSetData d, bool mirrorClip) => d.HasCustomMesh ? Geometry(d, mirrorClip, false).pos.Count : QuadCount(d, mirrorClip) * 4;
+
+        /// <summary>
+        /// 描くメッシュ (作業用の画像の画素座標・アトラスの画素座標・三角形・ウェイト)。
+        /// 取り込んだメッシュ (Custom Outline / Skinning) があれば、それをブロックの四角形で切ったもの、無ければブロックの四角形。
+        /// </summary>
+        public static (List<Vector2> pos, List<Vector2> atlas, List<int> idx, List<BoneWeight> weights) Geometry(SvcSetData d, bool mirrorClip, bool withWeights)
+        {
+            var quads = new List<(int x0, int y0, int x1, int y1, int r)>();
+            ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, r) => quads.Add((x0, y0, x1, y1, r)));
+            var rects = d.QuadRects;
+            var pos = new List<Vector2>();
+            var atlas = new List<Vector2>();
+            var idx = new List<int>();
+            var weights = withWeights && d.meshWeights != null ? new List<BoneWeight>() : null;
+            if (d.HasCustomMesh)
+            {
+                CustomMesh.Build(d, quads, rects, pos, atlas, idx, weights);
+                return (pos, atlas, idx, weights);
+            }
+
+            foreach (var q in quads)
+            {
+                if (pos.Count + 4 > ushort.MaxValue) break;
+                int v0 = pos.Count;
+                foreach (var (x, y) in new[] { (q.x0, q.y0), (q.x1, q.y0), (q.x1, q.y1), (q.x0, q.y1) })
+                {
+                    pos.Add(new Vector2(x, y));
+                    // 使い回すブロックは、元のブロックを反転・回転した向きで指す
+                    atlas.Add(SpriteVariantBuilder.DiceLayout.AtlasPoint(rects, q.r, x, y));
+                }
+
+                idx.AddRange(new[] { v0, v0 + 2, v0 + 1, v0, v0 + 3, v0 + 2 });
+            }
+
+            return (pos, atlas, idx, null);
         }
 
         /// <summary>四角形の数。</summary>
@@ -93,29 +145,12 @@ namespace SpriteVariantCompressor.Editor
             sprite.name = name;
 
             float px = d.pivot.x * ww, py = d.pivot.y * wh;
-            var pos = new List<Vector3>();
-            var uv = new List<Vector2>();
-            var idx = new List<ushort>();
-            var rects = d.QuadRects;
-            ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, ri) =>
-            {
-                if (pos.Count + 4 > ushort.MaxValue) return;
-                ushort v0 = (ushort)pos.Count;
-                foreach (var (x, y) in new[] { (x0, y0), (x1, y0), (x1, y1), (x0, y1) })
-                {
-                    pos.Add(new Vector3((x - px) / ppu, (y - py) / ppu, 0));
-                    // 使い回すブロックは、元のブロックを反転・回転した向きで指す
-                    var a = SpriteVariantBuilder.DiceLayout.AtlasPoint(rects, ri, x, y);
-                    uv.Add(new Vector2(a.x / aw, a.y / ah));
-                }
-
-                idx.Add(v0);
-                idx.Add((ushort)(v0 + 2));
-                idx.Add((ushort)(v0 + 1));
-                idx.Add(v0);
-                idx.Add((ushort)(v0 + 3));
-                idx.Add((ushort)(v0 + 2));
-            });
+            bool bones = !mirrorClip && d.HasBones;
+            var g = Geometry(d, mirrorClip, bones);
+            var pos = g.pos.Select(p => new Vector3((p.x - px) / ppu, (p.y - py) / ppu, 0)).ToList();
+            var uv = g.atlas.Select(p => new Vector2(p.x / aw, p.y / ah)).ToList();
+            var idx = g.idx.Select(i => (ushort)i).ToList();
+            var weights = g.weights;
 
             if (pos.Count == 0)
             {
@@ -123,6 +158,7 @@ namespace SpriteVariantCompressor.Editor
                 pos.Add(Vector3.zero);
                 uv.Add(Vector2.zero);
                 idx.AddRange(new ushort[] { 0, 0, 0 });
+                weights = null;
             }
 
             sprite.SetVertexCount(pos.Count);
@@ -132,6 +168,17 @@ namespace SpriteVariantCompressor.Editor
                 sprite.SetVertexAttribute(VertexAttribute.TexCoord0, t);
             using (var ix = new NativeArray<ushort>(idx.ToArray(), Allocator.Temp))
                 sprite.SetIndices(ix);
+
+            // ボーン (Skinning Editor から取り込んだもの)。SpriteSkin (2D Animation) で動かせる
+            if (bones && weights != null && weights.Count == pos.Count && CustomMesh.RuntimeBones(d, out var sb, out var bp))
+            {
+                // Sprite の単位は ppu * scale ではなく ppu で作っているので、そのまま使える
+                sprite.SetBones(sb);
+                using (var b = new NativeArray<Matrix4x4>(bp, Allocator.Temp))
+                    sprite.SetBindPoses(b);
+                using (var w = new NativeArray<BoneWeight>(weights.ToArray(), Allocator.Temp))
+                    sprite.SetVertexAttribute(VertexAttribute.BlendWeight, w);
+            }
 
             // Physics Shape (切り取った範囲の画素座標、左下が原点)。Sprite の範囲の外の点は端に寄せる
             // (線対称では対称線の向こう側が切られ、片側の形になる)

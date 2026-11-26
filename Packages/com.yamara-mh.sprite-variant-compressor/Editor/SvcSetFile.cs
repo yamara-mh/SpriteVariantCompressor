@@ -18,6 +18,7 @@ namespace SpriteVariantCompressor.Editor
         public long paletteBytes;
         public string overlayFormat;
         public int overlayTiles;
+        public int overlaySharedTiles;   // ほかの色違い・場所のタイルを使い回した数
         public long overlayBytes;
         public bool measured;
         public float[] psnr = Array.Empty<float>();
@@ -31,7 +32,8 @@ namespace SpriteVariantCompressor.Editor
         public string[] autoTune = Array.Empty<string>(); // 自動調整で試した設定と結果 (★ = 採用)
         public string mirror;      // 線対称の判定結果 (空 = 調べていない)
         public long drawPixels;          // 描く画素数 (メッシュの面積。線対称なら反転側も)
-        public long opaquePixels;        // 元画像のどれかの色違いで不透明な画素数 (普通の Sprite の Tight メッシュの目安)
+        public long opaquePixels;        // 元画像のどれかの色違いで不透明な画素数
+        public long baselineDrawPixels;  // 元画像の Sprite (Unity の Tight メッシュ) が覆う画素数 (1 枚の平均)
         public long otherBytes;          // 画像以外でゲームに入るもの (下の内訳の合計。推定)
         public long materialBytes;       // 内訳: マテリアル (色違い × そのまま側・反転側 + UI 用)
         public long setBytes;            // 内訳: SpriteVariantSet (ScriptableObject) と色違いの名前
@@ -92,6 +94,29 @@ namespace SpriteVariantCompressor.Editor
         public float[] spriteBorder;   // Sprite の 9 スライスの枠 (左, 下, 右, 上。切り取った範囲の画素)。編集用の画像から取り込む
         public bool ppuEdited;        // Pixels Per Unit を編集用の画像から取り込んだ (作り直しても残す)
         public bool borderEdited;     // 枠を編集用の画像から取り込んだ (作り直しても残す)
+
+        // ---- 描画用のメッシュ・ボーン (編集用の画像の Custom Outline / Skinning Editor から取り込む。無ければブロックの四角形だけ)
+        // 取り込んだら作り直しても残す。メッシュはブロックの四角形で切って使う
+        public string meshFrom;          // "outline" (Custom Outline) / "skin" (Skinning Editor) / null
+        public float[] meshVerts;        // 頂点 (元画像の画素座標 x, y の組)
+        public int[] meshTris;
+        public float[] meshWeights;      // 頂点ごとに 4 つ (Skinning)
+        public int[] meshBoneIdx;        // 頂点ごとに 4 つ
+        public string[] boneNames;       // Sprite のボーン (Sprite の単位。根はピボットが基準)
+        public string[] boneGuids;
+        public float[] boneData;         // ボーンごとに 13 (位置 3・回転 4・長さ・親・色 4)
+        public float[] bindPoses;        // ボーンごとに 16
+        public float meshPpu;            // 取り込んだときの Pixels Per Unit
+        public Vector2 meshPivot;        // 取り込んだときのピボット (元画像の画素座標)
+        // Sprite Editor に書き戻す用 (編集用の画像を書き出すとき)
+        public float[] outlinePts;       // Custom Outline (元画像の画素座標)
+        public int[] outlineCounts;
+        public int[] meshEdges;          // Skinning のメッシュの辺 (頂点番号の組)
+        public string[] editBoneNames;   // Skinning Editor のボーン (根の位置は元画像の画素座標、子は親からの画素)
+        public string[] editBoneGuids;
+        public float[] editBoneData;     // ボーンごとに 13
+        public bool HasCustomMesh => meshTris != null && meshTris.Length >= 3 && meshVerts != null;
+        public bool HasBones => boneData != null && boneData.Length >= 13;
         public int overlayTileSize;
         public int overlayTilesX;
         public int overlayTilesY;
@@ -128,7 +153,6 @@ namespace SpriteVariantCompressor.Editor
         public SVCFormat indexBlock;
         public SVCFormat overlayBlock;
         public int compressionQuality;
-        public SVCStandaloneFormat standaloneFormat;
 
         // ---- エディタ専用
         public string[] sourceGuids = Array.Empty<string>();

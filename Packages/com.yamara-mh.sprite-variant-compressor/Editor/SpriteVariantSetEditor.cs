@@ -131,7 +131,6 @@ namespace SpriteVariantCompressor.Editor
                 Field("overlayTilesY", SVCTexts.SetOverlayTilesY);
                 Field("overlayColumns", SVCTexts.SetOverlayColumns);
                 Field("spriteMaterial", SVCTexts.SetSpriteMaterial);
-                Field("spriteVariantMaterials", SVCTexts.SetVariantMaterials);
                 Field("uiMaterial", SVCTexts.SetUiMaterial);
             }
 
@@ -197,28 +196,27 @@ namespace SpriteVariantCompressor.Editor
             else
                 EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), $"{data.gridSize} x {data.gridSize * data.PaletteRows}  RGBA32  {r.paletteBytes:N0} B");
             EditorGUILayout.LabelField(SVCLoc.T("差分タイル", "Difference tiles"),
-                r.overlayTiles > 0 ? $"{r.overlayTiles}  {r.overlayFormat}  {r.overlayBytes:N0} B" : "-");
+                r.overlayTiles > 0 ? $"{r.overlayTiles}" + (r.overlaySharedTiles > 0 ? SVCLoc.T($" (使い回し {r.overlaySharedTiles})", $" ({r.overlaySharedTiles} reused)") : "") + $"  {r.overlayFormat}  {r.overlayBytes:N0} B" : "-");
             EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("画像以外", "Non-image data"),
                     SVCLoc.T("画像以外でゲームに入るものの推定 (Unity 6 でバイナリにシリアライズした大きさを測った値から)。内訳は下",
                         "Estimated size of non-image data included in the game (based on measured binary serialized sizes in Unity 6). Breakdown below")),
                 new GUIContent($"{r.otherBytes:N0} B"));
             EditorGUI.indentLevel++;
-            int views = Math.Max(1, data.ViewCount);
-            bool uiMat = data.IsMirrored || (data.settings != null && data.settings.generateUiMaterial);
+            bool uiMat = data.settings != null && data.settings.generateUiMaterial;
             void Sub(string ja, string en, string tipJa, string tipEn, long bytes)
             {
                 if (bytes <= 0) return;
                 EditorGUILayout.LabelField(new GUIContent(SVCLoc.T(ja, en), SVCLoc.T(tipJa, tipEn)), new GUIContent($"{bytes:N0} B"), EditorStyles.miniLabel);
             }
 
-            Sub($"マテリアル × {views + (uiMat ? 1 : 0)}", $"Materials × {views + (uiMat ? 1 : 0)}",
-                "色違いごと (線対称ならそのまま側・反転側) の SpriteRenderer 用と、uGUI 用。1 つ約 560 B",
-                "One per variant (both sides when mirrored) for SpriteRenderer, plus one for uGUI. About 560 B each", r.materialBytes);
+            Sub($"マテリアル × {1 + (uiMat ? 1 : 0)}", $"Materials × {1 + (uiMat ? 1 : 0)}",
+                "SpriteRenderer 用 1 つ (全部の色違い・線対称の反転側で共通) と、uGUI 用。1 つ約 560 B。色違いは Renderer Shader User Value で選びます (SpriteRenderer で使えない Unity の版では、表示する色違いのマテリアルを実行時に作ります。保存はしないので配布する大きさは増えません)",
+                "One for SpriteRenderer (shared by every variant and the mirrored side), plus one for uGUI. About 560 B each. The variant is chosen with the Renderer Shader User Value (on Unity versions where SpriteRenderer lacks it, materials for the shown variants are created at runtime; they are not saved, so the distributed size does not grow)", r.materialBytes);
             Sub("SpriteVariantSet", "SpriteVariantSet", "セット本体 (ScriptableObject) と色違いの名前", "The set itself (ScriptableObject) and the variant names", r.setBytes);
             int q0 = DicedSprite.QuadCount(data, false), q1 = data.IsMirrored && DicedSprite.NeedsMirrorClip(data) ? DicedSprite.QuadCount(data, true) : 0;
-            Sub(q1 > 0 ? $"Sprite × 2 (四角形 {q0} + {q1})" : $"Sprite (四角形 {q0})", q1 > 0 ? $"Sprites × 2 ({q0} + {q1} quads)" : $"Sprite ({q0} quads)",
-                "描画用の Sprite のメッシュ (線対称なら反転側用も)。固定分 約 850 B + 四角形 1 つ約 172 B",
-                "Mesh of the drawing sprite (and the flipped-side sprite when mirrored). About 850 B + 172 B per quad", r.spriteBytes);
+            Sub(q1 > 0 ? $"Sprite × 2 ({q0} + {q1} ブロック)" : $"Sprite ({q0} ブロック)", q1 > 0 ? $"Sprites × 2 ({q0} + {q1} blocks)" : $"Sprite ({q0} blocks)",
+                "描画用の Sprite のメッシュ (線対称なら反転側用も)。ブロック = インデックスを帯ごとに分けた区間 (と使い回すブロック) で、1 つにつき四角形 1 つ。固定分 約 850 B + ブロック 1 つ約 172 B",
+                "Mesh of the drawing sprite (and the flipped-side sprite when mirrored). A block is one span of the index per band (or a reused block), drawn as one quad. About 850 B + 172 B per block", r.spriteBytes);
             Sub($"Physics Shape (点 {(data.physicsShapeCounts ?? Array.Empty<int>()).Sum()})", $"Physics Shape ({(data.physicsShapeCounts ?? Array.Empty<int>()).Sum()} points)",
                 "Sprite の Physics Shape。点 1 つ 8 B", "The sprite's physics shape. 8 B per point", r.physicsShapeBytes);
             Sub("テクスチャの画素以外", "Texture headers", "テクスチャ (インデックス・パレット・差分タイルと対応表) 1 枚につき約 210 B (名前・設定など)",
@@ -233,7 +231,7 @@ namespace SpriteVariantCompressor.Editor
                         SVCLoc.T("元画像をそのまま圧縮した場合。画像 + Sprite などの推定", "Each original simply compressed: images + sprites etc. (estimated)")),
                     new GUIContent($"{r.BaselineTotal:N0} B"));
                 EditorGUILayout.LabelField(SVCLoc.T("容量比", "Size ratio"), $"{r.SizeRatio * 100:F1} %", EditorStyles.boldLabel);
-                DrawSizeComparison(r);
+                DrawSizeComparison(r, K);
             }
 
             DrawCostEstimate(data);
@@ -317,7 +315,7 @@ namespace SpriteVariantCompressor.Editor
         /// SpriteRenderer を描く場合と比べた、メモリと描画の負荷の見積もり。
         /// </summary>
         /// <summary>配布時 (圧縮後の目安) と実行時のメモリを、目安と並べて出す。</summary>
-        static void DrawSizeComparison(SpriteVariantReport r)
+        static void DrawSizeComparison(SpriteVariantReport r, int K)
         {
             if (r.DistributionTotal <= 0 || r.BaselineRuntimeTotal <= 0) return;
             EditorGUILayout.Space(2);
@@ -341,13 +339,13 @@ namespace SpriteVariantCompressor.Editor
             }
 
             Line("配布時 (圧縮後の目安)", "Distribution (compressed, est.)",
-                "アプリ・アセットバンドルに入れて圧縮したときの大きさの目安。画像はゲームに入る生データを実際に Deflate で圧縮して測り、画像以外は約 3 割とみなします (Unity のビルドの LZ4 だと少し大きめになります)。ASTC などの圧縮形式はほとんど縮まず、パレット (非圧縮) はよく縮みます。",
+                "アプリ・アセットバンドルに入れて圧縮したときの大きさの目安を、元画像全部と比べます。画像はゲームに入る生データを実際に Deflate で圧縮して測り、画像以外は約 3 割とみなします (Unity のビルドの LZ4 だと少し大きめになります)。ASTC などの圧縮形式はほとんど縮まず、パレット (非圧縮) はよく縮みます。",
                 "Estimated size once packed and compressed in the app or an asset bundle. Images are measured by actually Deflate-compressing the data that goes into the game; non-image data is taken as about 30% (Unity's LZ4 build compression is a little larger). Compressed formats such as ASTC barely shrink; palettes (uncompressed) shrink well.",
                 r.DistributionTotal, r.BaselineDistributionTotal);
-            Line("実行時のメモリ", "Runtime memory",
-                "読み込んだときのメモリ。画像は GPU 上の大きさ (読み書き不可なので CPU 側にコピーは残りません)。マテリアル・Sprite などはエディタで測った値からの推定です。",
-                "Memory once loaded. Images count their GPU size (they are not readable, so no CPU copy remains). Materials, sprites and the like are estimated from values measured in the editor.",
-                r.RuntimeTotal, r.BaselineRuntimeTotal);
+            Line("実行時のメモリ (1 枚表示)", "Runtime memory (one shown)",
+                "1 枚を表示するために読み込んだときのメモリを、元画像 1 枚 (平均) の Sprite と比べます。このセットは 1 色だけ使うときも全部の色違いのパレット・差分タイルを読み込みます。画像は GPU 上の大きさ (読み書き不可なので CPU 側にコピーは残りません)。マテリアル・Sprite などはエディタで測った値からの推定です。",
+                "Memory loaded to show one image, compared with one source sprite (average). This set loads every variant's palettes and tiles even when only one is used. Images count their GPU size (they are not readable, so no CPU copy remains). Materials, sprites and the like are estimated from values measured in the editor.",
+                r.RuntimeTotal, r.BaselineRuntimeTotal / K);
         }
 
         public static void DrawCostEstimate(SvcSetData data)
@@ -365,17 +363,6 @@ namespace SpriteVariantCompressor.Editor
                 EditorGUILayout.LabelField(new GUIContent(SVCLoc.T(ja, en), SVCLoc.T(tipJa, tipEn)), new GUIContent(value));
 
             // メモリ (テクスチャ + マテリアルなど)。セットは色違いを全部まとめて読み込む
-            double ours = r.RuntimeTotal > 0 ? r.RuntimeTotal : r.TotalBytes;
-            double stdAll = r.BaselineRuntimeTotal > 0 ? r.BaselineRuntimeTotal : r.BaselineTotal, stdOne = stdAll / K;
-            Row("メモリ (全色を使う)", "Memory (all variants)",
-                "全部の色違いを読み込んだときのメモリ (テクスチャ + マテリアル・Sprite など) の比。",
-                "Memory ratio when every variant is loaded (textures + materials, sprites, etc.).",
-                $"×{ours / stdAll:0.00}  ({ours / 1024:N0} KB / {stdAll / 1024:N0} KB)");
-            Row("メモリ (1 色だけ使う)", "Memory (one variant)",
-                "1 色だけ使う場合。標準は 1 枚だけ読み込めばよいが、セットは全色ぶんのパレット・差分タイルも一緒に読み込む。",
-                "When only one variant is used. A standard sprite loads just one image, but the set always loads every variant's palette and tiles.",
-                $"×{ours / stdOne:0.00}  ({ours / 1024:N0} KB / {stdOne / 1024:N0} KB)");
-
             // 1 画素あたりのテクスチャ読み込み: 標準 = バイリニア 1 回。
             // こちら = インデックス 4 (Load) + パレット 4、差分タイルがあれば対応表 4 + タイルのある所だけタイル 4
             float tileFrac = 0f;
@@ -389,12 +376,12 @@ namespace SpriteVariantCompressor.Editor
                 "Texture reads to draw one pixel (standard: one bilinear sample). Index 4 + palette 4; with difference tiles, map 4 + tile 4 only where a tile exists. Arithmetic grows similarly.",
                 $"×{reads:0.#}");
 
-            // 描く画素数: 標準の Tight メッシュは不透明な部分 + 少しの余白 (約 1.15 倍) とみなす
-            double stdPixels = Math.Max(1, r.opaquePixels) * 1.15;
+            // 描く画素数: 標準は元画像の Sprite を Unity の Tight メッシュで描いたときの画素数 (1 枚の平均)
+            double stdPixels = r.baselineDrawPixels > 0 ? r.baselineDrawPixels : Math.Max(1, r.opaquePixels) * 1.15;
             double pix = r.drawPixels > 0 ? r.drawPixels : (double)r.indexRect.width * r.indexRect.height;
             Row("描く画素数", "Pixels drawn",
-                "メッシュが覆う画素数の比 (標準の Tight メッシュは不透明な部分の約 1.15 倍とみなす)。このセットは帯ごとの区間の四角形で描くので、透明な部分も少し描きます。線対称では反転側も描きます。",
-                "Ratio of pixels covered by the mesh (a standard Tight mesh is taken as about 1.15× the opaque area). This set draws one quad per span of each band, so some transparent area is drawn too. With mirroring, the flipped side is drawn as well.",
+                "メッシュが覆う画素数の比。標準は元画像の Sprite を Unity が作った Tight メッシュで描いたときの画素数 (1 枚の平均。メッシュの三角形の面積から計算)。このセットはブロックの四角形で描くので、透明な部分も少し描きます。線対称では反転側も描きます。",
+                "Ratio of pixels covered by the mesh. The standard is the source sprite drawn with the Tight mesh Unity made (average per image, from the triangle areas). This set draws one quad per block, so some transparent area is drawn too. With mirroring, the flipped side is drawn as well.",
                 $"×{pix / stdPixels:0.00}  ({pix:N0} / {stdPixels:N0} px)");
             Row("GPU の描画負荷", "GPU drawing cost",
                 "上の 2 つの積 (テクスチャの読み込みが負荷の中心とみなした目安)。画面に占める割合が小さければ、全体への影響は小さいです。",

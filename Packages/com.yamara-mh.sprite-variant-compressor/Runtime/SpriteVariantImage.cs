@@ -83,12 +83,11 @@ namespace SpriteVariantCompressor
                 // ダイシングした Sprite はブロックごとの四角形なので、Sprite のメッシュで描く必要がある。
                 // ダイシングしていなくても、Sprite のメッシュで描くと透明な所を描かずに済む
                 if ((variantSet.diced || variantSet.spriteMesh) && !_image.useSpriteMesh) _image.useSpriteMesh = true;
-                // UI 用マテリアルがあればそれ (Mask / RectMask2D 対応、色違いが混ざっても 1 バッチ)、
-                // 無ければ色違いごとの Sprite 用マテリアルを使う
-                var mat = variantSet.uiMaterial != null ? variantSet.uiMaterial : variantSet.GetSpriteMaterial(variant);
-                if (variantSet.IsMirrored && variantSet.uiMaterial == null)
-                    Debug.LogWarning("[SpriteVariantCompressor] 線対称のセットには UI 用マテリアルが必要です。セットを作り直してください: " + variantSet.name, this);
-                if (mat != null && _image.material != mat) _image.material = mat;
+                // UI 用マテリアル (Mask / RectMask2D 対応、色違いが混ざっても 1 バッチ。色違いは頂点の uv1 で渡す)
+                var mat = variantSet.uiMaterial;
+                if (mat == null)
+                    Debug.LogWarning("[SpriteVariantCompressor] uGUI で描くには UI 用マテリアルが必要です。ビルダーで「uGUI 用マテリアルも作る」をオンにして作り直してください: " + variantSet.name, this);
+                else if (_image.material != mat) _image.material = mat;
             }
 
             var canvas = _image.canvas;

@@ -2,7 +2,9 @@ Shader "SpriteVariantCompressor/Sprite"
 {
     // URP 専用 / SRP Batcher 対応。
     // セット (マテリアル) が違っても同じシェーダーバリアントなので、SetPass Call はまとまる。
-    // 色違いはバリアント別マテリアルの _Variant で選ぶ (MaterialPropertyBlock は使わない)。
+    // 色違い (線対称では反転側も) は Renderer Shader User Value (SpriteRenderer.SetShaderUserValue) で選ぶ。
+    // マテリアルはセットに 1 つで、MaterialPropertyBlock も使わないので SRP Batcher が効く。
+    // _Variant は自前のマテリアルで色違いを固定したいとき用 (Renderer Shader User Value に足される)。
     Properties
     {
         [PerRendererData] _MainTex ("Index (RGB=X, A=Y)", 2D) = "black" {}
@@ -78,7 +80,7 @@ Shader "SpriteVariantCompressor/Sprite"
 
             half4 frag(Varyings i) : SV_Target
             {
-                half4 c = SVC_Sample(i.uv, _Variant);
+                half4 c = SVC_Sample(i.uv, _Variant + (float)(unity_RendererUserValue & 0xFFFFu));
                 return SVC_Tint(c, i.color);
             }
             ENDHLSL
