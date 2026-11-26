@@ -3,7 +3,8 @@
     "rootNamespace": "SpriteVariantCompressor.Editor",
     "references": [
         "SpriteVariantCompressor",
-        "Unity.2D.Sprite.Editor"
+        "Unity.2D.Sprite.Editor",
+        "UnityEngine.UI"
     ],
     "includePlatforms": [
         "Editor"

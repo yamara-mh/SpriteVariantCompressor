@@ -12,7 +12,8 @@ namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
     /// 編集用の画像: .svcset (元画像が無くてもよい) から 1 色目を描いた普通の Sprite 画像 (&lt;名前&gt;_Edit.png) を書き出し、
-    /// Sprite Editor で Physics Shape・ピボットを直して .svcset に取り込む。取り込んだら編集用の画像は消してよい。
+    /// Sprite Editor・インポート設定で Physics Shape・ピボット・Pixels Per Unit・枠 (9 スライス) を直して .svcset に取り込む。
+    /// 取り込んだら編集用の画像は消してよい。
     /// 編集用の画像が残ったまま Play / ビルドするとエラーで知らせる (止めはしない)。
     /// </summary>
     public static class SpriteVariantEditImage
@@ -52,6 +53,7 @@ namespace SpriteVariantCompressor.Editor
         {
             var ir = d.report.indexRect;
             var index = TextureUtil.DecodePng(d.indexPng, out int iw, out _);
+            if (!d.plain) index = SVCFormats.IndexFromTexture(index, d.indexBlock);
             var palette = d.plain || d.palettePng == null ? null : TextureUtil.DecodePng(d.palettePng, out _, out _);
             var dice = SpriteVariantBuilder.DiceLayout.FromData(d);
             int Texel(int ox, int oy)
@@ -125,6 +127,9 @@ namespace SpriteVariantCompressor.Editor
             ts.spriteAlignment = (int)SpriteAlignment.Custom;
             var pivotPx = new Vector2(ir.x + d.pivot.x * ir.width - e.x, ir.y + d.pivot.y * ir.height - e.y);
             ts.spritePivot = new Vector2(pivotPx.x / e.width, pivotPx.y / e.height);
+            if (d.spriteBorder != null && d.spriteBorder.Length == 4)
+                ts.spriteBorder = new Vector4(d.spriteBorder[0] + ir.xMin - e.xMin, d.spriteBorder[1] + ir.yMin - e.yMin,
+                    d.spriteBorder[2] + e.xMax - ir.xMax, d.spriteBorder[3] + e.yMax - ir.yMax);
             ti.SetTextureSettings(ts);
             ti.userData = AssetDatabase.AssetPathToGUID(svcsetPath);
             ti.SaveAndReimport();
@@ -153,7 +158,7 @@ namespace SpriteVariantCompressor.Editor
             return path;
         }
 
-        /// <summary>編集用の画像の Physics Shape・ピボットを .svcset に取り込む。</summary>
+        /// <summary>編集用の画像の Physics Shape・ピボット・Pixels Per Unit・枠 (9 スライス) を .svcset に取り込む。</summary>
         public static void Import(string svcsetPath)
         {
             string path = PathFor(svcsetPath);
@@ -183,6 +188,28 @@ namespace SpriteVariantCompressor.Editor
             {
                 d.pivot = pv;
                 d.pivotEdited = true;
+            }
+
+            // Pixels Per Unit (編集用の画像が縮小インポートされていれば、その分を戻す)
+            float ppu = sprite.pixelsPerUnit * scale;
+            if (Mathf.Abs(ppu - d.pixelsPerUnit) > 1e-4f)
+            {
+                d.pixelsPerUnit = ppu;
+                d.ppuEdited = true;
+            }
+
+            // 9 スライスの枠 (左, 下, 右, 上)。編集用の画像の範囲 → 切り取った範囲
+            var bd = sprite.border * scale;
+            var nb = new[]
+            {
+                Math.Max(0, bd.x - (ir.xMin - e.xMin)), Math.Max(0, bd.y - (ir.yMin - e.yMin)),
+                Math.Max(0, bd.z - (e.xMax - ir.xMax)), Math.Max(0, bd.w - (e.yMax - ir.yMax)),
+            };
+            bool hadBorder = d.spriteBorder != null && d.spriteBorder.Length == 4;
+            if (!hadBorder ? nb.Any(v => v > 0) : !nb.SequenceEqual(d.spriteBorder))
+            {
+                d.spriteBorder = nb;
+                d.borderEdited = true;
             }
 
             SvcSetFile.Write(svcsetPath, d);

@@ -110,13 +110,18 @@ namespace SpriteVariantCompressor
             ? new Vector4(overlayTilesX, overlayTilesY, Mathf.Max(1, overlayColumns), overlayTileSize)
             : new Vector4(0, 0, 1, overlayTileSize);
 
-        /// <summary>インデックス画像のサイズ (幅, 高さ)。</summary>
+        /// <summary>インデックスでパレットの縦の位置を G に入れている (アルファの無い形式・2 チャンネルの形式)。</summary>
+        public bool indexVInGreen;
+        /// <summary>補間せずに画素をそのまま描く (フィルターモード Point)。</summary>
+        public bool pointFilter;
+
+        /// <summary>インデックス画像のサイズ (幅, 高さ)、Point なら z = 1、v が G なら w = 1。</summary>
         public Vector4 IndexParams
         {
             get
             {
                 var tex = sprite != null ? sprite.texture : null;
-                return tex != null ? new Vector4(tex.width, tex.height, 0, 0) : new Vector4(1, 1, 0, 0);
+                return new Vector4(tex != null ? tex.width : 1, tex != null ? tex.height : 1, pointFilter ? 1 : 0, indexVInGreen ? 1 : 0);
             }
         }
 

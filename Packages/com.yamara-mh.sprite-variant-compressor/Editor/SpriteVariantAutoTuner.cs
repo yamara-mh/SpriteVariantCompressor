@@ -83,8 +83,8 @@ namespace SpriteVariantCompressor.Editor
             public float mirrorLine;
         }
 
-        static readonly AstcBlockSize[] IndexBlocks =
-            { AstcBlockSize.ASTC_4x4, AstcBlockSize.ASTC_5x5, AstcBlockSize.ASTC_6x6, AstcBlockSize.ASTC_8x8, AstcBlockSize.ASTC_10x10, AstcBlockSize.ASTC_12x12 };
+        static readonly SVCFormat[] IndexBlocks =
+            { SVCFormat.ASTC_4x4, SVCFormat.ASTC_5x5, SVCFormat.ASTC_6x6, SVCFormat.ASTC_8x8, SVCFormat.ASTC_10x10, SVCFormat.ASTC_12x12 };
 
         /// <summary>
         /// 目標: 一番悪い色違いが目安を何 dB 上回ればよいか。バランス 0 → −1 dB (容量優先)、0.5 → +0.25 dB、1 → +1.5 dB。
@@ -249,7 +249,9 @@ namespace SpriteVariantCompressor.Editor
             // ベタ塗り・模様の多い画像は、地図をよくなめらかにすると少し良くなる
             s.smoothIterations = IsGradient(f) ? 30 : 60;
             s.overlayTileSize = Mathf.Max(f.width, f.height) <= 256 ? 8 : 16;
-            s.overlayBlock = AstcBlockSize.ASTC_8x8;
+            // 差分タイル: ASTC なら 8x8、それ以外は目安と同じ種類の形式 (アルファが無ければ ETC2 RGBA8)
+            s.overlayBlock = SVCFormats.IsAstc(baseSettings.baselineBlock) ? SVCFormat.ASTC_8x8
+                : SVCFormats.HasAlpha(baseSettings.baselineBlock) ? baseSettings.baselineBlock : SVCFormat.ETC2_RGBA8;
             // 十分に対称なら片側だけで作る (インデックスがほぼ半分になる)
             s.useMirror = f.mirrorScore >= MirrorFirstScore;
             return s;
@@ -282,13 +284,13 @@ namespace SpriteVariantCompressor.Editor
                 CopyTuned(previous.settings, s);
                 float worst = Enumerable.Range(0, r.psnr.Length).Min(k => r.psnr[k] - r.baselinePsnr[k]);
                 string what;
-                AstcBlockSize? Step(AstcBlockSize b, int dir)
+                SVCFormat? Step(SVCFormat b, int dir)
                 {
                     int i = Array.IndexOf(IndexBlocks, b) + dir;
-                    return i >= 0 && i < IndexBlocks.Length ? IndexBlocks[i] : (AstcBlockSize?)null;
+                    return i >= 0 && i < IndexBlocks.Length ? IndexBlocks[i] : (SVCFormat?)null;
                 }
 
-                if (worst >= target + 1.5f && Step(s.indexBlock, 1) is AstcBlockSize coarser)
+                if (worst >= target + 1.5f && Step(s.indexBlock, 1) is SVCFormat coarser)
                 {
                     s.indexBlock = coarser;
                     what = SVCLoc.T($"目標より十分きれいなので、インデックスを 1 段小さく ({coarser}) しました", $"well above the target, so the index is one step smaller ({coarser})");
@@ -312,10 +314,10 @@ namespace SpriteVariantCompressor.Editor
                     s.differenceThreshold = Mathf.Max(0.1f, s.differenceThreshold * 0.5f);
                     s.differenceMinPixels = Math.Max(2, s.differenceMinPixels / 2);
                     s.errorTileThreshold = 0.12f;
-                    if (Step(s.baselineBlock, -1) is AstcBlockSize ob && (int)s.overlayBlock > (int)ob) s.overlayBlock = ob;
+                    if (Step(s.baselineBlock, -1) is SVCFormat ob && SVCFormats.IsAstc(s.overlayBlock) && (int)s.overlayBlock > (int)ob) s.overlayBlock = ob;
                     what = SVCLoc.T("目標に少し足りないので、差分タイルの条件を緩めました", "slightly below the target, so difference tiles are relaxed");
                 }
-                else if (Step(s.indexBlock, -1) is AstcBlockSize finer)
+                else if (Step(s.indexBlock, -1) is SVCFormat finer)
                 {
                     s.indexBlock = finer;
                     what = SVCLoc.T($"目標に足りないので、インデックスを 1 段きれい ({finer}) にしました", $"below the target, so the index is one step finer ({finer})");
@@ -471,10 +473,10 @@ namespace SpriteVariantCompressor.Editor
                 return r;
             }
 
-            AstcBlockSize? StepIndex(AstcBlockSize b, int dir)
+            SVCFormat? StepIndex(SVCFormat b, int dir)
             {
                 int i = Array.IndexOf(IndexBlocks, b) + dir;
-                return i >= 0 && i < IndexBlocks.Length ? IndexBlocks[i] : (AstcBlockSize?)null;
+                return i >= 0 && i < IndexBlocks.Length ? IndexBlocks[i] : (SVCFormat?)null;
             }
 
             try
@@ -519,9 +521,9 @@ namespace SpriteVariantCompressor.Editor
                             x.differenceMinPixels = Math.Max(2, x.differenceMinPixels / 2);
                             x.errorTileThreshold = 0.12f;
                             // タイルを目安と同じ形式で圧縮すると、目安を超えられない。1 段きれいにする
-                            if (StepIndex(settings.baselineBlock, -1) is AstcBlockSize ob && (int)x.overlayBlock > (int)ob) x.overlayBlock = ob;
+                            if (StepIndex(settings.baselineBlock, -1) is SVCFormat ob && SVCFormats.IsAstc(x.overlayBlock) && (int)x.overlayBlock > (int)ob) x.overlayBlock = ob;
                         }), "slightly below → more difference tiles");
-                    else if (StepIndex(best.settings.indexBlock, -1) is AstcBlockSize finer)
+                    else if (StepIndex(best.settings.indexBlock, -1) is SVCFormat finer)
                         Evaluate(With(best.settings, x => x.indexBlock = finer), "below → finer index");
                 }
             }
@@ -536,12 +538,15 @@ namespace SpriteVariantCompressor.Editor
         }
 
         static string Label(SpriteVariantBuildSettings s) =>
-            $"index {(int)s.indexBlock}x{(int)s.indexBlock}, palette {s.gridSize}, tiles {(int)s.overlayBlock}x{(int)s.overlayBlock}, diff {s.differenceThreshold:0.00}/{s.differenceMinPixels}{(s.errorTileThreshold > 0 ? $"+err{s.errorTileThreshold:0.00}" : "")}, " +
-            $"refine {s.paletteRefinePasses}, sigma {s.somFinalSigma:0.0#}, smooth {s.smoothness:0e0}/{s.smoothIterations}, palSmooth {s.paletteSmoothness:0e0}, seed {s.seed}{(s.useMirror ? ", mirror" : "")}{(s.dice ? $", dice {s.diceBlockSize}" : "")}{(s.noVariants ? ", plain" : "")}";
+            $"index {Short(s.indexBlock)}, palette {s.gridSize}, tiles {Short(s.overlayBlock)}, diff {s.differenceThreshold:0.00}/{s.differenceMinPixels}{(s.errorTileThreshold > 0 ? $"+err{s.errorTileThreshold:0.00}" : "")}, " +
+            $"refine {s.paletteRefinePasses}, sigma {s.somFinalSigma:0.0#}, smooth {s.smoothness:0e0}/{s.smoothIterations}, palSmooth {s.paletteSmoothness:0e0}, seed {s.seed}{(s.useMirror ? ", mirror" : "")}{(s.diceBlockSize > 0 ? $", dice {s.diceBlockSize}" : s.diceBlockSize < 0 ? ", no pack" : "")}{(s.reuseBlocks ? ", reuse" : "")}{(s.noVariants ? ", plain" : "")}";
 
         static string FeatureLine(Features f, float target) => f == null ? "" :
             SVCLoc.T($"特徴: 色 {f.distinctColors:N0} 種、明るさのばらつき {f.lumStd:F2}、彩度 {f.satMean:F2}、色相の広がり {f.hueSpread:F2}、グラデーション {f.gradientRatio:P0}、色の豊かさ {f.colorRichness:F2}、対称 {f.mirrorScore:P0} / 目標: 目安 {target:+0.00;-0.00} dB 以上",
                 $"Features: {f.distinctColors:N0} colors, lightness spread {f.lumStd:F2}, saturation {f.satMean:F2}, hue spread {f.hueSpread:F2}, gradients {f.gradientRatio:P0}, richness {f.colorRichness:F2}, symmetry {f.mirrorScore:P0} / target: reference {target:+0.00;-0.00} dB or better");
+
+        static string Short(SVCFormat f) => SVCFormats.IsAstc(f) ? $"{(int)f}x{(int)f}" : f.ToString();
+
 
         public static string Describe(Trial t) =>
             $"{(t.best ? "★" : "  ")} #{t.number} [{t.reason}] {t.label}: {t.bytes:N0} B, {t.psnr:F2} dB, worst {t.worstDiff:+0.00;-0.00} dB ({t.seconds:F1}s)";

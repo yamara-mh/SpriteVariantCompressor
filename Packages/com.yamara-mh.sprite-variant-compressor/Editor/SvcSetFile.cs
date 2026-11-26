@@ -38,6 +38,13 @@ namespace SpriteVariantCompressor.Editor
         public long spriteBytes;         // 内訳: Sprite (メッシュ。線対称の反転側用も)
         public long physicsShapeBytes;   // 内訳: Physics Shape
         public long textureHeaderBytes;  // 内訳: テクスチャの画素以外 (名前・設定など)
+        // 配布時 (ビルドの圧縮後の目安。Deflate で測る) と実行時のメモリ。目安 (元画像をそれぞれ Sprite にしたもの) と比べる
+        public long distTextureBytes;          // 画像を圧縮した大きさ
+        public long distOtherBytes;            // 画像以外を圧縮した大きさ (推定)
+        public long runtimeOtherBytes;         // 実行時のメモリ: 画像以外 (推定)
+        public long baselineDistTextureBytes;
+        public long baselineDistOtherBytes;
+        public long baselineRuntimeOtherBytes;
         public long baselineOtherBytes;  // 比較用: 画像以外 (Sprite) の推定
 
         /// <summary>画像 (インデックス・パレット・差分タイル) の合計。</summary>
@@ -46,6 +53,12 @@ namespace SpriteVariantCompressor.Editor
         public long TotalBytes => TextureBytes + otherBytes;
         public long BaselineTotal => baselineBytesTotal + baselineOtherBytes;
         public float SizeRatio => BaselineTotal > 0 ? TotalBytes / (float)BaselineTotal : 0f;
+        /// <summary>配布時 (ビルドの圧縮後の目安)。</summary>
+        public long DistributionTotal => distTextureBytes + distOtherBytes;
+        public long BaselineDistributionTotal => baselineDistTextureBytes + baselineDistOtherBytes;
+        /// <summary>実行時のメモリ (画像は GPU 上の大きさ。読み書き不可なので CPU 側にコピーは残らない)。</summary>
+        public long RuntimeTotal => TextureBytes + runtimeOtherBytes;
+        public long BaselineRuntimeTotal => baselineBytesTotal + baselineRuntimeOtherBytes;
     }
 
     /// <summary>
@@ -56,7 +69,7 @@ namespace SpriteVariantCompressor.Editor
     [Serializable]
     public sealed class SvcSetData
     {
-        public const int FormatVersion = 5;
+        public const int FormatVersion = 6;
 
         public int formatVersion = FormatVersion;
         public string inputHash;   // 元画像・設定のハッシュ (同じなら作り直さない)
@@ -76,6 +89,9 @@ namespace SpriteVariantCompressor.Editor
         public int[] physicsShapeCounts;
         public string physicsShapeFrom;  // "source" = 先頭の元画像の Sprite / "alpha" = 元画像の形から自動 / "edit" = 編集用の画像から取り込み
         public bool pivotEdited;         // ピボットを編集用の画像から取り込んだ (作り直しても残す)
+        public float[] spriteBorder;   // Sprite の 9 スライスの枠 (左, 下, 右, 上。切り取った範囲の画素)。編集用の画像から取り込む
+        public bool ppuEdited;        // Pixels Per Unit を編集用の画像から取り込んだ (作り直しても残す)
+        public bool borderEdited;     // 枠を編集用の画像から取り込んだ (作り直しても残す)
         public int overlayTileSize;
         public int overlayTilesX;
         public int overlayTilesY;
@@ -95,24 +111,24 @@ namespace SpriteVariantCompressor.Editor
         // ---- パレットを使わない (色違いを作る予定がない)。インデックスに色をそのまま入れる
         public bool plain;
 
-        // ---- インデックスのダイシング。diceRects = 区間ごとの (x0, y0, w, h, ax, ay): 切り取った範囲での位置と大きさ、
-        // アトラス (インデックス画像) での位置 (のりしろの内側)
+        // ---- インデックスのダイシング。diceRects = 区間ごとの (x0, y0, w, h, ax, ay, t): 切り取った範囲での位置と大きさ、
+        // アトラス (インデックス画像) での位置 (のりしろの内側)、向き (使い回すブロックの反転・回転。DiceLayout を参照)
         public int diceBlock;   // 帯の高さ (作業用の画像の画素)
         public int[] diceRects;
         public bool IsDiced => diceRects != null && diceRects.Length > 0;
-        // ダイシングしないときのメッシュ (同じ形の組。ax = x0, ay = y0)。透明な所をなるべく描かないための四角形
+        // 詰めないときのメッシュ (同じ形の組。ax = x0, ay = y0)。透明な所をなるべく描かないための四角形
         public int[] meshRects;
 
         /// <summary>Sprite の四角形 (x0, y0, w, h, ax, ay) の組。ダイシングの区間、無ければメッシュ、無ければ全体 1 つ。</summary>
         public int[] QuadRects =>
             IsDiced ? diceRects : meshRects != null && meshRects.Length > 0 ? meshRects
-            : new[] { 0, 0, report.indexRect.width, report.indexRect.height, 0, 0 };
+            : SpriteVariantBuilder.DiceLayout.FullRect(report.indexRect.width, report.indexRect.height);
 
         // ---- テクスチャ形式 (インポート時にプラットフォームごとに選ぶ)
-        public AstcBlockSize indexBlock;
-        public AstcBlockSize overlayBlock;
+        public SVCFormat indexBlock;
+        public SVCFormat overlayBlock;
         public int compressionQuality;
-        public bool standaloneUseBC7;
+        public SVCStandaloneFormat standaloneFormat;
 
         // ---- エディタ専用
         public string[] sourceGuids = Array.Empty<string>();

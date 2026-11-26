@@ -29,7 +29,7 @@ namespace SpriteVariantCompressor.Editor
         public static long CoveredPixels(SvcSetData d, bool mirrorClip)
         {
             long sum = 0;
-            ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, ax, ay) => sum += (long)(x1 - x0) * (y1 - y0));
+            ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, r) => sum += (long)(x1 - x0) * (y1 - y0));
             return sum;
         }
 
@@ -37,12 +37,12 @@ namespace SpriteVariantCompressor.Editor
         public static int QuadCount(SvcSetData d, bool mirrorClip)
         {
             int n = 0;
-            ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, ax, ay) => n++);
+            ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, r) => n++);
             return n;
         }
 
-        /// <summary>描く四角形ごとに (x0, y0, x1, y1, アトラスでのずれ ax, ay) を渡す (切り取った範囲の画素座標)。</summary>
-        static void ForEachQuad(SvcSetData d, bool mirrorClip, Action<int, int, int, int, int, int> f)
+        /// <summary>描く四角形ごとに (x0, y0, x1, y1, 区間の番号) を渡す (切り取った範囲の画素座標)。</summary>
+        static void ForEachQuad(SvcSetData d, bool mirrorClip, Action<int, int, int, int, int> f)
         {
             var ir = d.report.indexRect;
             // 反転側で描く範囲 (切り取った範囲の画素座標)
@@ -56,11 +56,12 @@ namespace SpriteVariantCompressor.Editor
             }
 
             var rects = d.QuadRects;
-            int n = rects.Length / 6;
+            const int S = SpriteVariantBuilder.DiceLayout.Stride;
+            int n = rects.Length / S;
             for (int i = 0; i < n; i++)
             {
-                int rx = rects[i * 6], ry = rects[i * 6 + 1];
-                int x0 = rx, y0 = ry, x1 = rx + rects[i * 6 + 2], y1 = ry + rects[i * 6 + 3];
+                int rx = rects[i * S], ry = rects[i * S + 1];
+                int x0 = rx, y0 = ry, x1 = rx + rects[i * S + 2], y1 = ry + rects[i * S + 3];
                 if (vert)
                 {
                     x0 = Math.Max(x0, clipLo);
@@ -73,7 +74,7 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 if (x1 <= x0 || y1 <= y0) continue;
-                f(x0, y0, x1, y1, rects[i * 6 + 4] - rx, rects[i * 6 + 5] - ry);
+                f(x0, y0, x1, y1, i);
             }
         }
 
@@ -86,21 +87,26 @@ namespace SpriteVariantCompressor.Editor
             float scale = Mathf.Min(aw / (float)ww, ah / (float)wh);
             float ppu = Mathf.Max(1e-3f, d.pixelsPerUnit);
             var rect = new Rect(0, 0, ww * scale, wh * scale);
-            var sprite = Sprite.Create(atlas, rect, d.pivot, ppu * scale, 0, SpriteMeshType.FullRect, Vector4.zero, false);
+            var border = d.spriteBorder != null && d.spriteBorder.Length == 4 && !mirrorClip
+                ? new Vector4(d.spriteBorder[0], d.spriteBorder[1], d.spriteBorder[2], d.spriteBorder[3]) * scale : Vector4.zero;
+            var sprite = Sprite.Create(atlas, rect, d.pivot, ppu * scale, 0, SpriteMeshType.FullRect, border, false);
             sprite.name = name;
 
             float px = d.pivot.x * ww, py = d.pivot.y * wh;
             var pos = new List<Vector3>();
             var uv = new List<Vector2>();
             var idx = new List<ushort>();
-            ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, ax, ay) =>
+            var rects = d.QuadRects;
+            ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, ri) =>
             {
                 if (pos.Count + 4 > ushort.MaxValue) return;
                 ushort v0 = (ushort)pos.Count;
                 foreach (var (x, y) in new[] { (x0, y0), (x1, y0), (x1, y1), (x0, y1) })
                 {
                     pos.Add(new Vector3((x - px) / ppu, (y - py) / ppu, 0));
-                    uv.Add(new Vector2((x + ax) / (float)aw, (y + ay) / (float)ah));
+                    // 使い回すブロックは、元のブロックを反転・回転した向きで指す
+                    var a = SpriteVariantBuilder.DiceLayout.AtlasPoint(rects, ri, x, y);
+                    uv.Add(new Vector2(a.x / aw, a.y / ah));
                 }
 
                 idx.Add(v0);
