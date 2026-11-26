@@ -34,15 +34,7 @@ namespace SpriteVariantCompressor.Editor
                 if (GUILayout.Button(SVCTexts.Rebuild)) SpriteVariantBuilderWindow.OpenForRebuild(path);
             }
 
-            string indexPath = SpriteVariantSetImporter.ResolveIndexPath(path, data);
-            var indexTex = indexPath != null ? AssetDatabase.LoadAssetAtPath<Texture2D>(indexPath) : null;
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                using (new EditorGUI.DisabledScope(true))
-                    EditorGUILayout.ObjectField(SVCTexts.IndexImage, indexTex, typeof(Texture2D), false);
-                using (new EditorGUI.DisabledScope(indexTex == null))
-                    if (GUILayout.Button(SVCLoc.T("選択", "Select"), GUILayout.Width(60))) Selection.activeObject = indexTex;
-            }
+            if (!data.IsAddOn) DrawEditImage(path, data);
 
             if (data.IsAddOn)
             {
@@ -62,6 +54,53 @@ namespace SpriteVariantCompressor.Editor
             SVCInspectorGUI.DrawSources(data.sourceGuids, data.sourcePaths, data.variantNames);
             EditorGUILayout.Space();
             SVCInspectorGUI.DrawReport(data);
+        }
+
+        /// <summary>Physics Shape・ピボットを編集用の画像で直す。</summary>
+        static void DrawEditImage(string path, SvcSetData data)
+        {
+            EditorGUILayout.Space(2);
+            string from = data.physicsShapeFrom == "edit" ? SVCLoc.T("編集用の画像から取り込み", "imported from the edit image")
+                : data.physicsShapeFrom == "source" ? SVCLoc.T("先頭の元画像の Sprite", "first source sprite")
+                : data.physicsShapeFrom == "alpha" ? SVCLoc.T("元画像の形から自動", "auto from source alpha") : "-";
+            EditorGUILayout.LabelField(SVCTexts.EditImage, new GUIContent(from + (data.pivotEdited ? SVCLoc.T("、ピボットも編集済み", ", pivot edited") : "")));
+            bool exists = SpriteVariantEditImage.Exists(path);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                try
+                {
+                    if (!exists)
+                    {
+                        if (GUILayout.Button(SVCTexts.EditImageExport))
+                        {
+                            string p = SpriteVariantEditImage.Export(path);
+                            var obj = AssetDatabase.LoadMainAssetAtPath(p);
+                            Selection.activeObject = obj;
+                            EditorGUIUtility.PingObject(obj);
+                        }
+                    }
+                    else
+                    {
+                        if (GUILayout.Button(SVCTexts.EditImageSelect))
+                        {
+                            var obj = AssetDatabase.LoadMainAssetAtPath(SpriteVariantEditImage.PathFor(path));
+                            Selection.activeObject = obj;
+                            EditorGUIUtility.PingObject(obj);
+                        }
+
+                        if (GUILayout.Button(SVCTexts.EditImageImport)) SpriteVariantEditImage.Import(path);
+                        if (GUILayout.Button(SVCTexts.EditImageDelete)) SpriteVariantEditImage.Delete(path);
+                    }
+                }
+                catch (Exception e)
+                {
+                    Debug.LogException(e);
+                }
+            }
+
+            if (exists)
+                EditorGUILayout.HelpBox(SVCLoc.T("編集用の画像があります。Sprite Editor で Physics Shape・ピボットを直したら「取り込む」を押し、終わったら削除してください (残したまま Play・ビルドするとエラーで知らせます)。",
+                    "An edit image exists. After fixing the Physics Shape / pivot in the Sprite Editor, press Import, then delete it (Play / build will report an error while it remains)."), MessageType.Info);
         }
     }
 
@@ -168,6 +207,8 @@ namespace SpriteVariantCompressor.Editor
                 EditorGUILayout.LabelField(SVCLoc.T("容量比", "Size ratio"), $"{r.SizeRatio * 100:F1} %", EditorStyles.boldLabel);
             }
 
+            DrawCostEstimate(data);
+
             if (r.measured)
             {
                 EditorGUILayout.Space(4);
@@ -240,6 +281,67 @@ namespace SpriteVariantCompressor.Editor
 
             if (!string.IsNullOrEmpty(r.notes)) EditorGUILayout.HelpBox(r.notes, MessageType.Warning);
             EditorGUILayout.LabelField(SVCLoc.T("ビルド", "Built"), $"{data.buildTime}  ({r.buildSeconds:F1}s, v{data.builderVersion})", EditorStyles.miniLabel);
+        }
+
+        /// <summary>
+        /// Unity 標準 (Sprite-Unlit-Default のマテリアル + 元画像を目安の形式で圧縮した Sprite、Tight メッシュ) で
+        /// SpriteRenderer を描く場合と比べた、メモリと描画の負荷の見積もり。
+        /// </summary>
+        public static void DrawCostEstimate(SvcSetData data)
+        {
+            var r = data.report;
+            int K = Math.Max(1, data.VariantCount);
+            if (r.BaselineTotal <= 0) return;
+            EditorGUILayout.Space(4);
+            EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("Unity 標準の Sprite と比べた負荷 (見積もり)", "Cost vs. a standard Unity sprite (estimate)"),
+                SVCLoc.T("比べる相手: 元画像を目安の形式で圧縮した Sprite (Tight メッシュ) を、Unity 標準の Sprite 用マテリアル (Sprite-Unlit-Default) で SpriteRenderer に描く場合。",
+                    "Compared with: each source compressed in the reference format as a Sprite (Tight mesh), drawn by a SpriteRenderer with Unity's standard sprite material (Sprite-Unlit-Default).")),
+                EditorStyles.miniBoldLabel);
+
+            void Row(string ja, string en, string tipJa, string tipEn, string value) =>
+                EditorGUILayout.LabelField(new GUIContent(SVCLoc.T(ja, en), SVCLoc.T(tipJa, tipEn)), new GUIContent(value));
+
+            // メモリ (テクスチャ + マテリアルなど)。セットは色違いを全部まとめて読み込む
+            double ours = r.TotalBytes, stdAll = r.BaselineTotal, stdOne = r.BaselineTotal / (double)K;
+            Row("メモリ (全色を使う)", "Memory (all variants)",
+                "全部の色違いを読み込んだときのメモリ (テクスチャ + マテリアル・Sprite など) の比。",
+                "Memory ratio when every variant is loaded (textures + materials, sprites, etc.).",
+                $"×{ours / stdAll:0.00}  ({ours / 1024:N0} KB / {stdAll / 1024:N0} KB)");
+            Row("メモリ (1 色だけ使う)", "Memory (one variant)",
+                "1 色だけ使う場合。標準は 1 枚だけ読み込めばよいが、セットは全色ぶんのパレット・差分タイルも一緒に読み込む。",
+                "When only one variant is used. A standard sprite loads just one image, but the set always loads every variant's palette and tiles.",
+                $"×{ours / stdOne:0.00}  ({ours / 1024:N0} KB / {stdOne / 1024:N0} KB)");
+
+            // 1 画素あたりのテクスチャ読み込み: 標準 = バイリニア 1 回。
+            // こちら = インデックス 4 (Load) + パレット 4、差分タイルがあれば対応表 4 + タイルのある所だけタイル 4
+            float tileFrac = 0f;
+            if (r.overlayTiles > 0 && data.indexWidth > 0)
+                tileFrac = Mathf.Clamp01(r.overlayTiles * (float)data.overlayTileSize * data.overlayTileSize
+                                         / ((float)data.indexWidth * data.indexHeight * Math.Max(1, data.ViewCount)));
+            float reads = 4 + (data.plain ? 0 : 4) + (r.overlayTiles > 0 ? 4 + 4 * tileFrac : 0);
+            Row("1 画素の読み込み", "Reads per pixel",
+                "1 画素を描くのに読むテクスチャの回数 (標準はバイリニア 1 回)。インデックス 4 回 + パレット 4 回、差分タイルがあれば対応表 4 回 + タイルのある所だけタイル 4 回。計算 (補間・分岐) もそのぶん増えます。",
+                "Texture reads to draw one pixel (standard: one bilinear sample). Index 4 + palette 4; with difference tiles, map 4 + tile 4 only where a tile exists. Arithmetic grows similarly.",
+                $"×{reads:0.#}");
+
+            // 描く画素数: 標準の Tight メッシュは不透明な部分 + 少しの余白 (約 1.15 倍) とみなす
+            double stdPixels = Math.Max(1, r.opaquePixels) * 1.15;
+            double pix = r.drawPixels > 0 ? r.drawPixels : (double)r.indexRect.width * r.indexRect.height;
+            Row("描く画素数", "Pixels drawn",
+                "メッシュが覆う画素数の比 (標準の Tight メッシュは不透明な部分の約 1.15 倍とみなす)。このセットは四角形で描くので、透明な部分も描きます (ダイシングで減らせます)。線対称では反転側も描きます。",
+                "Ratio of pixels covered by the mesh (a standard Tight mesh is taken as about 1.15× the opaque area). This set draws quads, so transparent areas are drawn too (dicing reduces this). With mirroring, the flipped side is drawn as well.",
+                $"×{pix / stdPixels:0.00}  ({pix:N0} / {stdPixels:N0} px)");
+            Row("GPU の描画負荷", "GPU drawing cost",
+                "上の 2 つの積 (テクスチャの読み込みが負荷の中心とみなした目安)。画面に占める割合が小さければ、全体への影響は小さいです。",
+                "Product of the two above (assuming texture reads dominate). If the sprite covers little of the screen, the overall impact is small.",
+                $"×{reads * pix / stdPixels:0.0}");
+
+            int quads = data.IsDiced ? data.diceRects.Length / 6 : 1;
+            int renderers = data.IsMirrored ? 2 : 1;
+            Row("Renderer・頂点", "Renderers / vertices",
+                "1 つ表示するのに使う SpriteRenderer の数と頂点数。線対称では反転側の SpriteRenderer (隠れた子) が増えます。シェーダーはどのセット・色違いでも同じなので、SRP Batcher で SetPass Call は増えにくいです。",
+                "SpriteRenderers and vertices per displayed object. Mirroring adds a hidden child SpriteRenderer for the flipped side. The shader is the same for every set and variant, so the SRP Batcher keeps SetPass calls low.",
+                SVCLoc.T($"×{renderers}  (頂点 {quads * 4 * renderers})", $"×{renderers}  ({quads * 4 * renderers} vertices)"));
         }
 
         public static void CreatePreview(SpriteVariantSet set)

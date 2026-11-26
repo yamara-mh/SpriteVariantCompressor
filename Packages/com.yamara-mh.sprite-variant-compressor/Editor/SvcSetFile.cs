@@ -30,6 +30,8 @@ namespace SpriteVariantCompressor.Editor
         public string notes;
         public string[] autoTune = Array.Empty<string>(); // 自動調整で試した設定と結果 (★ = 採用)
         public string mirror;      // 線対称の判定結果 (空 = 調べていない)
+        public long drawPixels;          // 描く画素数 (メッシュの面積。線対称なら反転側も)
+        public long opaquePixels;        // 元画像のどれかの色違いで不透明な画素数 (普通の Sprite の Tight メッシュの目安)
         public long otherBytes;          // 画像以外でゲームに入るもの (マテリアル・ScriptableObject・Sprite のメッシュなど。推定)
         public long baselineOtherBytes;  // 比較用: 画像以外 (Sprite) の推定
 
@@ -42,21 +44,19 @@ namespace SpriteVariantCompressor.Editor
     }
 
     /// <summary>
-    /// .svcset の中身。1 つのファイルに、読みやすい JSON で設定・結果を書き、画像本体 (パレット・差分タイル) は
-    /// 末尾の Base64 文字列に入れる。インデックス画像だけは別ファイル (&lt;名前&gt;_Index.png)。
-    /// 「追加の色違い」セットは、ベースのセットのインデックス画像を参照する (自分のインデックスは持たない)。
+    /// .svcset の中身。1 つのファイルに、読みやすい JSON で設定・結果を書き、画像本体 (インデックス・パレット・差分タイル) は
+    /// 末尾の Base64 文字列に入れる。
+    /// 「追加の色違い」セットは、ベースのセットのインデックス (Sprite) を使う (自分のインデックスは持たない)。
     /// </summary>
     [Serializable]
     public sealed class SvcSetData
     {
-        public const int FormatVersion = 4;
+        public const int FormatVersion = 5;
 
         public int formatVersion = FormatVersion;
         public string inputHash;   // 元画像・設定のハッシュ (同じなら作り直さない)
 
         // ---- ゲーム用データの元
-        public string indexFile;   // インデックス画像のファイル名 (.svcset と同じフォルダ)
-        public string indexGuid;   // インデックス画像の GUID (分かっていれば。移動・名前変更に強い)
         public string baseSetGuid; // 追加の色違いのとき: ベースのセット (.svcset) の GUID。インデックスはベースのものを使う
         public string baseInputHash; // 作ったときのベースの inputHash (ベースが作り直されたら、こちらも作り直しが必要)
         public int gridSize;
@@ -65,6 +65,12 @@ namespace SpriteVariantCompressor.Editor
         public int indexHeight;
         public float pixelsPerUnit = 100f;
         public Vector2 pivot = new Vector2(0.5f, 0.5f);
+
+        // ---- Physics Shape (切り取った範囲の画素座標、左下が原点。x, y の並びと、形ごとの点の数)
+        public float[] physicsShape;
+        public int[] physicsShapeCounts;
+        public string physicsShapeFrom;  // "source" = 先頭の元画像の Sprite / "alpha" = 元画像の形から自動 / "edit" = 編集用の画像から取り込み
+        public bool pivotEdited;         // ピボットを編集用の画像から取り込んだ (作り直しても残す)
         public int overlayTileSize;
         public int overlayTilesX;
         public int overlayTilesY;
@@ -88,8 +94,6 @@ namespace SpriteVariantCompressor.Editor
         // アトラス (インデックス画像) での位置 (のりしろの内側)
         public int diceBlock;   // 帯の高さ (作業用の画像の画素)
         public int[] diceRects;
-        public float[] diceOutline;       // ダイシング時の Physics Shape (作業用の画像の画素座標 x, y の並び。GenerateOutline の座標系)
-        public int[] diceOutlineCounts;   // 輪郭ごとの点の数
         public bool IsDiced => diceRects != null && diceRects.Length > 0;
 
         // ---- テクスチャ形式 (インポート時にプラットフォームごとに選ぶ)
@@ -108,10 +112,11 @@ namespace SpriteVariantCompressor.Editor
 
 
         // ---- ビルド中だけ使う (ファイルには書かない)
-        [NonSerialized] public Color32[] indexPixels;          // インデックス画像 (<名前>_Index.png に書き出す)
-        [NonSerialized] public List<Vector2[]> indexOutline;   // 元画像のアルファから作った輪郭
+        [NonSerialized] public List<Vector2[]> indexOutline;   // 元画像のアルファから作った輪郭 (中心が原点)
 
         // ---- blob (JSON には含めない)
+        [NonSerialized] public byte[] indexPng;       // インデックス (RGBA。圧縮前)
+        [NonSerialized] public byte[] indexAstc;      // indexBlock で圧縮済みの生データ (ビルダーが品質を測ったものと同じ)
         [NonSerialized] public byte[] palettePng;     // パレット (RGBA、非圧縮で使う)
         [NonSerialized] public byte[] overlayPng;     // 差分タイルのアトラス (RGBA)
         [NonSerialized] public byte[] overlayAstc;    // overlayBlock で圧縮済みの生データ
@@ -119,6 +124,8 @@ namespace SpriteVariantCompressor.Editor
 
 
         // ---- 画像本体 (Base64。ファイルの末尾に置くため最後に宣言する。読み込み時に上の byte[] へ戻す)
+        public string indexPngBase64;
+        public string indexAstcBase64;
         public string palettePngBase64;
         public string overlayPngBase64;
         public string overlayAstcBase64;
@@ -152,6 +159,8 @@ namespace SpriteVariantCompressor.Editor
         {
             data.formatVersion = SvcSetData.FormatVersion;
             string B64(byte[] b) => b != null ? Convert.ToBase64String(b) : "";
+            data.indexPngBase64 = B64(data.indexPng);
+            data.indexAstcBase64 = B64(data.indexAstc);
             data.palettePngBase64 = B64(data.palettePng);
             data.overlayPngBase64 = B64(data.overlayPng);
             data.overlayAstcBase64 = B64(data.overlayAstc);
@@ -162,6 +171,7 @@ namespace SpriteVariantCompressor.Editor
             }
             finally
             {
+                data.indexPngBase64 = data.indexAstcBase64 = null;
                 data.palettePngBase64 = data.overlayPngBase64 = data.overlayAstcBase64 = data.overlayMapBase64 = null;
             }
         }
@@ -171,10 +181,13 @@ namespace SpriteVariantCompressor.Editor
         {
             var data = ReadHeaderOnly(path);
             byte[] Bytes(string s) => string.IsNullOrEmpty(s) ? null : Convert.FromBase64String(s);
+            data.indexPng = Bytes(data.indexPngBase64);
+            data.indexAstc = Bytes(data.indexAstcBase64);
             data.palettePng = Bytes(data.palettePngBase64);
             data.overlayPng = Bytes(data.overlayPngBase64);
             data.overlayAstc = Bytes(data.overlayAstcBase64);
             data.overlayMap = Bytes(data.overlayMapBase64);
+            data.indexPngBase64 = data.indexAstcBase64 = null;
             data.palettePngBase64 = data.overlayPngBase64 = data.overlayAstcBase64 = data.overlayMapBase64 = null;
             return data;
         }

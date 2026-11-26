@@ -43,10 +43,9 @@ https://github.com/yamara-mh/SpriteVariantCompressor.git?path=/Packages/com.yama
 1. 色違いの PNG を同じサイズで用意し、プロジェクトに入れる（インポート設定は何でも可。元ファイルを直接読みます）。
 2. Project ウィンドウでまとめて選択し、右クリック → **Sprite Variant Compressor → Build Variant Set From Selection**（または **Window → 2D → Sprite Variant Compressor Builder**）。
 3. 名前・出力フォルダ・設定を確認して **ビルド**。既定では設定を自動で決めます (自動調整、[後述](#自動調整))。次のファイルが作られます。
-   - `<名前>_Index.png` … **インデックス画像（普通の Sprite）**。インポート設定・Sprite Editor で Physics Shape・Skinning（ボーン）・Pivot などを自由に設定でき、作り直しても残ります。
    - `<名前>.svcset` … 1 つのファイルで、インポートすると `SpriteVariantSet` (ScriptableObject) と、パレット・差分タイル・マテリアルのサブアセットになります。中身は整形した JSON (設定・結果) で、画像本体は末尾の Base64 文字列に入っているので、Git で設定や結果の差分が読めます
    - 名前を空のままにすると、色違い画像の名前の先頭から共通する部分（`jacket_red`, `jacket_blue` → `jacket`）が入ります。
-   - `.svcset` をインポートすると、`SpriteVariantSet`（メイン）と、パレット / 差分タイル / 差分タイルの地図 / マテリアルが **サブアセット**として作られます（インデックスは上の PNG を参照）。
+   - `.svcset` をインポートすると、`SpriteVariantSet`（メイン）と、インデックス / 描画用の Sprite / パレット / 差分タイル / 差分タイルの地図 / マテリアルが **サブアセット**として作られます（ファイルは `.svcset` 1 つだけ）。
    - テクスチャ形式はビルド先に合わせて自動で選ばれます（Android / iOS など = ASTC、PC など = BC7）。
 4. 表示する
    - **SpriteRenderer**: `SpriteVariantRenderer` を付けて Variant Set と番号を指定。
@@ -72,7 +71,7 @@ set.ApplyTo(spriteRenderer, 2);    // sprite と、バリアント 2 用の共�
 
 | | ゲームに入る | 保存場所 |
 | --- | --- | --- |
-| インデックス (Sprite) | ○ | `<名前>_Index.png` (ダイシングしたときはテクスチャで、Sprite は `.svcset` のサブアセット) |
+| インデックス・描画用の Sprite | ○ | `.svcset` のサブアセット |
 | パレット / 差分タイル / マテリアル / 色違いの名前 | ○ | `.svcset` のサブアセット |
 | 品質レポート / 元画像の GUID・パス / ビルド設定 / 自動調整の記録 | **×** | `.svcset` (JSON) の中だけ |
 
@@ -128,7 +127,7 @@ set.ApplyTo(spriteRenderer, 2);    // sprite と、バリアント 2 用の共�
 
 - 切り取った範囲を高さ「ダイシングのブロックサイズ」の帯に分け、帯ごとに不透明な列の範囲 (区間) を画素単位で取り出します (ブロックサイズ未満のすき間はつなげます)。区間は上下左右 1px ののりしろ (となりの画素の複製。バイリニアで別の区間の色を拾わないため) を付けて、1 枚のアトラスに棚詰めします。帯の高さ + のりしろは ASTC のブロックの倍数にそろえます。
 - 描くときは区間ごとに 1 つの四角形で元の位置に置く Sprite を `.svcset` のサブアセットとして作ります。Sprite の範囲はアトラスの中で元の画像と同じ縦横比にとり、**Pixels Per Unit をその分だけ変える**ので、大きさ・ピボットは元の画像と同じです (Scale を変えずに SpriteRenderer でそのまま描けます)。
-- 頂点は区間 1 つに 4 つ (ジャケットで 88 頂点)。Physics Shape は元画像の形から自動で付けます。インデックス画像は Sprite ではなく普通のテクスチャになるので、Sprite Editor でのボーン・Physics Shape の編集はできません。uGUI では Use Sprite Mesh が自動でオンになります。
+- 頂点は区間 1 つに 4 つ (ジャケットで 88 頂点)。アトラスの大きさは自由です。Physics Shape は先頭の元画像の Sprite のものを使います (下の「Physics Shape・ピボット」)。uGUI では Use Sprite Mesh が自動でオンになります。
 - 差分タイル・線対称・「色違いを作る予定がない」と一緒に使えます。
 
 ジャケット (インデックス ASTC 6x6、切り取りなし 504×512):
@@ -167,6 +166,21 @@ set.ApplyTo(spriteRenderer, 2);    // sprite と、バリアント 2 用の共�
 - 画像以外 (「マテリアルなど」): マテリアル (1 つ約 560 B)、SpriteVariantSet (約 400 B + 色違いの名前)、Sprite (約 850 B + 四角形 1 つ約 172 B + Physics Shape 約 1.5 KB)、テクスチャ 1 枚あたりの画素以外 (約 210 B)。Unity 6 で、同じ型のオブジェクトを 1 つ / 2 つバイナリで保存した差 (型情報などの固定分を除く) を測った値から推定しています。
 - 目安の側: 元画像の枚数 × (ASTC + Sprite + Physics Shape + テクスチャの画素以外)。
 - 線対称ではマテリアルが反転側の分 + UI 用で増えるので、そのぶん容量に入ります。
+
+### Unity 標準の Sprite と比べた負荷 (見積もり)
+
+ビルダーの結果・`.svcset` のインスペクタの品質レポートに、Unity 標準 (元画像を目安の形式で圧縮した Sprite、Tight メッシュ、Sprite-Unlit-Default のマテリアル) で SpriteRenderer に描いた場合と比べた見積もりを出します。
+
+| 項目 | 見積もり方 |
+| --- | --- |
+| メモリ (全色を使う) | このセットの合計 / 目安の合計 (= 容量比) |
+| メモリ (1 色だけ使う) | このセットの合計 / 目安 1 枚分。セットは全色ぶんのパレット・差分タイルをまとめて読み込むので、1 色だけなら標準より大きくなることがあります |
+| 1 画素の読み込み | 標準はバイリニア 1 回。こちらはインデックス 4 回 + パレット 4 回 (パレットなしは 4 回)、差分タイルがあれば対応表 4 回 + タイルのある所だけタイル 4 回 |
+| 描く画素数 | メッシュの面積 / 不透明な画素数 × 1.15 (標準の Tight メッシュの目安)。四角形で描くので透明な部分も描きます (ダイシングで減ります)。線対称は反転側も |
+| GPU の描画負荷 | 上の 2 つの積 (テクスチャの読み込みが負荷の中心とみなす) |
+| Renderer・頂点 | 線対称は SpriteRenderer が 2 つ。シェーダーは共通なので SRP Batcher で SetPass Call は増えにくい |
+
+ジャケット 5 色 (8x8、線対称 + ダイシング) の例: メモリ ×0.27 (全色) / ×1.37 (1 色)、1 画素の読み込み ×12、描く画素数 ×1.12、GPU の描画負荷 ×13.5、Renderer ×2。画面に占める割合が小さいキャラクターや UI なら GPU 負荷は問題になりにくいですが、画面全体を何層も覆う使い方には向きません。
 
 ### 外部のエディタ拡張から使う
 
@@ -211,15 +225,15 @@ foreach (var r in results) if (!r.Succeeded) Debug.LogError(r.error);
 
 `SpriteVariantBuilder.BuildData(...)` を使えば、ファイルに書かずに中身 (`SvcSetData`) だけ作ることもできます。設定 (`SpriteVariantBuildSettings`) は `JsonUtility` でそのまま保存・復元できます。メインスレッドから呼んでください（Unity の圧縮 API を使うため）。
 
-### インデックス画像 (Physics Shape・ボーンアニメーション)
+### Physics Shape・ピボット (編集用の画像)
 
-インデックスは `<名前>_Index.png` という普通のテクスチャ（Sprite, Single）なので、Sprite Editor で **Custom Physics Shape・Skinning Editor（ボーン・ウェイト）・Pivot・Custom Outline** を設定でき、2D Animation の Sprite Skin でボーンアニメーションできます（GPU スキニングにも対応）。作り直しても、ビルダーが変えるのは表示に必要な項目（色空間・フィルタ・圧縮形式など）だけで、これらの設定は残ります。
+インデックスと描画用の Sprite は `.svcset` の中にあります (以前の `<名前>_Index.png` は作り直すと削除されます)。インデックスの A にはアルファではなくパレットの縦の位置が入っていて、ダイシングすると絵の配置も変わるので、Sprite Editor で直接は編集しません。
 
-- インデックスの A（透明度）にはアルファではなく **パレットの縦の位置** が入っています。そのため Unity が透明度から自動で作る形（Tight メッシュ、Physics Shape の自動生成、Skinning Editor の Auto Geometry）は正しい形になりません。
-- 代わりに、最初のビルドで **元画像の本当の形（全色違いのアルファを合わせたもの）から作った輪郭** を Custom Outline と Custom Physics Shape に設定します。Skinning Editor で形を作るときは、この輪郭を参考に手で作るか、Custom Outline を使ってください。
-- 画像の大きさは 4 の倍数にそろえます（PC 向け BC7 のため）。
-- 作り直しで画像の大きさ（切り取り範囲）が変わると、設定済みのボーンや輪郭とずれることがあります。
-- ダイシングしたときは、インデックス画像はアトラス (普通のテクスチャ) になり、描画用の Sprite は `.svcset` が作ります (上の「ダイシング」参照)。
+- **ビルド時**: Physics Shape は **先頭の元画像の Sprite のもの** (Custom Physics Shape、無ければ Unity の自動生成) を使います。元画像の Sprite に形が無ければ、全色違いのアルファから作った輪郭を使います。ピボット・Pixels Per Unit も先頭の元画像の Sprite のものです (線対称では対称線の方向だけピボットを対称線に置きます)。
+- **あとから直す (元画像が無くても可)**: `.svcset` のインスペクタの「**編集用の画像を書き出す**」で、1 色目を描いた普通の Sprite 画像 `<名前>_Edit.png` (今の Physics Shape・ピボット付き) ができます。Sprite Editor で直して「**取り込む**」を押すと `.svcset` に入り、作り直しても残ります (切り取り範囲が変わっても位置を合わせます)。終わったら「**編集用の画像を削除**」。
+  - 線対称のセットは反転側も含めた全体を書き出します。取り込んだ形は、Sprite の範囲 (対称線まで) に収まるよう端に寄せます。
+  - 編集用の画像が残ったまま **Play やビルドをすると、エラーで知らせます** (止めはしません)。編集用の画像にはアセットラベル `SpriteVariantCompressorEdit` が付いています。
+- ボーン (Skinning) は今は対応していません (描画用の Sprite は四角形だけです)。
 
 ## 描画負荷（SRP Batcher）
 
@@ -267,7 +281,7 @@ SetPass が増えるのは次のときだけです。
 - **URP 専用**の Unlit です（Built-in RP 非対応、URP 2D ライティングには非対応）。2D Renderer / Universal Renderer のどちらでも描画されます。
 - uGUI（`SpriteVariantImage`）は SRP Batcher ではなく Canvas のバッチングで描かれます。既定（UI 用マテリアル無し）では色違いごとにマテリアルが違うのでバッチが分かれます。「uGUI 用マテリアルも作る」をオンにすると同じセットなら色違いが混ざっても 1 バッチになり、Mask / RectMask2D も使えます。大量に重ねて描くなら SpriteRenderer を推奨します。
 - 元画像は PNG / JPG を推奨（それ以外は GPU 経由で読み出します）。
-- `.svcset` はテキスト (JSON) なので Git で設定や結果の差分が読めます (画像本体は末尾の Base64 の行)。`.svcset` を移動・名前変更するときは `_Index.png` も一緒に動かすと分かりやすいです (GUID で探すので、別の場所でも動きます)。
+- `.svcset` はテキスト (JSON) なので Git で設定や結果の差分が読めます (画像本体は末尾の Base64 の行)。インデックスも含めて `.svcset` 1 つなので、移動・名前変更はそれだけで済みます。
 - PC (BC7) 向けは、インデックスのサイズを 4 の倍数に広げて保存します（足りなければ透明な画素を足します。線対称では対称線の反対側に足します）。
 - 線対称で記録したセットは、`SpriteVariantRenderer` / `SpriteVariantImage` を使わずに描くと片側しか出ません。自前で描く場合は 2 つ目の SpriteRenderer に `set.ApplyTo(renderer, variant, flippedSide: true)` を設定し、`flipX` / `flipY` と `set.MirrorLocalOffset` (ピボットが対称線にあれば 0) を与えてください。uGUI は Image Type の Sliced / Tiled に対応しません。
 

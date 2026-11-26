@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -8,7 +9,8 @@ using UnityEngine.U2D;
 namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
-    /// ダイシングしたインデックス (アトラス) を、元の大きさのまま描く Sprite を作る。
+    /// インデックス画像を元の大きさのまま描く Sprite を作る (.svcset のサブアセット)。
+    /// ダイシングしていなければ画像全体を 1 つの四角形で、ダイシングしていれば区間ごとの四角形で描く。
     /// 区間 (帯ごとの不透明な範囲) ごとに四角形を置き、UV でアトラスの中の区間を指す。
     /// Sprite の範囲 (rect) はアトラスの中で元の画像と同じ縦横比にとり、Pixels Per Unit をその分だけ変えるので、
     /// 大きさ・ピボットは元の画像と同じになる (Scale を変えずに SpriteRenderer で描ける)。
@@ -45,15 +47,17 @@ namespace SpriteVariantCompressor.Editor
                 clipHi = d.mirrorMax - origin + 1; // 終わりは含まない
             }
 
-            int n = d.diceRects.Length / 6;
+            // ダイシングしていなければ、画像全体を 1 つの区間として扱う
+            var rects = d.IsDiced ? d.diceRects : new[] { 0, 0, ww, wh, 0, 0 };
+            int n = rects.Length / 6;
             float px = d.pivot.x * ww, py = d.pivot.y * wh;
             var pos = new List<Vector3>(n * 4);
             var uv = new List<Vector2>(n * 4);
             var idx = new List<ushort>(n * 6);
             for (int i = 0; i < n; i++)
             {
-                int rx = d.diceRects[i * 6], ry = d.diceRects[i * 6 + 1];
-                int x0 = rx, y0 = ry, x1 = rx + d.diceRects[i * 6 + 2], y1 = ry + d.diceRects[i * 6 + 3];
+                int rx = rects[i * 6], ry = rects[i * 6 + 1];
+                int x0 = rx, y0 = ry, x1 = rx + rects[i * 6 + 2], y1 = ry + rects[i * 6 + 3];
                 if (vert)
                 {
                     x0 = Math.Max(x0, clipLo);
@@ -67,7 +71,7 @@ namespace SpriteVariantCompressor.Editor
 
                 if (x1 <= x0 || y1 <= y0) continue;
                 // アトラスでの位置 = 区間の中の位置 + (ax, ay)
-                int ax = d.diceRects[i * 6 + 4] - rx, ay = d.diceRects[i * 6 + 5] - ry;
+                int ax = rects[i * 6 + 4] - rx, ay = rects[i * 6 + 5] - ry;
                 if (pos.Count + 4 > ushort.MaxValue) break;
                 ushort v0 = (ushort)pos.Count;
                 foreach (var (x, y) in new[] { (x0, y0), (x1, y0), (x1, y1), (x0, y1) })
@@ -100,17 +104,15 @@ namespace SpriteVariantCompressor.Editor
             using (var ix = new NativeArray<ushort>(idx.ToArray(), Allocator.Temp))
                 sprite.SetIndices(ix);
 
-            // Physics Shape (元画像のアルファから作った輪郭。輪郭の座標は範囲の中心が原点、OverridePhysicsShape は左下が原点)
-            if (!mirrorClip && d.diceOutline != null && d.diceOutlineCounts != null)
+            // Physics Shape (切り取った範囲の画素座標、左下が原点)。Sprite の範囲の外の点は端に寄せる
+            // (線対称では対称線の向こう側が切られ、片側の形になる)
+            if (!mirrorClip)
             {
                 var shapes = new List<Vector2[]>();
-                int o = 0;
-                foreach (int c in d.diceOutlineCounts)
+                foreach (var poly in SpriteVariantBuilder.GetPhysicsShape(d))
                 {
-                    var pts = new Vector2[c];
-                    for (int j = 0; j < c; j++, o++)
-                        pts[j] = new Vector2((d.diceOutline[o * 2] + ww * 0.5f) * scale, (d.diceOutline[o * 2 + 1] + wh * 0.5f) * scale);
-                    if (c >= 3) shapes.Add(pts);
+                    if (poly.Length < 3) continue;
+                    shapes.Add(poly.Select(v => new Vector2(Mathf.Clamp(v.x, 0, ww) * scale, Mathf.Clamp(v.y, 0, wh) * scale)).ToArray());
                 }
 
                 if (shapes.Count > 0) sprite.OverridePhysicsShape(shapes);
