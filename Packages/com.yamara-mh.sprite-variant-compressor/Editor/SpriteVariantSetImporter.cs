@@ -14,7 +14,7 @@ namespace SpriteVariantCompressor.Editor
     [ScriptedImporter(Version, SvcSetFile.Extension)]
     public sealed class SpriteVariantSetImporter : ScriptedImporter
     {
-        public const int Version = 9;
+        public const int Version = 10;
 
         public override void OnImportAsset(AssetImportContext ctx)
         {
@@ -56,7 +56,7 @@ namespace SpriteVariantCompressor.Editor
             else if (data.indexPng != null)
             {
                 var indexTex = MakeColorTexture(data.indexPng, data.indexAstc, data.indexWidth, data.indexHeight,
-                    data.indexBlock, pc ? data.standaloneFormat : (SVCStandaloneFormat?)null, data.compressionQuality,
+                    data.indexBlock, pc, data.compressionQuality,
                     FilterMode.Point, baseName + "_Index");
                 ctx.AddObjectToAsset("index", indexTex);
                 sprite = DicedSprite.Create(indexTex, data, false, baseName + "_Sprite");
@@ -92,7 +92,7 @@ namespace SpriteVariantCompressor.Editor
             if (data.HasOverlay)
             {
                 atlas = MakeColorTexture(data.overlayPng, data.overlayAstc, data.atlasWidth, data.atlasHeight,
-                    data.overlayBlock, pc ? data.standaloneFormat : (SVCStandaloneFormat?)null, data.compressionQuality,
+                    data.overlayBlock, pc, data.compressionQuality,
                     FilterMode.Point, baseName + "_Overlay");
                 ctx.AddObjectToAsset("overlay", atlas);
 
@@ -124,7 +124,6 @@ namespace SpriteVariantCompressor.Editor
             set.mirrorSharedPalette = data.mirrorSharedPalette;
             set.mirrorSprite = mirrorSprite;
             set.plain = data.plain;
-            set.indexVInGreen = !data.plain && SVCFormats.IndexVInGreen(data.indexBlock);
             set.pointFilter = data.settings != null && data.settings.filterMode == FilterMode.Point;
             set.diced = data.IsDiced;
             set.spriteMesh = data.QuadRects.Length > 6;
@@ -152,31 +151,21 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            // ---- マテリアル (色違いごと + UI)
+            // ---- マテリアル (SpriteRenderer 用 1 つ + UI 用)
             var spriteShader = Shader.Find(SpriteVariantSet.SpriteShaderName);
             var uiShader = Shader.Find(SpriteVariantSet.UIShaderName);
-            if (spriteShader == null || (uiShader == null && data.settings != null && (data.settings.generateUiMaterial || data.IsMirrored)))
+            bool wantUi = data.settings != null && data.settings.generateUiMaterial;
+            if (spriteShader == null || (uiShader == null && wantUi))
             {
                 ctx.LogImportError("Sprite Variant Compressor shaders not found (URP is required).");
                 return;
             }
 
-            int K = Mathf.Max(1, data.VariantCount);
-            int V = data.IsMirrored ? K * 2 : K; // 線対称なら色違いごとに「そのまま側」「反転側」の 2 つ
-            var mats = new Material[V];
-            for (int v = 0; v < V; v++)
-            {
-                int k = data.IsMirrored ? v / 2 : v;
-                string vn = k < data.VariantCount ? data.variantNames[k] : k.ToString();
-                string side = data.IsMirrored ? (v % 2 == 0 ? "" : "_Flip") : "";
-                mats[v] = new Material(spriteShader) { name = $"{baseName}_Sprite_{k}_{vn}{side}" };
-                set.ApplyTo(mats[v], v);
-                ctx.AddObjectToAsset("mat_sprite_" + v, mats[v]);
-            }
-
-            set.spriteMaterial = mats[0];
-            set.spriteVariantMaterials = mats;
-            if (data.settings != null && (data.settings.generateUiMaterial || data.IsMirrored))
+            // マテリアルは全部の色違いで 1 つ (色違い・反転側は Renderer Shader User Value で選ぶ)
+            set.spriteMaterial = new Material(spriteShader) { name = baseName + "_Sprite" };
+            set.ApplyTo(set.spriteMaterial, 0);
+            ctx.AddObjectToAsset("mat_sprite", set.spriteMaterial);
+            if (wantUi)
             {
                 set.uiMaterial = new Material(uiShader) { name = baseName + "_UI" };
                 set.ApplyTo(set.uiMaterial, 0);
@@ -203,54 +192,35 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <param name="mobile">モバイル向けの形式 (raw はこの形式で圧縮済み)。</param>
-        /// <param name="pc">PC 向けに読み込むときの形式の選び方 (null = モバイル向け)。</param>
-        static Texture2D MakeColorTexture(byte[] png, byte[] raw, int w, int h, SVCFormat mobile, SVCStandaloneFormat? pc,
+        /// <param name="pc">PC 向け (ASTC が使えない GPU) なら BC7 に作り直す。</param>
+        static Texture2D MakeColorTexture(byte[] png, byte[] raw, int w, int h, SVCFormat mobile, bool pc,
             int quality, FilterMode filter, string name)
         {
-            var format = SVCFormats.ToTextureFormat(mobile);
-            if (pc == SVCStandaloneFormat.RGBA32) format = TextureFormat.RGBA32;
-            else if (pc == SVCStandaloneFormat.BC7 && SVCFormats.IsCompressed(mobile)) format = TextureFormat.BC7;
-            bool sameAsBuilt = format == SVCFormats.ToTextureFormat(mobile);
-
+            var format = pc ? TextureFormat.BC7 : SVCFormats.ToTextureFormat(mobile);
             Texture2D tex;
-            if (sameAsBuilt && raw != null && raw.Length == SVCFormats.Bytes(mobile, w, h))
+            if (!pc && raw != null && raw.Length == SVCFormats.Bytes(mobile, w, h))
             {
-                // ビルダーが同じ形式で作ったデータ (品質を測ったものと同じ) をそのまま使う
-                if (SVCFormats.IsCompressed(mobile))
-                {
-                    // その GPU で使えない圧縮形式 (PC での ASTC など) を直接 new すると警告が出るため、
-                    // 空の画像を最低品質で圧縮して器を作り、中身を差し替える
-                    tex = new Texture2D(w, h, TextureFormat.RGBA32, false, true);
-                    EditorUtility.CompressTexture(tex, format, 0);
-                }
-                else tex = new Texture2D(w, h, format, false, true);
-
+                // ビルダーが品質を測ったのと同じ ASTC のデータをそのまま使う。
+                // その GPU で使えない形式 (PC での ASTC) を直接 new すると警告が出るため、
+                // 空の画像を最低品質で圧縮して器を作り、中身を差し替える
+                tex = new Texture2D(w, h, TextureFormat.RGBA32, false, true);
+                EditorUtility.CompressTexture(tex, format, 0);
                 tex.LoadRawTextureData(raw);
-                if (!SVCFormats.IsCompressed(mobile)) tex.Apply(false, false);
             }
             else
             {
                 var px = TextureUtil.DecodePng(png, out int pw, out int ph);
-                if (format == TextureFormat.BC7 && (pw % 4 != 0 || ph % 4 != 0))
+                if (pc && (pw % 4 != 0 || ph % 4 != 0))
                 {
                     // BC7 は 4 の倍数のサイズが必要。端の画素を複製して広げる
                     // (Sprite の範囲は元のまま。シェーダーはテクスチャの実サイズで読むので見た目は変わらない)
                     px = PadToMultiple(px, pw, ph, 4, out pw, out ph);
                 }
 
-                if (SVCFormats.IsCompressed(mobile) || format == TextureFormat.BC7)
-                {
-                    tex = new Texture2D(pw, ph, TextureFormat.RGBA32, false, true);
-                    tex.SetPixels32(px);
-                    tex.Apply(false, false);
-                    if (format != TextureFormat.RGBA32) EditorUtility.CompressTexture(tex, format, quality);
-                }
-                else
-                {
-                    tex = new Texture2D(pw, ph, format, false, true);
-                    tex.SetPixels32(px);
-                    tex.Apply(false, false);
-                }
+                tex = new Texture2D(pw, ph, TextureFormat.RGBA32, false, true);
+                tex.SetPixels32(px);
+                tex.Apply(false, false);
+                EditorUtility.CompressTexture(tex, format, quality);
             }
 
             tex.name = name;

@@ -5,7 +5,6 @@
 // どのセットでも同じシェーダーバリアント (キーワードなし) で描画する。
 //
 // インデックス画像: RGB = パレット X (u), A = パレット Y (v)。0..1 を [0, G-1] に対応させる。
-// アルファの無い形式・2 チャンネルの形式 (EAC RG, RG16, RGB565, ETC2 RGB) では R = u, G = v (_IndexParams.w = 1)。
 // パレット: 幅 G, 高さ G*K。バリアント k は y = k*G .. k*G+G-1 の行。中身は乗算済みアルファの RGBA (ガンマ空間)。
 // 差分タイル: マップ (R8) の値 = アトラス内番号 + 1 (0 = なし)。tilesX = 0 なら差分タイルなし。
 // 線対称: 色違い k は段 2k (そのまま側) と 2k+1 (反転側)。反転側は _MirrorParams の範囲外のテクセルを透明にする。
@@ -23,7 +22,7 @@ TEXTURE2D(_OverlayMap);     // 差分タイルの割り当て (Load)
 
 // レイアウトは全シェーダー・全パスで同一にすること (SRP Batcher の条件)
 CBUFFER_START(UnityPerMaterial)
-    float4 _IndexParams;    // (幅, 高さ, 1 = 補間しない (Point), 1 = パレットの縦の位置が G)
+    float4 _IndexParams;    // (幅, 高さ, 1 = 補間しない (Point), 0)
     float4 _PaletteParams;  // (G, K, 1/G, 1/(G*K))
     float4 _OverlayParams;  // (tilesX, tilesY, columns, tileSize)。tilesX = 0 で無効
     float4 _MirrorParams;   // 線対称: (向き 1 = 縦の対称線 / 2 = 横, 反転側で描くテクセルの最小, 最大, 1 = パレット共通)。x = 0 で無効
@@ -37,7 +36,7 @@ inline half4 SVC_Lookup(half4 idx, float variant)
     // 線対称でパレット共通なら、段 2k と 2k+1 はパレット k を使う
     variant = _MirrorParams.w > 0.5 ? floor(variant * 0.5 + 0.25) : variant;
     float u = idx.r * (g - 1.0);
-    float v = (_IndexParams.w > 0.5 ? idx.g : idx.a) * (g - 1.0);
+    float v = idx.a * (g - 1.0);
     float2 puv = float2((u + 0.5) * _PaletteParams.z, (v + 0.5 + variant * g) * _PaletteParams.w);
     return SAMPLE_TEXTURE2D_LOD(_PaletteTex, sampler_PaletteTex, puv, 0);
 }

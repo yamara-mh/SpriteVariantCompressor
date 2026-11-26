@@ -12,7 +12,8 @@ namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
     /// 編集用の画像: .svcset (元画像が無くてもよい) から 1 色目を描いた普通の Sprite 画像 (&lt;名前&gt;_Edit.png) を書き出し、
-    /// Sprite Editor・インポート設定で Physics Shape・ピボット・Pixels Per Unit・枠 (9 スライス) を直して .svcset に取り込む。
+    /// Sprite Editor・Skinning Editor・インポート設定で Physics Shape・ピボット・Pixels Per Unit・枠 (9 スライス)・Custom Outline・
+    /// ボーンとウェイトを直して .svcset に取り込む。
     /// 取り込んだら編集用の画像は消してよい。
     /// 編集用の画像が残ったまま Play / ビルドするとエラーで知らせる (止めはしない)。
     /// </summary>
@@ -53,7 +54,6 @@ namespace SpriteVariantCompressor.Editor
         {
             var ir = d.report.indexRect;
             var index = TextureUtil.DecodePng(d.indexPng, out int iw, out _);
-            if (!d.plain) index = SVCFormats.IndexFromTexture(index, d.indexBlock);
             var palette = d.plain || d.palettePng == null ? null : TextureUtil.DecodePng(d.palettePng, out _, out _);
             var dice = SpriteVariantBuilder.DiceLayout.FromData(d);
             int Texel(int ox, int oy)
@@ -123,7 +123,8 @@ namespace SpriteVariantCompressor.Editor
             ti.textureCompression = TextureImporterCompression.Uncompressed;
             var ts = new TextureImporterSettings();
             ti.ReadTextureSettings(ts);
-            ts.spriteMeshType = SpriteMeshType.FullRect;
+            // Custom Outline を取り込んでいれば Tight (その形が使われる)。それ以外は Full Rect
+            ts.spriteMeshType = d.meshFrom == "outline" ? SpriteMeshType.Tight : SpriteMeshType.FullRect;
             ts.spriteAlignment = (int)SpriteAlignment.Custom;
             var pivotPx = new Vector2(ir.x + d.pivot.x * ir.width - e.x, ir.y + d.pivot.y * ir.height - e.y);
             ts.spritePivot = new Vector2(pivotPx.x / e.width, pivotPx.y / e.height);
@@ -137,7 +138,7 @@ namespace SpriteVariantCompressor.Editor
             // Physics Shape (Sprite Editor の座標は範囲の中心が原点)
             var shift = new Vector2(ir.x - e.x - e.width * 0.5f, ir.y - e.y - e.height * 0.5f);
             var shapes = SpriteVariantBuilder.GetPhysicsShape(d).Where(p => p.Length >= 3).Select(p => p.Select(v => v + shift).ToArray()).ToList();
-            if (shapes.Count > 0)
+            if (shapes.Count > 0 || d.meshFrom != null)
             {
                 var factory = new SpriteDataProviderFactories();
                 factory.Init();
@@ -146,7 +147,9 @@ namespace SpriteVariantCompressor.Editor
                 var rects = dp.GetSpriteRects();
                 if (rects != null && rects.Length > 0)
                 {
-                    dp.GetDataProvider<ISpritePhysicsOutlineDataProvider>()?.SetOutlines(rects[0].spriteID, shapes);
+                    if (shapes.Count > 0) dp.GetDataProvider<ISpritePhysicsOutlineDataProvider>()?.SetOutlines(rects[0].spriteID, shapes);
+                    // Custom Outline / Skinning のメッシュ・ボーンも書き戻す
+                    CustomMesh.ExportTo(d, dp, rects[0].spriteID, e);
                     dp.Apply();
                 }
 
@@ -158,7 +161,10 @@ namespace SpriteVariantCompressor.Editor
             return path;
         }
 
-        /// <summary>編集用の画像の Physics Shape・ピボット・Pixels Per Unit・枠 (9 スライス) を .svcset に取り込む。</summary>
+        /// <summary>
+        /// 編集用の画像の Physics Shape・ピボット・Pixels Per Unit・枠 (9 スライス)・Custom Outline・Skinning (メッシュ・ボーン・ウェイト)
+        /// を .svcset に取り込む。
+        /// </summary>
         public static void Import(string svcsetPath)
         {
             string path = PathFor(svcsetPath);
@@ -212,6 +218,16 @@ namespace SpriteVariantCompressor.Editor
                 d.borderEdited = true;
             }
 
+            // Custom Outline / Skinning Editor のメッシュ・ボーン (無ければ消して、ブロックの四角形で描く)
+            var ti = (TextureImporter)AssetImporter.GetAtPath(path);
+            var factory = new SpriteDataProviderFactories();
+            factory.Init();
+            var dp = factory.GetSpriteEditorDataProviderFromObject(ti);
+            dp.InitSpriteEditorDataProvider();
+            var rects = dp.GetSpriteRects();
+            if (rects != null && rects.Length > 0) CustomMesh.Capture(d, sprite, dp, rects[0].spriteID, e, scale);
+            SpriteVariantBuilder.RefreshMeshStats(d);
+
             SvcSetFile.Write(svcsetPath, d);
             AssetDatabase.ImportAsset(svcsetPath, ImportAssetOptions.ForceUpdate);
         }
@@ -249,5 +265,22 @@ namespace SpriteVariantCompressor.Editor
     {
         public int callbackOrder => 0;
         public void OnPreprocessBuild(BuildReport report) => SpriteVariantEditImage.Warn("Build");
+    }
+
+    /// <summary>
+    /// .svcset を作り直したら、シーンの SpriteVariantRenderer を設定し直す
+    /// (Renderer Shader User Value が使えない版では、表示用のマテリアルを実行時に作っているため)。
+    /// </summary>
+    sealed class SpriteVariantSetReapply : AssetPostprocessor
+    {
+        static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] movedFrom)
+        {
+            if (!imported.Any(p => p.EndsWith(".svcset", StringComparison.OrdinalIgnoreCase))) return;
+            EditorApplication.delayCall += () =>
+            {
+                foreach (var r in UnityEngine.Object.FindObjectsByType<SpriteVariantRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                    if (r != null) r.Apply();
+            };
+        }
     }
 }

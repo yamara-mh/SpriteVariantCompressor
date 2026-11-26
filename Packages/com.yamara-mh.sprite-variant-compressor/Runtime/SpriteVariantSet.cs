@@ -76,8 +76,9 @@ namespace SpriteVariantCompressor
         public Vector3 MirrorLocalOffset => mirrorAxis == 1 ? new Vector3(mirrorOffset, 0, 0)
             : mirrorAxis == 2 ? new Vector3(0, mirrorOffset, 0) : Vector3.zero;
 
+        /// <summary>SpriteRenderer 用のマテリアル (全部の色違いで共通。色違いは Renderer Shader User Value で選ぶ)。</summary>
         public Material spriteMaterial;
-        public Material[] spriteVariantMaterials = Array.Empty<Material>();
+        /// <summary>uGUI 用のマテリアル (色違いは頂点の uv1 で選ぶ)。「uGUI 用マテリアルも作る」で作ったときだけ。</summary>
         public Material uiMaterial;
 
         public int VariantCount => variantNames != null ? variantNames.Length : 0;
@@ -85,7 +86,7 @@ namespace SpriteVariantCompressor
         /// <summary>パレットの段数 (線対称なら色違いごとに「そのまま側」「反転側」の 2 段)。</summary>
         public int ViewCount => IsMirrored ? VariantCount * 2 : VariantCount;
 
-        /// <summary>シェーダーに渡す段の番号 (_Variant / UI の uv1)。</summary>
+        /// <summary>シェーダーに渡す段の番号 (Renderer Shader User Value / UI の uv1)。</summary>
         public int ViewIndex(int variant, bool flippedSide = false)
         {
             variant = Mathf.Clamp(variant, 0, Mathf.Max(1, VariantCount) - 1);
@@ -110,18 +111,16 @@ namespace SpriteVariantCompressor
             ? new Vector4(overlayTilesX, overlayTilesY, Mathf.Max(1, overlayColumns), overlayTileSize)
             : new Vector4(0, 0, 1, overlayTileSize);
 
-        /// <summary>インデックスでパレットの縦の位置を G に入れている (アルファの無い形式・2 チャンネルの形式)。</summary>
-        public bool indexVInGreen;
         /// <summary>補間せずに画素をそのまま描く (フィルターモード Point)。</summary>
         public bool pointFilter;
 
-        /// <summary>インデックス画像のサイズ (幅, 高さ)、Point なら z = 1、v が G なら w = 1。</summary>
+        /// <summary>インデックス画像のサイズ (幅, 高さ)、Point なら z = 1。</summary>
         public Vector4 IndexParams
         {
             get
             {
                 var tex = sprite != null ? sprite.texture : null;
-                return new Vector4(tex != null ? tex.width : 1, tex != null ? tex.height : 1, pointFilter ? 1 : 0, indexVInGreen ? 1 : 0);
+                return new Vector4(tex != null ? tex.width : 1, tex != null ? tex.height : 1, pointFilter ? 1 : 0, 0);
             }
         }
 
@@ -148,22 +147,15 @@ namespace SpriteVariantCompressor
         }
 
         /// <summary>
-        /// バリアント k を描く SpriteRenderer 用マテリアル。マテリアルが違ってもシェーダーバリアントは同じなので、
-        /// SRP Batcher では SetPass Call を増やさずに切り替わる。
-        /// 線対称のセットでは flippedSide = true で反転側 (2 枚目) 用のマテリアルを返す。
+        /// SpriteRenderer 用マテリアル (全部の色違いで共通)。色違いは ApplyTo で Renderer Shader User Value に設定する。
         /// </summary>
-        public Material GetSpriteMaterial(int variant, bool flippedSide = false)
-        {
-            int v = ViewIndex(variant, flippedSide && IsMirrored);
-            if (spriteVariantMaterials != null && v < spriteVariantMaterials.Length && spriteVariantMaterials[v] != null)
-                return spriteVariantMaterials[v];
-
-            return spriteMaterial;
-        }
+        public Material GetSpriteMaterial(int variant = 0, bool flippedSide = false) => spriteMaterial;
 
         /// <summary>
         /// SpriteRenderer にこのセットとバリアントを設定する (コンポーネントを使わない場合用)。
-        /// MaterialPropertyBlock は使わない (SRP Batcher が無効になるため)。
+        /// マテリアルは共通で、色違い (と線対称の反転側) は Renderer Shader User Value で渡す
+        /// (SRP Batcher が効く。MaterialPropertyBlock は使わない)。
+        /// Renderer Shader User Value は保存されないので、読み込んだあと (OnEnable など) に毎回呼ぶこと。
         /// 線対称のセットでは片側しか描かれないので、反転側は SpriteVariantRenderer を使うか、
         /// 2 つ目の SpriteRenderer に flippedSide = true で設定し、flipX/flipY と MirrorLocalOffset を与える
         /// (ピボットが対称線にあれば MirrorLocalOffset は 0)。
@@ -173,8 +165,75 @@ namespace SpriteVariantCompressor
             if (renderer == null) return;
             var sp = flippedSide && IsMirrored ? FlippedSprite : sprite;
             if (renderer.sprite != sp) renderer.sprite = sp;
-            var mat = GetSpriteMaterial(variant, flippedSide);
+            int view = ViewIndex(variant, flippedSide && IsMirrored);
+            var mat = spriteMaterial;
+            if (!TrySetUserValue(renderer, (uint)view)) mat = RuntimeMaterial(view); // Renderer Shader User Value が使えない版
             if (mat != null && renderer.sharedMaterial != mat) renderer.sharedMaterial = mat;
+        }
+
+        // ---- Renderer Shader User Value (Unity 6.3 以降。SpriteRenderer 用の API が無い版では使えない)
+        static Action<SpriteRenderer, uint> s_setUserValue;
+        static bool s_searched;
+
+        /// <summary>
+        /// SpriteRenderer で Renderer Shader User Value が使えるか (Unity 6.3 では MeshRenderer などだけで、SpriteRenderer はそれより新しい版)。
+        /// 使えなければ、段ごとのマテリアルを実行時に作る (保存はしないので、配布する大きさは増えない)。
+        /// </summary>
+        public static bool UserValueSupported
+        {
+            get
+            {
+                TrySetUserValue(null, 0);
+                return s_setUserValue != null;
+            }
+        }
+
+        static bool TrySetUserValue(SpriteRenderer renderer, uint value)
+        {
+            if (!s_searched)
+            {
+                s_searched = true;
+                const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic |
+                                                         System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance;
+                var ext = typeof(SpriteRenderer).Assembly.GetType("UnityEngine.U2D.SpriteRendererDataAccessExtensions");
+                var m = ext?.GetMethod("SetShaderUserValue", F, null, new[] { typeof(SpriteRenderer), typeof(uint) }, null);
+                if (m != null) s_setUserValue = (Action<SpriteRenderer, uint>)Delegate.CreateDelegate(typeof(Action<SpriteRenderer, uint>), m);
+                else
+                {
+                    var im = typeof(SpriteRenderer).GetMethod("SetShaderUserValue", F, null, new[] { typeof(uint) }, null)
+                             ?? typeof(Renderer).GetMethod("SetShaderUserValue", F, null, new[] { typeof(uint) }, null);
+                    if (im != null) s_setUserValue = (r, v) => im.Invoke(r, new object[] { v });
+                }
+            }
+
+            if (s_setUserValue == null) return false;
+            if (renderer != null) s_setUserValue(renderer, value);
+            return true;
+        }
+
+        [NonSerialized] Material[] _runtimeMaterials;
+
+        /// <summary>Renderer Shader User Value が使えないとき: 段ごとのマテリアルを実行時に作る (使う色違いの分だけ、保存はしない)。</summary>
+        Material RuntimeMaterial(int view)
+        {
+            if (spriteMaterial == null) return null;
+            if (_runtimeMaterials == null || _runtimeMaterials.Length < ViewCount) _runtimeMaterials = new Material[Mathf.Max(1, ViewCount)];
+            if (view < 0 || view >= _runtimeMaterials.Length) return spriteMaterial;
+            var m = _runtimeMaterials[view];
+            if (m == null)
+            {
+                m = _runtimeMaterials[view] = new Material(spriteMaterial) { name = spriteMaterial.name + "_" + view, hideFlags = HideFlags.DontSave };
+                m.SetFloat(VariantId, view);
+            }
+            else if (m.GetTexture(MainTexId) != spriteMaterial.GetTexture(MainTexId) || m.GetTexture(PaletteTexId) != spriteMaterial.GetTexture(PaletteTexId) ||
+                     m.GetTexture(OverlayAtlasId) != spriteMaterial.GetTexture(OverlayAtlasId) || m.GetVector(IndexParamsId) != spriteMaterial.GetVector(IndexParamsId))
+            {
+                // セットが作り直された (エディタ): 元のマテリアルの値を写し直す
+                m.CopyPropertiesFromMaterial(spriteMaterial);
+                m.SetFloat(VariantId, view);
+            }
+
+            return m;
         }
     }
 }
