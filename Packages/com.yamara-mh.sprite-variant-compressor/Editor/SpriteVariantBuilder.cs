@@ -27,7 +27,7 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     public static class SpriteVariantBuilder
     {
-        public const string BuilderVersion = "0.12.0";
+        public const string BuilderVersion = "0.13.0";
         public const int DefaultOverlayTileSize = 16;
         public const int MaxOverlayTiles = 255;
 
@@ -90,12 +90,6 @@ namespace SpriteVariantCompressor.Editor
             public Exception error;
             public string log;
 
-            /// <summary>インデックス画像 (Sprite) のパス。</summary>
-            public string indexPath;
-
-            internal List<Vector2[]> newIndexOutline;
-            internal bool newIndex;
-            internal (SpriteVariantBuildSettings settings, float ppu, Vector2 pivot, bool diced) newIndexInfo;
             public bool Succeeded => error == null;
         }
 
@@ -159,31 +153,8 @@ namespace SpriteVariantCompressor.Editor
             finally
             {
                 AssetDatabase.StopAssetEditing(); // ここでまとめてインポートされる
-                s_pendingIndex.Clear();
                 if (s_showProgress) EditorUtility.ClearProgressBar();
                 s_showProgress = false;
-            }
-
-            // 新しく作ったインデックスに、元画像の本当の形 (アルファ) から作った輪郭と Physics Shape を設定する
-            // (インデックスの A にはアルファではなくパレット Y が入っているため、Unity の自動生成では正しい形にならない)
-            var created = results.Where(r => r.error == null && r.newIndex).ToList();
-            if (created.Count > 0)
-            {
-                AssetDatabase.StartAssetEditing();
-                try
-                {
-                    foreach (var r in created)
-                    {
-                        if (!(AssetImporter.GetAtPath(r.indexPath) is TextureImporter ti)) continue;
-                        ConfigureIndexImporter(ti, r.newIndexInfo.settings, r.newIndexInfo.ppu, r.newIndexInfo.pivot, true, r.newIndexInfo.diced);
-                        if (!r.newIndexInfo.diced) IndexSpriteUtil.ApplyOutline(ti, r.newIndexOutline);
-                        ti.SaveAndReimport();
-                    }
-                }
-                finally
-                {
-                    AssetDatabase.StopAssetEditing();
-                }
             }
 
             foreach (var r in results)
@@ -279,8 +250,6 @@ namespace SpriteVariantCompressor.Editor
                     : sources[k].name)
                 .ToArray();
 
-            string indexPath = IndexPathFor(path);
-
             // ---- 更新不要なら飛ばす
             var inputHash = ComputeInputHash(sourcePaths, settings, variantNames);
             if (settings.HasBase)
@@ -291,8 +260,7 @@ namespace SpriteVariantCompressor.Editor
                     HashUtilities.AppendHash(ref baseHash, ref inputHash);
             }
 
-            bool indexReady = settings.HasBase || File.Exists(indexPath);
-            if (options.skipIfUpToDate && indexReady && SvcSetFile.TryReadInputHash(path, out var oldHash) && oldHash == inputHash)
+            if (options.skipIfUpToDate && SvcSetFile.TryReadInputHash(path, out var oldHash) && oldHash == inputHash)
             {
                 res.skipped = true;
                 res.log = "up to date";
@@ -322,46 +290,22 @@ namespace SpriteVariantCompressor.Editor
 
             Progress(SVCLoc.T("書き出し中", "Writing"), 0.97f);
 
-            if (data.IsAddOn)
-            {
-                // 追加の色違い: インデックスはベースのものを参照するだけ
-                res.indexPath = SpriteVariantSetImporter.ResolveIndexPath(AssetDatabase.GUIDToAssetPath(data.baseSetGuid), data);
-                SvcSetFile.Write(path, data);
-                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
-                res.data = data;
-                res.log = log + Describe(data);
-                if (options.logResult)
-                    Debug.Log($"[SpriteVariantCompressor] {Path.GetFileName(path)} ({sw.Elapsed.TotalSeconds:F1}s)\n{res.log}");
-                return;
-            }
-
-            // ---- インデックスは普通の画像 (<名前>_Index.png) として書き出す。
-            // インポート設定 (Physics Shape、Skinning、Pivot など) は利用者が自由に変えられ、作り直しても保たれる
-            var ti = AssetImporter.GetAtPath(indexPath) as TextureImporter;
-            File.WriteAllBytes(indexPath, TextureUtil.EncodePng(data.indexPixels, data.indexWidth, data.indexHeight));
-            if (ti != null)
-            {
-                ConfigureIndexImporter(ti, settings, data.pixelsPerUnit, data.pivot, false, data.IsDiced, data.IsMirrored);
-                ti.SaveAndReimport();
-            }
-            else
-            {
-                // 初回は .meta が無いので、インポート直前 (SpriteVariantIndexPostprocessor) で設定する
-                s_pendingIndex[indexPath] = (settings, data.pixelsPerUnit, data.pivot, data.IsDiced);
-                res.newIndex = true;
-                res.newIndexInfo = (settings, data.pixelsPerUnit, data.pivot, data.IsDiced);
-                res.newIndexOutline = data.indexOutline;
-            }
-
-            AssetDatabase.ImportAsset(indexPath, ImportAssetOptions.ForceUpdate);
-            res.indexPath = indexPath;
-            data.indexFile = Path.GetFileName(indexPath);
-            data.indexGuid = ti != null ? AssetDatabase.AssetPathToGUID(indexPath) : "";
+            // 編集用の画像から取り込んだ Physics Shape・ピボットは、作り直しても残す
+            KeepEdits(path, data);
 
             SvcSetFile.Write(path, data);
             // 0.9 で別ファイルにしていた画像本体 (.svcdata) が残っていれば消す
             string oldData = Path.ChangeExtension(path, "svcdata");
             if (File.Exists(oldData)) AssetDatabase.DeleteAsset(oldData);
+            // 0.12 まで別ファイルにしていたインデックス画像 (<名前>_Index.png) が残っていれば消す (今は .svcset の中にある)
+            string oldIndex = $"{Path.GetDirectoryName(path)?.Replace('\\', '/')}/{Path.GetFileNameWithoutExtension(path)}_Index.png";
+            if (File.Exists(oldIndex))
+            {
+                AssetDatabase.DeleteAsset(oldIndex);
+                Debug.Log(SVCLoc.T("[SpriteVariantCompressor] 以前の版のインデックス画像を削除しました (今は .svcset に入っています): ",
+                    "[SpriteVariantCompressor] Deleted the index image from an older version (it is now inside the .svcset): ") + oldIndex);
+            }
+
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate); // StartAssetEditing 中は予約だけされる
 
             res.data = data;
@@ -1344,8 +1288,6 @@ namespace SpriteVariantCompressor.Editor
                 {
                     baseSetGuid = bi?.guid,
                     baseInputHash = bi?.data.inputHash,
-                    indexGuid = bi?.data.indexGuid,
-                    indexFile = bi?.data.indexFile,
                     gridSize = G,
                     variantNames = variantNames.ToArray(),
                     indexWidth = cw,
@@ -1368,7 +1310,6 @@ namespace SpriteVariantCompressor.Editor
                     settings = settings,
                     report = report,
                     builderVersion = BuilderVersion,
-                    indexPixels = indexF,
                     indexOutline = outlineAlpha != null ? TextureUtil.GenerateOutline(outlineAlpha, cwW, chW) : null,
                     palettePng = plain ? null : sharePal ? TextureUtil.EncodePng(EvenRows(paletteF, G, K0), G, G * K0) : TextureUtil.EncodePng(paletteF, G, G * K),
                     plain = plain,
@@ -1384,11 +1325,46 @@ namespace SpriteVariantCompressor.Editor
                 };
 
                 dice?.WriteTo(data);
-                if (dice != null && data.indexOutline != null)
+                if (bi == null)
                 {
-                    data.diceOutlineCounts = data.indexOutline.Select(o => o.Length).ToArray();
-                    data.diceOutline = data.indexOutline.SelectMany(o => o.SelectMany(v => new[] { v.x, v.y })).ToArray();
+                    // インデックスは .svcset の中に入れる: 圧縮前の画像と、品質を測ったのと同じ圧縮済みデータ
+                    data.indexPng = TextureUtil.EncodePng(indexF, cw, ch);
+                    TextureUtil.CompressAndDecode(indexF, cw, ch, TextureUtil.ToTextureFormat(settings.indexBlock), settings.compressionQuality,
+                        out _, out data.indexAstc);
+
+                    // Physics Shape: 先頭の元画像の Sprite のもの。無ければ全色違いのアルファから作った輪郭
+                    var shape = GetSourcePhysicsShape(sources[0], W0, H0);
+                    if (shape != null && shape.Count > 0)
+                    {
+                        SetPhysicsShape(data, shape.Select(poly => poly.Select(v => v - new Vector2(indexRect.x, indexRect.y)).ToArray()).ToList(), "source");
+                    }
+                    else if (data.indexOutline != null)
+                    {
+                        var half = new Vector2(cwW * 0.5f, chW * 0.5f);
+                        SetPhysicsShape(data, data.indexOutline.Select(poly => poly.Select(v => v + half).ToArray()).ToList(), "alpha");
+                    }
                 }
+
+                // 描く画素数 (描画負荷の目安): ダイシングなら区間の合計、線対称なら反転側の分も
+                long drawnPx = dice != null ? Enumerable.Range(0, dice.Count).Sum(i => (long)dice.rects[i * 6 + 2] * dice.rects[i * 6 + 3]) : (long)cwW * chW;
+                if (mirrored)
+                {
+                    int lo = vertAxis ? indexRect.xMin : indexRect.yMin, hi = (vertAxis ? indexRect.xMax : indexRect.yMax) - 1;
+                    float flipFrac = Mathf.Clamp01((Math.Min(hi, mirrorHi) - Math.Max(lo, mirrorLo) + 1) / (float)Math.Max(1, hi - lo + 1));
+                    drawnPx += (long)(drawnPx * flipFrac);
+                }
+
+                long opaqueCount = 0;
+                for (int i = 0; i < W0 * H0; i++)
+                    foreach (var ov in orig)
+                        if (ov[i].a > 0)
+                        {
+                            opaqueCount++;
+                            break;
+                        }
+
+                report.drawPixels = drawnPx;
+                report.opaquePixels = opaqueCount;
 
                 report.otherBytes = EstimateOtherBytes(data);
                 report.baselineOtherBytes = K0 * BaselineOtherBytesPerImage;
@@ -1433,14 +1409,10 @@ namespace SpriteVariantCompressor.Editor
                     throw new InvalidOperationException(SVCLoc.T(
                         $"画像サイズがベースのセットと違います (ベース {d.report.sourceWidth}x{d.report.sourceHeight} / 追加 {W}x{H})",
                         $"Image size differs from the base set (base {d.report.sourceWidth}x{d.report.sourceHeight} / add-on {W}x{H})"));
-                string indexPath = SpriteVariantSetImporter.ResolveIndexPath(path, d);
-                var tex = indexPath != null ? AssetDatabase.LoadAssetAtPath<Texture2D>(indexPath) : null;
-                if (tex == null)
-                    throw new InvalidOperationException(SVCLoc.T("ベースのインデックス画像が見つかりません: ", "Base index image not found: ") + indexPath);
-                var px = TextureUtil.ReadSourcePixels(tex, out int iw, out int ih);
-                if (iw != d.indexWidth || ih != d.indexHeight)
-                    throw new InvalidOperationException(SVCLoc.T("ベースのインデックス画像の大きさが記録と違います。ベースを作り直してください: ",
-                        "The base index image size does not match. Rebuild the base: ") + indexPath);
+                if (d.indexPng == null)
+                    throw new InvalidOperationException(SVCLoc.T("ベースのセットにインデックスがありません。ベースを作り直してください: ",
+                        "The base set has no index. Rebuild the base: ") + path);
+                var px = TextureUtil.DecodePng(d.indexPng, out int iw, out int ih);
                 var dec = TextureUtil.CompressAndDecode(px, iw, ih, TextureUtil.ToTextureFormat(d.indexBlock), d.compressionQuality, out string err);
                 if (dec == null) throw new InvalidOperationException("ASTC: " + err);
                 var pal = d.palettePng != null ? TextureUtil.DecodePng(d.palettePng, out _, out _) : null;
@@ -1547,8 +1519,8 @@ namespace SpriteVariantCompressor.Editor
             bytes += SetBaseBytes;
             if (d.variantNames != null)
                 foreach (var n in d.variantNames) bytes += 8 + System.Text.Encoding.UTF8.GetByteCount(n ?? "");
-            // Sprite: 普通はインデックス画像の Sprite (追加の色違いはベースのものを使う)。ダイシングしたものは .svcset ごとに作る
-            if (!d.IsAddOn || d.IsDiced)
+            // Sprite (.svcset が作る。追加の色違いはベースのものを使う)
+            if (!d.IsAddOn)
             {
                 int quads = d.IsDiced ? d.diceRects.Length / 6 : 1;
                 bytes += SpriteBaseBytes + (long)SpriteQuadBytes * quads + PhysicsShapeBytes;
@@ -1916,88 +1888,85 @@ namespace SpriteVariantCompressor.Editor
             ppu = sprite.pixelsPerUnit * scaleX;
         }
 
-        // ------------------------------------------------------------------ インデックス画像
-        static readonly Dictionary<string, (SpriteVariantBuildSettings settings, float ppu, Vector2 pivot, bool diced)> s_pendingIndex =
-            new Dictionary<string, (SpriteVariantBuildSettings, float, Vector2, bool)>();
-
-        /// <summary>.svcset に対応するインデックス画像のパス (<名前>_Index.png)。</summary>
-        public static string IndexPathFor(string svcsetPath) =>
-            $"{Path.GetDirectoryName(svcsetPath)?.Replace('\\', '/')}/{Path.GetFileNameWithoutExtension(svcsetPath)}_Index.png";
-
-        internal static bool TryTakePendingIndex(string path, out (SpriteVariantBuildSettings settings, float ppu, Vector2 pivot, bool diced) info)
+        // ------------------------------------------------------------------ Physics Shape
+        /// <summary>元画像の Sprite の Physics Shape (元画像の画素座標、左下が原点)。無ければ null。</summary>
+        static List<Vector2[]> GetSourcePhysicsShape(Texture2D source, int W, int H)
         {
-            if (!s_pendingIndex.TryGetValue(path, out info)) return false;
-            s_pendingIndex.Remove(path);
-            return true;
+            string path = AssetDatabase.GetAssetPath(source);
+            var sprite = AssetDatabase.LoadAllAssetsAtPath(path).OfType<Sprite>().FirstOrDefault();
+            if (sprite == null || sprite.GetPhysicsShapeCount() == 0) return null;
+            float scaleX = W / (float)Mathf.Max(1, source.width), scaleY = H / (float)Mathf.Max(1, source.height);
+            var origin = sprite.rect.position + sprite.pivot;
+            var result = new List<Vector2[]>();
+            var pts = new List<Vector2>();
+            for (int i = 0; i < sprite.GetPhysicsShapeCount(); i++)
+            {
+                pts.Clear();
+                sprite.GetPhysicsShape(i, pts);
+                if (pts.Count < 3) continue;
+                result.Add(pts.Select(v => new Vector2((v.x * sprite.pixelsPerUnit + origin.x) * scaleX, (v.y * sprite.pixelsPerUnit + origin.y) * scaleY)).ToArray());
+            }
+
+            return result;
         }
 
-        /// <summary>
-        /// インデックス画像のインポート設定。first = true なら Sprite の形 (Pivot・PPU・メッシュ) も初期化する。
-        /// それ以外は表示に必要な項目 (色空間・フィルタ・圧縮形式など) だけを設定し、利用者の設定は残す。
-        /// </summary>
-        public static void ConfigureIndexImporter(TextureImporter ti, SpriteVariantBuildSettings settings, float ppu, Vector2 pivot, bool first,
-            bool diced = false, bool forcePivot = false)
+        /// <summary>Physics Shape (切り取った範囲の画素座標、左下が原点) を書き込む。</summary>
+        public static void SetPhysicsShape(SvcSetData data, List<Vector2[]> shapes, string from)
         {
-            // ダイシングしたインデックスはアトラスなので、Sprite は .svcset 側で作る (この画像はただのテクスチャ)
-            ti.textureType = diced ? TextureImporterType.Default : TextureImporterType.Sprite;
-            if (!diced && !first && forcePivot)
+            data.physicsShapeCounts = shapes.Select(p => p.Length).ToArray();
+            data.physicsShape = shapes.SelectMany(p => p.SelectMany(v => new[] { v.x, v.y })).ToArray();
+            data.physicsShapeFrom = from;
+        }
+
+        /// <summary>Physics Shape を読み出す (切り取った範囲の画素座標)。</summary>
+        public static List<Vector2[]> GetPhysicsShape(SvcSetData data)
+        {
+            var r = new List<Vector2[]>();
+            if (data.physicsShape == null || data.physicsShapeCounts == null) return r;
+            int o = 0;
+            foreach (int c in data.physicsShapeCounts)
             {
-                // 線対称: ピボットは対称線に置く必要がある (反転側の位置合わせ)
-                var ts = new TextureImporterSettings();
-                ti.ReadTextureSettings(ts);
-                ts.spriteAlignment = (int)SpriteAlignment.Custom;
-                ts.spritePivot = pivot;
-                ti.SetTextureSettings(ts);
+                var p = new Vector2[c];
+                for (int j = 0; j < c && o * 2 + 1 < data.physicsShape.Length; j++, o++)
+                    p[j] = new Vector2(data.physicsShape[o * 2], data.physicsShape[o * 2 + 1]);
+                r.Add(p);
             }
 
-            if (first && !diced)
+            return r;
+        }
+
+        /// <summary>前のビルドで編集用の画像から取り込んだ Physics Shape・ピボットを引き継ぐ。</summary>
+        static void KeepEdits(string path, SvcSetData data)
+        {
+            SvcSetData old;
+            try
             {
-                ti.spriteImportMode = SpriteImportMode.Single;
-                ti.spritePixelsPerUnit = ppu;
-                var ts = new TextureImporterSettings();
-                ti.ReadTextureSettings(ts);
-                ts.spriteMeshType = SpriteMeshType.FullRect; // A はアルファではないので Tight の自動生成は使えない
-                ts.spriteAlignment = (int)SpriteAlignment.Custom;
-                ts.spritePivot = pivot;
-                ts.spriteExtrude = 0;
-                ts.spriteGenerateFallbackPhysicsShape = true;
-                ti.SetTextureSettings(ts);
+                old = File.Exists(path) ? SvcSetFile.ReadHeaderOnly(path) : null;
+            }
+            catch
+            {
+                return;
             }
 
-            // ここから下はシェーダーが正しく読むために必須
-            ti.sRGBTexture = false;
-            ti.alphaSource = TextureImporterAlphaSource.FromInput;
-            ti.alphaIsTransparency = false; // true だと透明部分の RGB (= パレット X) が書き換えられる
-            ti.mipmapEnabled = false;
-            ti.filterMode = FilterMode.Point;
-            ti.wrapMode = TextureWrapMode.Clamp;
-            ti.npotScale = TextureImporterNPOTScale.None;
-            ti.isReadable = false;
-
-            var size = ti.GetDefaultPlatformTextureSettings();
-            int maxSize = 32;
-            ti.GetSourceTextureWidthAndHeight(out int w, out int h);
-            while (maxSize < Math.Max(w, h) && maxSize < 16384) maxSize *= 2;
-            size.maxTextureSize = Math.Max(size.maxTextureSize, maxSize);
-            size.textureCompression = TextureImporterCompression.Uncompressed;
-            ti.SetPlatformTextureSettings(size);
-
-            var astc = TextureUtil.ToImporterFormat(settings.indexBlock);
-            foreach (var platform in new[] { "Android", "iPhone", "tvOS", "VisionOS" })
+            if (old == null || data.IsAddOn) return;
+            var oldRect = old.report.indexRect;
+            var newRect = data.report.indexRect;
+            var shift = new Vector2(oldRect.x - newRect.x, oldRect.y - newRect.y);
+            if (old.physicsShapeFrom == "edit")
             {
-                ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings
-                {
-                    name = platform, overridden = true, format = astc, maxTextureSize = size.maxTextureSize,
-                    compressionQuality = settings.compressionQuality, textureCompression = TextureImporterCompression.Compressed,
-                });
+                SetPhysicsShape(data, GetPhysicsShape(old).Select(p => p.Select(v => v + shift).ToArray()).ToList(), "edit");
             }
 
-            ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings
+            if (old.pivotEdited)
             {
-                name = "Standalone", overridden = settings.standaloneUseBC7, format = TextureImporterFormat.BC7,
-                maxTextureSize = size.maxTextureSize, compressionQuality = settings.compressionQuality,
-                textureCompression = TextureImporterCompression.CompressedHQ,
-            });
+                var px = new Vector2(oldRect.x + old.pivot.x * oldRect.width, oldRect.y + old.pivot.y * oldRect.height);
+                var pv = new Vector2((px.x - newRect.x) / Math.Max(1, newRect.width), (px.y - newRect.y) / Math.Max(1, newRect.height));
+                // 線対称ではピボットの対称線方向は動かさない
+                if (data.mirrorAxis == 1) pv.x = data.pivot.x;
+                if (data.mirrorAxis == 2) pv.y = data.pivot.y;
+                data.pivot = pv;
+                data.pivotEdited = true;
+            }
         }
 
         /// <summary>全色違いのアルファの最大値 (輪郭・Physics Shape 用)。</summary>

@@ -7,14 +7,14 @@ namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
     /// .svcset を SpriteVariantSet (メイン) と、パレット / 差分タイル / 差分タイルの地図 / マテリアル (サブアセット) に展開する。
-    /// インデックス画像は同じフォルダの <名前>_Index.png (普通のテクスチャ / Sprite) を参照する。
+    /// インデックス・パレット・差分タイル・描画用の Sprite・マテリアルをすべてサブアセットとして作る。
     /// 差分タイルの形式はビルド先に合わせて選ぶ (モバイル = ASTC、PC = BC7)。ビルド先を切り替えると自動で作り直される。
     /// ASTC はビルダーが作った圧縮済みデータをそのまま使うので、インポートは速い。
     /// </summary>
     [ScriptedImporter(Version, SvcSetFile.Extension)]
     public sealed class SpriteVariantSetImporter : ScriptedImporter
     {
-        public const int Version = 7;
+        public const int Version = 8;
 
         public override void OnImportAsset(AssetImportContext ctx)
         {
@@ -32,35 +32,45 @@ namespace SpriteVariantCompressor.Editor
             string baseName = System.IO.Path.GetFileNameWithoutExtension(ctx.assetPath);
             bool pc = data.standaloneUseBC7 && IsPcLike(ctx.selectedBuildTarget);
 
-            // ---- インデックス: 別ファイルの普通の画像 (<名前>_Index.png)。Physics Shape や Skinning を自由に設定できる。
-            // ダイシングしたインデックスはアトラスなので、元の大きさで描く Sprite (ブロックごとの四角形) をここで作る
-            string indexPath = ResolveIndexPath(ctx.assetPath, data);
+            // ---- インデックス (.svcset の中)。ビルダーが品質を測ったのと同じ圧縮済みデータをそのまま使う (PC は BC7 に圧縮)。
+            // 元の大きさで描く Sprite もここで作る (ダイシングしていれば区間ごとの四角形)
             Sprite sprite = null, mirrorSprite = null;
-            if (indexPath != null)
+            if (data.IsAddOn)
             {
-                ctx.DependsOnArtifact(indexPath); // インデックスが変わったら作り直す
-                if (data.IsDiced)
+                // 追加の色違い: ベースのセットのインデックス (Sprite) を使う
+                string basePath = AssetDatabase.GUIDToAssetPath(data.baseSetGuid);
+                if (!string.IsNullOrEmpty(basePath))
                 {
-                    var indexTex = AssetDatabase.LoadAssetAtPath<Texture2D>(indexPath);
-                    if (indexTex != null)
+                    ctx.DependsOnArtifact(basePath);
+                    var baseSet = AssetDatabase.LoadAssetAtPath<SpriteVariantSet>(basePath);
+                    if (baseSet != null)
                     {
-                        sprite = DicedSprite.Create(indexTex, data, false, baseName + "_Sprite");
-                        ctx.AddObjectToAsset("sprite", sprite);
-                        if (data.IsMirrored && DicedSprite.NeedsMirrorClip(data))
-                        {
-                            mirrorSprite = DicedSprite.Create(indexTex, data, true, baseName + "_SpriteFlip");
-                            ctx.AddObjectToAsset("spriteFlip", mirrorSprite);
-                        }
+                        sprite = baseSet.sprite;
+                        mirrorSprite = baseSet.mirrorSprite;
                     }
                 }
-                else
+
+                if (sprite == null)
+                    ctx.LogImportWarning(SVCLoc.T("ベースのセットが見つかりません: ", "Base set not found: ") + (basePath ?? data.baseSetGuid));
+            }
+            else if (data.indexPng != null)
+            {
+                var indexTex = MakeColorTexture(data.indexPng, data.indexAstc, data.indexWidth, data.indexHeight,
+                    pc ? TextureFormat.BC7 : TextureUtil.ToTextureFormat(data.indexBlock), data.compressionQuality,
+                    FilterMode.Point, baseName + "_Index");
+                ctx.AddObjectToAsset("index", indexTex);
+                sprite = DicedSprite.Create(indexTex, data, false, baseName + "_Sprite");
+                ctx.AddObjectToAsset("sprite", sprite);
+                if (data.IsDiced && data.IsMirrored && DicedSprite.NeedsMirrorClip(data))
                 {
-                    sprite = AssetDatabase.LoadAssetAtPath<Sprite>(indexPath);
+                    mirrorSprite = DicedSprite.Create(indexTex, data, true, baseName + "_SpriteFlip");
+                    ctx.AddObjectToAsset("spriteFlip", mirrorSprite);
                 }
             }
-
-            if (sprite == null)
-                ctx.LogImportWarning(SVCLoc.T("インデックス画像 (Sprite) が見つかりません: ", "Index sprite not found: ") + (indexPath ?? data.indexFile));
+            else
+            {
+                ctx.LogImportError(SVCLoc.T("インデックスがありません。ビルダーで作り直してください。", "No index. Rebuild with the Builder."));
+            }
 
             // ---- パレット (非圧縮)。パレットを使わないセットには無い
             Texture2D palette = null;
@@ -121,19 +131,8 @@ namespace SpriteVariantCompressor.Editor
                 var ir = data.report.indexRect;
                 bool v = data.mirrorAxis == 1;
                 float linePx = (data.mirrorSum + 1) * 0.5f - (v ? ir.x : ir.y); // 切り取った範囲の画素座標
-                float pivotPx, ppu;
-                if (data.IsDiced)
-                {
-                    pivotPx = v ? data.pivot.x * ir.width : data.pivot.y * ir.height;
-                    ppu = data.pixelsPerUnit;
-                }
-                else
-                {
-                    // インデックス画像のインポート設定 (ピボット・PPU) は利用者が変えられるので、実際の Sprite から読む
-                    pivotPx = v ? sprite.pivot.x : sprite.pivot.y;
-                    ppu = sprite.pixelsPerUnit;
-                }
-
+                float pivotPx = v ? data.pivot.x * ir.width : data.pivot.y * ir.height;
+                float ppu = data.pixelsPerUnit;
                 set.mirrorLineUnits = (linePx - pivotPx) / Mathf.Max(1e-3f, ppu);
                 set.mirrorOffset = 2 * set.mirrorLineUnits;
                 if (data.IsDiced)
@@ -183,19 +182,6 @@ namespace SpriteVariantCompressor.Editor
 
             ctx.AddObjectToAsset("set", set);
             ctx.SetMainObject(set);
-        }
-
-        /// <summary>インデックス画像のパス (GUID → 同じフォルダのファイル名 の順に探す)。</summary>
-        public static string ResolveIndexPath(string svcsetPath, SvcSetData data)
-        {
-            if (!string.IsNullOrEmpty(data.indexGuid))
-            {
-                string p = AssetDatabase.GUIDToAssetPath(data.indexGuid);
-                if (!string.IsNullOrEmpty(p)) return p;
-            }
-
-            if (string.IsNullOrEmpty(data.indexFile)) return null;
-            return $"{System.IO.Path.GetDirectoryName(svcsetPath)?.Replace('\\', '/')}/{data.indexFile}";
         }
 
         /// <summary>ASTC が使えない (PC 系の) ビルド先か。</summary>

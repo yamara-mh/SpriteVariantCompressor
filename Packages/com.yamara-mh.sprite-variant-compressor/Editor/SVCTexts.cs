@@ -359,12 +359,27 @@ namespace SpriteVariantCompressor.Editor
             "ここにある情報だけがゲームに入ります。", "Only the data here goes into the game.");
 
         public static readonly LocText SetSprite = new LocText("インデックス (Sprite)", "Index (Sprite)",
-            "全部の色違いで共通に使う「どこにパレットのどの色を塗るか」の地図です。.svcset と同じフォルダの <名前>_Index.png です。\n" +
-            "普通の画像なので、Sprite Editor で Physics Shape・Skinning (ボーン)・Pivot などを自由に設定できます (作り直しても残ります)。\n" +
-            "赤・緑・青に横の位置、透明度に縦の位置が入っているので、そのまま見ると灰色の半透明に見えます。そのため Unity が透明度から自動で作る形 (Tight メッシュ、Physics Shape の自動生成) は正しくなりません。最初のビルドで、元画像の本当の形から作った輪郭と Physics Shape を設定しています。",
-            "The shared 'map' telling which palette color goes where, used by all variants. It is <name>_Index.png next to the .svcset.\n" +
-            "It is a normal image, so you can set Physics Shape, Skinning (bones), Pivot and so on in the Sprite Editor (kept when rebuilding).\n" +
-            "Red/green/blue hold the horizontal position and alpha holds the vertical position, so it looks like a translucent gray image, and shapes Unity generates from alpha (Tight mesh, auto Physics Shape) are wrong. The first build sets an outline and Physics Shape made from the real shape of the source images.");
+            "全部の色違いで共通に使う「どこにパレットのどの色を塗るか」の地図を、元の大きさで描く Sprite です (.svcset のサブアセット)。\n" +
+            "Physics Shape は先頭の元画像の Sprite のものを使います。直したいときは、.svcset のインスペクタで編集用の画像を書き出して Sprite Editor で直し、取り込んでください。",
+            "A sprite that draws the shared 'map' (which palette color goes where) at the original size (a sub-asset of the .svcset).\n" +
+            "Its Physics Shape comes from the first source sprite. To change it, export the edit image from the .svcset inspector, fix it in the Sprite Editor, and import it.");
+
+        public static readonly LocText EditImage = new LocText("Physics Shape", "Physics Shape",
+            "Sprite の Physics Shape・ピボットの出どころ。ビルドでは先頭の元画像の Sprite の Physics Shape を使います (無ければ元画像の形から自動)。編集用の画像から取り込んだものは、作り直しても残ります。",
+            "Where the sprite's Physics Shape / pivot come from. Builds use the first source sprite's Physics Shape (or one made from the sources' alpha). Values imported from the edit image are kept when rebuilding.");
+
+        public static readonly LocText EditImageExport = new LocText("編集用の画像を書き出す", "Export edit image",
+            "1 色目を描いた普通の Sprite 画像 (<名前>_Edit.png) を書き出します。元画像が無くても書き出せます。今の Physics Shape とピボットが設定されているので、Sprite Editor で直してから「取り込む」を押してください。線対称のセットは反転側も含めた全体を書き出します (対称線の方向のピボットは対称線から動かせません)。",
+            "Exports a normal sprite image of the first variant (<name>_Edit.png), even if the sources are gone. It has the current Physics Shape and pivot; fix them in the Sprite Editor and press Import. Mirrored sets export the whole image including the flipped side (the pivot cannot move off the mirror line along that axis).");
+
+        public static readonly LocText EditImageSelect = new LocText("編集用の画像を選択", "Select edit image",
+            "編集用の画像を選択します。Inspector の Sprite Editor ボタンから Physics Shape・ピボットを直せます。", "Selects the edit image. Fix the Physics Shape / pivot via the Sprite Editor button in the Inspector.");
+
+        public static readonly LocText EditImageImport = new LocText("取り込む", "Import",
+            "編集用の画像の Physics Shape・ピボットをこのセットに取り込みます (作り直しても残ります)。", "Imports the edit image's Physics Shape / pivot into this set (kept when rebuilding).");
+
+        public static readonly LocText EditImageDelete = new LocText("編集用の画像を削除", "Delete edit image",
+            "編集用の画像を削除します (取り込んだ内容はセットに残ります)。", "Deletes the edit image (imported values stay in the set).");
 
         public static readonly LocText SetPalette = new LocText("パレット", "Palette",
             "色違いごとの色見本を縦に並べた小さな画像です。色違いを切り替えると、見る色見本が変わります。",
