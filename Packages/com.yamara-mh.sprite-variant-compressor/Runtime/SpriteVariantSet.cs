@@ -58,6 +58,8 @@ namespace SpriteVariantCompressor
         public bool plain;
         /// <summary>インデックスをダイシングしている (sprite はブロックごとの四角形でアトラスを指す)。uGUI では Use Sprite Mesh が必要。</summary>
         public bool diced;
+        /// <summary>Sprite が複数の四角形でできている (透明な所を描かない)。uGUI では Use Sprite Mesh で描くと負荷が下がる。</summary>
+        public bool spriteMesh;
 
         /// <summary>反転側に使う Sprite。</summary>
         public Sprite FlippedSprite => mirrorSprite != null ? mirrorSprite : sprite;

@@ -10,8 +10,8 @@ namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
     /// インデックス画像を元の大きさのまま描く Sprite を作る (.svcset のサブアセット)。
-    /// ダイシングしていなければ画像全体を 1 つの四角形で、ダイシングしていれば区間ごとの四角形で描く。
-    /// 区間 (帯ごとの不透明な範囲) ごとに四角形を置き、UV でアトラスの中の区間を指す。
+    /// 区間 (帯ごとの不透明な範囲。上下左右 1px 広げたもの) ごとに四角形を置き、UV でインデックス画像の中の区間を指す
+    /// (ダイシングしていればアトラスの中、していなければ同じ位置)。透明な所をなるべく描かないので GPU の負荷が下がる。
     /// Sprite の範囲 (rect) はアトラスの中で元の画像と同じ縦横比にとり、Pixels Per Unit をその分だけ変えるので、
     /// 大きさ・ピボットは元の画像と同じになる (Scale を変えずに SpriteRenderer で描ける)。
     /// </summary>
@@ -25,18 +25,26 @@ namespace SpriteVariantCompressor.Editor
             return d.mirrorMin > lo || d.mirrorMax < hi;
         }
 
-        /// <param name="mirrorClip">true なら線対称の反転側用 (反転側で描く範囲だけ)。</param>
-        public static Sprite Create(Texture2D atlas, SvcSetData d, bool mirrorClip, string name)
+        /// <summary>四角形が覆う画素数 (作業用の画像の画素)。mirrorClip なら線対称の反転側で描く範囲だけ。</summary>
+        public static long CoveredPixels(SvcSetData d, bool mirrorClip)
+        {
+            long sum = 0;
+            ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, ax, ay) => sum += (long)(x1 - x0) * (y1 - y0));
+            return sum;
+        }
+
+        /// <summary>四角形の数。</summary>
+        public static int QuadCount(SvcSetData d, bool mirrorClip)
+        {
+            int n = 0;
+            ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, ax, ay) => n++);
+            return n;
+        }
+
+        /// <summary>描く四角形ごとに (x0, y0, x1, y1, アトラスでのずれ ax, ay) を渡す (切り取った範囲の画素座標)。</summary>
+        static void ForEachQuad(SvcSetData d, bool mirrorClip, Action<int, int, int, int, int, int> f)
         {
             var ir = d.report.indexRect;
-            int ww = ir.width, wh = ir.height;
-            int aw = atlas.width, ah = atlas.height;
-            float scale = Mathf.Min(aw / (float)ww, ah / (float)wh);
-            float ppu = Mathf.Max(1e-3f, d.pixelsPerUnit);
-            var rect = new Rect(0, 0, ww * scale, wh * scale);
-            var sprite = Sprite.Create(atlas, rect, d.pivot, ppu * scale, 0, SpriteMeshType.FullRect, Vector4.zero, false);
-            sprite.name = name;
-
             // 反転側で描く範囲 (切り取った範囲の画素座標)
             int clipLo = int.MinValue, clipHi = int.MaxValue;
             bool vert = d.mirrorAxis == 1;
@@ -47,13 +55,8 @@ namespace SpriteVariantCompressor.Editor
                 clipHi = d.mirrorMax - origin + 1; // 終わりは含まない
             }
 
-            // ダイシングしていなければ、画像全体を 1 つの区間として扱う
-            var rects = d.IsDiced ? d.diceRects : new[] { 0, 0, ww, wh, 0, 0 };
+            var rects = d.QuadRects;
             int n = rects.Length / 6;
-            float px = d.pivot.x * ww, py = d.pivot.y * wh;
-            var pos = new List<Vector3>(n * 4);
-            var uv = new List<Vector2>(n * 4);
-            var idx = new List<ushort>(n * 6);
             for (int i = 0; i < n; i++)
             {
                 int rx = rects[i * 6], ry = rects[i * 6 + 1];
@@ -70,9 +73,29 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 if (x1 <= x0 || y1 <= y0) continue;
-                // アトラスでの位置 = 区間の中の位置 + (ax, ay)
-                int ax = rects[i * 6 + 4] - rx, ay = rects[i * 6 + 5] - ry;
-                if (pos.Count + 4 > ushort.MaxValue) break;
+                f(x0, y0, x1, y1, rects[i * 6 + 4] - rx, rects[i * 6 + 5] - ry);
+            }
+        }
+
+        /// <param name="mirrorClip">true なら線対称の反転側用 (反転側で描く範囲だけ)。</param>
+        public static Sprite Create(Texture2D atlas, SvcSetData d, bool mirrorClip, string name)
+        {
+            var ir = d.report.indexRect;
+            int ww = ir.width, wh = ir.height;
+            int aw = atlas.width, ah = atlas.height;
+            float scale = Mathf.Min(aw / (float)ww, ah / (float)wh);
+            float ppu = Mathf.Max(1e-3f, d.pixelsPerUnit);
+            var rect = new Rect(0, 0, ww * scale, wh * scale);
+            var sprite = Sprite.Create(atlas, rect, d.pivot, ppu * scale, 0, SpriteMeshType.FullRect, Vector4.zero, false);
+            sprite.name = name;
+
+            float px = d.pivot.x * ww, py = d.pivot.y * wh;
+            var pos = new List<Vector3>();
+            var uv = new List<Vector2>();
+            var idx = new List<ushort>();
+            ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, ax, ay) =>
+            {
+                if (pos.Count + 4 > ushort.MaxValue) return;
                 ushort v0 = (ushort)pos.Count;
                 foreach (var (x, y) in new[] { (x0, y0), (x1, y0), (x1, y1), (x0, y1) })
                 {
@@ -86,7 +109,7 @@ namespace SpriteVariantCompressor.Editor
                 idx.Add(v0);
                 idx.Add((ushort)(v0 + 3));
                 idx.Add((ushort)(v0 + 2));
-            }
+            });
 
             if (pos.Count == 0)
             {

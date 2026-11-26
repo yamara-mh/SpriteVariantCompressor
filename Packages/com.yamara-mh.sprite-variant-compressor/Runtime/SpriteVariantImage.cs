@@ -80,8 +80,9 @@ namespace SpriteVariantCompressor
             if (variantSet != null)
             {
                 if (_image.sprite != variantSet.sprite) _image.sprite = variantSet.sprite;
-                // ダイシングした Sprite はブロックごとの四角形なので、Sprite のメッシュで描く必要がある
-                if (variantSet.diced && !_image.useSpriteMesh) _image.useSpriteMesh = true;
+                // ダイシングした Sprite はブロックごとの四角形なので、Sprite のメッシュで描く必要がある。
+                // ダイシングしていなくても、Sprite のメッシュで描くと透明な所を描かずに済む
+                if ((variantSet.diced || variantSet.spriteMesh) && !_image.useSpriteMesh) _image.useSpriteMesh = true;
                 // UI 用マテリアルがあればそれ (Mask / RectMask2D 対応、色違いが混ざっても 1 バッチ)、
                 // 無ければ色違いごとの Sprite 用マテリアルを使う
                 var mat = variantSet.uiMaterial != null ? variantSet.uiMaterial : variantSet.GetSpriteMaterial(variant);

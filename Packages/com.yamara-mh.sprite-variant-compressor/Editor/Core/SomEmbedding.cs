@@ -460,8 +460,9 @@ namespace SpriteVariantCompressor.Editor.Core
         /// 色の再現誤差 + beta * 近傍 4 画素との座標差 を最小化するよう座標を反復更新する (Jacobi)。
         /// 座標マップが滑らかになり、ASTC 圧縮での劣化が小さくなる。
         /// </summary>
+        /// <param name="piece">null でなければ、値が同じ (かつ 0 以上の) 画素どうしだけを隣とみなす (ダイシングのアトラス用)。</param>
         public void Smooth(float[] x, int w, int h, float[] uv, float beta, int iterations, Action<float> progress = null,
-            float[] weights = null)
+            float[] weights = null, int[] piece = null)
         {
             if (beta <= 0 || iterations <= 0) return;
             var next = new float[uv.Length];
@@ -480,6 +481,14 @@ namespace SpriteVariantCompressor.Editor.Core
                         int pr = y * w + Math.Min(xx + 1, w - 1);
                         int pd = Math.Max(y - 1, 0) * w + xx;
                         int pu = Math.Min(y + 1, h - 1) * w + xx;
+                        if (piece != null)
+                        {
+                            int me = piece[p];
+                            if (me < 0 || piece[pl] != me) pl = p;
+                            if (me < 0 || piece[pr] != me) pr = p;
+                            if (me < 0 || piece[pd] != me) pd = p;
+                            if (me < 0 || piece[pu] != me) pu = p;
+                        }
                         float lu = 4 * u - cur[pl * 2] - cur[pr * 2] - cur[pd * 2] - cur[pu * 2];
                         float lv = 4 * v - cur[pl * 2 + 1] - cur[pr * 2 + 1] - cur[pd * 2 + 1] - cur[pu * 2 + 1];
 

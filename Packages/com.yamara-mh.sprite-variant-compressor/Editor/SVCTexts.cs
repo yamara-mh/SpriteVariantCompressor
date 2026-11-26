@@ -49,6 +49,10 @@ namespace SpriteVariantCompressor.Editor
             "ビルドの途中結果 (元画像の読み込み・色の並べ方の学習・圧縮の結果など) をメモリに残しておき、設定を少し変えて作り直すときに、変わっていない工程を飛ばして速くします。結果はキャッシュが無いときと同じです。\nこのボタンで消すとメモリが空きます (エディタを閉じたり、スクリプトが再コンパイルされても消えます)。",
             "Intermediate results (reading the sources, the color-layout training, compression results and so on) are kept in memory so that rebuilding with slightly different settings skips the steps that did not change. Results are identical to building without the cache.\nThis button clears it to free memory (it is also cleared when the editor closes or scripts recompile).");
 
+        public static readonly LocText CacheLimit = new LocText("上限", "Limit",
+            "途中結果のキャッシュに使うメモリの上限 (MB)。超えると古いものから捨てます。0 でキャッシュしません。初期値はこの PC のメモリの 2% (16 GB なら 320 MB)。",
+            "Maximum memory (MB) for cached intermediate results; the oldest are dropped beyond it. 0 disables caching. The default is 2% of this PC's memory (320 MB for 16 GB).");
+
         public static readonly LocText BaseSet = S("ベースのセット (追加の色違い)", "Base set (add-on variants)",
             "ここにセットを指定すると「追加の色違い」になります。インデックス画像はベースのセットのものを共通で使い、このセットはパレットと差分タイルだけを持ちます。あとから AssetBundle などで色違いを追加で配るときに使います。指定すると、インデックスに関わる項目 (灰色) はベースと同じになり変えられません。",
             "追加の色違い 1 つあたりの容量がパレット (4 KB) + 差分タイルだけになり、とても小さくなります。ベースを作り直さずに色違いを増やせます。",
@@ -120,12 +124,12 @@ namespace SpriteVariantCompressor.Editor
             "Adds drawing (one more SpriteRenderer / twice the triangles in uGUI). Images whose sides differ slightly everywhere (shading etc.) lose quality, and images with many asymmetric parts can get worse (auto-tune compares and keeps the better one). uGUI does not support the Sliced / Tiled image types.");
 
         public static readonly LocText Dice = S("ダイシングを行う", "Dice the index",
-            "インデックスをブロックに分け、どの色違いでも透明なブロックを除いて 1 枚の画像に詰めます (各ブロックの周りに 1px ののりしろ付き)。描くときはブロックごとの四角形で元の位置に並べるので、大きさ・ピボットは元の画像と同じです (Scale を変える必要はありません)。差分タイル・線対称と一緒に使えます。",
-            "透明な部分が多い画像 (細長い・穴の多い形など) ほど、インデックスが小さくなります。",
-            "のりしろの分だけ画素が増えるので、透明な部分が少ない画像ではかえって大きくなります。頂点が増えます (ブロック 1 つに 4 つ)。インデックス画像は Sprite ではなくテクスチャになるので、Sprite Editor の Physics Shape・ボーンは編集できません (Physics Shape は元画像の形から自動で作ります)。uGUI では Use Sprite Mesh が自動でオンになります。",
-            "Splits the index into blocks and packs only the blocks that are not transparent in any variant into one image (with a 1px border around each block). At draw time each block is placed back as a quad, so the size and pivot are the same as the original (no Scale change needed). Works together with difference tiles and mirroring.",
-            "The more transparent area (long thin shapes, shapes with holes), the smaller the index.",
-            "The borders add pixels, so images with little transparency can get larger. Adds vertices (4 per block). The index image becomes a plain texture instead of a Sprite, so its Physics Shape and bones cannot be edited in the Sprite Editor (the Physics Shape is made automatically from the original's shape). In uGUI, Use Sprite Mesh is turned on automatically.");
+            "インデックスをブロック (帯) に分け、どの色違いでも透明な部分を除いて 1 枚の画像に詰めます (各区間の周りに 1px ののりしろ付き)。描くときは区間ごとの四角形で元の位置に並べるので、大きさ・ピボットは元の画像と同じです (Scale を変える必要はありません)。差分タイル・線対称と一緒に使えます。\n描く画素数 (GPU の負荷) はダイシングしなくても同じように減らします (透明な所を描かない形のメッシュを作るため)。",
+            "透明な部分が多い画像 (細長い・穴の多い形など) ほど、インデックス (容量・メモリ) が小さくなります。",
+            "のりしろの分だけ画素が増えるので、透明な部分が少ない画像ではかえって大きくなります。頂点が増えます (区間 1 つに 4 つ)。Physics Shape は先頭の元画像のものを使います (直すときは編集用の画像で)。uGUI では Use Sprite Mesh が自動でオンになります。",
+            "Splits the index into bands and packs only the parts that are not transparent in any variant into one image (with a 1px border around each span). At draw time each span is placed back as a quad, so the size and pivot are the same as the original (no Scale change needed). Works together with difference tiles and mirroring.\nThe number of pixels drawn (GPU cost) is reduced the same way without dicing (a mesh that skips transparent areas is made anyway).",
+            "The more transparent area (long thin shapes, shapes with holes), the smaller the index (size and memory).",
+            "The borders add pixels, so images with little transparency can get larger. Adds vertices (4 per span). The physics shape comes from the first source (edit it via the edit image). In uGUI, Use Sprite Mesh is turned on automatically.");
 
         public static readonly LocText DiceBlockSize = S("ダイシングのブロックサイズ", "Dicing block size",
             "ダイシングのブロックの大きさ (ピクセル) の目安です。のりしろ 2px を足した大きさが ASTC のブロックの倍数になるように少し大きくそろえます (例: 32 → ASTC 6x6 なら 34)。",

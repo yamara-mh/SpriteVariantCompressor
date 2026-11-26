@@ -15,8 +15,51 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>キャッシュを使うか (既定: 使う)。</summary>
         public static bool Enabled = true;
 
-        /// <summary>保持する量の上限 (バイト、目安)。超えたら古いものから捨てる。</summary>
-        public static long MaxBytes = 512L << 20;
+        const string PrefKey = "SpriteVariantCompressor.BuildCacheMaxMB";
+
+        /// <summary>保持する量の上限 (バイト、目安)。超えたら古いものから捨てる。MaxMegabytes で変える。</summary>
+        public static long MaxBytes { get; private set; } = 512L << 20;
+
+        /// <summary>上限の初期値 (MB): この PC のメモリの 2% (16 GB なら 320 MB、32 GB なら 640 MB)。</summary>
+        public static int DefaultMegabytes => Math.Max(64, UnityEngine.SystemInfo.systemMemorySize / 50);
+
+        static int s_maxMb;
+
+        /// <summary>保持する量の上限 (MB)。エディタの設定として保存される。</summary>
+        public static int MaxMegabytes
+        {
+            get => s_maxMb;
+            set
+            {
+                value = Math.Max(0, value);
+                if (value == s_maxMb) return;
+                s_maxMb = value;
+                UnityEditor.EditorPrefs.SetInt(PrefKey, value);
+                MaxBytes = (long)value << 20;
+                Trim();
+            }
+        }
+
+        [UnityEditor.InitializeOnLoadMethod]
+        static void LoadSettings()
+        {
+            s_maxMb = UnityEditor.EditorPrefs.GetInt(PrefKey, DefaultMegabytes);
+            MaxBytes = (long)s_maxMb << 20;
+        }
+
+        static void Trim()
+        {
+            lock (s_lock)
+            {
+                while (Bytes > MaxBytes && s_lru.Last != null)
+                {
+                    var k = s_lru.Last.Value;
+                    s_lru.RemoveLast();
+                    Bytes -= s_map[k].bytes;
+                    s_map.Remove(k);
+                }
+            }
+        }
 
         public static int Hits { get; private set; }
         public static int Misses { get; private set; }

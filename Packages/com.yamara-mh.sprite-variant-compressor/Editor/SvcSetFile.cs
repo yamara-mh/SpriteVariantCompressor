@@ -32,7 +32,12 @@ namespace SpriteVariantCompressor.Editor
         public string mirror;      // 線対称の判定結果 (空 = 調べていない)
         public long drawPixels;          // 描く画素数 (メッシュの面積。線対称なら反転側も)
         public long opaquePixels;        // 元画像のどれかの色違いで不透明な画素数 (普通の Sprite の Tight メッシュの目安)
-        public long otherBytes;          // 画像以外でゲームに入るもの (マテリアル・ScriptableObject・Sprite のメッシュなど。推定)
+        public long otherBytes;          // 画像以外でゲームに入るもの (下の内訳の合計。推定)
+        public long materialBytes;       // 内訳: マテリアル (色違い × そのまま側・反転側 + UI 用)
+        public long setBytes;            // 内訳: SpriteVariantSet (ScriptableObject) と色違いの名前
+        public long spriteBytes;         // 内訳: Sprite (メッシュ。線対称の反転側用も)
+        public long physicsShapeBytes;   // 内訳: Physics Shape
+        public long textureHeaderBytes;  // 内訳: テクスチャの画素以外 (名前・設定など)
         public long baselineOtherBytes;  // 比較用: 画像以外 (Sprite) の推定
 
         /// <summary>画像 (インデックス・パレット・差分タイル) の合計。</summary>
@@ -95,6 +100,13 @@ namespace SpriteVariantCompressor.Editor
         public int diceBlock;   // 帯の高さ (作業用の画像の画素)
         public int[] diceRects;
         public bool IsDiced => diceRects != null && diceRects.Length > 0;
+        // ダイシングしないときのメッシュ (同じ形の組。ax = x0, ay = y0)。透明な所をなるべく描かないための四角形
+        public int[] meshRects;
+
+        /// <summary>Sprite の四角形 (x0, y0, w, h, ax, ay) の組。ダイシングの区間、無ければメッシュ、無ければ全体 1 つ。</summary>
+        public int[] QuadRects =>
+            IsDiced ? diceRects : meshRects != null && meshRects.Length > 0 ? meshRects
+            : new[] { 0, 0, report.indexRect.width, report.indexRect.height, 0, 0 };
 
         // ---- テクスチャ形式 (インポート時にプラットフォームごとに選ぶ)
         public AstcBlockSize indexBlock;

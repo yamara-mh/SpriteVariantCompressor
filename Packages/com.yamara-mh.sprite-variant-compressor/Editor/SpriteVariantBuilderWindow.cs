@@ -196,6 +196,9 @@ namespace SpriteVariantCompressor.Editor
                         $"Cached intermediate results: {BuildCache.Bytes / (1024f * 1024f):F0} MB"), SVCTexts.ClearCache.Tooltip),
                     EditorStyles.miniLabel);
                 GUILayout.FlexibleSpace();
+                GUILayout.Label(SVCTexts.CacheLimit, EditorStyles.miniLabel);
+                BuildCache.MaxMegabytes = EditorGUILayout.DelayedIntField(BuildCache.MaxMegabytes, EditorStyles.miniTextField, GUILayout.Width(56));
+                GUILayout.Label("MB", EditorStyles.miniLabel, GUILayout.Width(24));
                 if (GUILayout.Button(SVCTexts.ClearCache, EditorStyles.miniButton, GUILayout.Width(120))) BuildCache.Clear();
             }
 
@@ -294,6 +297,15 @@ namespace SpriteVariantCompressor.Editor
                 using (new EditorGUI.DisabledScope(!s.dice))
                     s.diceBlockSize = EditorGUILayout.IntSlider(SVCTexts.DiceBlockSize, s.diceBlockSize,
                         SpriteVariantBuildSettings.MinDiceBlock, SpriteVariantBuildSettings.MaxDiceBlock);
+                if (s.dice)
+                {
+                    // のりしろ込みで ASTC のブロックの倍数に自動でそろえるので、画質には影響しない。実際の大きさだけ示す
+                    int astc = (int)s.indexBlock;
+                    int band = SpriteVariantBuilder.DiceLayout.CellSize(s.diceBlockSize, astc) - 2;
+                    if (band != s.diceBlockSize)
+                        EditorGUILayout.LabelField(" ", SVCLoc.T($"実際は {band} px (のりしろ 2px を足して ASTC {astc}x{astc} の倍数にそろえるため。画質への影響はありません)",
+                            $"Actually {band} px (rounded so that it plus the 2 px margin is a multiple of ASTC {astc}x{astc}; no effect on quality)"), EditorStyles.miniLabel);
+                }
             }
 
             // 色違いが 1 枚だけのときだけ: 色違いを作る予定がなければパレットを使わない
