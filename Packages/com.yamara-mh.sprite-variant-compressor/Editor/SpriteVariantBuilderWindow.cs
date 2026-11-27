@@ -319,12 +319,18 @@ namespace SpriteVariantCompressor.Editor
                     {
                         using (Tint(Kind.PerImage)) s.shrinkSimpleAreas = EditorGUILayout.Toggle(SVCTexts.ShrinkSimpleAreas, s.shrinkSimpleAreas);
                         using (new EditorGUI.DisabledScope(!s.shrinkSimpleAreas))
+                        {
                             using (Tint(Kind.Tradeoff)) s.shrinkTolerance = PercentSlider(SVCTexts.ShrinkTolerance, s.shrinkTolerance, 5f);
+                            using (Tint(Kind.Tradeoff)) s.shrinkSevereRatio = PercentSlider(SVCTexts.SevereRatio, s.shrinkSevereRatio);
+                        }
                     }
 
                     using (Tint(Kind.PerImage)) s.reuseBlocks = EditorGUILayout.Toggle(SVCTexts.ReuseBlocks, s.reuseBlocks);
                     using (new EditorGUI.DisabledScope(!s.reuseBlocks))
+                    {
                         using (Tint(Kind.Tradeoff)) s.reuseTolerance = PercentSlider(SVCTexts.ReuseTolerance, s.reuseTolerance);
+                        using (Tint(Kind.Tradeoff)) s.reuseSevereRatio = PercentSlider(SVCTexts.SevereRatio, s.reuseSevereRatio);
+                    }
                 }
             }
 
@@ -385,6 +391,8 @@ namespace SpriteVariantCompressor.Editor
                         : SVCLoc.T("オフ", "Off")))
             {
             using (Tint(Kind.Tradeoff)) s.detectDifferences = EditorGUILayout.Toggle(SVCTexts.DetectDifferences, s.detectDifferences);
+            using (new EditorGUI.DisabledScope(s.useMirror || s.diceBlockSize < 0 || s.meshType == SVCMeshType.FullRect))
+                using (Tint(Kind.PerImage)) s.variantBlocks = EditorGUILayout.Toggle(SVCTexts.VariantBlocks, s.variantBlocks);
 
             using (new EditorGUI.DisabledScope(!s.detectDifferences || locked))
             {

@@ -14,6 +14,16 @@
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
 
+// 色違いごとのブロック: 頂点の UV の整数部に「この四角形を描く色違い」のビット (u: 0〜9 番、v: 10〜19 番) が入っている (0 = 全部)。
+// UV を元に戻し、描かない色違いなら false
+bool SVC_VariantVisible(inout float2 uv, float variant)
+{
+    float2 hi = floor(uv * 0.5);
+    uv -= hi * 2;
+    uint mask = (uint)hi.x | ((uint)hi.y << 10);
+    return mask == 0 || ((mask >> (uint)variant) & 1u) != 0;
+}
+
 TEXTURE2D(_MainTex);        // インデックス (整数座標で Load)
 TEXTURE2D(_PaletteTex);     // パレット (バイリニア)
 SAMPLER(sampler_PaletteTex);

@@ -256,7 +256,7 @@ namespace SpriteVariantCompressor.Editor
         /// </summary>
         /// <param name="quads">(x0, y0, x1, y1, 区間の番号) の列 (DicedSprite.ForEachQuad と同じ)。</param>
         public static void Build(SvcSetData d, List<(float x0, float y0, float x1, float y1, int r)> quads, int[] rects,
-            List<Vector2> pos, List<Vector2> atlasPx, List<int> idx, List<BoneWeight> weights)
+            List<Vector2> pos, List<Vector2> atlasPx, List<int> idx, List<BoneWeight> weights, List<int> masks = null)
         {
             var ir = d.report.indexRect;
             int nv = d.meshVerts.Length / 2;
@@ -289,6 +289,7 @@ namespace SpriteVariantCompressor.Editor
                     {
                         pos.Add(p);
                         atlasPx.Add(SpriteVariantBuilder.DiceLayout.AtlasPoint(rects, q.r, p.x, p.y));
+                        masks?.Add(d.diceMasks != null && q.r < d.diceMasks.Length ? d.diceMasks[q.r] : 0);
                         if (skinned) weights.Add(Blend(d, i0, i1, i2, bc));
                     }
 

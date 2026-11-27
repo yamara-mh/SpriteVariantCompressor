@@ -27,9 +27,12 @@ namespace SpriteVariantCompressor.Editor
         public float[] baselinePsnr = Array.Empty<float>();
         // 元画像を 6 × 6 の区画に分けて区画ごとに測った PSNR の中央値・最低と、区画ごとの差 (このセット − 目安) の中央値・最低
         public float[] psnrCellMedian = Array.Empty<float>();
-        public float[] psnrCellMin = Array.Empty<float>();
         public float[] diffCellMedian = Array.Empty<float>();
-        public float[] diffCellMin = Array.Empty<float>();
+        public float[] cellsBelowBaseline = Array.Empty<float>(); // 目安の画質を下回る区画の割合 (0〜1)
+        // インデックスの内訳: 描く四角形の数、縮小・使い回し・色違いごとのブロックの面積の割合 (共通の区間の面積に対して)
+        public int indexQuads;
+        public float shrunkAreaRatio, reusedAreaRatio, variantBlockAreaRatio;
+        public int variantBlocks;
         public bool decodedIndexUsed;
         public float buildSeconds;
         public string notes;
@@ -149,6 +152,7 @@ namespace SpriteVariantCompressor.Editor
         // アトラス (インデックス画像) での位置 (のりしろの内側)、向き (使い回すブロックの反転・回転。DiceLayout を参照)
         public int diceBlock;   // 帯の高さ (作業用の画像の画素)
         public int[] diceRects;
+        public int[] diceMasks;    // 区間ごとの描く色違い (ビット。0 = 全部)。null なら全部。色違いごとのブロックを作ったときだけ
         public bool IsDiced => diceRects != null && diceRects.Length > 0;
         // 詰めないときのメッシュ (同じ形の組。ax = x0, ay = y0)。透明な所をなるべく描かないための四角形
         public int[] meshRects;

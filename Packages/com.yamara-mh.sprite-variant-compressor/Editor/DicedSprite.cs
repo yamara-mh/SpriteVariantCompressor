@@ -31,7 +31,12 @@ namespace SpriteVariantCompressor.Editor
             if (!d.HasCustomMesh)
             {
                 double sum = 0;
-                ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, r) => sum += (double)(x1 - x0) * (y1 - y0));
+                // 色違いごとのブロックは、色違い 0 で描くものだけ数える
+                ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, r) =>
+                {
+                    if (SpriteVariantBuilder.DiceLayout.InMask(d.diceMasks != null && r < d.diceMasks.Length ? d.diceMasks[r] : 0, 0))
+                        sum += (double)(x1 - x0) * (y1 - y0);
+                });
                 return (long)Math.Round(sum);
             }
 
@@ -39,6 +44,7 @@ namespace SpriteVariantCompressor.Editor
             double area = 0;
             for (int i = 0; i + 2 < g.idx.Count; i += 3)
             {
+                if (!SpriteVariantBuilder.DiceLayout.InMask(g.masks.Count > g.idx[i] ? g.masks[g.idx[i]] : 0, 0)) continue;
                 Vector2 a = g.pos[g.idx[i]], b = g.pos[g.idx[i + 1]], c = g.pos[g.idx[i + 2]];
                 area += Math.Abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) * 0.5;
             }
@@ -53,7 +59,7 @@ namespace SpriteVariantCompressor.Editor
         /// 描くメッシュ (作業用の画像の画素座標・アトラスの画素座標・三角形・ウェイト)。
         /// 取り込んだメッシュ (Custom Outline / Skinning) があれば、それをブロックの四角形で切ったもの、無ければブロックの四角形。
         /// </summary>
-        public static (List<Vector2> pos, List<Vector2> atlas, List<int> idx, List<BoneWeight> weights) Geometry(SvcSetData d, bool mirrorClip, bool withWeights)
+        public static (List<Vector2> pos, List<Vector2> atlas, List<int> idx, List<BoneWeight> weights, List<int> masks) Geometry(SvcSetData d, bool mirrorClip, bool withWeights)
         {
             var quads = new List<(float x0, float y0, float x1, float y1, int r)>();
             ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, r) => quads.Add((x0, y0, x1, y1, r)));
@@ -62,10 +68,11 @@ namespace SpriteVariantCompressor.Editor
             var atlas = new List<Vector2>();
             var idx = new List<int>();
             var weights = withWeights && d.meshWeights != null ? new List<BoneWeight>() : null;
+            var masks = new List<int>(); // 頂点ごとの描く色違い (色違いごとのブロック。0 = 全部)
             if (d.HasCustomMesh)
             {
-                CustomMesh.Build(d, quads, rects, pos, atlas, idx, weights);
-                return (pos, atlas, idx, weights);
+                CustomMesh.Build(d, quads, rects, pos, atlas, idx, weights, masks);
+                return (pos, atlas, idx, weights, masks);
             }
 
             foreach (var q in quads)
@@ -77,12 +84,13 @@ namespace SpriteVariantCompressor.Editor
                     pos.Add(new Vector2(x, y));
                     // 使い回すブロックは、元のブロックを反転・回転した向きで指す
                     atlas.Add(SpriteVariantBuilder.DiceLayout.AtlasPoint(rects, q.r, x, y));
+                    masks.Add(d.diceMasks != null && q.r < d.diceMasks.Length ? d.diceMasks[q.r] : 0);
                 }
 
                 idx.AddRange(new[] { v0, v0 + 2, v0 + 1, v0, v0 + 3, v0 + 2 });
             }
 
-            return (pos, atlas, idx, null);
+            return (pos, atlas, idx, null, masks);
         }
 
         /// <summary>四角形の数。</summary>
@@ -159,7 +167,12 @@ namespace SpriteVariantCompressor.Editor
             bool bones = !mirrorClip && d.HasBones;
             var g = Geometry(d, mirrorClip, bones);
             var pos = g.pos.Select(p => new Vector3((p.x - px) / ppu, (p.y - py) / ppu, 0)).ToList();
-            var uv = g.atlas.Select(p => new Vector2(p.x / aw, p.y / ah)).ToList();
+            // 色違いごとのブロック: 描く色違いのビットを UV の整数部に入れる (u に 0〜9 番、v に 10〜19 番。シェーダーが読んで描かない色違いでは消す)
+            var uv = g.atlas.Select((p, i) =>
+            {
+                int m = i < g.masks.Count ? g.masks[i] : 0;
+                return new Vector2(p.x / aw + 2 * (m & 1023), p.y / ah + 2 * (m >> 10));
+            }).ToList();
             var idx = g.idx.Select(i => (ushort)i).ToList();
             var weights = g.weights;
 
