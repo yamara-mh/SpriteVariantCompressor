@@ -59,16 +59,14 @@ namespace SpriteVariantCompressor.Editor
         public bool cropToContent;
         // 色違いの位置ズレを調べ、1 枚目に合わせて (周りに透明な余白を足して) から使う
         public bool alignVariants = true;
-        // 単純な所は大きなブロックの形式 (インデックスの形式からブロックを 2 段大きく) で圧縮し、複雑な所は細かいまま
-        // (インデックスを 2 枚のテクスチャに分ける)。ダイシングするときだけ
-        public bool adaptiveIndexBlock;
-        // 「単純」とみなす、大きなブロックにしたときに増える誤差の上限 (画素・チャンネルあたりの 2 乗誤差、0〜255)
-        public float adaptiveBlockThreshold = 4f;
         public bool useMirror;     // 線対称 (左右対称・上下対称) で扱う: インデックスは広い側だけ。対称線は自動で探す
         public bool mirrorSharePalette = true; // 線対称のとき、反転側も同じパレットを使う (違う所は差分タイル)
         public int diceBlockSize;      // ダイシングの帯の高さ (目安)。0 = 自動 (容量が一番小さいもの)、-1 = 詰めない
         public bool reuseBlocks;       // 同じ絵のブロックを、複製・反転・回転して使い回す (インデックスが小さくなる)
-        public float reuseTolerance = 0.05f; // 使い回すブロックの許容誤差 (画素ごとの各チャンネルの差の上限、0〜0.1)
+        public float reuseTolerance = 0.01f; // 使い回すブロックの許容誤差 (全色違いの乗算済み RGBA の RMS、0〜0.1)
+        // 単純な所 (縮小して引き伸ばしても変わらない所) を、縮小して記録する (描くときにバイリニアで引き伸ばす)。ダイシングするときだけ
+        public bool shrinkSimpleAreas;
+        public float shrinkTolerance = 0.01f; // その許容誤差 (引き伸ばしたときの乗算済み RGBA の RMS、0〜0.05)
         public bool noVariants;        // 色違いを作る予定がない (元画像が 1 枚のときだけ): パレットを使わず素直に描く
         public int compressionQuality = 100;
 
@@ -77,7 +75,7 @@ namespace SpriteVariantCompressor.Editor
         public float pixelsPerUnit;    // 0 = 先頭の元画像の Sprite と同じ
         public SVCPivot pivot = SVCPivot.Source;
         public Vector2 customPivot = new Vector2(0.5f, 0.5f); // 元画像の範囲での位置 (0〜1)
-        public bool generatePhysicsShape = true;
+        public bool generatePhysicsShape;
         public SVCMeshType meshType = SVCMeshType.Tight;
 
         // ---- 差分タイル (色違いごとに異なる部分を、共通インデックスとは別に保存する)

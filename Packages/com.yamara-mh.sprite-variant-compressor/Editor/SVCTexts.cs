@@ -147,21 +147,21 @@ namespace SpriteVariantCompressor.Editor
             "The index (size and memory) gets smaller. Drawing cost is unchanged.",
             "Colors can shift by up to the tolerance. Each reused block adds a quad (about 172 B); blocks are only reused when it pays off.");
 
-        public static readonly LocText AdaptiveIndexBlock = S("単純な所は大きなブロックで圧縮", "Larger blocks for simple areas",
-            "詰めるときに、色違いの画像をインデックスの形式と、ブロックを 2 段大きくした形式 (6x6 → 10x10、8x8 → 12x12 など) で圧縮してみて、誤差がほとんど増えない所 (ベタ塗り・なだらかなグラデーション) を大きなブロックの形式の 2 枚目のテクスチャに入れます。複雑な所は今の形式のままです。ASTC はテクスチャごとにブロックの大きさが決まっているので、2 枚に分けます。",
-            "単純な所の多い画像ほど、インデックス (容量・メモリ) が小さくなります。描く負荷 (1 画素の読み込み) は変わりません。",
-            "テクスチャが 1 枚増えます (約 210 B)。種類の境目で区間が分かれると四角形が増えます (得なときだけ分けます)。単純な所の画質が少し下がることがあります (上級者向けの「大きなブロックにする基準」で調整)。12x12 では使えません。詰めないとき・Full Rect では使えません。",
-            "When packing, the variant images are compressed with the index format and with a format two block sizes larger (6x6 → 10x10, 8x8 → 12x12 and so on); areas whose error barely grows (flat fills, smooth gradients) go into a second texture with the larger blocks. Complex areas keep the current format. ASTC has one block size per texture, so the index is split into two.",
-            "The index (size and memory) gets smaller, the more simple areas there are. Drawing cost (reads per pixel) is unchanged.",
-            "Adds one texture (about 210 B). Spans split where the kind changes add quads (only when it pays off). Simple areas may lose a little quality (adjust with \"Threshold for larger blocks\" under advanced). Not available with 12x12, without packing, or with Full Rect.");
+        public static readonly LocText ShrinkSimpleAreas = S("単純な所を縮小して記録", "Shrink simple areas",
+            "詰めるときに、帯の区間を幅 4 の倍数ごとに、横・縦・縦横を 1/2 や 1/4 に縮小してから描くときに引き伸ばしても (シェーダーのバイリニア) 「縮小の許容誤差」以内に収まるかを全色違いで調べ、収まる所を縮小してインデックスに入れます。ベタ塗りやなだらかなグラデーションの多い画像ほど小さくなります。",
+            "インデックス (容量・メモリ) が小さくなります。描く負荷は変わりません (読み込むテクセルの数は同じ)。",
+            "縮小した所は少しぼやけます (許容誤差の範囲で)。区間が分かれると四角形が増えます (得なときだけ分けます)。補間しない (Point)・詰めない・Full Rect では使えません。",
+            "When packing, each span of a band is checked in chunks (width a multiple of 4): if shrinking it to 1/2 or 1/4 horizontally, vertically or both and stretching it back when drawing (the shader's bilinear) stays within the shrink tolerance for every variant, it is stored shrunk in the index. Images with many flat fills or smooth gradients get smaller.",
+            "The index (size and memory) gets smaller. Drawing cost is unchanged (same number of texel reads).",
+            "Shrunk areas blur a little (within the tolerance). Splitting spans adds quads (only when it pays off). Not available with Point filtering, without packing, or with Full Rect.");
 
-        public static readonly LocText AdaptiveBlockThreshold = new LocText("大きなブロックにする基準", "Threshold for larger blocks",
-            "「単純な所は大きなブロックで圧縮」で、大きなブロックにしたときに増える誤差 (画素・チャンネルあたりの 2 乗誤差、0〜255 の値で) がこれ以下の所を単純とみなします。大きくすると小さくなり、画質が下がります。",
-            "With \"Larger blocks for simple areas\", areas where the added error (squared error per pixel and channel, in 0-255 units) is at most this are treated as simple. Larger values make the set smaller and lower the quality.");
+        public static readonly LocText ShrinkTolerance = new LocText("縮小の許容誤差 (%)", "Shrink tolerance (%)",
+            "縮小して引き伸ばしたときの誤差の上限です (全色違いの乗算済み RGBA の 2 乗平均の平方根、255 に対する %)。大きくすると小さくなり、ぼやけやすくなります。",
+            "Upper limit of the error after shrinking and stretching back (root mean square of premultiplied RGBA over all variants, % of 255). Larger values make the set smaller and blurrier.");
 
         public static readonly LocText ReuseTolerance = new LocText("使い回しの許容誤差 (%)", "Reuse tolerance (%)",
-            "同じ絵とみなす差の上限です。全部の色違い・全部の画素 (周り 1px も) で、R・G・B・A それぞれの差がこれ以内なら使い回します。0 なら完全に同じものだけ。",
-            "The largest difference treated as the same picture: a block is reused only if R, G, B and A each differ by at most this much at every pixel (including the 1px around it) in every variant. 0 means identical only.");
+            "同じ絵とみなす差の上限です。全部の色違い・全部の画素 (周り 1px も) の色の差 (乗算済み RGBA。透明な所の色は数えない) の 2 乗平均の平方根が、255 に対してこれ以内なら使い回します。平均・縮小した絵で候補を絞ってから全画素で比べます。0 なら完全に同じものだけ。",
+            "The largest difference treated as the same picture: a block is reused if the root mean square of the color difference (premultiplied RGBA, so colors of transparent pixels don't count) over every pixel (including the 1px around it) of every variant is at most this, relative to 255. Candidates are narrowed with the average and a shrunk picture before comparing every pixel. 0 means identical only.");
 
         public static readonly LocText NoVariants = S("色違いを作る予定がない", "No color variants planned",
             "色違い画像が 1 枚だけで、今後も色違いを作る予定がないときに使います。パレットを使わず、元画像の色をそのまま (インデックスの形式で) 圧縮して素直に描きます。線対称・ダイシングと一緒に使えます。",

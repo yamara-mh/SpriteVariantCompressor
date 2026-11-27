@@ -255,7 +255,7 @@ namespace SpriteVariantCompressor.Editor
         /// メッシュが無ければブロックの四角形そのもの。
         /// </summary>
         /// <param name="quads">(x0, y0, x1, y1, 区間の番号) の列 (DicedSprite.ForEachQuad と同じ)。</param>
-        public static void Build(SvcSetData d, List<(int x0, int y0, int x1, int y1, int r)> quads, int[] rects,
+        public static void Build(SvcSetData d, List<(float x0, float y0, float x1, float y1, int r)> quads, int[] rects,
             List<Vector2> pos, List<Vector2> atlasPx, List<int> idx, List<BoneWeight> weights)
         {
             var ir = d.report.indexRect;

@@ -17,7 +17,6 @@ namespace SpriteVariantCompressor
 
         static readonly int MainTexId = Shader.PropertyToID("_MainTex");
         static readonly int IndexParamsId = Shader.PropertyToID("_IndexParams");
-        static readonly int IndexTex2Id = Shader.PropertyToID("_IndexTex2");
         static readonly int PaletteTexId = Shader.PropertyToID("_PaletteTex");
         static readonly int PaletteParamsId = Shader.PropertyToID("_PaletteParams");
         static readonly int OverlayAtlasId = Shader.PropertyToID("_OverlayAtlas");
@@ -28,13 +27,6 @@ namespace SpriteVariantCompressor
 
         // 各項目の説明はインスペクタ (SpriteVariantSetEditor) に日英で表示する
         public Sprite sprite;
-        /// <summary>
-        /// インデックスの 2 枚目 (単純な所を大きなブロックの形式で圧縮したもの)。null なら 1 枚だけ。
-        /// Sprite の UV は 2 枚を縦に並べた大きさ (indexSize) で、行 indexSplit から上が 2 枚目。
-        /// </summary>
-        public Texture2D indexTexture2;
-        public Vector2Int indexSize;
-        public int indexSplit;
         public Texture2D palette;
         public int gridSize = 32;
         public string[] variantNames = Array.Empty<string>();
@@ -132,8 +124,6 @@ namespace SpriteVariantCompressor
         {
             get
             {
-                if (indexTexture2 != null && indexSplit > 0)
-                    return new Vector4(indexSize.x, indexSize.y, pointFilter ? 1 : 0, indexSplit);
                 var tex = sprite != null ? sprite.texture : null;
                 return new Vector4(tex != null ? tex.width : 1, tex != null ? tex.height : 1, pointFilter ? 1 : 0, 0);
             }
@@ -152,7 +142,6 @@ namespace SpriteVariantCompressor
             material.SetFloat(VariantId, variant);
             material.shaderKeywords = Array.Empty<string>();
             if (sprite != null) material.SetTexture(MainTexId, sprite.texture);
-            material.SetTexture(IndexTex2Id, indexTexture2);
             material.SetVector(IndexParamsId, IndexParams);
             material.SetTexture(PaletteTexId, palette);
             material.SetVector(PaletteParamsId, PaletteParams);
