@@ -147,13 +147,17 @@ namespace SpriteVariantCompressor.Editor
             "The index (size and memory) gets smaller. Drawing cost is unchanged.",
             "Colors can shift by up to the tolerance. Each reused block adds a quad (about 172 B); blocks are only reused when it pays off.");
 
-        public static readonly LocText ShrinkSimpleAreas = S("単純な所を縮小して記録", "Shrink simple areas",
+        public static readonly LocText ShrinkSimpleAreas = S("単純な箇所を縮小記録", "Shrink simple areas",
             "詰めるときに、帯の区間を幅 4 の倍数ごとに、横・縦・縦横を 1/2 や 1/4 に縮小してから描くときに引き伸ばしても (シェーダーのバイリニア) 「縮小の許容誤差」以内に収まるかを全色違いで調べ、収まる所を縮小してインデックスに入れます。ベタ塗りやなだらかなグラデーションの多い画像ほど小さくなります。",
             "インデックス (容量・メモリ) が小さくなります。描く負荷は変わりません (読み込むテクセルの数は同じ)。",
             "縮小した所は少しぼやけます (許容誤差の範囲で)。区間が分かれると四角形が増えます (得なときだけ分けます)。補間しない (Point)・詰めない・Full Rect では使えません。",
             "When packing, each span of a band is checked in chunks (width a multiple of 4): if shrinking it to 1/2 or 1/4 horizontally, vertically or both and stretching it back when drawing (the shader's bilinear) stays within the shrink tolerance for every variant, it is stored shrunk in the index. Images with many flat fills or smooth gradients get smaller.",
             "The index (size and memory) gets smaller. Drawing cost is unchanged (same number of texel reads).",
             "Shrunk areas blur a little (within the tolerance). Splitting spans adds quads (only when it pays off). Not available with Point filtering, without packing, or with Full Rect.");
+
+        public static readonly LocText SevereRatio = new LocText("色の差が激しい画素の許容割合 (%)", "Allowed share of strongly differing pixels (%)",
+            "許容誤差 (平均) とは別に、色の差が激しい画素 (どれかの色違いのどれかのチャンネルで 255 の 10 % を超えて違う画素) の割合がこれ以下のときだけ使います。平均では目立たない、細い線や小さな模様の違いを見逃さないためです。",
+            "Besides the (average) tolerance, this is only used when the share of strongly differing pixels (any channel of any variant off by more than 10 % of 255) is at most this. It catches thin lines and small marks that an average would hide.");
 
         public static readonly LocText ShrinkTolerance = new LocText("縮小の許容誤差 (%)", "Shrink tolerance (%)",
             "縮小して引き伸ばしたときの誤差の上限です (全色違いの乗算済み RGBA の 2 乗平均の平方根、255 に対する %)。大きくすると小さくなり、ぼやけやすくなります。",
@@ -221,6 +225,14 @@ namespace SpriteVariantCompressor.Editor
 
         // ------------------------------------------------------------------ 設定: 差分タイル
         public static readonly LocText SectionDifference = new LocText("差分タイル (色違いごとに異なる部分)", "Difference tiles (parts that differ per variant)");
+
+        public static readonly LocText VariantBlocks = S("色違いごとのブロックを持つ", "Per-variant blocks",
+            "表情差分のように、ある色違いだけ絵が大きく違うブロックは、共通のブロックとは別に、その色違い専用のインデックスのブロックを持ちます。ほかの色違いはそのブロックを使わず、その色違いは共通のブロックを使いません (描くときに Sprite の四角形を色違いで出し分けます。割り当て表は要りません)。",
+            "差分タイルを使わずにすむ所が増えます (差分タイルが無ければ、描くときの差分タイルの読み込みも無くなります)。違う所の画質が上がることがあります。",
+            "その色違いの分だけインデックスと四角形が増えます。パレットに無い色は出せないので、ほかで使わない色の所には差分タイルが残ります。詰めないとき・線対称・色違いが 20 を超えるときは使えません。",
+            "Like facial-expression variants, a block where one variant's picture differs a lot gets an index block just for that variant, separate from the shared block. Other variants skip it and that variant skips the shared block (the sprite's quads are shown per variant; no lookup table).",
+            "Fewer difference tiles are needed (with none, drawing no longer reads difference tiles). The differing areas may look better.",
+            "The index and quads grow by that variant's blocks. Colors missing from the palette can't be shown, so difference tiles remain for colors used nowhere else. Not available without packing, when mirrored, or with more than 20 variants.");
 
         public static readonly LocText DetectDifferences = S("差分を見つけて別に保存", "Detect and store differences",
             "「赤にだけあるマーク」のように、ある色違いにしか無い部分を自動で見つけ、小さなタイルに切り出して元の画像のまま別に保存します。",

@@ -64,9 +64,11 @@ namespace SpriteVariantCompressor.Editor
         public int diceBlockSize;      // ダイシングの帯の高さ (目安)。0 = 自動 (容量が一番小さいもの)、-1 = 詰めない
         public bool reuseBlocks;       // 同じ絵のブロックを、複製・反転・回転して使い回す (インデックスが小さくなる)
         public float reuseTolerance = 0.01f; // 使い回すブロックの許容誤差 (全色違いの乗算済み RGBA の RMS、0〜0.1)
+        public float reuseSevereRatio = 0.01f; // 色の差が激しい画素 (どれかのチャンネルの差が 10 % 超) の許容割合 (0〜0.1)
         // 単純な所 (縮小して引き伸ばしても変わらない所) を、縮小して記録する (描くときにバイリニアで引き伸ばす)。ダイシングするときだけ
         public bool shrinkSimpleAreas;
         public float shrinkTolerance = 0.01f; // その許容誤差 (引き伸ばしたときの乗算済み RGBA の RMS、0〜0.05)
+        public float shrinkSevereRatio = 0.01f; // 色の差が激しい画素の許容割合 (0〜0.1)
         public bool noVariants;        // 色違いを作る予定がない (元画像が 1 枚のときだけ): パレットを使わず素直に描く
         public int compressionQuality = 100;
 
@@ -80,6 +82,8 @@ namespace SpriteVariantCompressor.Editor
 
         // ---- 差分タイル (色違いごとに異なる部分を、共通インデックスとは別に保存する)
         public bool detectDifferences = true;
+        // 色違いごとに大きく違う所 (表情差分など) は、その色違い専用のインデックスのブロックを持つ (ダイシングするときだけ。線対称では使わない)
+        public bool variantBlocks;
         public SVCFormat overlayBlock = SVCFormat.ASTC_8x8;
         public int overlayTileSize = 16;
         public float differenceThreshold = 0.3f;

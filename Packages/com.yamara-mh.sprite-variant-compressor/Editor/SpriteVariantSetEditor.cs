@@ -185,13 +185,29 @@ namespace SpriteVariantCompressor.Editor
             int K = data.VariantCount;
             EditorGUILayout.LabelField(SVCTexts.Report, EditorStyles.boldLabel);
             EditorGUILayout.LabelField(SVCLoc.T("元画像", "Sources"), $"{r.sourceWidth} x {r.sourceHeight} × {K}");
-            const int RS = SpriteVariantBuilder.DiceLayout.Stride;
-            int reused = data.IsDiced ? Enumerable.Range(0, data.diceRects.Length / RS).Count(i => (data.diceRects[i * RS + 6] & SpriteVariantBuilder.DiceLayout.ReuseFlag) != 0) : 0;
-            string idxSize = data.IsDiced
-                ? SVCLoc.T($"{data.indexWidth} x {data.indexHeight} (ダイシング: {r.indexRect.width} x {r.indexRect.height} を帯 {data.diceBlock} px・{data.diceRects.Length / RS - reused} 区間に" + (reused > 0 ? $"、使い回し {reused} ブロック)" : ")"),
-                    $"{data.indexWidth} x {data.indexHeight} (diced: {r.indexRect.width} x {r.indexRect.height} into {data.diceRects.Length / RS - reused} pieces of {data.diceBlock} px bands" + (reused > 0 ? $", {reused} reused blocks)" : ")"))
-                : SVCLoc.T($"{r.indexRect.width} x {r.indexRect.height} (詰めない)", $"{r.indexRect.width} x {r.indexRect.height} (not packed)");
-            EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("インデックス", "Index"), idxSize), new GUIContent($"{idxSize}  {r.indexFormat}  {r.indexBytes:N0} B", idxSize));
+            // インデックス: 大きさ・形式・容量と、内訳 (ダイシング・縮小・使い回し・色違いごとのブロック)
+            EditorGUILayout.LabelField(SVCLoc.T("インデックス", "Index"), $"{data.indexWidth} x {data.indexHeight}  {r.indexFormat}  {r.indexBytes:N0} B");
+            using (new EditorGUI.IndentLevelScope())
+            {
+                string Pct(float v) => $"{v * 100:0.#} %";
+                if (data.IsDiced)
+                    EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("ダイシング", "Dicing"),
+                            SVCLoc.T("作業用の画像 (切り取った範囲) を帯に分け、不透明な区間だけを詰めた四角形の数", "Number of quads after cutting the work image (cropped area) into bands and packing only the opaque spans")),
+                        new GUIContent(SVCLoc.T($"{r.indexRect.width} x {r.indexRect.height} を帯 {data.diceBlock} px・四角形 {r.indexQuads}", $"{r.indexRect.width} x {r.indexRect.height} into {data.diceBlock} px bands, {r.indexQuads} quads")));
+                else
+                    EditorGUILayout.LabelField(SVCLoc.T("ダイシング", "Dicing"), SVCLoc.T($"詰めない (四角形 {r.indexQuads})", $"not packed ({r.indexQuads} quads)"));
+                EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("縮小した箇所", "Shrunk area"),
+                        SVCLoc.T("「単純な箇所を縮小記録」で縮小した区間の面積の割合 (共通の区間の面積に対して)", "Share of the area stored shrunk by \"Shrink simple areas\" (of the shared spans' area)")),
+                    new GUIContent(Pct(r.shrunkAreaRatio)));
+                EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("使い回した箇所", "Reused area"),
+                        SVCLoc.T("「同じブロックを使い回す」で使い回したブロックの面積の割合 (共通の区間の面積に対して)", "Share of the area covered by reused blocks (of the shared spans' area)")),
+                    new GUIContent(Pct(r.reusedAreaRatio)));
+                if (r.variantBlocks > 0)
+                    EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("色違いごとのブロック", "Per-variant blocks"),
+                            SVCLoc.T("「色違いごとのブロックを持つ」で足したブロックの数と、面積の割合 (共通の区間の面積に対して)", "Number of blocks added by \"Per-variant blocks\" and their area share (of the shared spans' area)")),
+                        new GUIContent($"{r.variantBlocks}  ({Pct(r.variantBlockAreaRatio)})"));
+            }
+
             if (data.plain)
                 EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), SVCLoc.T("なし (色をそのまま記録)", "none (colors stored as is)"));
             else
@@ -245,19 +261,22 @@ namespace SpriteVariantCompressor.Editor
                 {
                     GUILayout.Label(SVCLoc.T("色違い", "Variant"), EditorStyles.miniBoldLabel, GUILayout.MinWidth(80));
                     GUILayout.Label(new GUIContent("PSNR", SVCLoc.T("全体の PSNR", "Overall PSNR")), EditorStyles.miniBoldLabel, GUILayout.Width(64));
-                    GUILayout.Label(new GUIContent(SVCLoc.T("区画 中央/最低", "Cells med/min"),
-                        SVCLoc.T("元画像を 6 × 6 の区画に分けて区画ごとに測った PSNR の中央値 / 最低 (画素がほとんど無い区画は除く)。一部だけ崩れていないかが分かります",
-                            "Median / lowest PSNR over a 6 × 6 grid of cells of the original (cells with hardly any pixels are skipped). Shows whether a part is broken")),
-                        EditorStyles.miniBoldLabel, GUILayout.Width(92));
+                    GUILayout.Label(new GUIContent(SVCLoc.T("区画の中央値", "Cell median"),
+                        SVCLoc.T("元画像を 6 × 6 の区画に分けて区画ごとに測った PSNR の中央値 (画素がほとんど無い区画は除く)",
+                            "Median PSNR over a 6 × 6 grid of cells of the original (cells with hardly any pixels are skipped)")),
+                        EditorStyles.miniBoldLabel, GUILayout.Width(80));
                     if (r.baselineMeasured)
                     {
                         GUILayout.Label(r.baselineFormat, EditorStyles.miniBoldLabel, GUILayout.Width(64));
                         GUILayout.Label(new GUIContent(SVCLoc.T("差", "Diff"), SVCLoc.T("全体の PSNR の差 (このセット − 目安)", "Difference of the overall PSNR (this set − reference)")),
                             EditorStyles.miniBoldLabel, GUILayout.Width(46));
-                        GUILayout.Label(new GUIContent(SVCLoc.T("区画の差 中央/最低", "Cell diff med/min"),
-                            SVCLoc.T("区画ごとに PSNR の差 (このセット − 目安) をとった中央値 / 最低。最低が大きくマイナスなら、その区画だけ目安より崩れています",
-                                "Median / lowest of the per-cell PSNR difference (this set − reference). A strongly negative lowest value means that cell is worse than the reference")),
-                            EditorStyles.miniBoldLabel, GUILayout.Width(110));
+                        GUILayout.Label(new GUIContent(SVCLoc.T("区画の差", "Cell diff"),
+                            SVCLoc.T("区画ごとに PSNR の差 (このセット − 目安) をとった中央値", "Median of the per-cell PSNR difference (this set − reference)")),
+                            EditorStyles.miniBoldLabel, GUILayout.Width(56));
+                        GUILayout.Label(new GUIContent(SVCLoc.T("目安を下回る", "Below ref."),
+                            SVCLoc.T("目安の画質を下回る区画のおおよその割合 (6 × 6 の区画のうち)。0 % なら、どの区画も目安以上です",
+                                "Rough share of cells (out of a 6 × 6 grid) whose quality is below the reference. 0 % means every cell is at least as good")),
+                            EditorStyles.miniBoldLabel, GUILayout.Width(76));
                     }
                 }
 
@@ -295,19 +314,18 @@ namespace SpriteVariantCompressor.Editor
 
                         GUILayout.Label(data.variantNames[k], GUILayout.MinWidth(80));
                         GUILayout.Label($"{a:F2} dB", GUILayout.Width(64));
-                        GUILayout.Label($"{F(At(r.psnrCellMedian), "F1")} / {F(At(r.psnrCellMin), "F1")}", GUILayout.Width(92));
+                        GUILayout.Label(F(At(r.psnrCellMedian), "F1"), GUILayout.Width(80));
                         if (r.baselineMeasured)
                         {
                             GUILayout.Label($"{b:F2} dB", GUILayout.Width(64));
                             float d = a - b;
                             GUILayout.Label($"{d:+0.00;-0.00}", Signed(d, k == worst), GUILayout.Width(46));
-                            float dm = At(r.diffCellMedian), dn = At(r.diffCellMin);
-                            using (new EditorGUILayout.HorizontalScope(GUILayout.Width(110)))
-                            {
-                                GUILayout.Label(F(dm, "+0.0;-0.0"), Signed(dm, false), GUILayout.Width(44));
-                                GUILayout.Label("/", GUILayout.Width(8));
-                                GUILayout.Label(F(dn, "+0.0;-0.0"), Signed(dn, false), GUILayout.Width(44));
-                            }
+                            float dm = At(r.diffCellMedian), below = At(r.cellsBelowBaseline);
+                            GUILayout.Label(F(dm, "+0.0;-0.0"), Signed(dm, false), GUILayout.Width(56));
+                            // ざっくり (5 % 刻み)
+                            string bs = float.IsNaN(below) ? "-" : below <= 0 ? "0 %" : $"約 {Mathf.Max(5, Mathf.Round(below * 20) * 5):0} %";
+                            if (!SVCLoc.IsJapanese) bs = bs.Replace("約 ", "~");
+                            GUILayout.Label(bs, Signed(float.IsNaN(below) ? float.NaN : below > 0 ? -1 : 1, false), GUILayout.Width(76));
                         }
                     }
                 }

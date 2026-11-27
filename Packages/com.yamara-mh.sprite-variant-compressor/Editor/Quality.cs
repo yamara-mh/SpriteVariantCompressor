@@ -141,6 +141,8 @@ namespace SpriteVariantCompressor.Editor
             public readonly int width, height, G;
             public readonly Color32[] index, palette;
             public readonly OverlayInfo overlay;
+            /// <summary>色違いごとのブロックがあるとき、色違い (段) ごとの座標 (null = pos を共通に使う)。</summary>
+            public float[][] posByVariant;
 
             public ReconSource(float[] pos, int width, int height, Color32[] index, Color32[] palette, int G, OverlayInfo overlay)
             {
@@ -222,7 +224,8 @@ namespace SpriteVariantCompressor.Editor
         static void SampleAt(ReconSource s, int i, int variant, out float r, out float g, out float b, out float a)
         {
             r = g = b = a = 0;
-            float px = s.pos[i * 2], py = s.pos[i * 2 + 1];
+            var pos = s.posByVariant != null && variant < s.posByVariant.Length ? s.posByVariant[variant] : s.pos;
+            float px = pos[i * 2], py = pos[i * 2 + 1];
             if (px < 0) return;
             float u = px - 0.5f, v = py - 0.5f;
             int x0 = (int)Math.Floor(u), y0 = (int)Math.Floor(v);

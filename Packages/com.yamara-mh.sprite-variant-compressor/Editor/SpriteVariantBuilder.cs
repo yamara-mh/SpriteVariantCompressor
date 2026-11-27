@@ -27,7 +27,7 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     public static class SpriteVariantBuilder
     {
-        public const string BuilderVersion = "0.18.0";
+        public const string BuilderVersion = "0.19.0";
         public const int DefaultOverlayTileSize = 16;
         public const int MaxOverlayTiles = 255;
 
@@ -573,7 +573,44 @@ namespace SpriteVariantCompressor.Editor
                 {
                     // 線対称: 対称線のある辺 (1 = 右, 2 = 上, 3 = 左, 4 = 下)。帯・使い回すブロックをその辺から並べる
                     int mirrorSide = !mirrored ? 0 : vertAxis ? (keepLow ? 1 : 3) : (keepLow ? 2 : 4);
-                    ChooseLayout(src, cwW, chW, settings, log, out dice, out meshRects, mirrorSide);
+                    // 色違いごとのブロック: 作業用の画像で「その色違いだけ絵が違う」画素を探す (差分タイルと同じ検出)
+                    bool[][] variantDiff = null;
+                    if (settings.variantBlocks && !mirrored && !plain && K >= 2 && K <= DiceLayout.MaxVariantBlocks &&
+                        settings.meshType != SVCMeshType.FullRect && settings.diceBlockSize >= 0)
+                    {
+                        Progress(SVCLoc.T("色違いごとに違う所を検出中", "Detecting per-variant blocks"), 0.03f);
+                        int wn = cwW * chW;
+                        var wxf = new float[wn * K * 4];
+                        var wop = new List<int>();
+                        for (int p = 0; p < wn; p++)
+                        {
+                            bool any = false;
+                            for (int k = 0; k < K; k++)
+                            {
+                                var c = src[k][p];
+                                float a = c.a / 255f;
+                                int o = (p * K + k) * 4;
+                                wxf[o] = c.r / 255f * a;
+                                wxf[o + 1] = c.g / 255f * a;
+                                wxf[o + 2] = c.b / 255f * a;
+                                wxf[o + 3] = a;
+                                any |= c.a > 0;
+                            }
+
+                            if (any) wop.Add(p);
+                        }
+
+                        string vkey = BuildCache.Key("vdiff", BuildCache.Hash(wxf), cwW, chW, K, settings.differenceThreshold,
+                            settings.differenceMinPixels, settings.differenceDilate, settings.seed, settings.useGpu);
+                        if (!BuildCache.TryGet(vkey, out variantDiff))
+                        {
+                            variantDiff = DifferenceDetector.Detect(wxf, cwW, chW, K, wop, settings.differenceThreshold,
+                                settings.differenceMinPixels, settings.differenceDilate, settings.seed, settings.useGpu);
+                            BuildCache.Put(vkey, variantDiff, (long)K * wn);
+                        }
+                    }
+
+                    ChooseLayout(src, cwW, chW, settings, log, out dice, out meshRects, mirrorSide, variantDiff);
                 }
 
                 int canvasW = cwW, canvasH = chW;
@@ -608,19 +645,35 @@ namespace SpriteVariantCompressor.Editor
                 // 縮小した区間ではテクセルの間に来るので、画質はシェーダーと同じバイリニアで測る
                 var o2a = new float[W0 * H0 * 2];
                 for (int i = 0; i < o2a.Length; i++) o2a[i] = -1;
+                // 色違いごとのブロックがあれば、色違いごとに別の表
+                float[][] o2aV = null;
                 if (dice != null)
                 {
-                    for (int oy = 0; oy < H0; oy++)
-                        for (int ox = 0; ox < W0; ox++)
-                        {
-                            int wx = ox - crop.x, wy = oy - crop.y;
-                            if (wx < 0 || wy < 0 || wx >= cwW || wy >= chW) continue;
-                            if (dice.WorkToAtlasPos(wx, wy, out var ap))
+                    void FillPos(float[] dst, int variant)
+                    {
+                        for (int oy = 0; oy < H0; oy++)
+                            for (int ox = 0; ox < W0; ox++)
                             {
-                                o2a[(oy * W0 + ox) * 2] = ap.x;
-                                o2a[(oy * W0 + ox) * 2 + 1] = ap.y;
+                                int wx = ox - crop.x, wy = oy - crop.y;
+                                if (wx < 0 || wy < 0 || wx >= cwW || wy >= chW) continue;
+                                if (dice.WorkToAtlasPos(wx, wy, out var ap, variant))
+                                {
+                                    dst[(oy * W0 + ox) * 2] = ap.x;
+                                    dst[(oy * W0 + ox) * 2 + 1] = ap.y;
+                                }
                             }
+                    }
+
+                    FillPos(o2a, 0);
+                    if (dice.HasMasks)
+                    {
+                        o2aV = new float[K][];
+                        for (int k = 0; k < K; k++)
+                        {
+                            o2aV[k] = Enumerable.Repeat(-1f, W0 * H0 * 2).ToArray();
+                            FillPos(o2aV[k], k);
                         }
+                    }
                 }
                 else
                 {
@@ -659,6 +712,16 @@ namespace SpriteVariantCompressor.Editor
                         int c = vertAxis ? wOrigX[p] : wOrigY[p];
                         float flip = c >= mirrorLo && c <= mirrorHi ? 1f : 0f;
                         for (int k = 0; k < K; k++) care[p * K + k] = (k & 1) == 0 ? 1f : flip;
+                    }
+                }
+                else if (dice != null && dice.HasMasks)
+                {
+                    // 色違いごとのブロック: その区間を描かない色違いの画素は気にしなくてよい
+                    care = new float[N * K];
+                    for (int p = 0; p < N; p++)
+                    {
+                        int m = dice.MaskOf(piece[p]);
+                        for (int k = 0; k < K; k++) care[p * K + k] = DiceLayout.InMask(m, k) ? 1f : 0f;
                     }
                 }
 
@@ -773,6 +836,24 @@ namespace SpriteVariantCompressor.Editor
                             if (sum == 0)
                                 for (int k = 0; k < K; k++) gw[p * K + k] = 1e-3f;
                         }
+                }
+
+                // 色違いごとのブロック: 描かない色違いは学習から除く
+                if (dice != null && dice.HasMasks && !mirrored)
+                {
+                    gw ??= Enumerable.Repeat(1f, N * K).ToArray();
+                    for (int p = 0; p < N; p++)
+                    {
+                        float sum = 0;
+                        for (int k = 0; k < K; k++)
+                        {
+                            gw[p * K + k] *= care[p * K + k];
+                            sum += gw[p * K + k];
+                        }
+
+                        if (sum == 0)
+                            for (int k = 0; k < K; k++) gw[p * K + k] = 1e-3f;
+                    }
                 }
 
                 var ifmt = bi != null ? bi.data.indexBlock : settings.indexBlock;
@@ -1355,13 +1436,12 @@ namespace SpriteVariantCompressor.Editor
                     var cellsOut = ourCells;
                     // 区画は色違いごとの元画像 (位置ズレを補正する前) の範囲を 6 × 6 に分ける (目安と同じ区画で比べる)
                     Quality.Grid GridOf(int k) => new Quality.Grid(alignOx != null ? alignOx[k] : 0, alignOy != null ? alignOy[k] : 0, Ws, Hs);
-                    var ctx = new Quality.ReconSource(o2a, cw, ch, decodedF, paletteF, G, overlay);
+                    var ctx = new Quality.ReconSource(o2a, cw, ch, decodedF, paletteF, G, overlay) { posByVariant = o2aV };
                     System.Threading.Tasks.Parallel.For(0, K0, k =>
                         report.psnr[k] = mirrored
                             ? Quality.PsnrReconstructionMirror(orig[k], W0, H0, ctx, k, (int)mir.axis, mir.sum, mirrorLo, mirrorHi, GridOf(k), out cellsOut[k])
                             : Quality.PsnrReconstruction(orig[k], W0, H0, ctx, k, GridOf(k), out cellsOut[k]));
                     report.psnrCellMedian = cellsOut.Select(Quality.Median).ToArray();
-                    report.psnrCellMin = cellsOut.Select(Quality.Min).ToArray();
                 }
 
                 Lap("quality");
@@ -1370,7 +1450,7 @@ namespace SpriteVariantCompressor.Editor
                     report.baselineMeasured = true;
                     report.baselinePsnr = new float[K0];
                     report.diffCellMedian = new float[K0];
-                    report.diffCellMin = new float[K0];
+                    report.cellsBelowBaseline = new float[K0];
                     var baseFmt = TextureUtil.ToTextureFormat(settings.baselineBlock);
                     for (int k = 0; k < K0; k++)
                     {
@@ -1381,9 +1461,10 @@ namespace SpriteVariantCompressor.Editor
                         {
                             var d = ourCells[k].Select((v, i) => i < baseCells.Length ? v - baseCells[i] : float.NaN).ToArray();
                             report.diffCellMedian[k] = Quality.Median(d);
-                            report.diffCellMin[k] = Quality.Min(d);
+                            var valid = d.Where(v => !float.IsNaN(v)).ToArray();
+                            report.cellsBelowBaseline[k] = valid.Length > 0 ? valid.Count(v => v < 0) / (float)valid.Length : float.NaN;
                         }
-                        else report.diffCellMedian[k] = report.diffCellMin[k] = float.NaN;
+                        else report.diffCellMedian[k] = report.cellsBelowBaseline[k] = float.NaN;
 
                         Progress(SVCLoc.T("目安の画質を計測中", "Measuring the reference"), 0.82f + 0.12f * (k + 1) / K0);
                     }
@@ -1493,6 +1574,35 @@ namespace SpriteVariantCompressor.Editor
                         }
 
                 report.drawPixels = drawnPx;
+                // インデックスの内訳 (区間の面積は作業用の画像の画素)
+                {
+                    var qr = data.QuadRects;
+                    const int S7 = DiceLayout.Stride;
+                    int nq = qr.Length / S7;
+                    report.indexQuads = DicedSprite.QuadCount(data, false);
+                    double baseArea = 0, shrunk = 0, reused = 0, alt = 0;
+                    for (int r = 0; r < nq; r++)
+                    {
+                        double a = (double)qr[r * S7 + 2] * qr[r * S7 + 3];
+                        int t = qr[r * S7 + 6];
+                        int m = data.diceMasks != null && r < data.diceMasks.Length ? data.diceMasks[r] : 0;
+                        if (m != 0 && (m & (m - 1)) == 0)
+                        {
+                            alt += a;
+                            report.variantBlocks++;
+                            continue;
+                        }
+
+                        baseArea += a;
+                        if ((t & 0xF0) != 0) shrunk += a;
+                        if ((t & DiceLayout.ReuseFlag) != 0) reused += a;
+                    }
+
+                    report.shrunkAreaRatio = baseArea > 0 ? (float)(shrunk / baseArea) : 0;
+                    report.reusedAreaRatio = baseArea > 0 ? (float)(reused / baseArea) : 0;
+                    report.variantBlockAreaRatio = baseArea > 0 ? (float)(alt / baseArea) : 0;
+                }
+
                 // 配布時の大きさ (画像): 実際にゲームに入る生データを Deflate で圧縮した大きさ
                 report.distTextureBytes = TextureUtil.DeflatedSize(data.indexAstc)
                                           + (plain ? 0 : TextureUtil.DeflatedSize(sharePal ? EvenRows(paletteF, G, K0) : paletteF))
@@ -1549,6 +1659,8 @@ namespace SpriteVariantCompressor.Editor
                 if (d.plain)
                     throw new InvalidOperationException(SVCLoc.T("「色違いを作る予定がない」で作ったセットはベースにできません",
                         "A set built with \"No color variants planned\" cannot be a base"));
+                if (d.diceMasks != null)
+                    throw new InvalidOperationException(SVCLoc.T("「色違いごとのブロックを持つ」で作ったセットはベースにできません", "A set built with \"Per-variant blocks\" can't be used as a base"));
                 // 位置ズレを補正したベースは、補正前の元画像の大きさと比べる
                 int bw = d.report.alignSourceWidth > 0 ? d.report.alignSourceWidth : d.report.sourceWidth;
                 int bh = d.report.alignSourceHeight > 0 ? d.report.alignSourceHeight : d.report.sourceHeight;
@@ -2317,7 +2429,7 @@ namespace SpriteVariantCompressor.Editor
         /// 自動なら「インデックスの容量 + Sprite の容量 + 描く画素数 × 0.5 B」が一番小さいもの。
         /// </summary>
         static void ChooseLayout(Color32[][] work, int w, int h, SpriteVariantBuildSettings settings, System.Text.StringBuilder log,
-            out DiceLayout dice, out int[] meshRects, int mirrorSide = 0)
+            out DiceLayout dice, out int[] meshRects, int mirrorSide = 0, bool[][] variantDiff = null)
         {
             dice = null;
             meshRects = null;
@@ -2343,7 +2455,9 @@ namespace SpriteVariantCompressor.Editor
 
             double best = double.MaxValue;
             var notes = new List<string>();
-            if (settings.diceBlockSize <= 0)
+            // 色違いごとのブロックを持つなら、詰める (詰めないと色違いごとのブロックを作れない)
+            bool needDice = variantDiff != null && variantDiff.Any(m => m.Any(v => v));
+            if (settings.diceBlockSize < 0 || (settings.diceBlockSize == 0 && !needDice))
             {
                 var m = DiceLayout.MeshRects(work, w, h);
                 best = Cost(SVCFormats.Bytes(fmt, w, h), m.Length / DiceLayout.Stride, Area(m));
@@ -2361,7 +2475,7 @@ namespace SpriteVariantCompressor.Editor
                 foreach (bool sh in shrink ? new[] { true, false } : new[] { false })
                 {
                     var d = DiceLayout.Create(work, w, h, b, SVCFormats.Block(fmt), settings.reuseBlocks, bpp, settings.reuseTolerance, mirrorSide,
-                        sh ? settings.shrinkTolerance : -1f);
+                        sh ? settings.shrinkTolerance : -1f, settings.reuseSevereRatio, settings.shrinkSevereRatio, variantDiff);
                     double c = Cost(SVCFormats.Bytes(fmt, d.atlasWidth, d.atlasHeight), d.Count, Area(d.rects));
                     notes.Add($"{d.block}{(d.Shrunk > 0 ? $"+{d.Shrunk}s" : "")} {c:F0}");
                     if (c < best || (settings.diceBlockSize > 0 && first))
@@ -2375,7 +2489,7 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            log.AppendLine($"  layout: {(dice != null ? $"diced {dice.block}px, {dice.Count} quads ({dice.Reused} reused, {dice.Shrunk} shrunk) -> {dice.atlasWidth}x{dice.atlasHeight}" : "not packed")} (cost {string.Join(", ", notes)})");
+            log.AppendLine($"  layout: {(dice != null ? $"diced {dice.block}px, {dice.Count} quads ({dice.Reused} reused, {dice.Shrunk} shrunk, {dice.VariantBlockCount} variant blocks) -> {dice.atlasWidth}x{dice.atlasHeight}" : "not packed")} (cost {string.Join(", ", notes)})");
         }
 
         /// <summary>
@@ -2395,6 +2509,18 @@ namespace SpriteVariantCompressor.Editor
             public const int ReuseFlag = 8;
             public int block, atlasWidth, atlasHeight, workWidth, workHeight;
             public int[] rects;
+            /// <summary>
+            /// 区間ごとの描く色違い (ビット。0 = 全部)。null なら全部の区間が全部の色違い。色違いごとのブロックを作ったときだけ。
+            /// </summary>
+            public int[] masks;
+            public int variantCount;
+            public const int MaxVariantBlocks = 20; // UV の整数部に色違いのビットを入れる (u・v に 10 ビットずつ)
+            public bool HasMasks => masks != null;
+            /// <summary>色違いごとのブロックの数。</summary>
+            public int VariantBlockCount => masks == null ? 0 : masks.Count(m => m != 0 && (m & (m - 1)) == 0);
+            public int MaskOf(int r) => masks == null || r < 0 || r >= masks.Length ? 0 : masks[r];
+            public static bool InMask(int mask, int k) => mask == 0 || ((mask >> k) & 1) != 0;
+
             /// <summary>縮小して記録した区間の数。</summary>
             public int Shrunk { get; private set; }
 
@@ -2571,8 +2697,12 @@ namespace SpriteVariantCompressor.Editor
             /// <param name="tolerance">使い回すブロックの許容誤差 (0〜0.1。全色違い・周り 1px も含めた乗算済み RGBA の RMS)。</param>
             /// <param name="mirrorSide">線対称の対称線がある辺 (0 = なし、1 = 右、2 = 上、3 = 左、4 = 下)。帯・使い回すブロックをその辺から並べ、対称線をブロックの境目にする。</param>
             /// <param name="shrinkTolerance">単純な所を縮小して記録するときの許容誤差 (引き伸ばしたときの RMS、0〜1)。負なら縮小しない。</param>
+            /// <param name="reuseSevere">使い回し: 色の差が激しい画素の許容割合。</param>
+            /// <param name="shrinkSevere">縮小: 色の差が激しい画素の許容割合。</param>
+            /// <param name="variantDiff">色違いごとの「絵が違う」画素 (作業用の画像の大きさ)。null なら色違いごとのブロックを作らない。</param>
             public static DiceLayout Create(Color32[][] work, int w, int h, int requestedBlock, int formatBlock, bool reuse, float bitsPerPixel,
-                float tolerance = 0f, int mirrorSide = 0, float shrinkTolerance = -1f)
+                float tolerance = 0f, int mirrorSide = 0, float shrinkTolerance = -1f, float reuseSevere = 1f, float shrinkSevere = 1f,
+                bool[][] variantDiff = null)
             {
                 int fb = Math.Max(1, formatBlock);
                 int cell = CellSize(requestedBlock, fb);
@@ -2665,20 +2795,26 @@ namespace SpriteVariantCompressor.Editor
                         return list.OrderByDescending(p => p.d).Select(p => (p.i, p.j)).ToList();
                     }
 
+                    // 色の差が激しい画素は E × E × 割合 まで
+                    int severeLimit = (int)Math.Floor(Mathf.Clamp(reuseSevere, 0f, 1f) * E * E);
                     bool Close(int dx, int dy, List<(int i, int j)> order, int sx, int sy, int t)
                     {
                         // 使い回す側の (i, j) = 元のブロックの Xf(t, i, j)
                         double sum = 0;
+                        int severe = 0;
                         foreach (var (i, j) in order)
                         {
                             Xf(t, B, i, j, out int si, out int sj);
+                            bool sev = false;
                             for (int k = 0; k < KK; k++)
                                 for (int c = 0; c < 4; c++)
                                 {
                                     float v = Pm(k, dx + i, dy + j, c) - Pm(k, sx + si, sy + sj, c);
                                     sum += v * v;
+                                    if (v > SevereDiff || v < -SevereDiff) sev = true;
                                 }
 
+                            if (sev && ++severe > severeLimit) return false;
                             if (sum > limit) return false;
                         }
 
@@ -2817,7 +2953,8 @@ namespace SpriteVariantCompressor.Editor
                             {
                                 double save = (double)cwid * cell - Math.Ceiling(cwid / (double)sx) * CellOf(sy);
                                 if (save <= bestSave) continue;
-                                if (ShrinkError(pm, w, h, x, p.y0, cwid, p.h, sx, sy) <= tol2)
+                                float err = ShrinkError(pm, w, h, x, p.y0, cwid, p.h, sx, sy, out float severe);
+                                if (err <= tol2 && severe <= shrinkSevere)
                                 {
                                     pick[ci] = (sx, sy);
                                     bestSave = save;
@@ -2875,6 +3012,88 @@ namespace SpriteVariantCompressor.Editor
                 }
                 else scale.AddRange(Enumerable.Repeat((1, 1), pieces.Count));
 
+                // ---- 色違いごとのブロック: ある色違いだけ絵が大きく違うブロック (表情差分など) は、その色違い専用のブロックを足す。
+                // 共通のブロックはその色違いを除いた色違いで使う (mask = 描く色違いのビット。0 = 全部)
+                var masks = new List<int>();
+                for (int i = 0; i < pieces.Count; i++) masks.Add(0);
+                if (variantDiff != null && variantDiff.Length >= 2 && variantDiff.Length <= MaxVariantBlocks)
+                {
+                    int KV = variantDiff.Length;
+                    int all = (1 << KV) - 1;
+                    var guardV = new List<(int y0, int x0)>();
+                    foreach (var dp in dups) guardV.Add((uniq[dp.src].y0, uniq[dp.src].x0));
+                    var outP = new List<(int x0, int y0, int w, int h)>();
+                    var outS = new List<(int sx, int sy)>();
+                    var outM = new List<int>();
+                    for (int pi = 0; pi < pieces.Count; pi++)
+                    {
+                        var p = pieces[pi];
+                        if (scale[pi].sx != 1 || scale[pi].sy != 1)
+                        {
+                            outP.Add(p);
+                            outS.Add(scale[pi]);
+                            outM.Add(0);
+                            continue;
+                        }
+
+                        // 幅 B ごとに、絵が大きく違う色違い (違う画素が不透明な画素の 15 % 以上かつ 16 画素以上)
+                        var runs = new List<(int x0, int w, int alt)>();
+                        for (int x = p.x0; x < p.x0 + p.w; x += B)
+                        {
+                            int cwid = Math.Min(B, p.x0 + p.w - x);
+                            int alt = 0;
+                            bool guarded = false;
+                            foreach (var g in guardV)
+                                if (g.y0 == p.y0 && g.x0 < x + cwid && g.x0 + B > x) guarded = true;
+                            if (!guarded)
+                            {
+                                int opaque = 0;
+                                var cnt = new int[KV];
+                                for (int y = p.y0; y < p.y0 + p.h; y++)
+                                    for (int xx = x; xx < x + cwid; xx++)
+                                    {
+                                        int q = y * w + xx;
+                                        bool any = false;
+                                        for (int k = 0; k < work.Length && !any; k++) any = work[k][q].a > 0;
+                                        if (!any) continue;
+                                        opaque++;
+                                        for (int k = 0; k < KV; k++)
+                                            if (variantDiff[k][q]) cnt[k]++;
+                                    }
+
+                                for (int k = 0; k < KV; k++)
+                                    if (cnt[k] >= 16 && cnt[k] >= opaque * 0.15f) alt |= 1 << k;
+                            }
+
+                            if (runs.Count > 0 && runs[runs.Count - 1].alt == alt) runs[runs.Count - 1] = (runs[runs.Count - 1].x0, runs[runs.Count - 1].w + cwid, alt);
+                            else runs.Add((x, cwid, alt));
+                        }
+
+                        foreach (var r in runs)
+                        {
+                            // 共通のブロック (全部の色違いが専用なら無し)
+                            if (r.alt != all)
+                            {
+                                outP.Add((r.x0, p.y0, r.w, p.h));
+                                outS.Add((1, 1));
+                                outM.Add(r.alt == 0 ? 0 : all & ~r.alt);
+                            }
+
+                            for (int k = 0; k < KV; k++)
+                                if ((r.alt >> k & 1) != 0)
+                                {
+                                    outP.Add((r.x0, p.y0, r.w, p.h));
+                                    outS.Add((1, 1));
+                                    outM.Add(1 << k);
+                                }
+                        }
+                    }
+
+                    pieces = outP;
+                    scale = outS;
+                    masks = outM;
+                }
+
                 // 棚詰め: 縦の縮小率ごとに棚の高さ (1 = cell) を分ける。幅は全体の面積から正方形に近くなるように決める
                 int AtlasW(int i) => (pieces[i].w + scale[i].sx - 1) / scale[i].sx;
                 long area = pieces.Select((p, i) => (long)(AtlasW(i) + 2) * CellOf(scale[i].sy)).Sum();
@@ -2882,6 +3101,7 @@ namespace SpriteVariantCompressor.Editor
                 int aw = Math.Max(maxW, (int)Math.Ceiling(Math.Sqrt(Math.Max(1, area)) * 1.05));
                 aw = (aw + fb - 1) / fb * fb;
                 var rects = new int[(pieces.Count + dups.Count) * Stride];
+                var rectMasks = new int[pieces.Count + dups.Count];
                 int Pack(int sy, int baseY)
                 {
                     int cellH = CellOf(sy);
@@ -2912,6 +3132,7 @@ namespace SpriteVariantCompressor.Editor
                         rects[o + 4] = ax + 1;
                         rects[o + 5] = baseY + shelf * cellH + 1;
                         rects[o + 6] = ScaleBits(scale[i].sx, scale[i].sy);
+                        rectMasks[i] = masks[i];
                     }
 
                     return shelfX.Count * cellH;
@@ -2939,6 +3160,8 @@ namespace SpriteVariantCompressor.Editor
                 {
                     block = block, atlasWidth = aw, atlasHeight = Math.Max(1, atlasH), workWidth = w, workHeight = h, rects = rects, Reused = dups.Count,
                     Shrunk = scale.Count(c => c.sx > 1 || c.sy > 1),
+                    masks = masks.Any(m => m != 0) ? rectMasks : null,
+                    variantCount = work.Length,
                 };
                 lay.Init();
                 return lay;
@@ -2951,6 +3174,7 @@ namespace SpriteVariantCompressor.Editor
                 {
                     block = data.diceBlock, atlasWidth = data.indexWidth, atlasHeight = data.indexHeight,
                     workWidth = data.report.indexRect.width, workHeight = data.report.indexRect.height, rects = data.diceRects,
+                    masks = data.diceMasks, variantCount = data.VariantCount,
                 };
                 d.Reused = Enumerable.Range(0, d.Count).Count(r => (d.rects[r * Stride + 6] & ReuseFlag) != 0);
                 d.Shrunk = Enumerable.Range(0, d.Count).Count(r => (d.rects[r * Stride + 6] & 0xF0) != 0);
@@ -2972,13 +3196,31 @@ namespace SpriteVariantCompressor.Editor
                     int x0 = rects[o], y0 = rects[o + 1], w = rects[o + 2], h = rects[o + 3];
                     int ax = rects[o + 4], ay = rects[o + 5], t = rects[o + 6] & 7;
                     int scx = ScaleX(rects[o + 6]), scy = ScaleY(rects[o + 6]);
+                    int mask = MaskOf(r);
+                    // 1 つの色違い専用のブロックは、その色違いの表に入れる (共通の表はその色違い以外が使う)
+                    int only = mask != 0 && (mask & (mask - 1)) == 0 ? (int)Math.Round(Math.Log(mask, 2)) : -1;
+                    int[] map = _map, rof = _rectOf;
+                    if (only >= 0)
+                    {
+                        _altMap ??= new int[Math.Max(variantCount, only + 1)][];
+                        _altRect ??= new int[_altMap.Length][];
+                        if (_altMap[only] == null)
+                        {
+                            _altMap[only] = Enumerable.Repeat(-1, workWidth * workHeight).ToArray();
+                            _altRect[only] = Enumerable.Repeat(-1, workWidth * workHeight).ToArray();
+                        }
+
+                        map = _altMap[only];
+                        rof = _altRect[only];
+                    }
+
                     for (int y = 0; y < h; y++)
                         for (int x = 0; x < w; x++)
                         {
                             int sx = x / scx, sy = y / scy;
                             if (t != 0) Xf(t, w, x, y, out sx, out sy);
-                            _map[(y0 + y) * workWidth + x0 + x] = (ay + sy) * atlasWidth + ax + sx;
-                            _rectOf[(y0 + y) * workWidth + x0 + x] = r;
+                            map[(y0 + y) * workWidth + x0 + x] = (ay + sy) * atlasWidth + ax + sx;
+                            rof[(y0 + y) * workWidth + x0 + x] = r;
                         }
 
                     if ((rects[o + 6] & ReuseFlag) != 0) continue; // 使い回し: アトラスの場所は元のブロックのもの
@@ -2994,13 +3236,22 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            /// <summary>作業用の画像の画素 → アトラスの画素 (-1 = 描かない)。</summary>
-            public int WorkToAtlas(int x, int y) => _map[y * workWidth + x];
+            int[][] _altMap, _altRect; // 色違いごとのブロック: 色違い k 専用の表 (null = なし)
 
-            /// <summary>作業用の画像の画素の中心が、アトラスのどこ (連続座標) に来るか。描かないなら false。</summary>
-            public bool WorkToAtlasPos(int x, int y, out Vector2 pos)
+            /// <summary>作業用の画像の画素 → アトラスの画素 (-1 = 描かない)。variant を指定すると、その色違い専用のブロックがあればそちら。</summary>
+            public int WorkToAtlas(int x, int y, int variant = 0)
             {
-                int r = _rectOf[y * workWidth + x];
+                int i = y * workWidth + x;
+                if (_altMap != null && variant >= 0 && variant < _altMap.Length && _altMap[variant] != null && _altMap[variant][i] >= 0) return _altMap[variant][i];
+                return _map[i];
+            }
+
+            /// <summary>作業用の画像の画素の中心が、色違い variant ではアトラスのどこ (連続座標) に来るか。描かないなら false。</summary>
+            public bool WorkToAtlasPos(int x, int y, out Vector2 pos, int variant = 0)
+            {
+                int i = y * workWidth + x;
+                int r = _altRect != null && variant >= 0 && variant < _altRect.Length && _altRect[variant] != null && _altRect[variant][i] >= 0
+                    ? _altRect[variant][i] : _rectOf[i];
                 pos = r < 0 ? default : AtlasPoint(rects, r, x + 0.5f, y + 0.5f);
                 return r >= 0;
             }
@@ -3076,6 +3327,9 @@ namespace SpriteVariantCompressor.Editor
                 return res;
             }
 
+            /// <summary>「色の差が激しい」とみなす、乗算済み RGBA のどれかのチャンネルの差 (0〜1)。</summary>
+            public const float SevereDiff = 0.1f;
+
             /// <summary>色違いごとの乗算済み RGBA (0〜1、画素 × 4)。</summary>
             static float[][] Premultiplied(Color32[][] work, int w, int h)
             {
@@ -3101,12 +3355,15 @@ namespace SpriteVariantCompressor.Editor
             /// 範囲 (x0, y0, cw, ch) を (sx, sy) 分の 1 に縮小 (平均) し、シェーダーと同じバイリニアで引き伸ばしたときの誤差
             /// (乗算済み RGBA の 2 乗誤差の平均。どちらかが不透明な画素で数え、色違いのうち一番悪いもの)。テクセルの格子は (x0, y0) から。
             /// </summary>
-            static float ShrinkError(float[][] pm, int w, int h, int x0, int y0, int cw, int ch, int sx, int sy)
+            static float ShrinkError(float[][] pm, int w, int h, int x0, int y0, int cw, int ch, int sx, int sy, out float severeShare)
             {
                 int nx = (cw + sx - 1) / sx, ny = (ch + sy - 1) / sy;
                 int tw = nx + 2, th = ny + 2;
                 var tex = new float[tw * th * 4];
                 float worst = 0;
+                // 色の差が激しい画素 (どれかの色違いのどれかのチャンネルで SevereDiff 超)・数えた画素 (色違いのどれかで)
+                var severe = new bool[cw * ch];
+                var counted = new bool[cw * ch];
                 foreach (var f in pm)
                 {
                     // テクセル (i, j) = tex[(j + 1) * tw + i + 1]。のりしろ (−1, n) も同じ式 (画像の外は端の画素)
@@ -3140,24 +3397,36 @@ namespace SpriteVariantCompressor.Editor
                             float fx = u - i0;
                             int q = ((y0 + y) * w + x0 + x) * 4;
                             int a00 = ((j0 + 1) * tw + i0 + 1) * 4, a10 = a00 + 4, a01 = a00 + tw * 4, a11 = a01 + 4;
-                            float e = 0, ra = 0;
+                            float e = 0, ra = 0, dmax = 0;
                             for (int c = 0; c < 4; c++)
                             {
                                 float r = (tex[a00 + c] * (1 - fx) + tex[a10 + c] * fx) * (1 - fy) + (tex[a01 + c] * (1 - fx) + tex[a11 + c] * fx) * fy;
                                 if (c == 3) ra = r;
                                 float d = r - f[q + c];
                                 e += d * d;
+                                dmax = Math.Max(dmax, Math.Abs(d));
                             }
 
                             if (f[q + 3] <= 0 && ra < 0.75f / 255f) continue;
                             err += e;
                             n++;
+                            counted[y * cw + x] = true;
+                            if (dmax > SevereDiff) severe[y * cw + x] = true;
                         }
                     }
 
                     if (n > 0) worst = Math.Max(worst, (float)(err / (n * 4.0)));
                 }
 
+                int nc = 0, ns = 0;
+                for (int i = 0; i < counted.Length; i++)
+                {
+                    if (!counted[i]) continue;
+                    nc++;
+                    if (severe[i]) ns++;
+                }
+
+                severeShare = nc > 0 ? ns / (float)nc : 0f;
                 return worst;
             }
 
@@ -3165,6 +3434,7 @@ namespace SpriteVariantCompressor.Editor
             {
                 data.diceBlock = block;
                 data.diceRects = rects;
+                data.diceMasks = masks;
             }
         }
     }
