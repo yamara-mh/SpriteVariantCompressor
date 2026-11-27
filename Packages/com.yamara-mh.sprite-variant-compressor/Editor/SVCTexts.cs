@@ -115,6 +115,14 @@ namespace SpriteVariantCompressor.Editor
             "Makes the index smaller for images with a lot of transparent margin.",
             "The index image no longer has the same size as the sources, which is inconvenient if you need the same sprite rect or pixel positions. Little effect on images with small margins.");
 
+        public static readonly LocText AlignVariants = S("位置ズレを確認・補正", "Check and fix misalignment",
+            "色違いの絵が上下左右にずれていないか、形 (アルファ) と輪郭で調べます。ずれていれば 1 枚目に合わせて動かし、全部が入るように周りに透明な余白を足してから作ります。結果は品質レポートの「位置ズレ」に出ます。",
+            "ずれたままだと、インデックスを共通にできずに差分タイルが増えたり、色が崩れたりします。合わせると小さく・きれいになります。",
+            "動かした色違いは、元画像と比べて表示される位置が変わります (1 枚目に合う位置になります)。わざと位置を変えている色違いには使わないでください。追加の色違いでは調べません (ベースの 1 枚目と同じ位置に置きます)。",
+            "Checks with the shape (alpha) and outlines whether a variant is shifted up, down, left or right. If so, it is moved to match the first one, and a transparent margin is added so everything fits. The result is shown as \"Alignment\" in the quality report.",
+            "Shifted variants prevent sharing the index, which adds difference tiles or breaks colors. Aligning makes the set smaller and cleaner.",
+            "A moved variant is displayed at a different position than its source (the position matching the first one). Don't use this for variants that are intentionally positioned differently. Add-on variants are not checked (they are placed like the base's first image).");
+
         public static readonly LocText Mirror = S("線対称で扱う", "Treat as mirror-symmetric",
             "左右対称・上下対称に近い画像で、インデックスを片側 (広い側) だけで作ります。表示するときは反転した 2 枚目を重ねて、もう片側を描きます。対称線 (縦か横、画素の境目) の位置は自動で探し、真ん中でなくてもかまいません。インデックスは対称線ちょうどで切り (余白なし)、ピボットを対称線に置くので、反転側はピボットを中心に反転するだけで重なりなくつながります。左右の違いが小さければパレットを左右で共通にして違う所だけ差分タイルで直し、違いが大きければ反転側にも色違いごとのパレットを持たせます (自動で選びます)。",
             "インデックスがほぼ半分になります。ほぼ対称な画像では、画質をほとんど落とさずに全体が 3〜4 割小さくなります。",
@@ -139,9 +147,21 @@ namespace SpriteVariantCompressor.Editor
             "The index (size and memory) gets smaller. Drawing cost is unchanged.",
             "Colors can shift by up to the tolerance. Each reused block adds a quad (about 172 B); blocks are only reused when it pays off.");
 
+        public static readonly LocText ShrinkSimpleAreas = S("単純な所を縮小して記録", "Shrink simple areas",
+            "詰めるときに、帯の区間を幅 4 の倍数ごとに、横・縦・縦横を 1/2 や 1/4 に縮小してから描くときに引き伸ばしても (シェーダーのバイリニア) 「縮小の許容誤差」以内に収まるかを全色違いで調べ、収まる所を縮小してインデックスに入れます。ベタ塗りやなだらかなグラデーションの多い画像ほど小さくなります。",
+            "インデックス (容量・メモリ) が小さくなります。描く負荷は変わりません (読み込むテクセルの数は同じ)。",
+            "縮小した所は少しぼやけます (許容誤差の範囲で)。区間が分かれると四角形が増えます (得なときだけ分けます)。補間しない (Point)・詰めない・Full Rect では使えません。",
+            "When packing, each span of a band is checked in chunks (width a multiple of 4): if shrinking it to 1/2 or 1/4 horizontally, vertically or both and stretching it back when drawing (the shader's bilinear) stays within the shrink tolerance for every variant, it is stored shrunk in the index. Images with many flat fills or smooth gradients get smaller.",
+            "The index (size and memory) gets smaller. Drawing cost is unchanged (same number of texel reads).",
+            "Shrunk areas blur a little (within the tolerance). Splitting spans adds quads (only when it pays off). Not available with Point filtering, without packing, or with Full Rect.");
+
+        public static readonly LocText ShrinkTolerance = new LocText("縮小の許容誤差 (%)", "Shrink tolerance (%)",
+            "縮小して引き伸ばしたときの誤差の上限です (全色違いの乗算済み RGBA の 2 乗平均の平方根、255 に対する %)。大きくすると小さくなり、ぼやけやすくなります。",
+            "Upper limit of the error after shrinking and stretching back (root mean square of premultiplied RGBA over all variants, % of 255). Larger values make the set smaller and blurrier.");
+
         public static readonly LocText ReuseTolerance = new LocText("使い回しの許容誤差 (%)", "Reuse tolerance (%)",
-            "同じ絵とみなす差の上限です。全部の色違い・全部の画素 (周り 1px も) で、R・G・B・A それぞれの差がこれ以内なら使い回します。0 なら完全に同じものだけ。",
-            "The largest difference treated as the same picture: a block is reused only if R, G, B and A each differ by at most this much at every pixel (including the 1px around it) in every variant. 0 means identical only.");
+            "同じ絵とみなす差の上限です。全部の色違い・全部の画素 (周り 1px も) の色の差 (乗算済み RGBA。透明な所の色は数えない) の 2 乗平均の平方根が、255 に対してこれ以内なら使い回します。平均・縮小した絵で候補を絞ってから全画素で比べます。0 なら完全に同じものだけ。",
+            "The largest difference treated as the same picture: a block is reused if the root mean square of the color difference (premultiplied RGBA, so colors of transparent pixels don't count) over every pixel (including the 1px around it) of every variant is at most this, relative to 255. Candidates are narrowed with the average and a shrunk picture before comparing every pixel. 0 means identical only.");
 
         public static readonly LocText NoVariants = S("色違いを作る予定がない", "No color variants planned",
             "色違い画像が 1 枚だけで、今後も色違いを作る予定がないときに使います。パレットを使わず、元画像の色をそのまま (インデックスの形式で) 圧縮して素直に描きます。線対称・ダイシングと一緒に使えます。",
@@ -191,6 +211,14 @@ namespace SpriteVariantCompressor.Editor
             "Mask / RectMask2D clipping works, and variants of the same set are drawn in one batch.",
             "Adds one material (about 690 B, about 2.3 KB at runtime). Not needed if you only use SpriteRenderer.");
 
+        public static readonly LocText VariantMaterials = S("色違いごとのマテリアルを作っておく", "Create a material per variant",
+            "SpriteRenderer で色違い (線対称では反転側も) を切り替えるマテリアルを、色違いの数だけ .svcset に作っておきます。オフなら、表示した色違いの分だけ実行時に作ります (保存しません)。",
+            "実行時にマテリアルを作らないので、初めて表示するときの処理 (マテリアルの複製) がありません。マテリアルをアセットとして参照・確認できます。",
+            "マテリアルが色違いの数 (線対称なら 2 倍) − 1 だけ増え、1 つ約 560 B、実行時は全部読み込むので 1 つ約 2.3 KB です。",
+            "Stores a SpriteRenderer material for each variant (and each mirrored side) in the .svcset. If off, materials are created at runtime only for the variants shown (not saved).",
+            "No materials are created at runtime, so there is no copying when a variant is first shown. The materials can be referenced and inspected as assets.",
+            "Adds one material per variant (twice as many when mirrored) minus one, about 560 B each; all are loaded at runtime, about 2.3 KB each.");
+
         // ------------------------------------------------------------------ 設定: 差分タイル
         public static readonly LocText SectionDifference = new LocText("差分タイル (色違いごとに異なる部分)", "Difference tiles (parts that differ per variant)");
 
@@ -201,18 +229,6 @@ namespace SpriteVariantCompressor.Editor
             "Finds parts that exist in only one variant (like a mark only on the red one), cuts them into small tiles and stores them separately as they are.",
             "Parts whose shape or pattern differs per variant are shown accurately.",
             "The tiles add a little data. If off, such parts may faintly show up on other variants or lose their colors.");
-
-        public static readonly LocText ShareOverlayTiles = S("差分タイルを使い回す", "Share difference tiles",
-            "差分タイルを作るときに、ほかの色違い・ほかの場所に同じ絵 (下の許容誤差以内) のタイルがあれば、新しく保存せずにそれを使います。",
-            "差分タイル (容量・メモリ) が小さくなります。描く負荷は変わりません。",
-            "許容誤差の分だけ色が変わることがあります。",
-            "When making difference tiles, a tile that matches one already stored (another variant or another place, within the tolerance below) reuses it instead of storing a new one.",
-            "The difference tiles (size and memory) get smaller. Drawing cost is unchanged.",
-            "Colors can shift by up to the tolerance.");
-
-        public static readonly LocText OverlayShareTolerance = new LocText("タイルの許容誤差 (%)", "Tile tolerance (%)",
-            "同じタイルとみなす差の上限です。全部の画素で R・G・B・A それぞれの差がこれ以内なら使い回します。0 なら完全に同じものだけ。",
-            "The largest difference treated as the same tile: R, G, B and A each differ by at most this much at every pixel. 0 means identical only.");
 
         public static readonly LocText OverlayBlock = S("差分タイルの圧縮", "Difference tile compression",
             "差分タイルを ASTC でどれくらい強く圧縮するかです。右の HDR をオンにすると ASTC HDR で圧縮します。",
@@ -442,11 +458,15 @@ namespace SpriteVariantCompressor.Editor
         public static readonly LocText SetOverlayColumns = new LocText("差分タイル画像の列数", "Tile image columns", "差分タイル画像に横に何枚並んでいるかです。", "Number of tiles per row in the difference tile image.");
 
         public static readonly LocText SetSpriteMaterial = new LocText("Sprite 用マテリアル", "Sprite material",
-            "SpriteRenderer で 0 番の色違いを表示するマテリアルです。", "Material that shows variant 0 on a SpriteRenderer.");
+            "SpriteRenderer 用のマテリアルです (全部の色違いで共通。色違いは Renderer Shader User Value か、実行時に作るマテリアルで選びます)。", "SpriteRenderer material (shared by every variant; the variant is selected with the Renderer Shader User Value or a material created at runtime).");
+
+        public static readonly LocText SetVariantMaterials = new LocText("色違いごとのマテリアル", "Per-variant materials",
+            "「色違いごとのマテリアルを作っておく」で作った、段 (色違い。線対称では 2k = そのまま側、2k+1 = 反転側) ごとのマテリアルです。0 番は Sprite 用マテリアルと同じです。",
+            "Materials per row (variant; when mirrored 2k = as-is side, 2k+1 = flipped side) created by \"Create a material per variant\". Entry 0 is the sprite material.");
 
         public static readonly LocText SetUiMaterial = new LocText("UI 用マテリアル", "UI material",
-            "uGUI の Image 用のマテリアルです (「uGUI 用マテリアルも作る」をオンにしたときだけ)。色違いの番号は SpriteVariantImage が頂点に書き込みます。無ければ色違いごとのマテリアルで表示します。",
-            "Material for uGUI Image (only when 'Also create uGUI material' is on). The variant number is written into the vertices by SpriteVariantImage. Without it, the per-variant materials are used.");
+            "uGUI の Image 用のマテリアルです (「uGUI 用マテリアルも作る」をオンにしたときだけ)。色違いの番号は SpriteVariantImage が頂点に書き込みます。無ければ uGUI では描けません。",
+            "Material for uGUI Image (only when 'Also create uGUI material' is on). The variant number is written into the vertices by SpriteVariantImage. Without it, uGUI cannot draw the set.");
 
         // ------------------------------------------------------------------ エディタ専用情報
         public static readonly LocText EditorOnly = new LocText("エディタ専用の情報 (ゲームには入りません)", "Editor-only info (not included in the game)",

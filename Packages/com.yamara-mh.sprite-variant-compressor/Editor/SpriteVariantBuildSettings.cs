@@ -57,11 +57,16 @@ namespace SpriteVariantCompressor.Editor
         public SVCFormat indexBlock = SVCFormat.ASTC_6x6;
         public int gridSize = 32;
         public bool cropToContent;
+        // 色違いの位置ズレを調べ、1 枚目に合わせて (周りに透明な余白を足して) から使う
+        public bool alignVariants = true;
         public bool useMirror;     // 線対称 (左右対称・上下対称) で扱う: インデックスは広い側だけ。対称線は自動で探す
         public bool mirrorSharePalette = true; // 線対称のとき、反転側も同じパレットを使う (違う所は差分タイル)
         public int diceBlockSize;      // ダイシングの帯の高さ (目安)。0 = 自動 (容量が一番小さいもの)、-1 = 詰めない
         public bool reuseBlocks;       // 同じ絵のブロックを、複製・反転・回転して使い回す (インデックスが小さくなる)
-        public float reuseTolerance = 0.05f; // 使い回すブロックの許容誤差 (画素ごとの各チャンネルの差の上限、0〜0.1)
+        public float reuseTolerance = 0.01f; // 使い回すブロックの許容誤差 (全色違いの乗算済み RGBA の RMS、0〜0.1)
+        // 単純な所 (縮小して引き伸ばしても変わらない所) を、縮小して記録する (描くときにバイリニアで引き伸ばす)。ダイシングするときだけ
+        public bool shrinkSimpleAreas;
+        public float shrinkTolerance = 0.01f; // その許容誤差 (引き伸ばしたときの乗算済み RGBA の RMS、0〜0.05)
         public bool noVariants;        // 色違いを作る予定がない (元画像が 1 枚のときだけ): パレットを使わず素直に描く
         public int compressionQuality = 100;
 
@@ -70,7 +75,7 @@ namespace SpriteVariantCompressor.Editor
         public float pixelsPerUnit;    // 0 = 先頭の元画像の Sprite と同じ
         public SVCPivot pivot = SVCPivot.Source;
         public Vector2 customPivot = new Vector2(0.5f, 0.5f); // 元画像の範囲での位置 (0〜1)
-        public bool generatePhysicsShape = true;
+        public bool generatePhysicsShape;
         public SVCMeshType meshType = SVCMeshType.Tight;
 
         // ---- 差分タイル (色違いごとに異なる部分を、共通インデックスとは別に保存する)
@@ -82,11 +87,12 @@ namespace SpriteVariantCompressor.Editor
         // 描いてみて大きくずれる場所も差分タイルにする色の差 (0 = しない)。自動調整が「少し足りない」ときに使う (ウィンドウには出さない)
         public float errorTileThreshold;
         public int differenceDilate = 2;
-        public bool shareOverlayTiles = true;       // 同じ (許容誤差内の) 差分タイルを、ほかの色違い・ほかの場所でも使い回す
-        public float overlayShareTolerance = 0.05f; // その許容誤差 (画素ごとの各チャンネルの差の上限、0〜0.1)
 
         // ---- uGUI
         public bool generateUiMaterial;
+        // 色違い (線対称では反転側も) ごとの SpriteRenderer 用マテリアルを .svcset に作っておく。オフなら実行時に作る
+        // (Renderer Shader User Value が SpriteRenderer で使える版では作らない)
+        public bool variantMaterials;
 
         // ---- 品質レポート
         public bool measureQuality = true;

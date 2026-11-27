@@ -30,9 +30,9 @@ namespace SpriteVariantCompressor.Editor
         {
             if (!d.HasCustomMesh)
             {
-                long sum = 0;
-                ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, r) => sum += (long)(x1 - x0) * (y1 - y0));
-                return sum;
+                double sum = 0;
+                ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, r) => sum += (double)(x1 - x0) * (y1 - y0));
+                return (long)Math.Round(sum);
             }
 
             var g = Geometry(d, mirrorClip, false);
@@ -55,7 +55,7 @@ namespace SpriteVariantCompressor.Editor
         /// </summary>
         public static (List<Vector2> pos, List<Vector2> atlas, List<int> idx, List<BoneWeight> weights) Geometry(SvcSetData d, bool mirrorClip, bool withWeights)
         {
-            var quads = new List<(int x0, int y0, int x1, int y1, int r)>();
+            var quads = new List<(float x0, float y0, float x1, float y1, int r)>();
             ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, r) => quads.Add((x0, y0, x1, y1, r)));
             var rects = d.QuadRects;
             var pos = new List<Vector2>();
@@ -93,18 +93,29 @@ namespace SpriteVariantCompressor.Editor
             return n;
         }
 
-        /// <summary>描く四角形ごとに (x0, y0, x1, y1, 区間の番号) を渡す (切り取った範囲の画素座標)。</summary>
-        static void ForEachQuad(SvcSetData d, bool mirrorClip, Action<int, int, int, int, int> f)
+        /// <summary>
+        /// 描く四角形ごとに (x0, y0, x1, y1, 区間の番号) を渡す (切り取った範囲の画素座標)。
+        /// 線対称では、どちらの側も対称線で切る (対称線が画素の中央を通るとき、真ん中の列・行は両側で半分ずつ描く)。
+        /// </summary>
+        static void ForEachQuad(SvcSetData d, bool mirrorClip, Action<float, float, float, float, int> f)
         {
             var ir = d.report.indexRect;
-            // 反転側で描く範囲 (切り取った範囲の画素座標)
-            int clipLo = int.MinValue, clipHi = int.MaxValue;
+            float clipLo = float.MinValue, clipHi = float.MaxValue;
             bool vert = d.mirrorAxis == 1;
-            if (mirrorClip)
+            if (d.IsMirrored)
             {
                 int origin = vert ? ir.x : ir.y;
-                clipLo = d.mirrorMin - origin;
-                clipHi = d.mirrorMax - origin + 1; // 終わりは含まない
+                float line = (d.mirrorSum + 1) * 0.5f - origin;
+                int size = vert ? ir.width : ir.height;
+                // 対称線は残した側の端 (広い側が低い側なら上端・右端)
+                if (line >= size * 0.5f) clipHi = line;
+                else clipLo = line;
+                if (mirrorClip)
+                {
+                    // 反転側で描く範囲 (切り取った範囲の画素座標)
+                    clipLo = Math.Max(clipLo, d.mirrorMin - origin);
+                    clipHi = Math.Min(clipHi, d.mirrorMax - origin + 1); // 終わりは含まない
+                }
             }
 
             var rects = d.QuadRects;
@@ -113,7 +124,7 @@ namespace SpriteVariantCompressor.Editor
             for (int i = 0; i < n; i++)
             {
                 int rx = rects[i * S], ry = rects[i * S + 1];
-                int x0 = rx, y0 = ry, x1 = rx + rects[i * S + 2], y1 = ry + rects[i * S + 3];
+                float x0 = rx, y0 = ry, x1 = rx + rects[i * S + 2], y1 = ry + rects[i * S + 3];
                 if (vert)
                 {
                     x0 = Math.Max(x0, clipLo);

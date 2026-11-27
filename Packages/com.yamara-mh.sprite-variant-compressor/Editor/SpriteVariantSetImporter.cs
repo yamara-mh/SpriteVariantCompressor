@@ -14,7 +14,7 @@ namespace SpriteVariantCompressor.Editor
     [ScriptedImporter(Version, SvcSetFile.Extension)]
     public sealed class SpriteVariantSetImporter : ScriptedImporter
     {
-        public const int Version = 10;
+        public const int Version = 12;
 
         public override void OnImportAsset(AssetImportContext ctx)
         {
@@ -165,6 +165,19 @@ namespace SpriteVariantCompressor.Editor
             set.spriteMaterial = new Material(spriteShader) { name = baseName + "_Sprite" };
             set.ApplyTo(set.spriteMaterial, 0);
             ctx.AddObjectToAsset("mat_sprite", set.spriteMaterial);
+            // 色違いごとのマテリアルを作っておく (段 0 は共通のマテリアル)
+            if (data.settings != null && data.settings.variantMaterials && set.ViewCount > 1)
+            {
+                set.variantMaterials = new Material[set.ViewCount];
+                set.variantMaterials[0] = set.spriteMaterial;
+                for (int v = 1; v < set.ViewCount; v++)
+                {
+                    var m = new Material(spriteShader) { name = baseName + "_Sprite_" + v };
+                    set.ApplyTo(m, v);
+                    set.variantMaterials[v] = m;
+                    ctx.AddObjectToAsset("mat_sprite_" + v, m);
+                }
+            }
             if (wantUi)
             {
                 set.uiMaterial = new Material(uiShader) { name = baseName + "_UI" };

@@ -18,7 +18,6 @@ namespace SpriteVariantCompressor.Editor
         public long paletteBytes;
         public string overlayFormat;
         public int overlayTiles;
-        public int overlaySharedTiles;   // ほかの色違い・場所のタイルを使い回した数
         public long overlayBytes;
         public bool measured;
         public float[] psnr = Array.Empty<float>();
@@ -26,11 +25,21 @@ namespace SpriteVariantCompressor.Editor
         public string baselineFormat;
         public long baselineBytesTotal;
         public float[] baselinePsnr = Array.Empty<float>();
+        // 元画像を 6 × 6 の区画に分けて区画ごとに測った PSNR の中央値・最低と、区画ごとの差 (このセット − 目安) の中央値・最低
+        public float[] psnrCellMedian = Array.Empty<float>();
+        public float[] psnrCellMin = Array.Empty<float>();
+        public float[] diffCellMedian = Array.Empty<float>();
+        public float[] diffCellMin = Array.Empty<float>();
         public bool decodedIndexUsed;
         public float buildSeconds;
         public string notes;
         public string[] autoTune = Array.Empty<string>(); // 自動調整で試した設定と結果 (★ = 採用)
         public string mirror;      // 線対称の判定結果 (空 = 調べていない)
+        // 位置ズレの補正: 元画像の大きさ (0 = 補正していない) と、色違いごとに元画像の左下が作業用の画像のどこに来るか (x, y の組)
+        public int alignSourceWidth;
+        public int alignSourceHeight;
+        public int[] alignOffsets;
+        public string alignment;   // 位置ズレの確認結果 (空 = 調べていない)
         public long drawPixels;          // 描く画素数 (メッシュの面積。線対称なら反転側も)
         public long opaquePixels;        // 元画像のどれかの色違いで不透明な画素数
         public long baselineDrawPixels;  // 元画像の Sprite (Unity の Tight メッシュ) が覆う画素数 (1 枚の平均)

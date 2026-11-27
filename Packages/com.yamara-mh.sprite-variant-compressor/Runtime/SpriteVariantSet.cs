@@ -78,6 +78,11 @@ namespace SpriteVariantCompressor
 
         /// <summary>SpriteRenderer 用のマテリアル (全部の色違いで共通。色違いは Renderer Shader User Value で選ぶ)。</summary>
         public Material spriteMaterial;
+        /// <summary>
+        /// 段 (色違い・線対称の反転側) ごとの SpriteRenderer 用マテリアル (「色違いごとのマテリアルを作っておく」で作ったときだけ。
+        /// 0 番は spriteMaterial)。あればこちらを使い、Renderer Shader User Value・実行時のマテリアルは使わない。
+        /// </summary>
+        public Material[] variantMaterials;
         /// <summary>uGUI 用のマテリアル (色違いは頂点の uv1 で選ぶ)。「uGUI 用マテリアルも作る」で作ったときだけ。</summary>
         public Material uiMaterial;
 
@@ -149,7 +154,14 @@ namespace SpriteVariantCompressor
         /// <summary>
         /// SpriteRenderer 用マテリアル (全部の色違いで共通)。色違いは ApplyTo で Renderer Shader User Value に設定する。
         /// </summary>
-        public Material GetSpriteMaterial(int variant = 0, bool flippedSide = false) => spriteMaterial;
+        public Material GetSpriteMaterial(int variant = 0, bool flippedSide = false)
+        {
+            int view = ViewIndex(variant, flippedSide && IsMirrored);
+            return HasVariantMaterials && view < variantMaterials.Length && variantMaterials[view] != null ? variantMaterials[view] : spriteMaterial;
+        }
+
+        /// <summary>段ごとのマテリアルを作ってあるか。</summary>
+        public bool HasVariantMaterials => variantMaterials != null && variantMaterials.Length > 1;
 
         /// <summary>
         /// SpriteRenderer にこのセットとバリアントを設定する (コンポーネントを使わない場合用)。
@@ -166,8 +178,17 @@ namespace SpriteVariantCompressor
             var sp = flippedSide && IsMirrored ? FlippedSprite : sprite;
             if (renderer.sprite != sp) renderer.sprite = sp;
             int view = ViewIndex(variant, flippedSide && IsMirrored);
-            var mat = spriteMaterial;
-            if (!TrySetUserValue(renderer, (uint)view)) mat = RuntimeMaterial(view); // Renderer Shader User Value が使えない版
+            Material mat;
+            if (HasVariantMaterials && view < variantMaterials.Length && variantMaterials[view] != null)
+            {
+                mat = variantMaterials[view]; // 作っておいたマテリアル
+                TrySetUserValue(renderer, 0u);
+            }
+            else
+            {
+                mat = spriteMaterial;
+                if (!TrySetUserValue(renderer, (uint)view)) mat = RuntimeMaterial(view); // Renderer Shader User Value が使えない版
+            }
             if (mat != null && renderer.sharedMaterial != mat) renderer.sharedMaterial = mat;
         }
 
