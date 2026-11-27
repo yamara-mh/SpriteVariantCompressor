@@ -15,6 +15,7 @@
 #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
 
 TEXTURE2D(_MainTex);        // インデックス (整数座標で Load)
+TEXTURE2D(_IndexTex2);      // インデックスの 2 枚目 (単純な所。大きなブロックの形式)。行 _IndexParams.w から上
 TEXTURE2D(_PaletteTex);     // パレット (バイリニア)
 SAMPLER(sampler_PaletteTex);
 TEXTURE2D(_OverlayAtlas);   // 差分タイル (Load)
@@ -22,7 +23,7 @@ TEXTURE2D(_OverlayMap);     // 差分タイルの割り当て (Load)
 
 // レイアウトは全シェーダー・全パスで同一にすること (SRP Batcher の条件)
 CBUFFER_START(UnityPerMaterial)
-    float4 _IndexParams;    // (幅, 高さ, 1 = 補間しない (Point), 0)
+    float4 _IndexParams;    // (幅, 高さ, 1 = 補間しない (Point), 2 枚目が始まる行 (0 = 1 枚だけ))
     float4 _PaletteParams;  // (G, K, 1/G, 1/(G*K))
     float4 _OverlayParams;  // (tilesX, tilesY, columns, tileSize)。tilesX = 0 で無効
     float4 _MirrorParams;   // 線対称: (向き 1 = 縦の対称線 / 2 = 横, 反転側で描くテクセルの最小, 最大, 1 = パレット共通)。x = 0 で無効
@@ -52,7 +53,13 @@ inline half4 SVC_Texel(int2 t, float variant)
         if (a < _MirrorParams.y || a > _MirrorParams.z) return half4(0, 0, 0, 0);
     }
 
-    half4 idx = LOAD_TEXTURE2D_LOD(_MainTex, t, 0);
+    half4 idx;
+    // 単純な所 (大きなブロックの形式) は 2 枚目。四角形ごとにどちらか一方なので、分岐はほぼそろう
+    UNITY_BRANCH
+    if (_IndexParams.w > 0.5 && t.y >= (int)_IndexParams.w)
+        idx = LOAD_TEXTURE2D_LOD(_IndexTex2, t - int2(0, (int)_IndexParams.w), 0);
+    else
+        idx = LOAD_TEXTURE2D_LOD(_MainTex, t, 0);
     half4 c;
     // パレットを使わないセット (_PaletteParams.x = 0) はインデックスに色がそのまま入っている
     UNITY_BRANCH

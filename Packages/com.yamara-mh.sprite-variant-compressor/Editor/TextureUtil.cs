@@ -343,4 +343,76 @@ namespace SpriteVariantCompressor.Editor
         public static Color32[] CompressIndex(Color32[] index, int w, int h, SVCFormat f, int quality, out string error, out byte[] raw) =>
             TextureUtil.CompressAndDecode(index, w, h, ToTextureFormat(f), quality, out error, out raw);
     }
+
+    /// <summary>
+    /// インデックスを上下 2 つの領域に分けて、別の形式で圧縮する (「単純な所は大きなブロックで」)。
+    /// 行 0〜split−1 (Sprite のテクスチャ) は細かい形式、split〜 (2 枚目のテクスチャ) は大きなブロックの形式。
+    /// split = 0 なら分けない (全部 fine)。
+    /// </summary>
+    public sealed class SplitIndex
+    {
+        public int width, height, split;
+        public SVCFormat fine, coarse;
+
+        public bool IsSplit => split > 0 && split < height;
+        public int HeightA => IsSplit ? split : height;
+        public int HeightB => IsSplit ? height - split : 0;
+
+        /// <summary>GPU 上の大きさ (2 枚の合計)。</summary>
+        public long Bytes => SVCFormats.Bytes(fine, width, HeightA) + (IsSplit ? SVCFormats.Bytes(coarse, width, HeightB) : 0);
+
+        public string Label => IsSplit ? $"{SVCFormats.Label(fine)} + {SVCFormats.Label(coarse)}" : SVCFormats.Label(fine);
+
+        /// <summary>行 y0 から h 行を取り出す。</summary>
+        public static Color32[] Rows(Color32[] px, int w, int y0, int h)
+        {
+            var r = new Color32[w * h];
+            Array.Copy(px, y0 * w, r, 0, w * h);
+            return r;
+        }
+
+        /// <summary>圧縮して展開する (2 つの領域をそれぞれの形式で)。rawA / rawB は圧縮後の生データ (分けないなら rawB = null)。</summary>
+        public Color32[] Compress(Color32[] px, int quality, out string error, out byte[] rawA, out byte[] rawB)
+        {
+            rawB = null;
+            if (!IsSplit) return SVCFormats.CompressIndex(px, width, height, fine, quality, out error, out rawA);
+            var a = SVCFormats.CompressIndex(Rows(px, width, 0, split), width, split, fine, quality, out error, out rawA);
+            if (a == null) return null;
+            var b = SVCFormats.CompressIndex(Rows(px, width, split, height - split), width, height - split, coarse, quality, out error, out rawB);
+            if (b == null) return null;
+            var r = new Color32[width * height];
+            Array.Copy(a, 0, r, 0, a.Length);
+            Array.Copy(b, 0, r, a.Length, b.Length);
+            return r;
+        }
+
+        public Color32[] Compress(Color32[] px, int quality, out string error) => Compress(px, quality, out error, out _, out _);
+
+        /// <summary>圧縮のブロック (それぞれの領域の形式のブロックの格子)。</summary>
+        public System.Collections.Generic.List<RectInt> Blocks()
+        {
+            var list = new System.Collections.Generic.List<RectInt>();
+            void Grid(int y0, int y1, int bs)
+            {
+                for (int y = y0; y < y1; y += bs)
+                    for (int x = 0; x < width; x += bs)
+                        list.Add(new RectInt(x, y, Math.Min(bs, width - x), Math.Min(bs, y1 - y)));
+            }
+
+            Grid(0, HeightA, SVCFormats.Block(fine));
+            if (IsSplit) Grid(split, height, SVCFormats.Block(coarse));
+            return list;
+        }
+
+        /// <summary>大きなブロックの形式 (ブロックを 2 段大きく。12x12 なら無し)。</summary>
+        public static bool CoarseOf(SVCFormat f, out SVCFormat coarse)
+        {
+            int[] sizes = { 4, 5, 6, 8, 10, 12 };
+            int i = Array.IndexOf(sizes, SVCFormats.Block(f));
+            coarse = f;
+            if (i < 0 || i >= sizes.Length - 1) return false;
+            coarse = SVCFormats.With(sizes[Math.Min(sizes.Length - 1, i + 2)], SVCFormats.IsHdr(f));
+            return true;
+        }
+    }
 }

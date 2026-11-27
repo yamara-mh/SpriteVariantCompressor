@@ -18,7 +18,6 @@ namespace SpriteVariantCompressor.Editor
         public long paletteBytes;
         public string overlayFormat;
         public int overlayTiles;
-        public int overlaySharedTiles;   // ほかの色違い・場所のタイルを使い回した数
         public long overlayBytes;
         public bool measured;
         public float[] psnr = Array.Empty<float>();
@@ -31,6 +30,11 @@ namespace SpriteVariantCompressor.Editor
         public string notes;
         public string[] autoTune = Array.Empty<string>(); // 自動調整で試した設定と結果 (★ = 採用)
         public string mirror;      // 線対称の判定結果 (空 = 調べていない)
+        // 位置ズレの補正: 元画像の大きさ (0 = 補正していない) と、色違いごとに元画像の左下が作業用の画像のどこに来るか (x, y の組)
+        public int alignSourceWidth;
+        public int alignSourceHeight;
+        public int[] alignOffsets;
+        public string alignment;   // 位置ズレの確認結果 (空 = 調べていない)
         public long drawPixels;          // 描く画素数 (メッシュの面積。線対称なら反転側も)
         public long opaquePixels;        // 元画像のどれかの色違いで不透明な画素数
         public long baselineDrawPixels;  // 元画像の Sprite (Unity の Tight メッシュ) が覆う画素数 (1 枚の平均)
@@ -83,6 +87,10 @@ namespace SpriteVariantCompressor.Editor
         public string[] variantNames = Array.Empty<string>();
         public int indexWidth;
         public int indexHeight;
+        // 単純な所を大きなブロックにしたとき: 行 indexSplit から上 (高い行) は 2 枚目のテクスチャ (index2Block)。0 なら 1 枚
+        public int indexSplit;
+        public SVCFormat index2Block = SVCFormat.ASTC_12x12;
+        public bool IsIndexSplit => indexSplit > 0 && indexSplit < indexHeight;
         public float pixelsPerUnit = 100f;
         public Vector2 pivot = new Vector2(0.5f, 0.5f);
 
@@ -168,7 +176,8 @@ namespace SpriteVariantCompressor.Editor
 
         // ---- blob (JSON には含めない)
         [NonSerialized] public byte[] indexPng;       // インデックス (RGBA。圧縮前)
-        [NonSerialized] public byte[] indexAstc;      // indexBlock で圧縮済みの生データ (ビルダーが品質を測ったものと同じ)
+        [NonSerialized] public byte[] indexAstc;      // indexBlock で圧縮済みの生データ (ビルダーが品質を測ったものと同じ。分けたら行 0〜indexSplit−1)
+        [NonSerialized] public byte[] index2Astc;     // 分けたときの 2 枚目 (行 indexSplit〜、index2Block で圧縮済み)
         [NonSerialized] public byte[] palettePng;     // パレット (RGBA、非圧縮で使う)
         [NonSerialized] public byte[] overlayPng;     // 差分タイルのアトラス (RGBA)
         [NonSerialized] public byte[] overlayAstc;    // overlayBlock で圧縮済みの生データ
@@ -178,6 +187,7 @@ namespace SpriteVariantCompressor.Editor
         // ---- 画像本体 (Base64。ファイルの末尾に置くため最後に宣言する。読み込み時に上の byte[] へ戻す)
         public string indexPngBase64;
         public string indexAstcBase64;
+        public string index2AstcBase64;
         public string palettePngBase64;
         public string overlayPngBase64;
         public string overlayAstcBase64;
@@ -213,6 +223,7 @@ namespace SpriteVariantCompressor.Editor
             string B64(byte[] b) => b != null ? Convert.ToBase64String(b) : "";
             data.indexPngBase64 = B64(data.indexPng);
             data.indexAstcBase64 = B64(data.indexAstc);
+            data.index2AstcBase64 = B64(data.index2Astc);
             data.palettePngBase64 = B64(data.palettePng);
             data.overlayPngBase64 = B64(data.overlayPng);
             data.overlayAstcBase64 = B64(data.overlayAstc);
@@ -223,7 +234,7 @@ namespace SpriteVariantCompressor.Editor
             }
             finally
             {
-                data.indexPngBase64 = data.indexAstcBase64 = null;
+                data.indexPngBase64 = data.indexAstcBase64 = data.index2AstcBase64 = null;
                 data.palettePngBase64 = data.overlayPngBase64 = data.overlayAstcBase64 = data.overlayMapBase64 = null;
             }
         }
@@ -235,11 +246,12 @@ namespace SpriteVariantCompressor.Editor
             byte[] Bytes(string s) => string.IsNullOrEmpty(s) ? null : Convert.FromBase64String(s);
             data.indexPng = Bytes(data.indexPngBase64);
             data.indexAstc = Bytes(data.indexAstcBase64);
+            data.index2Astc = Bytes(data.index2AstcBase64);
             data.palettePng = Bytes(data.palettePngBase64);
             data.overlayPng = Bytes(data.overlayPngBase64);
             data.overlayAstc = Bytes(data.overlayAstcBase64);
             data.overlayMap = Bytes(data.overlayMapBase64);
-            data.indexPngBase64 = data.indexAstcBase64 = null;
+            data.indexPngBase64 = data.indexAstcBase64 = data.index2AstcBase64 = null;
             data.palettePngBase64 = data.overlayPngBase64 = data.overlayAstcBase64 = data.overlayMapBase64 = null;
             return data;
         }

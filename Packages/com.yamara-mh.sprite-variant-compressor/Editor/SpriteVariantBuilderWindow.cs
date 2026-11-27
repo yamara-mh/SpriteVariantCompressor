@@ -285,9 +285,9 @@ namespace SpriteVariantCompressor.Editor
                 : s.diceBlockSize == 0 ? SVCLoc.T("詰める 自動", "pack auto") : SVCLoc.T($"詰める {s.diceBlockSize} px", $"pack {s.diceBlockSize} px");
             if (Section("basic", SVCTexts.SectionBasic, true,
                     $"{SVCFormats.Label(s.indexBlock)}・" + (PlainActive ? SVCLoc.T("パレットなし", "no palette") : SVCLoc.T($"パレット {s.gridSize}", $"palette {s.gridSize}")) +
-                    $"・{pack}" + (s.reuseBlocks && s.diceBlockSize >= 0 ? SVCLoc.T($"・使い回し {s.reuseTolerance * 100:0.##}%", $", reuse {s.reuseTolerance * 100:0.##}%") : "") +
-                    (s.useMirror ? SVCLoc.T("・線対称", ", mirror") : "") + (s.cropToContent ? SVCLoc.T("・切り取り", ", crop") : "") +
-                    (s.generateUiMaterial ? "・uGUI" : "")))
+                    $"・{pack}" + (s.adaptiveIndexBlock && s.diceBlockSize >= 0 && SplitIndex.CoarseOf(s.indexBlock, out var cf) ? $"・+{SVCFormats.Block(cf)}x{SVCFormats.Block(cf)}" : "") + (s.reuseBlocks && s.diceBlockSize >= 0 ? SVCLoc.T($"・使い回し {s.reuseTolerance * 100:0.##}%", $", reuse {s.reuseTolerance * 100:0.##}%") : "") +
+                    (s.alignVariants ? SVCLoc.T("・位置合わせ", ", align") : "") + (s.useMirror ? SVCLoc.T("・線対称", ", mirror") : "") + (s.cropToContent ? SVCLoc.T("・切り取り", ", crop") : "") +
+                    (s.generateUiMaterial ? "・uGUI" : "") + (s.variantMaterials ? SVCLoc.T("・色違いのマテリアル", ", variant materials") : "")))
             {
             using (new EditorGUI.DisabledScope(locked || baseLocked))
             {
@@ -301,7 +301,10 @@ namespace SpriteVariantCompressor.Editor
             using (new EditorGUI.DisabledScope(locked))
                 s.compressionQuality = EditorGUILayout.IntSlider(SVCTexts.Quality, s.compressionQuality, 0, 100);
             using (new EditorGUI.DisabledScope(baseLocked))
+            {
+                s.alignVariants = EditorGUILayout.Toggle(SVCTexts.AlignVariants, s.alignVariants);
                 s.cropToContent = EditorGUILayout.Toggle(SVCTexts.Crop, s.cropToContent);
+            }
             using (new EditorGUI.DisabledScope(locked || baseLocked))
                 s.useMirror = EditorGUILayout.Toggle(SVCTexts.Mirror, s.useMirror);
             using (new EditorGUI.DisabledScope(baseLocked || s.meshType == SVCMeshType.FullRect))
@@ -311,6 +314,8 @@ namespace SpriteVariantCompressor.Editor
                 s.diceBlockSize = EditorGUILayout.IntPopup(SVCTexts.DiceBlockSize, s.diceBlockSize, labels, choices);
                 using (new EditorGUI.DisabledScope(s.diceBlockSize < 0))
                 {
+                    using (new EditorGUI.DisabledScope(SVCFormats.Block(s.indexBlock) >= 12))
+                        s.adaptiveIndexBlock = EditorGUILayout.Toggle(SVCTexts.AdaptiveIndexBlock, s.adaptiveIndexBlock);
                     s.reuseBlocks = EditorGUILayout.Toggle(SVCTexts.ReuseBlocks, s.reuseBlocks);
                     using (new EditorGUI.DisabledScope(!s.reuseBlocks))
                         s.reuseTolerance = PercentSlider(SVCTexts.ReuseTolerance, s.reuseTolerance);
@@ -321,6 +326,7 @@ namespace SpriteVariantCompressor.Editor
             if (sources.Count == 1 && !s.HasBase)
                 s.noVariants = EditorGUILayout.Toggle(SVCTexts.NoVariants, s.noVariants);
             s.generateUiMaterial = EditorGUILayout.Toggle(SVCTexts.GenerateUiMaterial, s.generateUiMaterial);
+            s.variantMaterials = EditorGUILayout.Toggle(SVCTexts.VariantMaterials, s.variantMaterials);
             }
 
             // ---- 描画用の Sprite・テクスチャ (画像のインポート設定に相当)
@@ -369,16 +375,10 @@ namespace SpriteVariantCompressor.Editor
             EditorGUILayout.Space();
             if (Section("difference", SVCTexts.SectionDifference, s.detectDifferences,
                     s.detectDifferences
-                        ? $"{SVCFormats.Label(s.overlayBlock)}・{s.overlayTileSize} px" + (s.shareOverlayTiles ? SVCLoc.T($"・使い回し {s.overlayShareTolerance * 100:0.##}%", $", share {s.overlayShareTolerance * 100:0.##}%") : "")
+                        ? $"{SVCFormats.Label(s.overlayBlock)}・{s.overlayTileSize} px"
                         : SVCLoc.T("オフ", "Off")))
             {
             s.detectDifferences = EditorGUILayout.Toggle(SVCTexts.DetectDifferences, s.detectDifferences);
-            using (new EditorGUI.DisabledScope(!s.detectDifferences))
-            {
-                s.shareOverlayTiles = EditorGUILayout.Toggle(SVCTexts.ShareOverlayTiles, s.shareOverlayTiles);
-                using (new EditorGUI.DisabledScope(!s.shareOverlayTiles))
-                    s.overlayShareTolerance = PercentSlider(SVCTexts.OverlayShareTolerance, s.overlayShareTolerance);
-            }
 
             using (new EditorGUI.DisabledScope(!s.detectDifferences || locked))
             {
@@ -434,6 +434,8 @@ namespace SpriteVariantCompressor.Editor
                     s.somSamples = EditorGUILayout.IntField(SVCTexts.SomSamples, s.somSamples);
                     s.somFinalSigma = EditorGUILayout.Slider(SVCTexts.SomSigma, s.somFinalSigma, 0.3f, 4f);
                     s.seed = EditorGUILayout.IntField(SVCTexts.Seed, s.seed);
+                    using (new EditorGUI.DisabledScope(!s.adaptiveIndexBlock))
+                        s.adaptiveBlockThreshold = EditorGUILayout.Slider(SVCTexts.AdaptiveBlockThreshold, s.adaptiveBlockThreshold, 0f, 32f);
                 }
 
                 EditorGUI.indentLevel--;

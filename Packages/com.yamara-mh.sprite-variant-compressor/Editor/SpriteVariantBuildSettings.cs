@@ -57,6 +57,13 @@ namespace SpriteVariantCompressor.Editor
         public SVCFormat indexBlock = SVCFormat.ASTC_6x6;
         public int gridSize = 32;
         public bool cropToContent;
+        // 色違いの位置ズレを調べ、1 枚目に合わせて (周りに透明な余白を足して) から使う
+        public bool alignVariants = true;
+        // 単純な所は大きなブロックの形式 (インデックスの形式からブロックを 2 段大きく) で圧縮し、複雑な所は細かいまま
+        // (インデックスを 2 枚のテクスチャに分ける)。ダイシングするときだけ
+        public bool adaptiveIndexBlock;
+        // 「単純」とみなす、大きなブロックにしたときに増える誤差の上限 (画素・チャンネルあたりの 2 乗誤差、0〜255)
+        public float adaptiveBlockThreshold = 4f;
         public bool useMirror;     // 線対称 (左右対称・上下対称) で扱う: インデックスは広い側だけ。対称線は自動で探す
         public bool mirrorSharePalette = true; // 線対称のとき、反転側も同じパレットを使う (違う所は差分タイル)
         public int diceBlockSize;      // ダイシングの帯の高さ (目安)。0 = 自動 (容量が一番小さいもの)、-1 = 詰めない
@@ -82,11 +89,12 @@ namespace SpriteVariantCompressor.Editor
         // 描いてみて大きくずれる場所も差分タイルにする色の差 (0 = しない)。自動調整が「少し足りない」ときに使う (ウィンドウには出さない)
         public float errorTileThreshold;
         public int differenceDilate = 2;
-        public bool shareOverlayTiles = true;       // 同じ (許容誤差内の) 差分タイルを、ほかの色違い・ほかの場所でも使い回す
-        public float overlayShareTolerance = 0.05f; // その許容誤差 (画素ごとの各チャンネルの差の上限、0〜0.1)
 
         // ---- uGUI
         public bool generateUiMaterial;
+        // 色違い (線対称では反転側も) ごとの SpriteRenderer 用マテリアルを .svcset に作っておく。オフなら実行時に作る
+        // (Renderer Shader User Value が SpriteRenderer で使える版では作らない)
+        public bool variantMaterials;
 
         // ---- 品質レポート
         public bool measureQuality = true;

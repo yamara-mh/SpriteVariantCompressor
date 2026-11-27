@@ -131,6 +131,7 @@ namespace SpriteVariantCompressor.Editor
                 Field("overlayTilesY", SVCTexts.SetOverlayTilesY);
                 Field("overlayColumns", SVCTexts.SetOverlayColumns);
                 Field("spriteMaterial", SVCTexts.SetSpriteMaterial);
+                if (((SpriteVariantSet)target).HasVariantMaterials) Field("variantMaterials", SVCTexts.SetVariantMaterials);
                 Field("uiMaterial", SVCTexts.SetUiMaterial);
             }
 
@@ -190,28 +191,32 @@ namespace SpriteVariantCompressor.Editor
                 ? SVCLoc.T($"{data.indexWidth} x {data.indexHeight} (ダイシング: {r.indexRect.width} x {r.indexRect.height} を帯 {data.diceBlock} px・{data.diceRects.Length / RS - reused} 区間に" + (reused > 0 ? $"、使い回し {reused} ブロック)" : ")"),
                     $"{data.indexWidth} x {data.indexHeight} (diced: {r.indexRect.width} x {r.indexRect.height} into {data.diceRects.Length / RS - reused} pieces of {data.diceBlock} px bands" + (reused > 0 ? $", {reused} reused blocks)" : ")"))
                 : SVCLoc.T($"{r.indexRect.width} x {r.indexRect.height} (詰めない)", $"{r.indexRect.width} x {r.indexRect.height} (not packed)");
-            EditorGUILayout.LabelField(SVCLoc.T("インデックス", "Index"), $"{idxSize}  {r.indexFormat}  {r.indexBytes:N0} B");
+            if (data.IsIndexSplit)
+                idxSize += SVCLoc.T($"、単純な所 {data.indexWidth} x {data.indexHeight - data.indexSplit} は大きなブロック",
+                    $", simple areas {data.indexWidth} x {data.indexHeight - data.indexSplit} in larger blocks");
+            EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("インデックス", "Index"), idxSize), new GUIContent($"{idxSize}  {r.indexFormat}  {r.indexBytes:N0} B", idxSize));
             if (data.plain)
                 EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), SVCLoc.T("なし (色をそのまま記録)", "none (colors stored as is)"));
             else
                 EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), $"{data.gridSize} x {data.gridSize * data.PaletteRows}  RGBA32  {r.paletteBytes:N0} B");
             EditorGUILayout.LabelField(SVCLoc.T("差分タイル", "Difference tiles"),
-                r.overlayTiles > 0 ? $"{r.overlayTiles}" + (r.overlaySharedTiles > 0 ? SVCLoc.T($" (使い回し {r.overlaySharedTiles})", $" ({r.overlaySharedTiles} reused)") : "") + $"  {r.overlayFormat}  {r.overlayBytes:N0} B" : "-");
+                r.overlayTiles > 0 ? $"{r.overlayTiles}  {r.overlayFormat}  {r.overlayBytes:N0} B" : "-");
             EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("画像以外", "Non-image data"),
                     SVCLoc.T("画像以外でゲームに入るものの推定 (Unity 6 でバイナリにシリアライズした大きさを測った値から)。内訳は下",
                         "Estimated size of non-image data included in the game (based on measured binary serialized sizes in Unity 6). Breakdown below")),
                 new GUIContent($"{r.otherBytes:N0} B"));
             EditorGUI.indentLevel++;
             bool uiMat = data.settings != null && data.settings.generateUiMaterial;
+            int matN = 1 + (uiMat ? 1 : 0) + SpriteVariantBuilder.VariantMaterialCount(data);
             void Sub(string ja, string en, string tipJa, string tipEn, long bytes)
             {
                 if (bytes <= 0) return;
                 EditorGUILayout.LabelField(new GUIContent(SVCLoc.T(ja, en), SVCLoc.T(tipJa, tipEn)), new GUIContent($"{bytes:N0} B"), EditorStyles.miniLabel);
             }
 
-            Sub($"マテリアル × {1 + (uiMat ? 1 : 0)}", $"Materials × {1 + (uiMat ? 1 : 0)}",
-                "SpriteRenderer 用 1 つ (全部の色違い・線対称の反転側で共通) と、uGUI 用。1 つ約 560 B。色違いは Renderer Shader User Value で選びます (SpriteRenderer で使えない Unity の版では、表示する色違いのマテリアルを実行時に作ります。保存はしないので配布する大きさは増えません)",
-                "One for SpriteRenderer (shared by every variant and the mirrored side), plus one for uGUI. About 560 B each. The variant is chosen with the Renderer Shader User Value (on Unity versions where SpriteRenderer lacks it, materials for the shown variants are created at runtime; they are not saved, so the distributed size does not grow)", r.materialBytes);
+            Sub($"マテリアル × {matN}", $"Materials × {matN}",
+                "SpriteRenderer 用 1 つ (全部の色違い・線対称の反転側で共通) と、uGUI 用。1 つ約 560 B。色違いは Renderer Shader User Value で選びます (SpriteRenderer で使えない Unity の版では、表示する色違いのマテリアルを実行時に作ります。保存はしないので配布する大きさは増えません)。「色違いごとのマテリアルを作っておく」なら、色違い (線対称では反転側も) の数だけ作っておきます",
+                "One for SpriteRenderer (shared by every variant and the mirrored side), plus one for uGUI. About 560 B each. The variant is chosen with the Renderer Shader User Value (on Unity versions where SpriteRenderer lacks it, materials for the shown variants are created at runtime; they are not saved, so the distributed size does not grow). With \"Create a material per variant\", one is stored for each variant (and mirrored side)", r.materialBytes);
             Sub("SpriteVariantSet", "SpriteVariantSet", "セット本体 (ScriptableObject) と色違いの名前", "The set itself (ScriptableObject) and the variant names", r.setBytes);
             int q0 = DicedSprite.QuadCount(data, false), q1 = data.IsMirrored && DicedSprite.NeedsMirrorClip(data) ? DicedSprite.QuadCount(data, true) : 0;
             Sub(q1 > 0 ? $"Sprite × 2 ({q0} + {q1} ブロック)" : $"Sprite ({q0} ブロック)", q1 > 0 ? $"Sprites × 2 ({q0} + {q1} blocks)" : $"Sprite ({q0} blocks)",
@@ -296,6 +301,8 @@ namespace SpriteVariantCompressor.Editor
                 EditorGUILayout.HelpBox(SVCTexts.NoReport.Text, MessageType.None);
             }
 
+            if (!string.IsNullOrEmpty(r.alignment))
+                EditorGUILayout.LabelField(SVCLoc.T("位置ズレ", "Alignment"), r.alignment, EditorStyles.wordWrappedMiniLabel);
             if (!string.IsNullOrEmpty(r.mirror))
                 EditorGUILayout.LabelField(SVCLoc.T("線対称", "Mirror"), r.mirror, EditorStyles.wordWrappedMiniLabel);
 

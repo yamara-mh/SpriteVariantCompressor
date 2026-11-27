@@ -137,6 +137,8 @@ namespace SpriteVariantCompressor.Editor
             int ww = ir.width, wh = ir.height;
             int aw = atlas.width, ah = atlas.height;
             float scale = Mathf.Min(aw / (float)ww, ah / (float)wh);
+            // インデックスを 2 枚に分けたら、UV は 2 枚を縦に並べた大きさで測る (シェーダーが行で 2 枚目を読む)
+            int uw = d.IsIndexSplit ? d.indexWidth : aw, uh = d.IsIndexSplit ? d.indexHeight : ah;
             float ppu = Mathf.Max(1e-3f, d.pixelsPerUnit);
             var rect = new Rect(0, 0, ww * scale, wh * scale);
             var border = d.spriteBorder != null && d.spriteBorder.Length == 4 && !mirrorClip
@@ -148,7 +150,7 @@ namespace SpriteVariantCompressor.Editor
             bool bones = !mirrorClip && d.HasBones;
             var g = Geometry(d, mirrorClip, bones);
             var pos = g.pos.Select(p => new Vector3((p.x - px) / ppu, (p.y - py) / ppu, 0)).ToList();
-            var uv = g.atlas.Select(p => new Vector2(p.x / aw, p.y / ah)).ToList();
+            var uv = g.atlas.Select(p => new Vector2(p.x / uw, p.y / uh)).ToList();
             var idx = g.idx.Select(i => (ushort)i).ToList();
             var weights = g.weights;
 

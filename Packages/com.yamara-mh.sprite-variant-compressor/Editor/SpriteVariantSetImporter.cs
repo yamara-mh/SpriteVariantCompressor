@@ -14,7 +14,7 @@ namespace SpriteVariantCompressor.Editor
     [ScriptedImporter(Version, SvcSetFile.Extension)]
     public sealed class SpriteVariantSetImporter : ScriptedImporter
     {
-        public const int Version = 10;
+        public const int Version = 11;
 
         public override void OnImportAsset(AssetImportContext ctx)
         {
@@ -35,6 +35,9 @@ namespace SpriteVariantCompressor.Editor
             // ---- インデックス (.svcset の中)。ビルダーが品質を測ったのと同じ圧縮済みデータをそのまま使う (PC は BC7 に圧縮)。
             // 元の大きさで描く Sprite もここで作る (ダイシングしていれば区間ごとの四角形)
             Sprite sprite = null, mirrorSprite = null;
+            Texture2D index2 = null;
+            Vector2Int indexSize = new Vector2Int(data.indexWidth, data.indexHeight);
+            int indexSplit = data.IsIndexSplit ? data.indexSplit : 0;
             if (data.IsAddOn)
             {
                 // 追加の色違い: ベースのセットのインデックス (Sprite) を使う
@@ -47,6 +50,9 @@ namespace SpriteVariantCompressor.Editor
                     {
                         sprite = baseSet.sprite;
                         mirrorSprite = baseSet.mirrorSprite;
+                        index2 = baseSet.indexTexture2;
+                        indexSize = baseSet.indexSize;
+                        indexSplit = baseSet.indexSplit;
                     }
                 }
 
@@ -55,9 +61,25 @@ namespace SpriteVariantCompressor.Editor
             }
             else if (data.indexPng != null)
             {
-                var indexTex = MakeColorTexture(data.indexPng, data.indexAstc, data.indexWidth, data.indexHeight,
-                    data.indexBlock, pc, data.compressionQuality,
-                    FilterMode.Point, baseName + "_Index");
+                Texture2D indexTex;
+                if (data.IsIndexSplit)
+                {
+                    // 2 枚に分けたインデックス: 行 0〜indexSplit−1 (細かい形式) と、それより上 (単純な所。大きなブロックの形式)
+                    var all = TextureUtil.DecodePng(data.indexPng, out int iw, out int ih);
+                    int hA = data.indexSplit, hB = ih - hA;
+                    indexTex = MakeColorTexture(TextureUtil.EncodePng(SplitIndex.Rows(all, iw, 0, hA), iw, hA), data.indexAstc, iw, hA,
+                        data.indexBlock, pc, data.compressionQuality, FilterMode.Point, baseName + "_Index");
+                    index2 = MakeColorTexture(TextureUtil.EncodePng(SplitIndex.Rows(all, iw, hA, hB), iw, hB), data.index2Astc, iw, hB,
+                        data.index2Block, pc, data.compressionQuality, FilterMode.Point, baseName + "_Index2");
+                    ctx.AddObjectToAsset("index2", index2);
+                }
+                else
+                {
+                    indexTex = MakeColorTexture(data.indexPng, data.indexAstc, data.indexWidth, data.indexHeight,
+                        data.indexBlock, pc, data.compressionQuality,
+                        FilterMode.Point, baseName + "_Index");
+                }
+
                 ctx.AddObjectToAsset("index", indexTex);
                 sprite = DicedSprite.Create(indexTex, data, false, baseName + "_Sprite");
                 ctx.AddObjectToAsset("sprite", sprite);
@@ -111,6 +133,9 @@ namespace SpriteVariantCompressor.Editor
             var set = ScriptableObject.CreateInstance<SpriteVariantSet>();
             set.name = baseName;
             set.sprite = sprite;
+            set.indexTexture2 = index2;
+            set.indexSize = indexSize;
+            set.indexSplit = index2 != null ? indexSplit : 0;
             set.palette = palette;
             set.gridSize = data.gridSize;
             set.variantNames = data.variantNames;
@@ -165,6 +190,19 @@ namespace SpriteVariantCompressor.Editor
             set.spriteMaterial = new Material(spriteShader) { name = baseName + "_Sprite" };
             set.ApplyTo(set.spriteMaterial, 0);
             ctx.AddObjectToAsset("mat_sprite", set.spriteMaterial);
+            // 色違いごとのマテリアルを作っておく (段 0 は共通のマテリアル)
+            if (data.settings != null && data.settings.variantMaterials && set.ViewCount > 1)
+            {
+                set.variantMaterials = new Material[set.ViewCount];
+                set.variantMaterials[0] = set.spriteMaterial;
+                for (int v = 1; v < set.ViewCount; v++)
+                {
+                    var m = new Material(spriteShader) { name = baseName + "_Sprite_" + v };
+                    set.ApplyTo(m, v);
+                    set.variantMaterials[v] = m;
+                    ctx.AddObjectToAsset("mat_sprite_" + v, m);
+                }
+            }
             if (wantUi)
             {
                 set.uiMaterial = new Material(uiShader) { name = baseName + "_UI" };

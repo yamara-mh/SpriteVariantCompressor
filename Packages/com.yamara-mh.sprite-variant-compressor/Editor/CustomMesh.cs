@@ -158,6 +158,36 @@ namespace SpriteVariantCompressor.Editor
             to.editBoneData = from.editBoneData;
         }
 
+        /// <summary>メッシュ・輪郭・ボーンの位置 (元画像の画素座標) をずらす (位置ズレの補正で余白が変わったとき)。</summary>
+        public static void Shift(SvcSetData d, Vector2Int s)
+        {
+            void Add(float[] a, int stride)
+            {
+                if (a == null) return;
+                for (int i = 0; i + 1 < a.Length; i += stride)
+                {
+                    a[i] += s.x;
+                    a[i + 1] += s.y;
+                }
+            }
+
+            d.meshVerts = d.meshVerts?.ToArray();
+            d.outlinePts = d.outlinePts?.ToArray();
+            Add(d.meshVerts, 2);
+            Add(d.outlinePts, 2);
+            d.meshPivot += (Vector2)s;
+            if (d.editBoneData != null)
+            {
+                d.editBoneData = d.editBoneData.ToArray();
+                for (int i = 0; i + BoneStride <= d.editBoneData.Length; i += BoneStride)
+                    if (d.editBoneData[i + 8] < 0)
+                    {
+                        d.editBoneData[i] += s.x;
+                        d.editBoneData[i + 1] += s.y;
+                    }
+            }
+        }
+
         // ------------------------------------------------------------------ 書き戻し (編集用の画像を書き出すとき)
 
         public static void ExportTo(SvcSetData d, ISpriteEditorDataProvider dp, GUID id, RectInt e)

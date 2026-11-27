@@ -8,6 +8,7 @@ Shader "SpriteVariantCompressor/Sprite"
     Properties
     {
         [PerRendererData] _MainTex ("Index (RGB=X, A=Y)", 2D) = "black" {}
+        [NoScaleOffset] _IndexTex2 ("Index 2 (simple areas)", 2D) = "black" {}
         [NoScaleOffset] _PaletteTex ("Palette", 2D) = "black" {}
         [NoScaleOffset] _OverlayAtlas ("Overlay Atlas", 2D) = "black" {}
         [NoScaleOffset] _OverlayMap ("Overlay Map", 2D) = "black" {}
