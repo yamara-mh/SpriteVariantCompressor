@@ -124,12 +124,12 @@ namespace SpriteVariantCompressor.Editor
             "A moved variant is displayed at a different position than its source (the position matching the first one). Don't use this for variants that are intentionally positioned differently. Add-on variants are not checked (they are placed like the base's first image).");
 
         public static readonly LocText Mirror = S("線対称利用を試みる", "Try to use mirror symmetry",
-            "縦・横の対称線を探し、見つかった向きでは、ブロックの境目が対称線に重なるようにブロックを並べます。そうすると対称線の反対側のブロックが、こちら側のブロックの反転とみなせるので「同じブロックを共有する」で共有しやすくなります。両方の向きで対称なら境目の位置を総当たりで探しません。片方だけなら、もう片方の向きだけ総当たりで探します。対称に見えるブロックが無ければ線対称としては扱いません (境目は総当たりで決めます)。反対側のパレットやマテリアルは作らず、描き方も普通と同じです。",
-            "対称な絵では、反対側のブロックがほぼすべて共有になり、インデックスがほぼ半分になります (共有する列が 1 つの四角形にまとまるので、四角形もあまり増えません)。",
-            "対称線が画素の中央を通るときは、ブロックの境目を対称線に合わせられないので効きません (総当たりに任せます)。「同じブロックを共有する」がオフだと意味がありません。左右で陰影が少しずつ違う絵では、共有の許容誤差に収まらず共有されません。",
-            "Looks for vertical and horizontal mirror lines and, for each one found, lays the blocks out so that a block boundary falls on the line. Then each block on the far side is a flipped copy of one on this side, which makes it easy to share with \"Share identical blocks\". If both directions are symmetric, the grid position is not searched; if only one is, only the other direction is searched. If no block looks symmetric it is not treated as mirrored (the grid is searched as usual). No extra palettes or materials are made, and drawing is the same as usual.",
-            "For symmetric pictures almost every block on the far side becomes shared, roughly halving the index (shared columns merge into one quad, so quads barely grow).",
-            "Has no effect when the mirror line passes through pixel centers (the boundary can't sit on it; the grid search takes over), or when \"Share identical blocks\" is off. Pictures whose sides differ slightly in shading don't fit the sharing tolerance and aren't shared.");
+            "縦・横の対称線を探し、見つかった向きでは、対称線の手前と向こう側でブロックの並びを反転させます (対称線が画素の中央を通るなら、その 1 列・1 行は間に残します)。向こう側の各ブロックは手前のブロックをちょうど反転したものになるので、「同じブロックを共有する」で、手前のブロックを左右反転・上下反転・180° 回転して共有します (左右・上下とも対称なら、手前の 1 つのブロックを 4 か所で使います。横に続くものは 1 つの四角形にまとめます)。対称線の向きは境目の位置を調べません。反対側のパレットやマテリアルは作らず、描き方も普通と同じです。得にならないときは普通の並びにします。",
+            "対称な絵では、向こう側がほぼすべて共有になり、インデックスが小さくなります。",
+            "「同じブロックを共有する」がオフだと意味がありません。左右で陰影が少しずつ違う絵では、共有の許容誤差に収まらず共有されません。",
+            "Looks for vertical and horizontal mirror lines and, for each one found, mirrors the block layout on the far side of the line (if the line passes through pixel centers, that one column/row is left in between). Each block on the far side is then an exact flip of one on the near side, so \"Share identical blocks\" shares the near block flipped left-right, up-down or rotated 180° (with both directions symmetric, one near block is used in four places; consecutive ones become one quad). The grid position along a mirror direction is not searched. No extra palettes or materials are made, and drawing is the same as usual. If it doesn't pay off, the normal layout is used.",
+            "For symmetric pictures almost the whole far side becomes shared, making the index smaller.",
+            "Has no effect when \"Share identical blocks\" is off. Pictures whose sides differ slightly in shading don't fit the sharing tolerance and aren't shared.");
 
         public static readonly LocText DiceBlockSize = S("インデックスを詰める (ダイシング)", "Pack the index (dicing)",
             "インデックスを高さがこの大きさの帯に分け、どの色違いでも透明な部分を除いて 1 枚の画像に詰めます (各区間の周りに 1px ののりしろ付き)。描くときは区間ごとの四角形で元の位置に並べるので、大きさ・ピボットは元の画像と同じです。\n自動 … 「詰めない」と各大きさを試し、インデックス + Sprite の容量と描く画素数が一番小さいものを選びます (速いので普段はこれで十分です)。\n描く画素数 (GPU の負荷) は、詰めなくても同じように減ります (透明な所を描かないメッシュを作るため)。",
@@ -138,6 +138,14 @@ namespace SpriteVariantCompressor.Editor
             "Splits the index into bands of this height and packs only the parts that are not transparent in any variant into one image (with a 1px border around each span). At draw time each span is placed back as a quad, so the size and pivot are the same as the original.\nAuto … tries 'don't pack' and each size and picks the one with the smallest index + sprite size and drawn pixels (fast; usually enough).\nThe number of pixels drawn (GPU cost) goes down the same way without packing (a mesh that skips transparent areas is made anyway).",
             "The more transparent area (long thin shapes, shapes with holes), the smaller the index (size and memory).",
             "With a fixed size, images with little transparency can get larger because of the borders. Adds vertices (4 per span). In uGUI, Use Sprite Mesh is turned on automatically.");
+
+        public static readonly LocText GridSearch = S("ブロックの境目の探索量", "Block grid search amount",
+            "詰めるときのブロックの境目 (帯の境目・共有するブロックの列) の位置を、どれだけ調べて決めるかです (0 = 調べない、1 = 全部。一辺 16 px なら最大 256 通り)。0.5 なら約半分を、期待できる候補から調べます: 縦は透明な所を削った区間だけの容量が小さい順、横は区間にブロックがたくさん収まる順。線対称利用で対称線が見つかった向きは調べません。",
+            "大きいほど、共有がよく効く位置が見つかり、インデックスが小さくなりやすくなります。",
+            "大きいほどビルドに時間がかかります。大きな画像・小さなブロックでは特に時間がかかります。",
+            "How much to search for the position of the block grid (band boundaries and shared-block columns) when packing (0 = no search, 1 = all positions; up to 256 for 16 px blocks). At 0.5 about half are tried, most promising first: vertically by the size of the trimmed spans alone, horizontally by how many blocks fit in the spans. Directions fixed by a mirror line (Try to use mirror symmetry) are not searched.",
+            "Larger values find positions where sharing works better, which tends to make the index smaller.",
+            "Larger values make building slower, especially for large images and small blocks.");
 
         public static readonly LocText ReuseBlocks = S("同じブロックを共有する", "Share identical blocks",
             "詰めるときに、帯の高さと同じ大きさの正方形のブロックごとに、全部の色違いで同じ絵 (下の許容誤差以内) のブロック (左右・上下の反転、90° 回転したものを含む。周り 1px も同じもの) が前にあれば、インデックスに入れずに前のブロックを向きを変えて共有します。候補が複数あれば、周り 1px の色がこちらの周りと一番つながる (地続きになる) ものを選びます。横に続けて共有するブロックの元も横に続いていれば、1 つの四角形にまとめます。ブロックの境目の位置は、共有が一番効くように総当たりで決めます。ベタ塗り・繰り返し模様・対称な部分の多い画像ほど小さくなります。",

@@ -313,6 +313,8 @@ namespace SpriteVariantCompressor.Editor
                 var labels = choices.Select(c => new GUIContent(c == 0 ? SVCLoc.T("自動 (一番小さくなるもの)", "Auto (smallest)") : c < 0 ? SVCLoc.T("詰めない", "Don't pack") : $"{c} px")).ToArray();
                 using (Tint(Kind.PerImage)) s.diceBlockSize = EditorGUILayout.IntPopup(SVCTexts.DiceBlockSize, s.diceBlockSize, labels, choices);
                 using (new EditorGUI.DisabledScope(s.diceBlockSize < 0))
+                    using (Tint(Kind.Quality)) s.gridSearch = EditorGUILayout.Slider(SVCTexts.GridSearch, s.gridSearch, 0f, 1f);
+                using (new EditorGUI.DisabledScope(s.diceBlockSize < 0))
                 {
                     using (new EditorGUI.DisabledScope(s.filterMode == FilterMode.Point || s.meshType == SVCMeshType.FullRect))
                     {

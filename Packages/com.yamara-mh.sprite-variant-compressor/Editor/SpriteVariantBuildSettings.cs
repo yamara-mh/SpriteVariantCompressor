@@ -62,6 +62,7 @@ namespace SpriteVariantCompressor.Editor
         // 線対称利用を試みる: 縦・横の対称線を探し、ブロックの境目を対称線に合わせる (反対側のブロックを反転して共有しやすくなる)
         public bool useMirror;
         public int diceBlockSize;      // ダイシングの帯の高さ (目安)。0 = 自動 (容量が一番小さいもの)、-1 = 詰めない
+        public float gridSearch = 0.5f; // ブロックの境目の位置を調べる量 (0 = 調べない、1 = 全部)。期待できる候補から調べる
         public bool reuseBlocks;       // 同じブロックを共有する (同じ絵のブロックを、複製・反転・回転して使う。インデックスが小さくなる)
         public float reuseTolerance = 0.01f; // 共有の許容誤差 (全色違いの乗算済み RGBA の RMS、0〜0.1)
         public float reuseSevereRatio = 0.01f; // 色の差が激しい画素 (どれかのチャンネルの差が 10 % 超) の許容割合 (0〜0.1)
