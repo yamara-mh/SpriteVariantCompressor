@@ -4,32 +4,6 @@ using UnityEngine;
 
 namespace SpriteVariantCompressor.Editor
 {
-    /// <summary>差分タイルの情報 (CPU 再構成用)。</summary>
-    public sealed class OverlayInfo
-    {
-        public int tileSize;
-        public int tilesX;
-        public int tilesY;
-        public int cols;
-        public int[] slot;      // (k * tilesY + ty) * tilesX + tx → 0 = なし, n = アトラス内 n-1 番目
-        public Color32[] atlas; // 展開済みアトラス (ストレートアルファ)
-
-        public bool TryGet(int variant, int x, int y, out Color32 c)
-        {
-            c = default;
-            if (slot == null || atlas == null || cols <= 0) return false;
-            int tx = x / tileSize, ty = y / tileSize;
-            int s = slot[(variant * tilesY + ty) * tilesX + tx];
-            if (s <= 0) return false;
-            s--;
-            int aw = cols * tileSize;
-            int ax = (s % cols) * tileSize + x - tx * tileSize;
-            int ay = (s / cols) * tileSize + y - ty * tileSize;
-            c = atlas[ay * aw + ax];
-            return true;
-        }
-    }
-
     /// <summary>
     /// 画質評価。乗算済みアルファで黒・灰・白の背景に合成した結果の PSNR (3 背景の平均) を、
     /// 元画像か再構成画像のどちらかが不透明な画素の範囲で計算する。
@@ -134,17 +108,16 @@ namespace SpriteVariantCompressor.Editor
             return ToPsnr(acc, count);
         }
 
-        /// <summary>再構成に使うもの: 元画像の画素の中心 → インデックス画像の連続座標 (x, y の組。x &lt; 0 = 描かれない)、インデックス・パレット・差分タイル。</summary>
+        /// <summary>再構成に使うもの: 元画像の画素の中心 → インデックス画像の連続座標 (x, y の組。x &lt; 0 = 描かれない)、インデックス・パレット。</summary>
         public sealed class ReconSource
         {
             public readonly float[] pos;
             public readonly int width, height, G;
             public readonly Color32[] index, palette;
-            public readonly OverlayInfo overlay;
             /// <summary>色違いごとのブロックがあるとき、色違い (段) ごとの座標 (null = pos を共通に使う)。</summary>
             public float[][] posByVariant;
 
-            public ReconSource(float[] pos, int width, int height, Color32[] index, Color32[] palette, int G, OverlayInfo overlay)
+            public ReconSource(float[] pos, int width, int height, Color32[] index, Color32[] palette, int G)
             {
                 this.pos = pos;
                 this.width = width;
@@ -152,7 +125,6 @@ namespace SpriteVariantCompressor.Editor
                 this.index = index;
                 this.palette = palette;
                 this.G = G;
-                this.overlay = overlay;
             }
         }
 
@@ -175,46 +147,6 @@ namespace SpriteVariantCompressor.Editor
                 count++;
                 cs.Add(i % W, i / W, d3);
             }
-
-            cells = cs.Result();
-            return ToPsnr(acc, count);
-        }
-
-        /// <summary>
-        /// 線対称で記録したセットの色違い k の PSNR。そのまま側 (段 2k) の上に、対称線で折り返した反転側 (段 2k+1) を
-        /// 重ねた結果 (乗算済みアルファの合成) を元画像と比べる。axis: 1 = 縦の対称線、2 = 横。画素 i の相手は sum − i。
-        /// 反転側は clipMin〜clipMax (元画像の座標) の画素だけを描く。対称線が画素の中央を通る (sum が偶数) ときの
-        /// 真ん中の画素は、両側で半分ずつ描かれる (同じ色) ので、そのまま側だけで数える。
-        /// </summary>
-        public static float PsnrReconstructionMirror(Color32[] original, int W, int H, ReconSource src, int variant, int axis, int sum,
-            int clipMin, int clipMax, Grid grid, out float[] cells)
-        {
-            var acc = new double[3];
-            var d3 = new double[3];
-            var cs = new Cells(grid);
-            long count = 0;
-            for (int y = 0; y < H; y++)
-                for (int x = 0; x < W; x++)
-                {
-                    SampleAt(src, y * W + x, variant * 2, out float r, out float g, out float b, out float a);
-                    int mx = axis == 1 ? sum - x : x, my = axis == 2 ? sum - y : y;
-                    int mc = axis == 1 ? mx : my;
-                    if (mx >= 0 && mx < W && my >= 0 && my < H && mc >= clipMin && mc <= clipMax && mc * 2 != sum)
-                    {
-                        SampleAt(src, my * W + mx, variant * 2 + 1, out float r2, out float g2, out float b2, out float a2);
-                        float t = 1 - a;
-                        r += r2 * t;
-                        g += g2 * t;
-                        b += b2 * t;
-                        a += a2 * t;
-                    }
-
-                    var o = original[y * W + x];
-                    if (o.a == 0 && a <= 0) continue;
-                    Accumulate(acc, o, r, g, b, a, d3);
-                    count++;
-                    cs.Add(x, y, d3);
-                }
 
             cells = cs.Result();
             return ToPsnr(acc, count);
@@ -258,23 +190,12 @@ namespace SpriteVariantCompressor.Editor
             x = Math.Min(Math.Max(x, 0), s.width - 1);
             y = Math.Min(Math.Max(y, 0), s.height - 1);
             r = g = b = a = 0;
-            if (s.overlay != null && s.overlay.TryGet(variant, x, y, out var oc))
-            {
-                a = oc.a / 255f;
-                r = oc.r / 255f * a;
-                g = oc.g / 255f * a;
-                b = oc.b / 255f * a;
-                if (a < 0.75f / 255f) r = g = b = a = 0;
-            }
-            else
-            {
-                Recon(s.index[y * s.width + x], s.palette, s.G, variant, out r, out g, out b, out a);
-            }
+            Recon(s.index[y * s.width + x], s.palette, s.G, variant, out r, out g, out b, out a);
         }
 
         /// <summary>
         /// インデックスの 1 画素から色 (乗算済み) を作る。palette = null ならインデックスが色そのもの
-        /// (「色違いを作る予定がない」とき)。
+        /// (「単純描画 (パレット不使用)」のとき)。
         /// </summary>
         public static void Recon(Color32 idx, Color32[] palette, int G, int variant, out float r, out float g, out float b, out float a)
         {

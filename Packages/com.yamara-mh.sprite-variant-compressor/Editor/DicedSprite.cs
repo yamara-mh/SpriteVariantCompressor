@@ -17,22 +17,14 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     static class DicedSprite
     {
-        /// <summary>線対称で、反転側に描かない範囲 (反転すると画像の外にはみ出す部分) があるか。</summary>
-        public static bool NeedsMirrorClip(SvcSetData d)
-        {
-            var ir = d.report.indexRect;
-            int lo = d.mirrorAxis == 1 ? ir.xMin : ir.yMin, hi = (d.mirrorAxis == 1 ? ir.xMax : ir.yMax) - 1;
-            return d.mirrorMin > lo || d.mirrorMax < hi;
-        }
-
-        /// <summary>メッシュが覆う画素数 (作業用の画像の画素)。mirrorClip なら線対称の反転側で描く範囲だけ。</summary>
-        public static long CoveredPixels(SvcSetData d, bool mirrorClip)
+        /// <summary>メッシュが覆う画素数 (作業用の画像の画素)。</summary>
+        public static long CoveredPixels(SvcSetData d)
         {
             if (!d.HasCustomMesh)
             {
                 double sum = 0;
                 // 色違いごとのブロックは、色違い 0 で描くものだけ数える
-                ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, r) =>
+                ForEachQuad(d, (x0, y0, x1, y1, r) =>
                 {
                     if (SpriteVariantBuilder.DiceLayout.InMask(d.diceMasks != null && r < d.diceMasks.Length ? d.diceMasks[r] : 0, 0))
                         sum += (double)(x1 - x0) * (y1 - y0);
@@ -40,7 +32,7 @@ namespace SpriteVariantCompressor.Editor
                 return (long)Math.Round(sum);
             }
 
-            var g = Geometry(d, mirrorClip, false);
+            var g = Geometry(d, false);
             double area = 0;
             for (int i = 0; i + 2 < g.idx.Count; i += 3)
             {
@@ -53,16 +45,16 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>頂点の数。</summary>
-        public static int VertexCount(SvcSetData d, bool mirrorClip) => d.HasCustomMesh ? Geometry(d, mirrorClip, false).pos.Count : QuadCount(d, mirrorClip) * 4;
+        public static int VertexCount(SvcSetData d) => d.HasCustomMesh ? Geometry(d, false).pos.Count : QuadCount(d) * 4;
 
         /// <summary>
         /// 描くメッシュ (作業用の画像の画素座標・アトラスの画素座標・三角形・ウェイト)。
         /// 取り込んだメッシュ (Custom Outline / Skinning) があれば、それをブロックの四角形で切ったもの、無ければブロックの四角形。
         /// </summary>
-        public static (List<Vector2> pos, List<Vector2> atlas, List<int> idx, List<BoneWeight> weights, List<int> masks) Geometry(SvcSetData d, bool mirrorClip, bool withWeights)
+        public static (List<Vector2> pos, List<Vector2> atlas, List<int> idx, List<BoneWeight> weights, List<int> masks) Geometry(SvcSetData d, bool withWeights)
         {
             var quads = new List<(float x0, float y0, float x1, float y1, int r)>();
-            ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, r) => quads.Add((x0, y0, x1, y1, r)));
+            ForEachQuad(d, (x0, y0, x1, y1, r) => quads.Add((x0, y0, x1, y1, r)));
             var rects = d.QuadRects;
             var pos = new List<Vector2>();
             var atlas = new List<Vector2>();
@@ -82,7 +74,7 @@ namespace SpriteVariantCompressor.Editor
                 foreach (var (x, y) in new[] { (q.x0, q.y0), (q.x1, q.y0), (q.x1, q.y1), (q.x0, q.y1) })
                 {
                     pos.Add(new Vector2(x, y));
-                    // 使い回すブロックは、元のブロックを反転・回転した向きで指す
+                    // 共有するブロックは、元のブロックを反転・回転した向きで指す
                     atlas.Add(SpriteVariantBuilder.DiceLayout.AtlasPoint(rects, q.r, x, y));
                     masks.Add(d.diceMasks != null && q.r < d.diceMasks.Length ? d.diceMasks[q.r] : 0);
                 }
@@ -94,38 +86,16 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>四角形の数。</summary>
-        public static int QuadCount(SvcSetData d, bool mirrorClip)
+        public static int QuadCount(SvcSetData d)
         {
             int n = 0;
-            ForEachQuad(d, mirrorClip, (x0, y0, x1, y1, r) => n++);
+            ForEachQuad(d, (x0, y0, x1, y1, r) => n++);
             return n;
         }
 
-        /// <summary>
-        /// 描く四角形ごとに (x0, y0, x1, y1, 区間の番号) を渡す (切り取った範囲の画素座標)。
-        /// 線対称では、どちらの側も対称線で切る (対称線が画素の中央を通るとき、真ん中の列・行は両側で半分ずつ描く)。
-        /// </summary>
-        static void ForEachQuad(SvcSetData d, bool mirrorClip, Action<float, float, float, float, int> f)
+        /// <summary>描く四角形ごとに (x0, y0, x1, y1, 区間の番号) を渡す (切り取った範囲の画素座標)。</summary>
+        static void ForEachQuad(SvcSetData d, Action<float, float, float, float, int> f)
         {
-            var ir = d.report.indexRect;
-            float clipLo = float.MinValue, clipHi = float.MaxValue;
-            bool vert = d.mirrorAxis == 1;
-            if (d.IsMirrored)
-            {
-                int origin = vert ? ir.x : ir.y;
-                float line = (d.mirrorSum + 1) * 0.5f - origin;
-                int size = vert ? ir.width : ir.height;
-                // 対称線は残した側の端 (広い側が低い側なら上端・右端)
-                if (line >= size * 0.5f) clipHi = line;
-                else clipLo = line;
-                if (mirrorClip)
-                {
-                    // 反転側で描く範囲 (切り取った範囲の画素座標)
-                    clipLo = Math.Max(clipLo, d.mirrorMin - origin);
-                    clipHi = Math.Min(clipHi, d.mirrorMax - origin + 1); // 終わりは含まない
-                }
-            }
-
             var rects = d.QuadRects;
             const int S = SpriteVariantBuilder.DiceLayout.Stride;
             int n = rects.Length / S;
@@ -133,24 +103,12 @@ namespace SpriteVariantCompressor.Editor
             {
                 int rx = rects[i * S], ry = rects[i * S + 1];
                 float x0 = rx, y0 = ry, x1 = rx + rects[i * S + 2], y1 = ry + rects[i * S + 3];
-                if (vert)
-                {
-                    x0 = Math.Max(x0, clipLo);
-                    x1 = Math.Min(x1, clipHi);
-                }
-                else
-                {
-                    y0 = Math.Max(y0, clipLo);
-                    y1 = Math.Min(y1, clipHi);
-                }
-
                 if (x1 <= x0 || y1 <= y0) continue;
                 f(x0, y0, x1, y1, i);
             }
         }
 
-        /// <param name="mirrorClip">true なら線対称の反転側用 (反転側で描く範囲だけ)。</param>
-        public static Sprite Create(Texture2D atlas, SvcSetData d, bool mirrorClip, string name)
+        public static Sprite Create(Texture2D atlas, SvcSetData d, string name)
         {
             var ir = d.report.indexRect;
             int ww = ir.width, wh = ir.height;
@@ -158,14 +116,14 @@ namespace SpriteVariantCompressor.Editor
             float scale = Mathf.Min(aw / (float)ww, ah / (float)wh);
             float ppu = Mathf.Max(1e-3f, d.pixelsPerUnit);
             var rect = new Rect(0, 0, ww * scale, wh * scale);
-            var border = d.spriteBorder != null && d.spriteBorder.Length == 4 && !mirrorClip
+            var border = d.spriteBorder != null && d.spriteBorder.Length == 4
                 ? new Vector4(d.spriteBorder[0], d.spriteBorder[1], d.spriteBorder[2], d.spriteBorder[3]) * scale : Vector4.zero;
             var sprite = Sprite.Create(atlas, rect, d.pivot, ppu * scale, 0, SpriteMeshType.FullRect, border, false);
             sprite.name = name;
 
             float px = d.pivot.x * ww, py = d.pivot.y * wh;
-            bool bones = !mirrorClip && d.HasBones;
-            var g = Geometry(d, mirrorClip, bones);
+            bool bones = d.HasBones;
+            var g = Geometry(d, bones);
             var pos = g.pos.Select(p => new Vector3((p.x - px) / ppu, (p.y - py) / ppu, 0)).ToList();
             // 色違いごとのブロック: 描く色違いのビットを UV の整数部に入れる (u に 0〜9 番、v に 10〜19 番。シェーダーが読んで描かない色違いでは消す)
             var uv = g.atlas.Select((p, i) =>
@@ -178,7 +136,7 @@ namespace SpriteVariantCompressor.Editor
 
             if (pos.Count == 0)
             {
-                // 描くものが無い (反転側がすべて範囲外)。退化した三角形を 1 つ置く
+                // 描くものが無い。退化した三角形を 1 つ置く
                 pos.Add(Vector3.zero);
                 uv.Add(Vector2.zero);
                 idx.AddRange(new ushort[] { 0, 0, 0 });
@@ -205,8 +163,6 @@ namespace SpriteVariantCompressor.Editor
             }
 
             // Physics Shape (切り取った範囲の画素座標、左下が原点)。Sprite の範囲の外の点は端に寄せる
-            // (線対称では対称線の向こう側が切られ、片側の形になる)
-            if (!mirrorClip)
             {
                 var shapes = new List<Vector2[]>();
                 foreach (var poly in SpriteVariantBuilder.GetPhysicsShape(d))

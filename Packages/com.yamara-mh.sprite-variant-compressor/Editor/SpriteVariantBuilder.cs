@@ -27,15 +27,10 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     public static class SpriteVariantBuilder
     {
-        public const string BuilderVersion = "0.19.0";
-        public const int DefaultOverlayTileSize = 16;
-        public const int MaxOverlayTiles = 255;
+        public const string BuilderVersion = "0.20.0";
 
-        /// <summary>「線対称で扱う」がオンでも、一致度がこれ未満なら普通に作る。</summary>
+        /// <summary>「線対称利用を試みる」で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
-
-        /// <summary>線対称でパレットを共通にしたとき、描いてみてこれ以上ずれる場所を差分タイルにする。</summary>
-        const float SharedPaletteErrorTile = 0.15f;
 
         /// <summary>1 セット分のビルド指定。</summary>
         public sealed class BuildRequest
@@ -396,97 +391,15 @@ namespace SpriteVariantCompressor.Editor
                 }
                 int G = bi != null ? bi.data.gridSize : Mathf.Clamp(settings.gridSize, 4, 128);
 
-                // ---------------------------------------------------------- 線対称
-                // 色違い k を「そのまま側 (2k)」と「反転側 (2k+1)」の 2 枚にする。どちらも広い側だけを残した画像で、
-                // 反転側は対称線で折り返した画像。以後は 2K 枚の色違いとして普通に作る (インデックスは広い側だけ)。
-                // 対称線は画素の境目にあり (画素 i の相手は A − i、A は奇数)、広い側は対称線ちょうどで切る
                 int K0 = K, W0 = W, H0 = H;
                 var orig = src;
                 Vector2 alignShift0 = alignOx != null ? new Vector2(alignOx[0], alignOy[0]) : Vector2.zero; // 1 枚目の元画像の左下
-                var mir = new MirrorDetector.Result();
-                RectInt keepRect = new RectInt(0, 0, W, H);
-                int mirrorLo = 0, mirrorHi = -1; // 反転側で描く範囲 (元画像の座標。縦の対称線なら x、横なら y)
-                bool keepLow = true;
-                string mirrorNote = null;
-                if (bi != null)
-                {
-                    if (bi.data.IsMirrored)
-                        mir = new MirrorDetector.Result { axis = (MirrorDetector.Axis)bi.data.mirrorAxis, sum = bi.data.mirrorSum, score = bi.data.mirrorScore };
-                }
-                else if (settings.useMirror)
-                {
-                    Progress(SVCLoc.T("対称線を探しています", "Finding the mirror line"), 0.03f);
-                    var found = MirrorDetector.Detect(src, W, H);
-                    string where = found.axis == MirrorDetector.Axis.Vertical
-                        ? SVCLoc.T($"縦の対称線 x = {found.Line:0.#} (幅 {W})", $"vertical line x = {found.Line:0.#} (width {W})")
-                        : SVCLoc.T($"横の対称線 y = {found.Line:0.#} (高さ {H})", $"horizontal line y = {found.Line:0.#} (height {H})");
-                    if (found.score >= MinMirrorScore)
-                    {
-                        mir = found;
-                        mirrorNote = SVCLoc.T($"線対称で記録: {where}、一致度 {found.score:P1}", $"Mirrored: {where}, match {found.score:P1}");
-                    }
-                    else
-                    {
-                        mirrorNote = SVCLoc.T($"対称でないため普通に記録: 一番近い {where} でも一致度 {found.score:P1}",
-                            $"Not symmetric enough, built normally: best {where} matches only {found.score:P1}");
-                    }
-
-                    log.AppendLine("  " + mirrorNote);
-                }
-
-                bool mirrored = mir.axis != MirrorDetector.Axis.None;
-                bool vertAxis = mir.axis == MirrorDetector.Axis.Vertical;
-                if (mirrored)
-                {
-                    // A が奇数: 対称線は画素の境目 (低い側 0..e / 高い側 e+1..n-1)。
-                    // A が偶数: 対称線は画素 A/2 の中央。その列 (行) は両側で共通に使い、描くときは両側で半分ずつ描く
-                    int n = vertAxis ? W : H, A = mir.sum;
-                    int e = Math.Min(n - 1, A % 2 != 0 ? (A - 1) / 2 : A / 2), st = A % 2 != 0 ? e + 1 : A / 2; // 低い側 0..e / 高い側 st..n-1
-                    keepLow = e + 1 >= n - st;
-                    int k0 = keepLow ? 0 : st, k1 = keepLow ? e : n - 1;          // 広い側
-                    // 反転側で描く範囲: 広い側のうち、相手 (A − c) が画像の中にある画素。範囲外は描かない
-                    // (反転すると画像の外にはみ出すため)
-                    mirrorLo = Math.Max(k0, A - (n - 1));
-                    mirrorHi = Math.Min(k1, A);
-                    keepRect = vertAxis ? new RectInt(k0, 0, k1 - k0 + 1, H) : new RectInt(0, k0, W, k1 - k0 + 1);
-                    var views = new Color32[2 * K0][];
-                    for (int k = 0; k < K0; k++)
-                    {
-                        var a = new Color32[W * H];
-                        var b = new Color32[W * H];
-                        var o = orig[k];
-                        for (int y = 0; y < H; y++)
-                            for (int x = 0; x < W; x++)
-                            {
-                                int i = y * W + x, c = vertAxis ? x : y;
-                                if (c < k0 || c > k1) continue;
-                                a[i] = o[i];
-                                if (c >= mirrorLo && c <= mirrorHi)
-                                {
-                                    int m = A - c;
-                                    b[i] = o[vertAxis ? y * W + m : m * W + x];
-                                }
-                                else
-                                {
-                                    // 描かれない画素: 学習を邪魔しないよう、そのまま側と同じ色にしておく
-                                    b[i] = o[i];
-                                }
-                            }
-
-                        views[2 * k] = a;
-                        views[2 * k + 1] = b;
-                    }
-
-                    src = views;
-                    K = 2 * K0;
-                    D = 4 * K;
-                }
 
                 // パレットを使わずに素直に描く (色違いが 1 枚で、作る予定もないとき)
                 bool plain = bi == null && settings.noVariants && K0 == 1;
 
                 // ---------------------------------------------------------- crop (元画像の座標。画像の外にはみ出してもよい)
-                RectInt crop = keepRect;
+                RectInt crop = new RectInt(0, 0, W, H);
                 if (bi != null) crop = bi.data.report.indexRect;
                 else
                 {
@@ -507,26 +420,16 @@ namespace SpriteVariantCompressor.Editor
                             }
 
                         if (maxX < 0) throw new InvalidOperationException(SVCLoc.T("全画素が透明です", "All pixels are transparent"));
-                        // バイリニア用に 1px 余白 (対称線の側は対称線ちょうどで切る)
-                        minX = Math.Max(keepRect.xMin, minX - 1);
-                        minY = Math.Max(keepRect.yMin, minY - 1);
-                        maxX = Math.Min(keepRect.xMax - 1, maxX + 1);
-                        maxY = Math.Min(keepRect.yMax - 1, maxY + 1);
-                        if (mirrored)
-                        {
-                            if (vertAxis && keepLow) maxX = keepRect.xMax - 1;
-                            if (vertAxis && !keepLow) minX = keepRect.xMin;
-                            if (!vertAxis && keepLow) maxY = keepRect.yMax - 1;
-                            if (!vertAxis && !keepLow) minY = keepRect.yMin;
-                        }
-
+                        // バイリニア用に 1px 余白
+                        minX = Math.Max(0, minX - 1);
+                        minY = Math.Max(0, minY - 1);
+                        maxX = Math.Min(W - 1, maxX + 1);
+                        maxY = Math.Min(H - 1, maxY + 1);
                         crop = new RectInt(minX, minY, maxX - minX + 1, maxY - minY + 1);
                     }
 
-                    // 幅・高さを 4 の倍数に広げる (PC 向けの BC7 などブロック圧縮のため)。対称線の側は動かさない
-                    crop = AlignTo4(crop, W, H,
-                        mirrored && vertAxis && !keepLow, mirrored && vertAxis && keepLow,
-                        mirrored && !vertAxis && !keepLow, mirrored && !vertAxis && keepLow);
+                    // 幅・高さを 4 の倍数に広げる (PC 向けの BC7 などブロック圧縮のため)
+                    crop = AlignTo4(crop, W, H);
                 }
 
                 RectInt indexRect = crop;
@@ -564,6 +467,7 @@ namespace SpriteVariantCompressor.Editor
                 // 詰めないときも、透明な所をなるべく描かないよう、帯ごとの区間でメッシュを作る (画像はそのまま)
                 DiceLayout dice;
                 int[] meshRects;
+                string mirrorNote = null, gridNote = null;
                 if (bi != null)
                 {
                     dice = DiceLayout.FromData(bi.data);
@@ -571,11 +475,42 @@ namespace SpriteVariantCompressor.Editor
                 }
                 else
                 {
-                    // 線対称: 対称線のある辺 (1 = 右, 2 = 上, 3 = 左, 4 = 下)。帯・使い回すブロックをその辺から並べる
-                    int mirrorSide = !mirrored ? 0 : vertAxis ? (keepLow ? 1 : 3) : (keepLow ? 2 : 4);
-                    // 色違いごとのブロック: 作業用の画像で「その色違いだけ絵が違う」画素を探す (差分タイルと同じ検出)
+                    // 線対称利用: 縦・横の対称線を探す。画素の境目にある対称線なら、ブロックの境目を対称線に合わせる
+                    // (反対側のブロックを反転して共有しやすくなる)。見つからない向きは境目の位置を総当たりで決める
+                    int fixX = -1, fixY = -1; // 対称線の位置 (作業用の画像の座標。-1 = なし)
+                    if (settings.useMirror && !plain)
+                    {
+                        Progress(SVCLoc.T("対称線を探しています", "Finding mirror lines"), 0.03f);
+                        var notes = new List<string>();
+                        foreach (bool vert in new[] { true, false })
+                        {
+                            var m = MirrorDetector.DetectAxis(src, cwW, chW, vert);
+                            string where = vert ? SVCLoc.T($"縦 x = {m.Line + crop.x:0.#}", $"vertical x = {m.Line + crop.x:0.#}")
+                                : SVCLoc.T($"横 y = {m.Line + crop.y:0.#}", $"horizontal y = {m.Line + crop.y:0.#}");
+                            if (m.score < MinMirrorScore)
+                            {
+                                notes.Add(SVCLoc.T($"{where} は対称でない (一致度 {m.score:P0})", $"{where} not symmetric ({m.score:P0})"));
+                                continue;
+                            }
+
+                            if (m.sum % 2 == 0)
+                            {
+                                notes.Add(SVCLoc.T($"{where} は画素の中央なので境目は総当たり (一致度 {m.score:P0})", $"{where} passes through pixel centers, so the grid is searched ({m.score:P0})"));
+                                continue;
+                            }
+
+                            if (vert) fixX = (m.sum + 1) / 2;
+                            else fixY = (m.sum + 1) / 2;
+                            notes.Add(SVCLoc.T($"{where} で対称 (一致度 {m.score:P0})", $"symmetric about {where} ({m.score:P0})"));
+                        }
+
+                        mirrorNote = string.Join(SVCLoc.T("、", ", "), notes);
+                        log.AppendLine("  mirror: " + mirrorNote);
+                    }
+
+                    // 色違いごとのブロック: 作業用の画像で「その色違いだけ絵が違う」画素を探す
                     bool[][] variantDiff = null;
-                    if (settings.variantBlocks && !mirrored && !plain && K >= 2 && K <= DiceLayout.MaxVariantBlocks &&
+                    if (!plain && K >= 2 && K <= DiceLayout.MaxVariantBlocks &&
                         settings.meshType != SVCMeshType.FullRect && settings.diceBlockSize >= 0)
                     {
                         Progress(SVCLoc.T("色違いごとに違う所を検出中", "Detecting per-variant blocks"), 0.03f);
@@ -610,7 +545,8 @@ namespace SpriteVariantCompressor.Editor
                         }
                     }
 
-                    ChooseLayout(src, cwW, chW, settings, log, out dice, out meshRects, mirrorSide, variantDiff);
+                    ChooseLayout(src, cwW, chW, settings, log, out dice, out meshRects, fixX, fixY, variantDiff, out gridNote);
+                    if (mirrorNote != null && gridNote != null) mirrorNote += SVCLoc.T("。", ". ") + gridNote;
                 }
 
                 int canvasW = cwW, canvasH = chW;
@@ -618,7 +554,7 @@ namespace SpriteVariantCompressor.Editor
                 var wOrigY = new int[canvasW * canvasH];
                 if (dice != null)
                 {
-                    src = dice.ToAtlas(src, cwW, chW);
+                    src = dice.ToAtlas(src, cwW, chW, bi != null ? bi.data.settings.shrinkSharpness : settings.shrinkSharpness);
                     canvasW = dice.atlasWidth;
                     canvasH = dice.atlasHeight;
                     wOrigX = new int[canvasW * canvasH];
@@ -702,19 +638,8 @@ namespace SpriteVariantCompressor.Editor
 
                 bool Neighbors(int p, int q) => piece == null || (piece[p] >= 0 && piece[p] == piece[q]);
 
-                // 線対称: 反転側 (奇数の段) の、描かれない画素は気にしなくてよい
                 float[] care = null;
-                if (mirrored)
-                {
-                    care = new float[N * K];
-                    for (int p = 0; p < N; p++)
-                    {
-                        int c = vertAxis ? wOrigX[p] : wOrigY[p];
-                        float flip = c >= mirrorLo && c <= mirrorHi ? 1f : 0f;
-                        for (int k = 0; k < K; k++) care[p * K + k] = (k & 1) == 0 ? 1f : flip;
-                    }
-                }
-                else if (dice != null && dice.HasMasks)
+                if (dice != null && dice.HasMasks)
                 {
                     // 色違いごとのブロック: その区間を描かない色違いの画素は気にしなくてよい
                     care = new float[N * K];
@@ -752,94 +677,9 @@ namespace SpriteVariantCompressor.Editor
                     }
 
                 Lap("read + features");
-                // ---------------------------------------------------------- 差分 (色違いごとに異なる部分 → タイル)
-                int T = Mathf.Clamp(settings.overlayTileSize, SpriteVariantBuildSettings.MinTileSize, SpriteVariantBuildSettings.MaxTileSize);
-                int tilesX = (cw + T - 1) / T, tilesY = (ch + T - 1) / T;
-                var tileSlot = new int[K * tilesX * tilesY]; // 0 = なし, それ以外 = アトラス内の番号 + 1
-                var slots = new List<(int k, int tx, int ty)>();
-                if (settings.detectDifferences && K >= 2 && bi == null && !plain)
-                {
-                    Progress(SVCLoc.T("色違いごとの差分を検出中", "Detecting per-variant differences"), 0.04f);
-                    string dkey = BuildCache.Key("diff", BuildCache.Hash(X), cw, ch, K, settings.differenceThreshold,
-                        settings.differenceMinPixels, settings.differenceDilate, settings.seed, settings.useGpu);
-                    if (!BuildCache.TryGet(dkey, out bool[][] masks))
-                    {
-                        masks = DifferenceDetector.Detect(X, cw, ch, K, opaque, settings.differenceThreshold,
-                            settings.differenceMinPixels, settings.differenceDilate, settings.seed, settings.useGpu);
-                        BuildCache.Put(dkey, masks, (long)K * N);
-                    }
-                    // 候補タイルごとに「違う画素の割合 (半透明は軽く数える)」と「明るさの差」を求める
-                    var candidates = new List<(int k, int tx, int ty, float ratio, float luma)>();
-                    for (int k = 0; k < K; k++)
-                        for (int ty = 0; ty < tilesY; ty++)
-                            for (int tx = 0; tx < tilesX; tx++)
-                            {
-                                float wsum = 0, lsum = 0;
-                                int area = 0;
-                                for (int y = ty * T; y < Math.Min(ch, ty * T + T); y++)
-                                    for (int x = tx * T; x < Math.Min(cw, tx * T + T); x++)
-                                    {
-                                        area++;
-                                        int p = y * cw + x;
-                                        if (!masks[k][p] || (care != null && care[p * K + k] == 0)) continue;
-                                        // 他の色違いの平均との差 (乗算済みアルファなので透明に近いほど小さい)
-                                        float lk = Luma(X, p * D + k * 4), lo = 0, ao = 0;
-                                        for (int g = 0; g < K; g++)
-                                        {
-                                            if (g == k) continue;
-                                            lo += Luma(X, p * D + g * 4);
-                                            ao += X[p * D + g * 4 + 3];
-                                        }
-
-                                        lo /= K - 1;
-                                        ao /= K - 1;
-                                        wsum += Math.Max(X[p * D + k * 4 + 3], ao);
-                                        lsum += Math.Abs(lk - lo);
-                                    }
-
-                                if (wsum > 0) candidates.Add((k, tx, ty, wsum / area, lsum / Math.Max(1e-6f, wsum)));
-                            }
-
-                    if (candidates.Count > MaxOverlayTiles)
-                    {
-                        Debug.LogWarning("[SpriteVariantCompressor] " + SVCLoc.T($"差分タイルが多すぎるため {MaxOverlayTiles} 枚に制限します ({candidates.Count} 枚検出)。違う画素の割合が高いタイル → 明るさの差が大きいタイルの順に残します。タイルを大きくするか、「違いとみなす色の差」を大きくしてください。",
-                            $"Too many difference tiles; limited to {MaxOverlayTiles} ({candidates.Count} found). Tiles with a higher share of differing pixels, then a larger brightness difference, are kept. Use a larger tile size or a higher difference threshold."));
-                        candidates = candidates.OrderByDescending(e => TileBand(e.ratio)).ThenByDescending(e => e.luma).Take(MaxOverlayTiles).ToList();
-                    }
-
-                    foreach (var e in candidates.OrderBy(e2 => e2.k).ThenBy(e2 => e2.ty).ThenBy(e2 => e2.tx))
-                    {
-                        slots.Add((e.k, e.tx, e.ty));
-                        tileSlot[(e.k * tilesY + e.ty) * tilesX + e.tx] = slots.Count;
-                    }
-
-                    Lap($"unique regions ({slots.Count} tiles)");
-                }
-
-                // 差分タイルに入る (画素, 色違い) は共通インデックスの学習から除外する
                 float[] gw = null;
-                if (slots.Count > 0)
-                {
-                    gw = new float[N * K];
-                    for (int y = 0; y < ch; y++)
-                        for (int x = 0; x < cw; x++)
-                        {
-                            int p = y * cw + x;
-                            float sum = 0;
-                            for (int k = 0; k < K; k++)
-                            {
-                                float wv = tileSlot[(k * tilesY + y / T) * tilesX + x / T] > 0 ? 0f : 1f;
-                                gw[p * K + k] = wv;
-                                sum += wv;
-                            }
-
-                            if (sum == 0)
-                                for (int k = 0; k < K; k++) gw[p * K + k] = 1e-3f;
-                        }
-                }
-
                 // 色違いごとのブロック: 描かない色違いは学習から除く
-                if (dice != null && dice.HasMasks && !mirrored)
+                if (dice != null && dice.HasMasks)
                 {
                     gw ??= Enumerable.Repeat(1f, N * K).ToArray();
                     for (int p = 0; p < N; p++)
@@ -863,12 +703,12 @@ namespace SpriteVariantCompressor.Editor
                 bool usedDecodedF;
                 if (bi != null)
                 {
-                    // 追加の色違い: インデックスはベースのものをそのまま使い、パレットと差分タイルだけ作る
+                    // 追加の色違い: インデックスはベースのものをそのまま使い、パレットだけ作る
                     indexF = null;
                     decodedF = bi.decoded;
                     usedDecodedF = true;
-                    paletteF = AddOnPalettes(bi, X, D, K, cw, ch, T, tilesX, tilesY, tileSlot, slots, settings, log);
-                    Lap($"add-on palettes ({slots.Count} tiles)");
+                    paletteF = AddOnPalettes(bi, X, D, K, cw, ch, settings);
+                    Lap("add-on palettes");
                 }
                 else if (plain)
                 {
@@ -1306,102 +1146,6 @@ namespace SpriteVariantCompressor.Editor
                     usedDecodedF = usedDecoded;
                 }
 
-                // 線対称でパレットを共通にする: 色違いごとに、そのまま側と反転側の画素をまとめて 1 枚のパレットを解く。
-                // 左右で色が違う所は合わなくなるので、下で差分タイルにする
-                bool sharePal = bi == null && mirrored && settings.mirrorSharePalette && !plain;
-                string shareNote = null;
-                if (sharePal)
-                {
-                    // 共通にしても差分タイルに収まり、それ以外の画素の誤差もあまり増えない (約 1 dB 以内) ときだけ採用する
-                    var shared = SharePalettes(paletteF, decodedF, X, D, K, N, G, care, tileSlot, tilesX, tilesY, T, cw, settings.paletteSmoothness);
-                    var slots2 = new List<(int k, int tx, int ty)>(slots);
-                    var tileSlot2 = (int[])tileSlot.Clone();
-                    int need = AddErrorTiles(shared, G, decodedF, X, D, K, cw, ch, T, tilesX, tilesY, tileSlot2, slots2,
-                        SharedPaletteErrorTile, settings.differenceMinPixels, settings.differenceDilate, care);
-                    double eSep = PaletteSse(paletteF, decodedF, X, D, K, N, G, care, tileSlot2, tilesX, tilesY, T, cw);
-                    double eShared = PaletteSse(shared, decodedF, X, D, K, N, G, care, tileSlot2, tilesX, tilesY, T, cw);
-                    bool fits = slots.Count + need <= MaxOverlayTiles;
-                    if (fits && eShared <= eSep * 1.25 + 1e-9)
-                    {
-                        paletteF = shared;
-                        slots.Clear();
-                        slots.AddRange(slots2);
-                        Array.Copy(tileSlot2, tileSlot, tileSlot.Length);
-                        shareNote = SVCLoc.T($"パレットは左右で共通 (違う所は差分タイル {slots.Count} 枚)", $"palettes shared by both sides (differences in {slots.Count} tiles)");
-                    }
-                    else
-                    {
-                        sharePal = false;
-                        shareNote = SVCLoc.T("左右の違いが大きいため、パレットは左右で別々", "sides differ too much, so each side has its own palettes");
-                    }
-
-                    log.AppendLine($"  shared palettes: need {need} tiles, error ratio {eShared / Math.Max(1e-12, eSep):F2} -> {(sharePal ? "shared" : "separate")}");
-                    Lap("shared palettes");
-                }
-
-                // 自動調整で「少し足りない」とき / パレットを共通にしたとき: 描いてみて大きくずれる場所も差分タイルにする
-                // パレットなしの線対称では、左右で違う所を差分タイルにするしかない
-                float errThr = settings.errorTileThreshold > 0 ? settings.errorTileThreshold : plain && mirrored ? SharedPaletteErrorTile : 0f;
-                if (bi == null && errThr > 0)
-                {
-                    int before = slots.Count;
-                    AddErrorTiles(paletteF, G, decodedF, X, D, K, cw, ch, T, tilesX, tilesY, tileSlot, slots,
-                        errThr, settings.differenceMinPixels, settings.differenceDilate, care);
-                    Lap($"error tiles (+{slots.Count - before})");
-                }
-
-                // ---------------------------------------------------------- overlay atlas (差分タイル)
-                Color32[] atlasPx = null, atlasDecoded = null;
-                byte[] mapRaw = null, overlayAstc = null;
-                int atlasCols = 0, atlasRows = 0;
-                int cellCount = 0;
-                if (slots.Count > 0)
-                {
-                    // タイルの中身 (切り出した元の色)
-                    var tilePx = new Color32[slots.Count][];
-                    for (int si = 0; si < slots.Count; si++)
-                    {
-                        var (k, tx, ty) = slots[si];
-                        var tp = tilePx[si] = new Color32[T * T];
-                        for (int y = 0; y < T; y++)
-                            for (int x = 0; x < T; x++)
-                            {
-                                int sx = Math.Min(crop.x + tx * T + x, W - 1);
-                                int sy = Math.Min(crop.y + ty * T + y, H - 1);
-                                tp[y * T + x] = src[k][sy * W + sx];
-                            }
-                    }
-
-                    // セル = タイル (アトラスの並び順)
-                    var cells = Enumerable.Range(0, slots.Count).ToList();
-                    cellCount = cells.Count;
-                    atlasCols = Mathf.CeilToInt(Mathf.Sqrt(cells.Count));
-                    atlasRows = (cells.Count + atlasCols - 1) / atlasCols;
-                    int aw = atlasCols * T, ah = atlasRows * T;
-                    atlasPx = new Color32[aw * ah];
-                    for (int c = 0; c < cells.Count; c++)
-                    {
-                        int cx = c % atlasCols, cy = c / atlasCols;
-                        var tp = tilePx[cells[c]];
-                        for (int y = 0; y < T; y++)
-                            for (int x = 0; x < T; x++)
-                                atlasPx[(cy * T + y) * aw + cx * T + x] = tp[y * T + x];
-                    }
-
-                    var ofmt = TextureUtil.ToTextureFormat(settings.overlayBlock);
-                    atlasDecoded = TextureUtil.CompressAndDecode(atlasPx, aw, ah, ofmt, settings.compressionQuality, out _, out overlayAstc) ?? atlasPx;
-
-                    mapRaw = new byte[tilesX * tilesY * K];
-                    for (int i = 0; i < mapRaw.Length; i++) mapRaw[i] = (byte)tileSlot[i];
-                }
-
-                var overlay = new OverlayInfo
-                {
-                    tileSize = T, tilesX = tilesX, tilesY = tilesY, cols = atlasCols,
-                    slot = tileSlot, atlas = atlasDecoded,
-                };
-
-                Lap("overlay atlas");
                 // ---------------------------------------------------------- report (CPU で再構成して PSNR)
                 var report = new SpriteVariantReport
                 {
@@ -1410,19 +1154,14 @@ namespace SpriteVariantCompressor.Editor
                     indexRect = indexRect,
                     indexFormat = bi != null ? SVCLoc.T("ベースと共通 ", "shared with base ") + bi.data.indexBlock : settings.indexBlock.ToString(),
                     indexBytes = bi != null ? 0 : SVCFormats.Bytes(settings.indexBlock, cw, ch),
-                    paletteBytes = plain ? 0 : (long)G * G * (sharePal ? K0 : K) * 4,
-                    overlayFormat = settings.overlayBlock.ToString(),
-                    overlayTiles = cellCount,
-                    overlayBytes = slots.Count > 0
-                        ? SVCFormats.Bytes(settings.overlayBlock, atlasCols * T, atlasRows * T) + (long)tilesX * tilesY * K
-                        : 0,
+                    paletteBytes = plain ? 0 : (long)G * G * K * 4,
                     decodedIndexUsed = usedDecodedF,
                     baselineFormat = settings.baselineBlock.ToString(),
                     baselineBytesTotal = K0 * SVCFormats.Bytes(settings.baselineBlock, Ws, Hs),
                     alignSourceWidth = alignOx != null ? Ws : 0,
                     alignSourceHeight = alignOx != null ? Hs : 0,
                     alignOffsets = alignOx?.SelectMany((x, i) => new[] { x, alignOy[i] }).ToArray(),
-                    mirror = mirrorNote != null && shareNote != null ? mirrorNote + SVCLoc.T("、", ", ") + shareNote : mirrorNote ?? (mir.axis != MirrorDetector.Axis.None ? SVCLoc.T("線対称 (ベースと共通)", "Mirrored (shared with base)") : ""),
+                    mirror = mirrorNote ?? gridNote ?? "",
                     alignment = alignNote ?? "",
                 };
 
@@ -1436,11 +1175,9 @@ namespace SpriteVariantCompressor.Editor
                     var cellsOut = ourCells;
                     // 区画は色違いごとの元画像 (位置ズレを補正する前) の範囲を 6 × 6 に分ける (目安と同じ区画で比べる)
                     Quality.Grid GridOf(int k) => new Quality.Grid(alignOx != null ? alignOx[k] : 0, alignOy != null ? alignOy[k] : 0, Ws, Hs);
-                    var ctx = new Quality.ReconSource(o2a, cw, ch, decodedF, paletteF, G, overlay) { posByVariant = o2aV };
+                    var ctx = new Quality.ReconSource(o2a, cw, ch, decodedF, paletteF, G) { posByVariant = o2aV };
                     System.Threading.Tasks.Parallel.For(0, K0, k =>
-                        report.psnr[k] = mirrored
-                            ? Quality.PsnrReconstructionMirror(orig[k], W0, H0, ctx, k, (int)mir.axis, mir.sum, mirrorLo, mirrorHi, GridOf(k), out cellsOut[k])
-                            : Quality.PsnrReconstruction(orig[k], W0, H0, ctx, k, GridOf(k), out cellsOut[k]));
+                        report.psnr[k] = Quality.PsnrReconstruction(orig[k], W0, H0, ctx, k, GridOf(k), out cellsOut[k]));
                     report.psnrCellMedian = cellsOut.Select(Quality.Median).ToArray();
                 }
 
@@ -1487,14 +1224,6 @@ namespace SpriteVariantCompressor.Editor
                     ppu = bi.data.pixelsPerUnit;
                     pivot = bi.data.pivot;
                 }
-                else if (mirrored)
-                {
-                    // 線対称: ピボットを対称線に置く (画素の境目なら広い側の端、画素の中央なら端の画素の中央)。
-                    // 反転側はピボットを中心に反転するだけで合う
-                    float line = (mir.sum + 1) * 0.5f;
-                    if (vertAxis) pivot.x = (line - indexRect.x) / indexRect.width;
-                    else pivot.y = (line - indexRect.y) / indexRect.height;
-                }
 
                 var data = new SvcSetData
                 {
@@ -1506,15 +1235,7 @@ namespace SpriteVariantCompressor.Editor
                     indexHeight = ch,
                     pixelsPerUnit = ppu,
                     pivot = pivot,
-                    overlayTileSize = T,
-                    overlayTilesX = tilesX,
-                    overlayTilesY = tilesY,
-                    overlayColumns = atlasCols,
-                    overlayTiles = cellCount,
-                    atlasWidth = atlasCols * T,
-                    atlasHeight = atlasRows * T,
                     indexBlock = ifmt,
-                    overlayBlock = settings.overlayBlock,
                     compressionQuality = settings.compressionQuality,
                     sourceGuids = sourcePaths.Select(AssetDatabase.AssetPathToGUID).ToArray(),
                     sourcePaths = sourcePaths.ToArray(),
@@ -1522,17 +1243,8 @@ namespace SpriteVariantCompressor.Editor
                     report = report,
                     builderVersion = BuilderVersion,
                     indexOutline = outlineAlpha != null ? TextureUtil.GenerateOutline(outlineAlpha, cwW, chW) : null,
-                    palettePng = plain ? null : sharePal ? TextureUtil.EncodePng(EvenRows(paletteF, G, K0), G, G * K0) : TextureUtil.EncodePng(paletteF, G, G * K),
+                    palettePng = plain ? null : TextureUtil.EncodePng(paletteF, G, G * K),
                     plain = plain,
-                    mirrorSharedPalette = sharePal,
-                    overlayPng = slots.Count > 0 ? TextureUtil.EncodePng(atlasPx, atlasCols * T, atlasRows * T) : null,
-                    overlayAstc = slots.Count > 0 ? overlayAstc : null,
-                    overlayMap = mapRaw,
-                    mirrorAxis = (int)mir.axis,
-                    mirrorSum = mir.sum,
-                    mirrorScore = mir.score,
-                    mirrorMin = mirrorLo,
-                    mirrorMax = mirrorHi,
                 };
 
                 dice?.WriteTo(data);
@@ -1561,8 +1273,8 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
-                // 描く画素数 (描画負荷の目安): Sprite の四角形の面積。線対称なら反転側の分も
-                long drawnPx = DicedSprite.CoveredPixels(data, false) + (mirrored ? DicedSprite.CoveredPixels(data, true) : 0);
+                // 描く画素数 (描画負荷の目安): Sprite の四角形の面積
+                long drawnPx = DicedSprite.CoveredPixels(data);
 
                 long opaqueCount = 0;
                 for (int i = 0; i < W0 * H0; i++)
@@ -1579,7 +1291,7 @@ namespace SpriteVariantCompressor.Editor
                     var qr = data.QuadRects;
                     const int S7 = DiceLayout.Stride;
                     int nq = qr.Length / S7;
-                    report.indexQuads = DicedSprite.QuadCount(data, false);
+                    report.indexQuads = DicedSprite.QuadCount(data);
                     double baseArea = 0, shrunk = 0, reused = 0, alt = 0;
                     for (int r = 0; r < nq; r++)
                     {
@@ -1594,7 +1306,7 @@ namespace SpriteVariantCompressor.Editor
                         }
 
                         baseArea += a;
-                        if ((t & 0xF0) != 0) shrunk += a;
+                        if ((t & DiceLayout.ScaleMask) != 0) shrunk += a;
                         if ((t & DiceLayout.ReuseFlag) != 0) reused += a;
                     }
 
@@ -1605,8 +1317,7 @@ namespace SpriteVariantCompressor.Editor
 
                 // 配布時の大きさ (画像): 実際にゲームに入る生データを Deflate で圧縮した大きさ
                 report.distTextureBytes = TextureUtil.DeflatedSize(data.indexAstc)
-                                          + (plain ? 0 : TextureUtil.DeflatedSize(sharePal ? EvenRows(paletteF, G, K0) : paletteF))
-                                          + TextureUtil.DeflatedSize(overlayAstc) + TextureUtil.DeflatedSize(mapRaw);
+                                          + (plain ? 0 : TextureUtil.DeflatedSize(paletteF));
                 report.opaquePixels = opaqueCount;
                 // 比べる相手: 元画像の Sprite を Unity が作ったメッシュ (Tight) で描いたときの画素数 (1 枚の平均)
                 long meshPx = 0;
@@ -1683,11 +1394,8 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>
         /// 追加の色違いのパレットを作る。インデックスは固定なので、色違いごとに最小二乗でパレットを解くだけ。
-        /// 「違いを見つけて別に保存」がオンなら、パレットで描いてみて大きくずれる場所を差分タイルにし、
-        /// その画素を除いてパレットを解き直す。
         /// </summary>
-        static Color32[] AddOnPalettes(BaseIndex bi, float[] X, int D, int K, int cw, int ch, int T, int tilesX, int tilesY,
-            int[] tileSlot, List<(int k, int tx, int ty)> slots, SpriteVariantBuildSettings settings, System.Text.StringBuilder log)
+        static Color32[] AddOnPalettes(BaseIndex bi, float[] X, int D, int K, int cw, int ch, SpriteVariantBuildSettings settings)
         {
             int G = bi.data.gridSize, N = cw * ch;
             float toGrid = (G - 1) / 255f;
@@ -1733,30 +1441,9 @@ namespace SpriteVariantCompressor.Editor
                 return px;
             }
 
-            var palette = Solve(null);
-            if (!settings.detectDifferences) return palette;
-
-            // パレットで描いてみて、大きくずれる画素 → かたまり → タイル
-            AddErrorTiles(palette, G, bi.decoded, X, D, K, cw, ch, T, tilesX, tilesY, tileSlot, slots,
-                Mathf.Clamp(settings.differenceThreshold * 0.6f, 0.02f, 0.9f), settings.differenceMinPixels, settings.differenceDilate);
-
-            if (slots.Count == 0) return palette;
-            // タイルに入る画素を除いて解き直す (タイルの中身にパレットが引っ張られないように)
-            var exclude = new bool[K][];
-            for (int k = 0; k < K; k++)
-            {
-                exclude[k] = new bool[N];
-                for (int p = 0; p < N; p++)
-                    exclude[k][p] = tileSlot[(k * tilesY + (p / cw) / T) * tilesX + (p % cw) / T] > 0;
-            }
-
-            return Solve(exclude);
+            return Solve(null);
         }
 
-        /// <summary>
-        /// パレットで描いてみて元画像と大きくずれる場所を、差分タイルに加える (すでにタイルの場所は除く。上限 255 枚)。
-        /// 追加の色違いと、自動調整で「少し足りない」ときに使う。
-        /// </summary>
         // ---- 画像以外でゲームに入るものの大きさ。Unity 6 で、同じ型のオブジェクトを 1 つ / 2 つバイナリでシリアライズした
         // 差 (= 1 つ増えたときの大きさ。型情報などの固定分を除く) を測った値 (InternalEditorUtility.SaveToSerializedFileAndForget)
         const int MaterialBytes = 560;          // マテリアル 1 つ (UI 用は約 690)
@@ -1805,23 +1492,21 @@ namespace SpriteVariantCompressor.Editor
             {
                 // 頂点 1 つ約 43 B (四角形 1 つ = 4 頂点で約 172 B)。ボーンのウェイトは頂点 1 つ 32 B、ボーン 1 本約 120 B
                 int bonesN = d.HasBones ? d.boneData.Length / 13 : 0;
-                r.spriteBytes = SpriteBaseBytes + (long)SpriteVertexBytes * DicedSprite.VertexCount(d, false)
-                                + (bonesN > 0 ? (long)32 * DicedSprite.VertexCount(d, false) + 120L * bonesN : 0);
-                if (d.IsMirrored && DicedSprite.NeedsMirrorClip(d))
-                    r.spriteBytes += SpriteBaseBytes + (long)SpriteVertexBytes * DicedSprite.VertexCount(d, true); // 反転側の Sprite
+                r.spriteBytes = SpriteBaseBytes + (long)SpriteVertexBytes * DicedSprite.VertexCount(d)
+                                + (bonesN > 0 ? (long)32 * DicedSprite.VertexCount(d) + 120L * bonesN : 0);
                 r.physicsShapeBytes = PhysicsShapeSize(d.physicsShapeCounts);
             }
 
-            int textures = (d.IsAddOn ? 0 : 1) + (d.plain ? 0 : 1) + (d.overlayTiles > 0 ? 2 : 0);
+            int textures = (d.IsAddOn ? 0 : 1) + (d.plain ? 0 : 1);
             r.textureHeaderBytes = (long)TextureHeaderBytes * textures;
             r.otherBytes = r.materialBytes + r.setBytes + r.spriteBytes + r.physicsShapeBytes + r.textureHeaderBytes;
 
             // 実行時のメモリ (画像以外)・配布時 (圧縮後) の目安
-            // 実行時: マテリアル (+ Renderer Shader User Value が使えない版では、表示する段のマテリアルを実行時に作る。1 枚表示で 1 つ、線対称で 2 つ)
+            // 実行時: マテリアル (+ Renderer Shader User Value が使えない版では、表示する段のマテリアルを実行時に作る)
             // 色違いごとのマテリアルを作っておくなら、全部読み込まれる
-            int mats = 1 + (ui ? 1 : 0) + (variantMats > 0 ? variantMats : SpriteVariantSet.UserValueSupported ? 0 : d.IsMirrored ? 2 : 1);
-            int quads = d.IsAddOn ? 0 : (DicedSprite.VertexCount(d, false) + (d.IsMirrored && DicedSprite.NeedsMirrorClip(d) ? DicedSprite.VertexCount(d, true) : 0)) / 4;
-            int sprites = d.IsAddOn ? 0 : 1 + (d.IsMirrored && DicedSprite.NeedsMirrorClip(d) ? 1 : 0);
+            int mats = 1 + (ui ? 1 : 0) + (variantMats > 0 ? variantMats : SpriteVariantSet.UserValueSupported ? 0 : 1);
+            int quads = d.IsAddOn ? 0 : DicedSprite.VertexCount(d) / 4;
+            int sprites = d.IsAddOn ? 0 : 1;
             int points = d.IsAddOn || d.physicsShapeCounts == null ? 0 : d.physicsShapeCounts.Sum();
             r.runtimeOtherBytes = (long)MaterialRuntimeBytes * mats + SetRuntimeBytes + (long)SpriteRuntimeBytes * sprites
                                   + (long)SpriteRuntimeQuadBytes * quads + (long)PhysicsRuntimePointBytes * points + (long)TextureRuntimeBytes * textures;
@@ -1836,7 +1521,7 @@ namespace SpriteVariantCompressor.Editor
         public static int VariantMaterialCount(SvcSetData d)
         {
             if (d.settings == null || !d.settings.variantMaterials) return 0;
-            int views = Math.Max(1, d.VariantCount) * (d.IsMirrored ? 2 : 1);
+            int views = Math.Max(1, d.VariantCount);
             return views - 1;
         }
 
@@ -1847,207 +1532,12 @@ namespace SpriteVariantCompressor.Editor
             return PhysicsShapeBaseBytes + (long)PhysicsShapePerShapeBytes * counts.Length + 8L * counts.Sum();
         }
 
-        /// <summary>段 0, 2, 4, … (そのまま側) のパレットだけを取り出す。</summary>
-        static Color32[] EvenRows(Color32[] palette, int G, int K0)
-        {
-            var r = new Color32[G * G * K0];
-            for (int k = 0; k < K0; k++) Array.Copy(palette, 2 * k * G * G, r, k * G * G, G * G);
-            return r;
-        }
-
-        /// <summary>
-        /// 線対称: 色違いごとに、そのまま側 (段 2k) と反転側 (段 2k+1) の画素をまとめて 1 枚のパレットを解き、両方の段に入れる。
-        /// 描かれない画素・差分タイルに入る画素は数えない。
-        /// </summary>
-        static Color32[] SharePalettes(Color32[] palette, Color32[] decoded, float[] X, int D, int K, int N, int G, float[] care,
-            int[] tileSlot, int tilesX, int tilesY, int T, int cw, float smoothness)
-        {
-            float toGrid = (G - 1) / 255f;
-            var uv = new float[N * 4];
-            for (int p = 0; p < N; p++)
-            {
-                uv[p * 2] = uv[(N + p) * 2] = decoded[p].r * toGrid;
-                uv[p * 2 + 1] = uv[(N + p) * 2 + 1] = decoded[p].a * toGrid;
-            }
-
-            var result = (Color32[])palette.Clone();
-            System.Threading.Tasks.Parallel.For(0, K / 2, k0 =>
-            {
-                var xk = new float[2 * N * 4];
-                var wk = new float[2 * N];
-                var init = new float[G * G * 4];
-                for (int side = 0; side < 2; side++)
-                {
-                    int v = 2 * k0 + side;
-                    for (int p = 0; p < N; p++)
-                    {
-                        Array.Copy(X, p * D + v * 4, xk, (side * N + p) * 4, 4);
-                        int x = p % cw, y = p / cw;
-                        bool tile = tileSlot[(v * tilesY + y / T) * tilesX + x / T] > 0;
-                        wk[side * N + p] = (care == null ? 1f : care[p * K + v]) * (tile ? 0f : 1f) + 1e-6f;
-                    }
-
-                    for (int i = 0; i < G * G; i++)
-                    {
-                        var c = palette[v * G * G + i];
-                        init[i * 4] += c.r / 510f;
-                        init[i * 4 + 1] += c.g / 510f;
-                        init[i * 4 + 2] += c.b / 510f;
-                        init[i * 4 + 3] += c.a / 510f;
-                    }
-                }
-
-                var pal = PaletteSolver.Solve(xk, 2 * N, 4, uv, G, init, smoothness, wk);
-                for (int i = 0; i < G * G; i++)
-                {
-                    var c = new Color32(ToByte(pal[i * 4]), ToByte(pal[i * 4 + 1]), ToByte(pal[i * 4 + 2]), ToByte(pal[i * 4 + 3]));
-                    result[2 * k0 * G * G + i] = c;
-                    result[(2 * k0 + 1) * G * G + i] = c;
-                }
-            });
-            return result;
-        }
-
-        /// <returns>タイルにしたい場所の数 (入りきらなかった分も含む)。</returns>
-        static int AddErrorTiles(Color32[] palette, int G, Color32[] decoded, float[] X, int D, int K, int cw, int ch, int T,
-            int tilesX, int tilesY, int[] tileSlot, List<(int k, int tx, int ty)> slots, float thr, int minPx, int dilate, float[] care = null)
-        {
-            int N = cw * ch;
-            float toGrid = (G - 1) / 255f;
-            var masks = new bool[K][];
-            var err = new float[K][];
-            System.Threading.Tasks.Parallel.For(0, K, k =>
-            {
-                var m = new bool[N];
-                var e = new float[N];
-                for (int p = 0; p < N; p++)
-                {
-                    Quality.Recon(decoded[p], palette, G, k, out float r, out float g, out float b, out float a);
-                    int o = p * D + k * 4;
-                    float d = Mathf.Max(Mathf.Max(Mathf.Abs(r - X[o]), Mathf.Abs(g - X[o + 1])), Mathf.Max(Mathf.Abs(b - X[o + 2]), Mathf.Abs(a - X[o + 3])));
-                    if (care != null && care[p * K + k] == 0) d = 0; // 描かれない画素
-                    e[p] = d;
-                    m[p] = d > thr;
-                }
-
-                masks[k] = FilterMask(m, cw, ch, minPx, dilate);
-                err[k] = e;
-            });
-
-            var candidates = new List<(int k, int tx, int ty, float ratio, float luma)>();
-            for (int k = 0; k < K; k++)
-                for (int ty = 0; ty < tilesY; ty++)
-                    for (int tx = 0; tx < tilesX; tx++)
-                    {
-                        if (tileSlot[(k * tilesY + ty) * tilesX + tx] > 0) continue;
-                        float wsum = 0, lsum = 0;
-                        int area = 0;
-                        for (int y = ty * T; y < Math.Min(ch, ty * T + T); y++)
-                            for (int x = tx * T; x < Math.Min(cw, tx * T + T); x++)
-                            {
-                                area++;
-                                int p = y * cw + x;
-                                if (!masks[k][p]) continue;
-                                wsum += Mathf.Max(X[p * D + k * 4 + 3], 0.25f);
-                                lsum += err[k][p];
-                            }
-
-                        if (wsum > 0) candidates.Add((k, tx, ty, wsum / area, lsum / Math.Max(1e-6f, wsum)));
-                    }
-
-            int room = MaxOverlayTiles - slots.Count;
-            if (room <= 0) return candidates.Count;
-            foreach (var e in candidates.OrderByDescending(e => TileBand(e.ratio)).ThenByDescending(e => e.luma).Take(room)
-                         .OrderBy(e2 => e2.k).ThenBy(e2 => e2.ty).ThenBy(e2 => e2.tx))
-            {
-                slots.Add((e.k, e.tx, e.ty));
-                tileSlot[(e.k * tilesY + e.ty) * tilesX + e.tx] = slots.Count;
-            }
-
-            return candidates.Count;
-        }
-
-        /// <summary>差分タイルの外で、描かれる画素の誤差 (乗算済み RGBA の 2 乗和)。</summary>
-        static double PaletteSse(Color32[] palette, Color32[] decoded, float[] X, int D, int K, int N, int G, float[] care,
-            int[] tileSlot, int tilesX, int tilesY, int T, int cw)
-        {
-            float toGrid = (G - 1) / 255f;
-            var part = new double[K];
-            System.Threading.Tasks.Parallel.For(0, K, k =>
-            {
-                double sum = 0;
-                for (int p = 0; p < N; p++)
-                {
-                    if (care != null && care[p * K + k] == 0) continue;
-                    int x = p % cw, y = p / cw;
-                    if (tileSlot[(k * tilesY + y / T) * tilesX + x / T] > 0) continue;
-                    Quality.Recon(decoded[p], palette, G, k, out float r, out float g, out float b, out float a);
-                    int o = p * D + k * 4;
-                    sum += (r - X[o]) * (r - X[o]) + (g - X[o + 1]) * (g - X[o + 1]) + (b - X[o + 2]) * (b - X[o + 2]) + (a - X[o + 3]) * (a - X[o + 3]);
-                }
-
-                part[k] = sum;
-            });
-            return part.Sum();
-        }
-
-        /// <summary>小さなかたまりを消し、残りを dilate 画素だけ広げる。</summary>
-        static bool[] FilterMask(bool[] m, int w, int h, int minPx, int dilate)
-        {
-            var keep = new bool[m.Length];
-            var seen = new bool[m.Length];
-            var stack = new Stack<int>();
-            var comp = new List<int>();
-            for (int s0 = 0; s0 < m.Length; s0++)
-            {
-                if (!m[s0] || seen[s0]) continue;
-                comp.Clear();
-                stack.Push(s0);
-                seen[s0] = true;
-                while (stack.Count > 0)
-                {
-                    int p = stack.Pop();
-                    comp.Add(p);
-                    int x = p % w, y = p / w;
-                    for (int dy = -1; dy <= 1; dy++)
-                        for (int dx = -1; dx <= 1; dx++)
-                        {
-                            int qx = x + dx, qy = y + dy;
-                            if (qx < 0 || qy < 0 || qx >= w || qy >= h) continue;
-                            int q = qy * w + qx;
-                            if (!m[q] || seen[q]) continue;
-                            seen[q] = true;
-                            stack.Push(q);
-                        }
-                }
-
-                if (comp.Count >= minPx)
-                    foreach (int p in comp) keep[p] = true;
-            }
-
-            if (dilate <= 0) return keep;
-            var outM = (bool[])keep.Clone();
-            for (int y = 0; y < h; y++)
-                for (int x = 0; x < w; x++)
-                {
-                    if (!keep[y * w + x]) continue;
-                    for (int dy = -dilate; dy <= dilate; dy++)
-                        for (int dx = -dilate; dx <= dilate; dx++)
-                        {
-                            int qx = x + dx, qy = y + dy;
-                            if (qx >= 0 && qy >= 0 && qx < w && qy < h) outM[qy * w + qx] = true;
-                        }
-                }
-
-            return outM;
-        }
-
         /// <summary>レポートの要約文。</summary>
         public static string Describe(SvcSetData d)
         {
             var r = d.report;
             var sb = new System.Text.StringBuilder();
-            sb.Append(SVCLoc.T("容量: ", "Size: ")).Append($"{r.TotalBytes:N0} B (index {r.indexBytes:N0} + palette {r.paletteBytes:N0} + overlay {r.overlayTiles} tiles {r.overlayBytes:N0} + other {r.otherBytes:N0} [materials {r.materialBytes:N0}, set {r.setBytes:N0}, sprites {r.spriteBytes:N0}, physics {r.physicsShapeBytes:N0}, texture headers {r.textureHeaderBytes:N0}])");
+            sb.Append(SVCLoc.T("容量: ", "Size: ")).Append($"{r.TotalBytes:N0} B (index {r.indexBytes:N0} + palette {r.paletteBytes:N0} + other {r.otherBytes:N0} [materials {r.materialBytes:N0}, set {r.setBytes:N0}, sprites {r.spriteBytes:N0}, physics {r.physicsShapeBytes:N0}, texture headers {r.textureHeaderBytes:N0}])");
             if (r.baselineBytesTotal > 0) sb.Append($" / {r.baselineFormat}×{d.VariantCount} {r.BaselineTotal:N0} B = {r.SizeRatio * 100:F1}%");
             sb.AppendLine();
             if (!string.IsNullOrEmpty(r.mirror)) sb.AppendLine("  " + r.mirror);
@@ -2115,7 +1605,7 @@ namespace SpriteVariantCompressor.Editor
         static float Luma(float[] x, int o) => 0.2126f * x[o] + 0.7152f * x[o + 1] + 0.0722f * x[o + 2];
 
         /// <summary>タイルの優先度: 違う画素の割合を 5% 刻みで比べる (同じ刻みなら明るさの差で比べる)</summary>
-        static int TileBand(float ratio) => (int)(ratio * 20f);
+        
 
         static readonly int[] Bayer4 = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
 
@@ -2330,8 +1820,6 @@ namespace SpriteVariantCompressor.Editor
                 var px = new Vector2(oldRect.x + old.pivot.x * oldRect.width, oldRect.y + old.pivot.y * oldRect.height);
                 var pv = new Vector2((px.x - newRect.x) / Math.Max(1, newRect.width), (px.y - newRect.y) / Math.Max(1, newRect.height));
                 // 線対称ではピボットの対称線方向は動かさない
-                if (data.mirrorAxis == 1) pv.x = data.pivot.x;
-                if (data.mirrorAxis == 2) pv.y = data.pivot.y;
                 data.pivot = pv;
                 data.pivotEdited = true;
             }
@@ -2368,7 +1856,7 @@ namespace SpriteVariantCompressor.Editor
         public static void RefreshMeshStats(SvcSetData d)
         {
             if (d.report == null) return;
-            d.report.drawPixels = DicedSprite.CoveredPixels(d, false) + (d.IsMirrored ? DicedSprite.CoveredPixels(d, true) : 0);
+            d.report.drawPixels = DicedSprite.CoveredPixels(d);
             EstimateOtherBytes(d);
         }
 
@@ -2428,11 +1916,14 @@ namespace SpriteVariantCompressor.Editor
         /// インデックスの並べ方を決める: 詰めない (画像はそのまま、メッシュだけ区間ごと) か、帯の高さいくつで詰めるか。
         /// 自動なら「インデックスの容量 + Sprite の容量 + 描く画素数 × 0.5 B」が一番小さいもの。
         /// </summary>
+        /// <param name="fixX">縦の対称線の位置 (作業用の画像の画素の境目。-1 = なし)。ブロックの境目をここに合わせる候補を作る。</param>
+        /// <param name="fixY">横の対称線の位置。</param>
         static void ChooseLayout(Color32[][] work, int w, int h, SpriteVariantBuildSettings settings, System.Text.StringBuilder log,
-            out DiceLayout dice, out int[] meshRects, int mirrorSide = 0, bool[][] variantDiff = null)
+            out DiceLayout dice, out int[] meshRects, int fixX, int fixY, bool[][] variantDiff, out string gridNote)
         {
             dice = null;
             meshRects = null;
+            gridNote = null;
             if (settings.meshType == SVCMeshType.FullRect)
             {
                 log.AppendLine("  layout: full rect (not packed)");
@@ -2452,6 +1943,7 @@ namespace SpriteVariantCompressor.Editor
 
             // 単純な所を縮小して記録する (描くときにバイリニアで引き伸ばす)。補間しない (Point) ときは使わない
             bool shrink = settings.shrinkSimpleAreas && settings.filterMode != FilterMode.Point;
+            bool mirror = fixX >= 0 || fixY >= 0;
 
             double best = double.MaxValue;
             var notes = new List<string>();
@@ -2467,29 +1959,89 @@ namespace SpriteVariantCompressor.Editor
 
             var blocks = settings.diceBlockSize > 0 ? new[] { settings.diceBlockSize }
                 : settings.diceBlockSize == 0 ? SpriteVariantBuildSettings.DiceBlockChoices : Array.Empty<int>();
+            if (blocks.Length == 0)
+            {
+                log.AppendLine($"  layout: not packed (cost {string.Join(", ", notes)})");
+                return;
+            }
+
+            var pm = DiceLayout.Premultiplied(work, w, h);
+            var any = DiceLayout.Occupancy(work, w, h);
+            int fb = SVCFormats.Block(fmt);
+            bool usedMirror = false;
             foreach (int b in blocks)
             {
                 if (b >= h && settings.diceBlockSize == 0) continue;
-                // 縮小したものと、しないもの (棚の余りで得にならないことがある) の両方を比べる
-                bool first = true;
-                foreach (bool sh in shrink ? new[] { true, false } : new[] { false })
+                int B = DiceLayout.CellSize(b, fb) - 2;
+                // ブロックの境目の位置: だいたいの容量で総当たりし、一番良いもの (線対称なら対称線に合わせたものと、合わせないもの) を実際に作って比べる
+                var offs = new List<(int gx, int gy, bool mir)>();
+                var free = DiceLayout.RankOffsets(pm, any, w, h, b, fb, bpp, settings.reuseBlocks, settings.reuseTolerance, -1, -1);
+                if (mirror && settings.reuseBlocks)
                 {
-                    var d = DiceLayout.Create(work, w, h, b, SVCFormats.Block(fmt), settings.reuseBlocks, bpp, settings.reuseTolerance, mirrorSide,
-                        sh ? settings.shrinkTolerance : -1f, settings.reuseSevereRatio, settings.shrinkSevereRatio, variantDiff);
-                    double c = Cost(SVCFormats.Bytes(fmt, d.atlasWidth, d.atlasHeight), d.Count, Area(d.rects));
-                    notes.Add($"{d.block}{(d.Shrunk > 0 ? $"+{d.Shrunk}s" : "")} {c:F0}");
-                    if (c < best || (settings.diceBlockSize > 0 && first))
-                    {
-                        best = c;
-                        dice = d;
-                        meshRects = null;
-                    }
+                    var fixedRank = DiceLayout.RankOffsets(pm, any, w, h, b, fb, bpp, true, settings.reuseTolerance, fixX, fixY);
+                    offs.Add((fixedRank[0].gx, fixedRank[0].gy, true));
+                }
 
-                    first = false;
+                if (!offs.Any(o => o.gx == free[0].gx && o.gy == free[0].gy)) offs.Add((free[0].gx, free[0].gy, false));
+                DiceLayout bestHere = null;
+                double bestHereCost = double.MaxValue;
+                bool bestHereMir = false;
+                var p = new DiceLayout.Params
+                {
+                    requestedBlock = b, formatBlock = fb, bitsPerPixel = bpp, share = settings.reuseBlocks, tolerance = settings.reuseTolerance,
+                    shareSevere = settings.reuseSevereRatio, shrinkSevere = settings.shrinkSevereRatio, sharpness = settings.shrinkSharpness,
+                    variantDiff = variantDiff, pm = pm,
+                };
+                foreach (var (gx, gy, mir) in offs)
+                {
+                    p.gridX = gx;
+                    p.gridY = gy;
+                    p.shrinkTolerance = shrink ? settings.shrinkTolerance : -1f;
+                    var d = DiceLayout.Create(work, w, h, p);
+                    double c = Cost(SVCFormats.Bytes(fmt, d.atlasWidth, d.atlasHeight), d.Count, Area(d.rects));
+                    notes.Add($"{d.block}@{gx},{gy}{(mir ? "m" : "")}{(d.Shrunk > 0 ? $"+{d.Shrunk}s" : "")}{(d.Reused > 0 ? $"+{d.Reused}r" : "")} {c:F0}");
+                    if (c < bestHereCost)
+                    {
+                        bestHereCost = c;
+                        bestHere = d;
+                        bestHereMir = mir;
+                    }
+                }
+
+                // 縮小したものと、しないもの (棚の余りで得にならないことがある) を比べる
+                if (shrink && bestHere.Shrunk > 0)
+                {
+                    p.gridX = bestHere.gridX;
+                    p.gridY = bestHere.gridY;
+                    p.shrinkTolerance = -1f;
+                    var d = DiceLayout.Create(work, w, h, p);
+                    double c = Cost(SVCFormats.Bytes(fmt, d.atlasWidth, d.atlasHeight), d.Count, Area(d.rects));
+                    notes.Add($"{d.block}@{d.gridX},{d.gridY} noshrink {c:F0}");
+                    if (c < bestHereCost)
+                    {
+                        bestHereCost = c;
+                        bestHere = d;
+                    }
+                }
+
+                if (bestHereCost < best || (settings.diceBlockSize > 0 && dice == null))
+                {
+                    best = bestHereCost;
+                    dice = bestHere;
+                    meshRects = null;
+                    usedMirror = bestHereMir;
                 }
             }
 
-            log.AppendLine($"  layout: {(dice != null ? $"diced {dice.block}px, {dice.Count} quads ({dice.Reused} reused, {dice.Shrunk} shrunk, {dice.VariantBlockCount} variant blocks) -> {dice.atlasWidth}x{dice.atlasHeight}" : "not packed")} (cost {string.Join(", ", notes)})");
+            if (dice != null)
+            {
+                gridNote = SVCLoc.T($"ブロックの境目 x ≡ {dice.gridX}, y ≡ {dice.gridY} (一辺 {dice.block} px)", $"block grid x ≡ {dice.gridX}, y ≡ {dice.gridY} ({dice.block} px)");
+                if (mirror)
+                    gridNote += usedMirror ? SVCLoc.T("、対称線に合わせた", ", aligned to the mirror line")
+                        : SVCLoc.T("、対称線に合わせても得にならないため総当たりの位置", ", the searched position (aligning to the mirror line didn't pay off)");
+            }
+
+            log.AppendLine($"  layout: {(dice != null ? $"diced {dice.block}px grid {dice.gridX},{dice.gridY}, {dice.Count} quads ({dice.Reused} shared, {dice.Shrunk} shrunk, {dice.VariantBlockCount} variant blocks) -> {dice.atlasWidth}x{dice.atlasHeight}" : "not packed")} (cost {string.Join(", ", notes)})");
         }
 
         /// <summary>
@@ -2497,15 +2049,16 @@ namespace SpriteVariantCompressor.Editor
         /// (block 未満のすき間はつなげる)。区間を上下左右 1px ののりしろ付きで 1 枚のアトラスに棚詰めする。
         /// 描くときは区間ごとに 1 つの四角形で元の位置に置く (頂点は区間 1 つに 4 つ)。
         /// 帯の高さ + のりしろ 2 は圧縮のブロックの倍数にそろえる。
-        /// 「ブロックを使い回す」なら、区間の中の block × block のブロックのうち、周り 1px も含めて全色違いで同じ絵
-        /// (反転・90° 回転を含む) が前にあれば、アトラスに入れずにそのブロックを指す四角形にする。
+        /// 「同じブロックを共有する」なら、区間の中の block × block のブロック (境目は全体で共通の格子) のうち、周り 1px も含めて
+        /// 全色違いで同じ絵 (反転・90° 回転を含む) が前にあれば、アトラスに入れずにそのブロックを指す四角形にする
+        /// (横に続く共有は、元も横に続いていれば 1 つの四角形にまとめる)。
         /// 区間の組は (x0, y0, w, h, ax, ay, t): 作業用の画像での位置と大きさ、アトラスでの位置 (区間の左下にあたる所)、
-        /// 向き t (0 = そのまま。bit 2 = 左右反転してから、bit 0-1 = 90° 回転の回数)。
+        /// 向き t (0 = そのまま。bit 2 = 左右反転してから、bit 0-1 = 90° 回転の回数。bit 3 = 共有、bit 4-9 = 縮小率)。
         /// </summary>
         internal sealed class DiceLayout
         {
             public const int Stride = 7;
-            /// <summary>向き t に立てる「使い回し (アトラスの場所を持たない)」の印。向きは t &amp; 7。</summary>
+            /// <summary>向き t に立てる「共有 (アトラスの場所を持たない)」の印。向きは t &amp; 7。</summary>
             public const int ReuseFlag = 8;
             public int block, atlasWidth, atlasHeight, workWidth, workHeight;
             public int[] rects;
@@ -2524,24 +2077,50 @@ namespace SpriteVariantCompressor.Editor
             /// <summary>縮小して記録した区間の数。</summary>
             public int Shrunk { get; private set; }
 
-            /// <summary>区間 r の縮小率 (横, 縦。1 = そのまま)。向き t の bit 4-5 / 6-7 に log2 で入れる。</summary>
-            public static int ScaleX(int t) => 1 << ((t >> 4) & 3);
-            public static int ScaleY(int t) => 1 << ((t >> 6) & 3);
-            public static int ScaleBits(int sx, int sy) => ((sx == 4 ? 2 : sx == 2 ? 1 : 0) << 4) | ((sy == 4 ? 2 : sy == 2 ? 1 : 0) << 6);
+            /// <summary>
+            /// 区間 r の縮小率 (横, 縦。1, 2, 4, 8, 16)。向き t の bit 4-6 / 7-9 に log2 で入れる。
+            /// t の bit 0-2 = 向き、bit 3 = 共有 (ReuseFlag)。
+            /// </summary>
+            public static int ScaleX(int t) => 1 << ((t >> 4) & 7);
+            public static int ScaleY(int t) => 1 << ((t >> 7) & 7);
+            public const int ScaleMask = 0x3F0;
+            static int Log2(int v)
+            {
+                int r = 0;
+                while ((1 << (r + 1)) <= v) r++;
+                return r;
+            }
+
+            public static int ScaleBits(int sx, int sy) => (Log2(sx) << 4) | (Log2(sy) << 7);
+            /// <summary>縮小率の候補 (横・縦とも)。</summary>
+            public static readonly int[] ScaleChoices = { 1, 2, 4, 8, 16 };
 
             public int Count => rects.Length / Stride;
             public int Reused { get; private set; }
+            /// <summary>ブロックの境目の位置 (境目 ≡ gridX, gridY (mod block))。</summary>
+            public int gridX, gridY;
             int[] _map; // 作業用の画像の画素 → アトラスの画素 (-1 = なし)
             int[] _rectOf; // 作業用の画像の画素 → 区間の番号 (-1 = なし)
             int[] _back; // アトラスの画素 → 区間番号 (-1 = なし)
 
-            /// <summary>向き t のブロック (一辺 B) の画素 (i, j) が、元のブロックのどの画素か。周り 1px (−1, B) も同じ式で扱える。</summary>
-            public static void Xf(int t, int B, int i, int j, out int si, out int sj)
+            /// <summary>
+            /// 向き t の四角形 (幅 W, 高さ H) の画素 (i, j) が、元の四角形のどの画素か。周り 1px (−1, W) も同じ式で扱える。
+            /// 向き: bit 2 = 左右反転してから、bit 0-1 = 90° 回転の回数。90° 回転 (t が奇数) は正方形 (W = H) のときだけ。
+            /// </summary>
+            public static void Xf(int t, int W, int H, int i, int j, out int si, out int sj)
             {
-                if ((t & 4) != 0) i = B - 1 - i;
+                switch (t & 7)
+                {
+                    case 0: si = i; sj = j; return;
+                    case 2: si = W - 1 - i; sj = H - 1 - j; return;          // 180°
+                    case 4: si = W - 1 - i; sj = j; return;                  // 左右反転
+                    case 6: si = i; sj = H - 1 - j; return;                  // 上下反転
+                }
+
+                if ((t & 4) != 0) i = W - 1 - i;
                 for (int r = 0; r < (t & 3); r++)
                 {
-                    int ni = B - 1 - j;
+                    int ni = W - 1 - j;
                     j = i;
                     i = ni;
                 }
@@ -2550,13 +2129,23 @@ namespace SpriteVariantCompressor.Editor
                 sj = j;
             }
 
+            public static void Xf(int t, int B, int i, int j, out int si, out int sj) => Xf(t, B, B, i, j, out si, out sj);
+
             /// <summary>Xf の連続座標版 (四角形の角の UV 用)。</summary>
-            public static Vector2 XfC(int t, float B, float u, float v)
+            public static Vector2 XfC(int t, float W, float H, float u, float v)
             {
-                if ((t & 4) != 0) u = B - u;
+                switch (t & 7)
+                {
+                    case 0: return new Vector2(u, v);
+                    case 2: return new Vector2(W - u, H - v);
+                    case 4: return new Vector2(W - u, v);
+                    case 6: return new Vector2(u, H - v);
+                }
+
+                if ((t & 4) != 0) u = W - u;
                 for (int r = 0; r < (t & 3); r++)
                 {
-                    float nu = B - v;
+                    float nu = W - v;
                     v = u;
                     u = nu;
                 }
@@ -2571,20 +2160,14 @@ namespace SpriteVariantCompressor.Editor
                 float u = x - rects[o], v = y - rects[o + 1];
                 int tt = rects[o + 6];
                 int t = tt & 7;
-                if ((tt & 0xF0) != 0) return new Vector2(rects[o + 4] + u / ScaleX(tt), rects[o + 5] + v / ScaleY(tt)); // 縮小 (向きは 0)
-                var p = t == 0 ? new Vector2(u, v) : XfC(t, rects[o + 2], u, v);
+                if ((tt & ScaleMask) != 0) return new Vector2(rects[o + 4] + u / ScaleX(tt), rects[o + 5] + v / ScaleY(tt)); // 縮小 (向きは 0)
+                var p = t == 0 ? new Vector2(u, v) : XfC(t, rects[o + 2], rects[o + 3], u, v);
                 return p + new Vector2(rects[o + 4], rects[o + 5]);
             }
 
-            /// <summary>
-            /// 帯 (高さ band) ごとに、どれかの色違いで不透明な画素がある横の区間を求める。区間は上下左右 1px 広げる
-            /// (バイリニアで透明な外側へ溶けていく半画素ぶんを描くため。ぴったりで切ると縁がギザギザになる)。
-            /// すき間が joinGap 未満なら前の区間につなげる (四角形を増やさない)。
-            /// </summary>
-            /// <param name="fromTop">帯を上の辺から並べる (余りの帯は下に。線対称の対称線が上の辺にあるとき)。</param>
-            public static List<(int x0, int y0, int w, int h)> Spans(Color32[][] work, int w, int h, int band, int joinGap, bool fromTop = false)
+            /// <summary>どれかの色違いで不透明な画素。</summary>
+            public static bool[] Occupancy(Color32[][] work, int w, int h)
             {
-                // 列ごと・行ごとに「どれかの色違いで不透明」
                 var any = new bool[w * h];
                 for (int i = 0; i < w * h; i++)
                     foreach (var s in work)
@@ -2594,51 +2177,79 @@ namespace SpriteVariantCompressor.Editor
                             break;
                         }
 
-                var bands = new List<(int y0, int bh)>();
-                if (fromTop)
-                    for (int top = h; top > 0; top -= band)
-                        bands.Add((Math.Max(0, top - band), Math.Min(band, top)));
-                else
-                    for (int y0 = 0; y0 < h; y0 += band)
-                        bands.Add((y0, Math.Min(band, h - y0)));
-                bands.Sort((a, b) => a.y0.CompareTo(b.y0));
+                return any;
+            }
 
-                var pieces = new List<(int x0, int y0, int w, int h)>();
-                foreach (var (y0, bh) in bands)
+            /// <summary>列ごとの、不透明な画素の数の累積 (列 x の行 0..y-1 = pre[x * (h + 1) + y])。</summary>
+            public static int[] ColumnPrefix(bool[] any, int w, int h)
+            {
+                var pre = new int[w * (h + 1)];
+                for (int x = 0; x < w; x++)
                 {
-                    var occ = new bool[w];
-                    for (int y = Math.Max(0, y0 - 1); y < Math.Min(h, y0 + bh + 1); y++)
-                        for (int x = 0; x < w; x++)
-                            if (any[y * w + x])
-                            {
-                                occ[x] = true;
-                                if (x > 0) occ[x - 1] = true;
-                                if (x + 1 < w) occ[x + 1] = true;
-                            }
-
-                    int start = -1, lastEnd = -1;
-                    for (int x = 0; x <= w; x++)
-                    {
-                        bool o = x < w && occ[x];
-                        if (o && start < 0)
-                        {
-                            if (lastEnd >= 0 && x - lastEnd < joinGap)
-                            {
-                                var p = pieces[pieces.Count - 1];
-                                start = p.x0;
-                                pieces.RemoveAt(pieces.Count - 1);
-                            }
-                            else start = x;
-                        }
-                        else if (!o && start >= 0)
-                        {
-                            pieces.Add((start, y0, x - start, bh));
-                            lastEnd = x;
-                            start = -1;
-                        }
-                    }
+                    int o = x * (h + 1);
+                    for (int y = 0; y < h; y++) pre[o + y + 1] = pre[o + y] + (any[y * w + x] ? 1 : 0);
                 }
 
+                return pre;
+            }
+
+            /// <summary>帯の境目 (y ≡ offset (mod band)) で分けた帯 (y0, 高さ) の一覧。</summary>
+            public static List<(int y0, int bh)> Bands(int h, int band, int offset)
+            {
+                var bands = new List<(int y0, int bh)>();
+                int start = ((offset % band) + band) % band;
+                if (start > 0) bands.Add((0, Math.Min(start, h)));
+                for (int y0 = start; y0 < h; y0 += band) bands.Add((y0, Math.Min(band, h - y0)));
+                return bands;
+            }
+
+            /// <summary>帯 (y0, 高さ bh) の区間 (不透明な列の範囲を 1px 広げ、すき間が joinGap 未満ならつなげたもの)。</summary>
+            public static void BandSpans(int[] colPre, int w, int h, int y0, int bh, int joinGap, List<(int x0, int y0, int w, int h)> pieces)
+            {
+                int ya = Math.Max(0, y0 - 1), yb = Math.Min(h, y0 + bh + 1);
+                var occ = new bool[w];
+                for (int x = 0; x < w; x++)
+                {
+                    if (colPre[x * (h + 1) + yb] - colPre[x * (h + 1) + ya] <= 0) continue;
+                    occ[x] = true;
+                    if (x > 0) occ[x - 1] = true;
+                    if (x + 1 < w) occ[x + 1] = true;
+                }
+
+                int start = -1, lastEnd = -1;
+                int first = pieces.Count;
+                for (int x = 0; x <= w; x++)
+                {
+                    bool o = x < w && occ[x];
+                    if (o && start < 0)
+                    {
+                        if (lastEnd >= 0 && x - lastEnd < joinGap && pieces.Count > first)
+                        {
+                            var p = pieces[pieces.Count - 1];
+                            start = p.x0;
+                            pieces.RemoveAt(pieces.Count - 1);
+                        }
+                        else start = x;
+                    }
+                    else if (!o && start >= 0)
+                    {
+                        pieces.Add((start, y0, x - start, bh));
+                        lastEnd = x;
+                        start = -1;
+                    }
+                }
+            }
+
+            /// <summary>
+            /// 帯 (高さ band、境目 y ≡ bandOffset) ごとに、どれかの色違いで不透明な画素がある横の区間を求める。区間は上下左右 1px 広げる
+            /// (バイリニアで透明な外側へ溶けていく半画素ぶんを描くため。ぴったりで切ると縁がギザギザになる)。
+            /// すき間が joinGap 未満なら前の区間につなげる (四角形を増やさない)。
+            /// </summary>
+            public static List<(int x0, int y0, int w, int h)> Spans(Color32[][] work, int w, int h, int band, int joinGap, int bandOffset = 0)
+            {
+                var pre = ColumnPrefix(Occupancy(work, w, h), w, h);
+                var pieces = new List<(int x0, int y0, int w, int h)>();
+                foreach (var (y0, bh) in Bands(h, band, bandOffset)) BandSpans(pre, w, h, y0, bh, joinGap, pieces);
                 return pieces;
             }
 
@@ -2693,54 +2304,307 @@ namespace SpriteVariantCompressor.Editor
             /// <summary>区間の番号 (のりしろ込み)。使わない場所は -1。</summary>
             public int PieceAt(int ax, int ay) => _back[ay * atlasWidth + ax];
 
-            /// <param name="bitsPerPixel">インデックスの形式の 1 画素あたりのビット数 (使い回すと得かの判断に使う)。</param>
-            /// <param name="tolerance">使い回すブロックの許容誤差 (0〜0.1。全色違い・周り 1px も含めた乗算済み RGBA の RMS)。</param>
-            /// <param name="mirrorSide">線対称の対称線がある辺 (0 = なし、1 = 右、2 = 上、3 = 左、4 = 下)。帯・使い回すブロックをその辺から並べ、対称線をブロックの境目にする。</param>
-            /// <param name="shrinkTolerance">単純な所を縮小して記録するときの許容誤差 (引き伸ばしたときの RMS、0〜1)。負なら縮小しない。</param>
-            /// <param name="reuseSevere">使い回し: 色の差が激しい画素の許容割合。</param>
-            /// <param name="shrinkSevere">縮小: 色の差が激しい画素の許容割合。</param>
-            /// <param name="variantDiff">色違いごとの「絵が違う」画素 (作業用の画像の大きさ)。null なら色違いごとのブロックを作らない。</param>
-            public static DiceLayout Create(Color32[][] work, int w, int h, int requestedBlock, int formatBlock, bool reuse, float bitsPerPixel,
-                float tolerance = 0f, int mirrorSide = 0, float shrinkTolerance = -1f, float reuseSevere = 1f, float shrinkSevere = 1f,
-                bool[][] variantDiff = null)
+            /// <summary>レイアウトを作る設定。</summary>
+            public sealed class Params
+            {
+                public int requestedBlock, formatBlock;
+                /// <summary>インデックスの形式の 1 画素あたりのビット数 (共有・縮小が得かの判断に使う)。</summary>
+                public float bitsPerPixel = 8;
+                /// <summary>同じブロックを共有する。</summary>
+                public bool share;
+                /// <summary>共有の許容誤差 (0〜0.1。全色違い・周り 1px も含めた乗算済み RGBA の RMS)。</summary>
+                public float tolerance;
+                /// <summary>共有: 色の差が激しい画素の許容割合。</summary>
+                public float shareSevere = 1f;
+                /// <summary>単純な所を縮小して記録するときの許容誤差 (引き伸ばしたときの RMS)。負なら縮小しない。</summary>
+                public float shrinkTolerance = -1f;
+                /// <summary>縮小: 色の差が激しい画素の許容割合。</summary>
+                public float shrinkSevere = 1f;
+                /// <summary>縮小記録時のシャープネス (0 = なし)。</summary>
+                public float sharpness = 1f;
+                /// <summary>ブロックの境目の位置 (境目 ≡ gridX, gridY (mod ブロックの一辺))。</summary>
+                public int gridX, gridY;
+                /// <summary>色違いごとの「絵が違う」画素 (作業用の画像の大きさ)。null なら色違いごとのブロックを作らない。</summary>
+                public bool[][] variantDiff;
+                /// <summary>Premultiplied(work) (無ければ作る)。</summary>
+                public float[][] pm;
+            }
+
+            static int Mod(int a, int m) => ((a % m) + m) % m;
+
+            /// <summary>
+            /// ブロックの境目の位置 (gridX, gridY) の候補を、だいたいの容量 (インデックス + 四角形) で順位付けする。
+            /// 帯ごとの区間と、共有できそうなブロック (全色違いをまとめた明るさ・アルファ・色みの縮小した絵が同じもの) から見積もる。
+            /// fixX / fixY が 0 以上なら、その向きの境目は固定 (線対称の対称線)。
+            /// </summary>
+            public static List<(int gx, int gy, double cost)> RankOffsets(float[][] pm, bool[] any, int w, int h, int requestedBlock, int formatBlock,
+                float bitsPerPixel, bool share, float tolerance, int fixX, int fixY)
             {
                 int fb = Math.Max(1, formatBlock);
-                int cell = CellSize(requestedBlock, fb);
-                int block = cell - 2;
-                var spans = Spans(work, w, h, block, block, mirrorSide == 2);
-                // 使い回すブロックの位置: 線対称なら対称線から一定の間隔 (対称線がブロックの境目になる)、それ以外は区間の左端から
-                if (spans.Count == 0) throw new InvalidOperationException(SVCLoc.T("全画素が透明です", "All pixels are transparent"));
+                int cell = CellSize(requestedBlock, fb), B = cell - 2, E = B + 2;
+                double bytesPx = bitsPerPixel / 8.0;
+                var colPre = ColumnPrefix(any, w, h);
+                int K = pm.Length;
+                // 全色違いをまとめた特徴 3 つ (明るさ・アルファ・赤 − 青) の累積和
+                int sw = w + 1;
+                var sat = new double[3][];
+                for (int c = 0; c < 3; c++) sat[c] = new double[sw * (h + 1)];
+                for (int y = 0; y < h; y++)
+                {
+                    double r0 = 0, r1 = 0, r2 = 0;
+                    for (int x = 0; x < w; x++)
+                    {
+                        double f0 = 0, f1 = 0, f2 = 0;
+                        int q = (y * w + x) * 4;
+                        for (int k = 0; k < K; k++)
+                        {
+                            var f = pm[k];
+                            f0 += 0.2126 * f[q] + 0.7152 * f[q + 1] + 0.0722 * f[q + 2];
+                            f1 += f[q + 3];
+                            f2 += f[q] - f[q + 2];
+                        }
 
-                // ---- 使い回すブロックを探す
-                // dups: (x0, y0, 元のブロックの番号, 向き)。uniq: 元にできるブロック (x0, y0)
-                var dups = new List<(int x0, int y0, int src, int t)>();
-                var uniq = new List<(int x0, int y0)>();
-                var isDup = new HashSet<(int, int)>();
+                        r0 += f0 / K;
+                        r1 += f1 / K;
+                        r2 += f2 / K;
+                        int o = (y + 1) * sw + x + 1;
+                        sat[0][o] = sat[0][o - sw] + r0;
+                        sat[1][o] = sat[1][o - sw] + r1;
+                        sat[2][o] = sat[2][o - sw] + r2;
+                    }
+                }
+
+                double RectSum(int c, int x0, int y0, int x1, int y1)
+                {
+                    x0 = Math.Max(0, x0); y0 = Math.Max(0, y0); x1 = Math.Min(w, x1); y1 = Math.Min(h, y1);
+                    if (x1 <= x0 || y1 <= y0) return 0;
+                    var s = sat[c];
+                    return s[y1 * sw + x1] - s[y0 * sw + x1] - s[y1 * sw + x0] + s[y0 * sw + x0];
+                }
+
+                int NT = B % 2 == 0 ? 4 : 3;
+                var cuts = NT == 4 ? new[] { -1, B / 4, B / 2, B - B / 4, B + 1 } : new[] { -1, (B + 1) / 3, B - (B + 1) / 3, B + 1 };
+                double q8 = Math.Max(2 * tolerance, 2 / 255.0);
+                // ブロック (x0, y0) の縮小した絵を量子化したもの (区画 × 3)
+                int[] Thumb(int x0, int y0)
+                {
+                    var t = new int[NT * NT * 3];
+                    for (int cy = 0; cy < NT; cy++)
+                        for (int cx = 0; cx < NT; cx++)
+                        {
+                            int ax = x0 + cuts[cx], bx = x0 + cuts[cx + 1], ay = y0 + cuts[cy], by = y0 + cuts[cy + 1];
+                            double area = (double)(bx - ax) * (by - ay);
+                            for (int c = 0; c < 3; c++) t[(cy * NT + cx) * 3 + c] = (int)Math.Round(RectSum(c, ax, ay, bx, by) / area / q8);
+                        }
+
+                    return t;
+                }
+
+                ulong Key(int[] th, int t)
+                {
+                    // 向き t で共有するとき: こちらの区画 c = 元の区画 Xf(t, c)。元の向きでの並びに直してからハッシュする
+                    var a = new int[th.Length];
+                    for (int cy = 0; cy < NT; cy++)
+                        for (int cx = 0; cx < NT; cx++)
+                        {
+                            Xf(t, NT, cx, cy, out int scx, out int scy);
+                            for (int c = 0; c < 3; c++) a[(scy * NT + scx) * 3 + c] = th[(cy * NT + cx) * 3 + c];
+                        }
+
+                    ulong hsh = 1469598103934665603UL;
+                    foreach (int v in a) hsh = (hsh ^ (uint)v) * 1099511628211UL;
+                    return hsh;
+                }
+
+                var oys = fixY >= 0 ? new[] { Mod(fixY, B) } : Enumerable.Range(0, B).ToArray();
+                var oxs = !share ? new[] { 0 } : fixX >= 0 ? new[] { Mod(fixX, B) } : Enumerable.Range(0, B).ToArray();
+                var results = new (int gx, int gy, double cost)[oys.Length * oxs.Length];
+                System.Threading.Tasks.Parallel.For(0, oys.Length, yi =>
+                {
+                    int oy = oys[yi];
+                    var spans = new List<(int x0, int y0, int w, int h)>();
+                    foreach (var (y0, bh) in Bands(h, B, oy)) BandSpans(colPre, w, h, y0, bh, B, spans);
+                    double baseCost = 0;
+                    foreach (var sp in spans) baseCost += (sp.w + 2) * CellSize(sp.h, fb) * bytesPx + SpriteQuadBytes;
+                    // 帯の高さちょうどの区間の、x ごとの縮小した絵 (共有するときだけ)
+                    var thumbs = new Dictionary<(int x, int y), int[]>();
+                    if (share)
+                        foreach (var sp in spans)
+                        {
+                            if (sp.h != B) continue;
+                            for (int x = sp.x0; x + B <= sp.x0 + sp.w; x++) thumbs[(x, sp.y0)] = Thumb(x, sp.y0);
+                        }
+
+                    for (int xi = 0; xi < oxs.Length; xi++)
+                    {
+                        int ox = oxs[xi];
+                        double save = 0;
+                        if (share)
+                        {
+                            var uniqKey = new Dictionary<ulong, (int x, int y)>();
+                            var keyAt = new Dictionary<(int x, int y), ulong>();
+                            foreach (var sp in spans)
+                            {
+                                if (sp.h != B) continue;
+                                var blocks = new List<(int x, bool dup, int sx, int sy, int t)>();
+                                (int sx, int sy, int t)? prev = null;
+                                for (int bx = sp.x0 + Mod(ox - sp.x0, B); bx + B <= sp.x0 + sp.w; bx += B)
+                                {
+                                    var th = thumbs[(bx, sp.y0)];
+                                    bool found = false;
+                                    int fsx = 0, fsy = 0, ft = 0;
+                                    // 続けて共有できるか (元も横に続いている)
+                                    if (prev.HasValue && blocks.Count > 0 && blocks[blocks.Count - 1].dup && blocks[blocks.Count - 1].x == bx - B && (prev.Value.t & 1) == 0)
+                                    {
+                                        var (px, py, pt) = prev.Value;
+                                        int nx = px + (pt == 0 || pt == 6 ? B : -B);
+                                        if (keyAt.TryGetValue((nx, py), out ulong k0) && Key(th, pt) == k0)
+                                        {
+                                            found = true;
+                                            fsx = nx; fsy = py; ft = pt;
+                                        }
+                                    }
+
+                                    for (int t = 0; t < 8 && !found; t++)
+                                        if (uniqKey.TryGetValue(Key(th, t), out var u))
+                                        {
+                                            found = true;
+                                            fsx = u.x; fsy = u.y; ft = t;
+                                        }
+
+                                    if (found)
+                                    {
+                                        blocks.Add((bx, true, fsx, fsy, ft));
+                                        prev = (fsx, fsy, ft);
+                                    }
+                                    else
+                                    {
+                                        ulong k0 = Key(th, 0);
+                                        if (!uniqKey.ContainsKey(k0)) uniqKey[k0] = (bx, sp.y0);
+                                        keyAt[(bx, sp.y0)] = k0;
+                                        blocks.Add((bx, false, 0, 0, 0));
+                                        prev = null;
+                                    }
+                                }
+
+                                // 続いた共有をまとめ、得なものだけ数える
+                                var runs = new List<(int x0, int m)>();
+                                for (int i = 0; i < blocks.Count; i++)
+                                {
+                                    if (!blocks[i].dup) continue;
+                                    bool cont = runs.Count > 0 && i > 0 && blocks[i - 1].dup && blocks[i - 1].x == blocks[i].x - B && blocks[i - 1].t == blocks[i].t &&
+                                                (blocks[i].t & 1) == 0 && blocks[i].sy == blocks[i - 1].sy &&
+                                                blocks[i].sx == blocks[i - 1].sx + (blocks[i].t == 0 || blocks[i].t == 6 ? B : -B);
+                                    if (cont) runs[runs.Count - 1] = (runs[runs.Count - 1].x0, runs[runs.Count - 1].m + 1);
+                                    else runs.Add((blocks[i].x, 1));
+                                }
+
+                                save += AcceptRuns(runs, sp.x0, sp.w, B, cell, bytesPx, null);
+                            }
+                        }
+
+                        results[yi * oxs.Length + xi] = (ox, oy, baseCost - save);
+                    }
+                });
+                return results.OrderBy(r => r.cost).ToList();
+            }
+
+            /// <summary>
+            /// 区間 (x0, 幅 sw) の中の共有の列 runs (x0, ブロック数) のうち、得なものだけを残す (accepted に印)。得の合計を返す。
+            /// 共有の列 1 つ: アトラスの画素が減る − 四角形 1 つ。区間が 2 つに分かれるなら、さらに四角形 1 つ + のりしろ 2 列。
+            /// </summary>
+            static double AcceptRuns(List<(int x0, int m)> runs, int spanX0, int spanW, int B, int cell, double bytesPx, bool[] accepted)
+            {
+                var ok = new bool[runs.Count];
+                for (int i = 0; i < ok.Length; i++) ok[i] = true;
+                double split = SpriteQuadBytes + 2.0 * cell * bytesPx;
+                double Gain(int i)
+                {
+                    int l = spanX0;
+                    for (int j = i - 1; j >= 0; j--)
+                        if (ok[j])
+                        {
+                            l = runs[j].x0 + runs[j].m * B;
+                            break;
+                        }
+
+                    int r = spanX0 + spanW;
+                    for (int j = i + 1; j < runs.Count; j++)
+                        if (ok[j])
+                        {
+                            r = runs[j].x0;
+                            break;
+                        }
+
+                    int lw = runs[i].x0 - l, rw = r - (runs[i].x0 + runs[i].m * B);
+                    double g = runs[i].m * B * cell * bytesPx - SpriteQuadBytes;
+                    if (lw > 0 && rw > 0) g -= split;
+                    else if (lw <= 0 && rw <= 0) g += split;
+                    return g;
+                }
+
+                bool changed = true;
+                while (changed)
+                {
+                    changed = false;
+                    for (int i = 0; i < ok.Length; i++)
+                        if (ok[i] && Gain(i) <= 0)
+                        {
+                            ok[i] = false;
+                            changed = true;
+                        }
+                }
+
+                double sum = 0;
+                for (int i = 0; i < ok.Length; i++)
+                    if (ok[i])
+                        sum += Gain(i);
+                if (accepted != null) Array.Copy(ok, accepted, ok.Length);
+                return sum;
+            }
+
+            /// <summary>
+            /// レイアウトを作る。帯 (境目 y ≡ gridY) ごとの区間を求め、共有・縮小・色違いごとのブロックを決めてアトラスに棚詰めする。
+            /// </summary>
+            public static DiceLayout Create(Color32[][] work, int w, int h, Params p)
+            {
+                int fb = Math.Max(1, p.formatBlock);
+                int cell = CellSize(p.requestedBlock, fb);
+                int block = cell - 2;
                 int B = block, E = B + 2;
-                // 使い回すと得か: 消えるアトラスの画素 > 四角形 2 つ (使い回す側 + 区間が 2 つに分かれる分) + のりしろ 2 列
-                bool worth = reuse && block * cell * bitsPerPixel / 8f > 2 * SpriteQuadBytes + 2 * cell * bitsPerPixel / 8f;
-                if (worth)
+                int gx = Mod(p.gridX, B), gy = Mod(p.gridY, B);
+                var spans = Spans(work, w, h, block, block, gy);
+                if (spans.Count == 0) throw new InvalidOperationException(SVCLoc.T("全画素が透明です", "All pixels are transparent"));
+                var pm = p.pm ?? Premultiplied(work, w, h);
+                double bytesPx = p.bitsPerPixel / 8.0;
+                int KK = work.Length;
+
+                // ---- 共有するブロックを探す
+                // 共有の列 (x0, y0, ブロック数, 元の列の左端 (sx, sy), 向き)。元はアトラスに入るブロックが横に続いたもの
+                var shares = new List<(int x0, int y0, int m, int sx, int sy, int t)>();
+                var isDup = new HashSet<(int, int)>();
+                var guard = new List<(int y0, int x0)>(); // 共有の元のブロック (縮小・色違いごとのブロックで分けない)
+                if (p.share)
                 {
                     // 似ているかを粗い順に調べる (許容誤差 = 全色違い・周り 1px も含めた乗算済み RGBA の 2 乗平均の平方根):
-                    //  1) ブロックの平均の差、2) 4 × 4 に縮小した絵の差 (向きごと。ここで反転・回転の候補が決まる)、
+                    //  1) ブロックの平均の差、2) 縮小した絵の差 (向きごと。ここで反転・回転の候補が決まる)、
                     //  3) 全画素の差を、ブロックの平均から遠い画素から足していき、許容誤差を超えたら打ち切る。
-                    //  1) 2) は 3) の下限 (平均の差の 2 乗 ≤ 2 乗の平均) なので、そこで外れたものは 3) でも必ず外れる
-                    int KK = work.Length;
-                    var pm = Premultiplied(work, w, h);
-                    float tol = Mathf.Clamp(tolerance, 0f, 0.1f);
-                    double limit = (double)tol * tol * E * E * 4 * KK + 1e-9; // 2 乗誤差の合計の上限
-                    // 縮小した絵の区切り (反転・回転しても同じ区切りになるよう対称に。一辺が奇数なら 3 × 3)
+                    //  1) 2) は 3) の下限 (平均の差の 2 乗 ≤ 2 乗の平均) なので、そこで外れたものは 3) でも必ず外れる。
+                    // 候補が複数あれば、周り 1px がこちらの周りと一番つながる (地続きになる) ものを選ぶ。
+                    // 1 つ前のブロックを共有していて、その元の続き (横のとなり) も合うなら、それを選ぶ (1 つの四角形にまとまる)
+                    float tol = Mathf.Clamp(p.tolerance, 0f, 0.1f);
+                    double limit = (double)tol * tol * E * E * 4 * KK + 1e-9;
                     int NT = B % 2 == 0 ? 4 : 3;
-                    var cuts = NT == 4 ? new[] { -1, B / 4, B / 2, B - B / 4, B + 1 } : new[] { -1, (B + 1) / 3, B - (B + 1) / 3, B + 1 }; // 区画 c = [cuts[c], cuts[c+1]) (周り 1px も含める)
+                    var cuts = NT == 4 ? new[] { -1, B / 4, B / 2, B - B / 4, B + 1 } : new[] { -1, (B + 1) / 3, B - (B + 1) / 3, B + 1 };
                     int CutOf(int v)
                     {
                         int c = 0;
                         while (c < NT - 1 && v >= cuts[c + 1]) c++;
                         return c;
                     }
+
                     float Pm(int k, int x, int y, int c) => x < 0 || y < 0 || x >= w || y >= h ? 0f : pm[k][(y * w + x) * 4 + c];
 
-                    // ブロック (x0, y0) の情報: 平均 (色違い × 4)、縮小した絵 (NT × NT 区画 × 色違い × 4)
                     (float[] mean, float[] thumb) Describe(int x0, int y0)
                     {
                         var mean = new float[KK * 4];
@@ -2774,7 +2638,6 @@ namespace SpriteVariantCompressor.Editor
 
                     float CellArea(int cx, int cy) => (cuts[cx + 1] - cuts[cx]) * (cuts[cy + 1] - cuts[cy]);
 
-                    // 使い回す側 (dx, dy) の画素を、ブロックの平均から遠い順に並べたもの (打ち切りを早くする)
                     List<(int i, int j)> FarFirst(int dx, int dy, float[] mean)
                     {
                         var list = new List<(int i, int j, float d)>(E * E);
@@ -2792,14 +2655,12 @@ namespace SpriteVariantCompressor.Editor
                                 list.Add((i, j, d));
                             }
 
-                        return list.OrderByDescending(p => p.d).Select(p => (p.i, p.j)).ToList();
+                        return list.OrderByDescending(q => q.d).Select(q => (q.i, q.j)).ToList();
                     }
 
-                    // 色の差が激しい画素は E × E × 割合 まで
-                    int severeLimit = (int)Math.Floor(Mathf.Clamp(reuseSevere, 0f, 1f) * E * E);
+                    int severeLimit = (int)Math.Floor(Mathf.Clamp(p.shareSevere, 0f, 1f) * E * E);
                     bool Close(int dx, int dy, List<(int i, int j)> order, int sx, int sy, int t)
                     {
-                        // 使い回す側の (i, j) = 元のブロックの Xf(t, i, j)
                         double sum = 0;
                         int severe = 0;
                         foreach (var (i, j) in order)
@@ -2821,89 +2682,157 @@ namespace SpriteVariantCompressor.Editor
                         return true;
                     }
 
+                    // 周り 1px のつながり: こちらの周り 1px と、元の周り 1px (向き t) の差の 2 乗和
+                    double Ring(int dx, int dy, int sx, int sy, int t)
+                    {
+                        double sum = 0;
+                        for (int j = -1; j <= B; j++)
+                            for (int i = -1; i <= B; i++)
+                            {
+                                if (i >= 0 && i < B && j >= 0 && j < B) continue;
+                                Xf(t, B, i, j, out int si, out int sj);
+                                for (int k = 0; k < KK; k++)
+                                    for (int c = 0; c < 4; c++)
+                                    {
+                                        float v = Pm(k, dx + i, dy + j, c) - Pm(k, sx + si, sy + sj, c);
+                                        sum += v * v;
+                                    }
+                            }
+
+                        return sum;
+                    }
+
+                    var uniq = new List<(int x0, int y0)>();
                     var uniqDesc = new List<(float[] mean, float[] thumb)>();
-                    // 対称線のある側から並べる (線対称のとき、対称線がブロックの境目になる)
+                    var uniqAt = new Dictionary<(int, int), int>();
                     foreach (var sp in spans)
                     {
                         if (sp.h != B) continue;
-                        var xs = new List<int>();
-                        if (mirrorSide == 1)
-                        {
-                            for (int bx0 = w - B; bx0 >= sp.x0; bx0 -= B)
-                                if (bx0 + B <= sp.x0 + sp.w) xs.Add(bx0);
-                            xs.Reverse();
-                        }
-                        else if (mirrorSide == 3)
-                        {
-                            for (int bx0 = 0; bx0 + B <= sp.x0 + sp.w; bx0 += B)
-                                if (bx0 >= sp.x0) xs.Add(bx0);
-                        }
-                        else
-                            for (int bx0 = sp.x0; bx0 + B <= sp.x0 + sp.w; bx0 += B)
-                                xs.Add(bx0);
-
-                        foreach (int bx in xs)
+                        var blocks = new List<(int x, int src, int t)>(); // src = -1: アトラスに入る
+                        for (int bx = sp.x0 + Mod(gx - sp.x0, B); bx + B <= sp.x0 + sp.w; bx += B)
                         {
                             var desc = Describe(bx, sp.y0);
                             List<(int i, int j)> order = null;
                             int found = -1, ft = 0;
-                            for (int ci = 0; ci < uniq.Count && found < 0; ci++)
+                            // 1 つ前の続き
+                            if (blocks.Count > 0 && blocks[blocks.Count - 1].src >= 0 && blocks[blocks.Count - 1].x == bx - B && (blocks[blocks.Count - 1].t & 1) == 0)
                             {
-                                var ud = uniqDesc[ci];
-                                // 1) 平均の差
-                                double lb = 0;
-                                for (int q = 0; q < ud.mean.Length; q++)
+                                var pv = blocks[blocks.Count - 1];
+                                var u = uniq[pv.src];
+                                int nx = u.x0 + (pv.t == 0 || pv.t == 6 ? B : -B);
+                                if (uniqAt.TryGetValue((nx, u.y0), out int ci))
                                 {
-                                    double v = desc.mean[q] - ud.mean[q];
-                                    lb += v * v;
-                                }
-
-                                if (lb * E * E > limit) continue;
-                                for (int t = 0; t < 8 && found < 0; t++)
-                                {
-                                    // 2) 縮小した絵の差 (向き t: 使い回す側の区画 (cx, cy) = 元の区画 Xf(t, NT, cx, cy))
-                                    double lt = 0;
-                                    for (int cy = 0; cy < NT && lt <= limit; cy++)
-                                        for (int cx = 0; cx < NT; cx++)
-                                        {
-                                            Xf(t, NT, cx, cy, out int scx, out int scy);
-                                            int a0 = (cy * NT + cx) * KK * 4, s0 = (scy * NT + scx) * KK * 4;
-                                            double e = 0;
-                                            for (int q = 0; q < KK * 4; q++)
-                                            {
-                                                double v = desc.thumb[a0 + q] - ud.thumb[s0 + q];
-                                                e += v * v;
-                                            }
-
-                                            lt += e * CellArea(cx, cy);
-                                        }
-
-                                    if (lt > limit) continue;
-                                    // 3) 全画素
-                                    order ??= FarFirst(bx, sp.y0, desc.mean);
-                                    if (Close(bx, sp.y0, order, uniq[ci].x0, uniq[ci].y0, t))
+                                    order = FarFirst(bx, sp.y0, desc.mean);
+                                    if (Close(bx, sp.y0, order, nx, u.y0, pv.t))
                                     {
                                         found = ci;
-                                        ft = t;
+                                        ft = pv.t;
                                     }
                                 }
                             }
 
-                            if (found >= 0)
+                            if (found < 0)
                             {
-                                dups.Add((bx, sp.y0, found, ft));
-                                isDup.Add((bx, sp.y0));
+                                var cands = new List<(int ci, int t, double ring)>();
+                                for (int ci = 0; ci < uniq.Count; ci++)
+                                {
+                                    var ud = uniqDesc[ci];
+                                    double lb = 0;
+                                    for (int q = 0; q < ud.mean.Length; q++)
+                                    {
+                                        double v = desc.mean[q] - ud.mean[q];
+                                        lb += v * v;
+                                    }
+
+                                    if (lb * E * E > limit) continue;
+                                    for (int t = 0; t < 8; t++)
+                                    {
+                                        double lt = 0;
+                                        for (int cy = 0; cy < NT && lt <= limit; cy++)
+                                            for (int cx = 0; cx < NT; cx++)
+                                            {
+                                                Xf(t, NT, cx, cy, out int scx, out int scy);
+                                                int a0 = (cy * NT + cx) * KK * 4, s0 = (scy * NT + scx) * KK * 4;
+                                                double e = 0;
+                                                for (int q = 0; q < KK * 4; q++)
+                                                {
+                                                    double v = desc.thumb[a0 + q] - ud.thumb[s0 + q];
+                                                    e += v * v;
+                                                }
+
+                                                lt += e * CellArea(cx, cy);
+                                            }
+
+                                        if (lt <= limit) cands.Add((ci, t, Ring(bx, sp.y0, uniq[ci].x0, uniq[ci].y0, t)));
+                                    }
+                                }
+
+                                foreach (var c in cands.OrderBy(c => c.ring))
+                                {
+                                    order ??= FarFirst(bx, sp.y0, desc.mean);
+                                    if (!Close(bx, sp.y0, order, uniq[c.ci].x0, uniq[c.ci].y0, c.t)) continue;
+                                    found = c.ci;
+                                    ft = c.t;
+                                    break;
+                                }
+                            }
+
+                            if (found >= 0) blocks.Add((bx, found, ft));
+                            else
+                            {
+                                uniqAt[(bx, sp.y0)] = uniq.Count;
+                                uniq.Add((bx, sp.y0));
+                                uniqDesc.Add(desc);
+                                blocks.Add((bx, -1, 0));
+                            }
+                        }
+
+                        // 続いた共有をまとめる (向きが同じで、元が横に続いているもの。90° 回転はまとめない)
+                        var runs = new List<(int x0, int m)>();
+                        var runSrc = new List<(int first, int last, int t)>();
+                        for (int i = 0; i < blocks.Count; i++)
+                        {
+                            var b = blocks[i];
+                            if (b.src < 0) continue;
+                            bool cont = false;
+                            if (runs.Count > 0 && i > 0 && blocks[i - 1].src >= 0 && blocks[i - 1].x == b.x - B && blocks[i - 1].t == b.t && (b.t & 1) == 0)
+                            {
+                                var a = uniq[blocks[i - 1].src];
+                                var c = uniq[b.src];
+                                cont = c.y0 == a.y0 && c.x0 == a.x0 + (b.t == 0 || b.t == 6 ? B : -B) && runs[runs.Count - 1].x0 + runs[runs.Count - 1].m * B == b.x;
+                            }
+
+                            if (cont)
+                            {
+                                runs[runs.Count - 1] = (runs[runs.Count - 1].x0, runs[runs.Count - 1].m + 1);
+                                runSrc[runSrc.Count - 1] = (runSrc[runSrc.Count - 1].first, b.src, b.t);
                             }
                             else
                             {
-                                uniq.Add((bx, sp.y0));
-                                uniqDesc.Add(desc);
+                                runs.Add((b.x, 1));
+                                runSrc.Add((b.src, b.src, b.t));
+                            }
+                        }
+
+                        var ok = new bool[runs.Count];
+                        AcceptRuns(runs, sp.x0, sp.w, B, cell, bytesPx, ok);
+                        for (int r = 0; r < runs.Count; r++)
+                        {
+                            if (!ok[r]) continue;
+                            var (first, last, t) = runSrc[r];
+                            // 元の列の左端: そのままの並び (0, 6) なら最初のブロックの元、逆の並び (4, 2) なら最後のブロックの元
+                            var o = t == 0 || t == 6 || (t & 1) != 0 ? uniq[first] : uniq[last];
+                            shares.Add((runs[r].x0, sp.y0, runs[r].m, o.x0, o.y0, t));
+                            for (int k = 0; k < runs[r].m; k++)
+                            {
+                                isDup.Add((runs[r].x0 + k * B, sp.y0));
+                                guard.Add((o.y0, o.x0 + k * B));
                             }
                         }
                     }
                 }
 
-                // ---- アトラスに入れる区間 (使い回すブロックで区間を分ける)
+                // ---- アトラスに入れる区間 (共有するブロックで区間を分ける)
                 var pieces = new List<(int x0, int y0, int w, int h)>();
                 foreach (var sp in spans)
                 {
@@ -2924,37 +2853,62 @@ namespace SpriteVariantCompressor.Editor
 
                 // ---- 単純な所を縮小して記録 (描くときにバイリニアで引き伸ばす)。区間を幅 4 の倍数ごとに、縮小して引き伸ばしても
                 // 誤差 (全色違いの乗算済み RGBA の RMS) が許容誤差以内かを調べ、一番小さくなる縮小率を選ぶ。
-                // 区間が分かれると四角形とのりしろが増えるので、それより得な所だけ縮小する。使い回しの元のブロックは縮小しない
+                // 区間が分かれると四角形とのりしろが増えるので、それより得な所だけ縮小する。共有の元のブロックは縮小しない。
+                // 縦に並んだ帯で範囲と縮小率が同じ所は、1 つの区間にまとめる (まとめても許容誤差以内なら)
                 var scale = new List<(int sx, int sy)>();
-                int CellOf(int sy) => sy == 1 ? cell : CellSize((block + sy - 1) / sy, fb);
-                if (shrinkTolerance >= 0)
+                int CellFor(int ph, int sy) => CellSize((ph + sy - 1) / sy, fb);
+                if (p.shrinkTolerance >= 0)
                 {
-                    float tol2 = shrinkTolerance * shrinkTolerance;
-                    var guard = new List<(int y0, int x0)>();
-                    foreach (var dp in dups) guard.Add((uniq[dp.src].y0, uniq[dp.src].x0));
-                    var pm = Premultiplied(work, w, h);
+                    float tol2 = p.shrinkTolerance * p.shrinkTolerance;
                     int chunkW = (B + 3) / 4 * 4;
-                    var cand = new[] { (4, 4), (4, 2), (2, 4), (2, 2), (4, 1), (1, 4), (2, 1), (1, 2) };
-                    double bytesPx = bitsPerPixel / 8.0;
-                    var outPieces = new List<(int x0, int y0, int w, int h)>();
-                    foreach (var p in pieces)
+                    int maxSx = 1;
+                    while (maxSx < 16 && chunkW % (maxSx * 2) == 0) maxSx *= 2;
+                    // 縮小率の候補 (小さい順)。横は区間の中で格子がそろうよう、幅の約数だけ
+                    var cand = new List<(int sx, int sy)>();
+                    foreach (int sx in ScaleChoices)
+                        foreach (int sy in ScaleChoices)
+                            if ((sx > 1 || sy > 1) && sx <= maxSx)
+                                cand.Add((sx, sy));
+                    cand = cand.OrderBy(c => c.sx * c.sy).ThenBy(c => c.sy).ToList();
+                    bool Fits(int x, int y, int cwid, int ch, int sx, int sy)
                     {
-                        // 幅 chunkW ごとに一番得な縮小率 (並列)
-                        int nChunks = (p.w + chunkW - 1) / chunkW;
-                        var pick = new (int sx, int sy)[nChunks];
-                        System.Threading.Tasks.Parallel.For(0, nChunks, ci =>
+                        float err = ShrinkError(pm, w, h, x, y, cwid, ch, sx, sy, p.sharpness, out float severe);
+                        return err <= tol2 && severe <= p.shrinkSevere;
+                    }
+
+                    var outPieces = new List<(int x0, int y0, int w, int h)>();
+                    foreach (var pc in pieces)
+                    {
+                        // 幅 chunkW ごと (区切りは全体で共通の格子) に一番得な縮小率 (並列)
+                        var chunks = new List<(int x, int w)>();
+                        for (int x = pc.x0; x < pc.x0 + pc.w;)
                         {
-                            int x = p.x0 + ci * chunkW, cwid = Math.Min(chunkW, p.x0 + p.w - x);
+                            int next = x + chunkW - Mod(x - gx, chunkW);
+                            int cw2 = Math.Min(next, pc.x0 + pc.w) - x;
+                            chunks.Add((x, cw2));
+                            x += cw2;
+                        }
+
+                        var pick = new (int sx, int sy)[chunks.Count];
+                        System.Threading.Tasks.Parallel.For(0, chunks.Count, ci =>
+                        {
+                            var (x, cwid) = chunks[ci];
                             pick[ci] = (1, 1);
                             foreach (var g in guard)
-                                if (g.y0 == p.y0 && g.x0 < x + cwid && g.x0 + B > x) return;
+                                if (g.y0 == pc.y0 && g.x0 < x + cwid && g.x0 + B > x) return;
                             double bestSave = 0;
+                            var failed = new List<(int sx, int sy)>();
                             foreach (var (sx, sy) in cand)
                             {
-                                double save = (double)cwid * cell - Math.Ceiling(cwid / (double)sx) * CellOf(sy);
-                                if (save <= bestSave) continue;
-                                float err = ShrinkError(pm, w, h, x, p.y0, cwid, p.h, sx, sy, out float severe);
-                                if (err <= tol2 && severe <= shrinkSevere)
+                                if (failed.Any(f => f.sx <= sx && f.sy <= sy)) continue;
+                                if (!Fits(x, pc.y0, cwid, pc.h, sx, sy))
+                                {
+                                    failed.Add((sx, sy));
+                                    continue;
+                                }
+
+                                double save = (double)cwid * CellFor(pc.h, 1) - Math.Ceiling(cwid / (double)sx) * CellFor(pc.h, sy);
+                                if (save > bestSave)
                                 {
                                     pick[ci] = (sx, sy);
                                     bestSave = save;
@@ -2963,11 +2917,7 @@ namespace SpriteVariantCompressor.Editor
                         });
 
                         var runs = new List<(int x0, int w, int sx, int sy)>();
-                        for (int ci = 0; ci < nChunks; ci++)
-                        {
-                            int x = p.x0 + ci * chunkW, cwid = Math.Min(chunkW, p.x0 + p.w - x);
-                            runs.Add((x, cwid, pick[ci].sx, pick[ci].sy));
-                        }
+                        for (int ci = 0; ci < chunks.Count; ci++) runs.Add((chunks[ci].x, chunks[ci].w, pick[ci].sx, pick[ci].sy));
 
                         void Merge()
                         {
@@ -2980,6 +2930,19 @@ namespace SpriteVariantCompressor.Editor
                         }
 
                         Merge();
+                        // まとめた所は、テクセルの格子が区間の左端からになるので、まとめたまま許容誤差以内かを確かめる
+                        for (int i = 0; i < runs.Count; i++)
+                        {
+                            var r = runs[i];
+                            if ((r.sx == 1 && r.sy == 1) || Fits(r.x0, pc.y0, r.w, pc.h, r.sx, r.sy)) continue;
+                            // 合わなければ、まとめたまま合う縮小率 (得な順) を探す。無ければ縮小しない
+                            var alt = cand.Where(c => c.sx <= r.sx && c.sy <= r.sy && (c.sx < r.sx || c.sy < r.sy))
+                                .OrderByDescending(c => (double)r.w * CellFor(pc.h, 1) - Math.Ceiling(r.w / (double)c.sx) * CellFor(pc.h, c.sy))
+                                .FirstOrDefault(c => Fits(r.x0, pc.y0, r.w, pc.h, c.sx, c.sy));
+                            runs[i] = alt.sx > 0 ? (r.x0, r.w, alt.sx, alt.sy) : (r.x0, r.w, 1, 1);
+                        }
+
+                        Merge();
                         bool changed = true;
                         while (changed)
                         {
@@ -2989,8 +2952,8 @@ namespace SpriteVariantCompressor.Editor
                                 var r = runs[i];
                                 if (r.sx == 1 && r.sy == 1) continue;
                                 int splits = (i > 0 ? 1 : 0) + (i < runs.Count - 1 ? 1 : 0);
-                                double gain = ((r.w + 2.0) * cell - (Math.Ceiling(r.w / (double)r.sx) + 2) * CellOf(r.sy)) * bytesPx
-                                              - splits * (SpriteQuadBytes + 2.0 * cell * bytesPx);
+                                double gain = ((r.w + 2.0) * CellFor(pc.h, 1) - (Math.Ceiling(r.w / (double)r.sx) + 2) * CellFor(pc.h, r.sy)) * bytesPx
+                                              - splits * (SpriteQuadBytes + 2.0 * CellFor(pc.h, 1) * bytesPx);
                                 if (gain <= 0)
                                 {
                                     runs[i] = (r.x0, r.w, 1, 1);
@@ -3003,12 +2966,45 @@ namespace SpriteVariantCompressor.Editor
 
                         foreach (var r in runs)
                         {
-                            outPieces.Add((r.x0, p.y0, r.w, p.h));
+                            outPieces.Add((r.x0, pc.y0, r.w, pc.h));
                             scale.Add((r.sx, r.sy));
                         }
                     }
 
                     pieces = outPieces;
+
+                    // 縦にまとめる: すぐ上の帯に、同じ範囲・同じ縮小率の区間があれば 1 つにする
+                    bool merged = true;
+                    while (merged)
+                    {
+                        merged = false;
+                        var at = new Dictionary<(int x0, int w, int y0, int sx, int sy), int>();
+                        for (int i = 0; i < pieces.Count; i++)
+                            if (scale[i].sx > 1 || scale[i].sy > 1)
+                                at[(pieces[i].x0, pieces[i].w, pieces[i].y0, scale[i].sx, scale[i].sy)] = i;
+                        var drop = new HashSet<int>();
+                        foreach (var i in at.Values.OrderBy(i => pieces[i].y0))
+                        {
+                            if (drop.Contains(i)) continue;
+                            var a = pieces[i];
+                            if (!at.TryGetValue((a.x0, a.w, a.y0 + a.h, scale[i].sx, scale[i].sy), out int j) || drop.Contains(j)) continue;
+                            var b = pieces[j];
+                            // 四角形 1 つ分以上得で、まとめても許容誤差以内なら
+                            double before = ((Math.Ceiling(a.w / (double)scale[i].sx) + 2) * (CellFor(a.h, scale[i].sy) + CellFor(b.h, scale[i].sy))) * bytesPx + 2 * SpriteQuadBytes;
+                            double after = ((Math.Ceiling(a.w / (double)scale[i].sx) + 2) * CellFor(a.h + b.h, scale[i].sy)) * bytesPx + SpriteQuadBytes;
+                            if (after >= before || !Fits(a.x0, a.y0, a.w, a.h + b.h, scale[i].sx, scale[i].sy)) continue;
+                            pieces[i] = (a.x0, a.y0, a.w, a.h + b.h);
+                            drop.Add(j);
+                            merged = true;
+                        }
+
+                        if (drop.Count > 0)
+                        {
+                            var keep = Enumerable.Range(0, pieces.Count).Where(i => !drop.Contains(i)).ToList();
+                            pieces = keep.Select(i => pieces[i]).ToList();
+                            scale = keep.Select(i => scale[i]).ToList();
+                        }
+                    }
                 }
                 else scale.AddRange(Enumerable.Repeat((1, 1), pieces.Count));
 
@@ -3016,21 +3012,20 @@ namespace SpriteVariantCompressor.Editor
                 // 共通のブロックはその色違いを除いた色違いで使う (mask = 描く色違いのビット。0 = 全部)
                 var masks = new List<int>();
                 for (int i = 0; i < pieces.Count; i++) masks.Add(0);
+                var variantDiff = p.variantDiff;
                 if (variantDiff != null && variantDiff.Length >= 2 && variantDiff.Length <= MaxVariantBlocks)
                 {
                     int KV = variantDiff.Length;
                     int all = (1 << KV) - 1;
-                    var guardV = new List<(int y0, int x0)>();
-                    foreach (var dp in dups) guardV.Add((uniq[dp.src].y0, uniq[dp.src].x0));
                     var outP = new List<(int x0, int y0, int w, int h)>();
                     var outS = new List<(int sx, int sy)>();
                     var outM = new List<int>();
                     for (int pi = 0; pi < pieces.Count; pi++)
                     {
-                        var p = pieces[pi];
+                        var pc = pieces[pi];
                         if (scale[pi].sx != 1 || scale[pi].sy != 1)
                         {
-                            outP.Add(p);
+                            outP.Add(pc);
                             outS.Add(scale[pi]);
                             outM.Add(0);
                             continue;
@@ -3038,18 +3033,18 @@ namespace SpriteVariantCompressor.Editor
 
                         // 幅 B ごとに、絵が大きく違う色違い (違う画素が不透明な画素の 15 % 以上かつ 16 画素以上)
                         var runs = new List<(int x0, int w, int alt)>();
-                        for (int x = p.x0; x < p.x0 + p.w; x += B)
+                        for (int x = pc.x0; x < pc.x0 + pc.w; x += B)
                         {
-                            int cwid = Math.Min(B, p.x0 + p.w - x);
+                            int cwid = Math.Min(B, pc.x0 + pc.w - x);
                             int alt = 0;
                             bool guarded = false;
-                            foreach (var g in guardV)
-                                if (g.y0 == p.y0 && g.x0 < x + cwid && g.x0 + B > x) guarded = true;
+                            foreach (var g in guard)
+                                if (g.y0 == pc.y0 && g.x0 < x + cwid && g.x0 + B > x) guarded = true;
                             if (!guarded)
                             {
                                 int opaque = 0;
                                 var cnt = new int[KV];
-                                for (int y = p.y0; y < p.y0 + p.h; y++)
+                                for (int y = pc.y0; y < pc.y0 + pc.h; y++)
                                     for (int xx = x; xx < x + cwid; xx++)
                                     {
                                         int q = y * w + xx;
@@ -3071,10 +3066,9 @@ namespace SpriteVariantCompressor.Editor
 
                         foreach (var r in runs)
                         {
-                            // 共通のブロック (全部の色違いが専用なら無し)
                             if (r.alt != all)
                             {
-                                outP.Add((r.x0, p.y0, r.w, p.h));
+                                outP.Add((r.x0, pc.y0, r.w, pc.h));
                                 outS.Add((1, 1));
                                 outM.Add(r.alt == 0 ? 0 : all & ~r.alt);
                             }
@@ -3082,7 +3076,7 @@ namespace SpriteVariantCompressor.Editor
                             for (int k = 0; k < KV; k++)
                                 if ((r.alt >> k & 1) != 0)
                                 {
-                                    outP.Add((r.x0, p.y0, r.w, p.h));
+                                    outP.Add((r.x0, pc.y0, r.w, pc.h));
                                     outS.Add((1, 1));
                                     outM.Add(1 << k);
                                 }
@@ -3094,22 +3088,47 @@ namespace SpriteVariantCompressor.Editor
                     masks = outM;
                 }
 
-                // 棚詰め: 縦の縮小率ごとに棚の高さ (1 = cell) を分ける。幅は全体の面積から正方形に近くなるように決める
+                // ---- 共有の列を、元がアトラスで 1 つの区間に収まる単位に分ける (ふつうは列のまま)
+                var dupRects = new List<(int x0, int y0, int w, int pi, int ox, int t)>(); // ox = 区間の中での元の左端
+                int FindPiece(int sx, int sy, int width) => pieces.FindIndex(q => q.y0 == sy && sx >= q.x0 && sx + width <= q.x0 + q.w) is int i && i >= 0 &&
+                                                            scale[i].sx == 1 && scale[i].sy == 1 && masks[i] == 0 ? i : -1;
+                foreach (var sh in shares)
+                {
+                    int pi = FindPiece(sh.sx, sh.sy, sh.m * B);
+                    if (pi >= 0)
+                    {
+                        dupRects.Add((sh.x0, sh.y0, sh.m * B, pi, sh.sx - pieces[pi].x0, sh.t));
+                        continue;
+                    }
+
+                    // 元が分かれてしまった (ふつうは起きない): ブロックごとにする
+                    bool forward = sh.t == 0 || sh.t == 6 || (sh.t & 1) != 0;
+                    for (int k = 0; k < sh.m; k++)
+                    {
+                        int sx = forward ? sh.sx + k * B : sh.sx + (sh.m - 1 - k) * B;
+                        int pk = FindPiece(sx, sh.sy, B);
+                        if (pk < 0) throw new InvalidOperationException("shared block source is missing from the atlas");
+                        dupRects.Add((sh.x0 + k * B, sh.y0, B, pk, sx - pieces[pk].x0, sh.t));
+                    }
+                }
+
+                // ---- 棚詰め: 棚の高さ (区間のアトラスでの高さ + のりしろ 2 を圧縮のブロックの倍数に) ごとに分ける。
+                // 幅は全体の面積から正方形に近くなるように決める
                 int AtlasW(int i) => (pieces[i].w + scale[i].sx - 1) / scale[i].sx;
-                long area = pieces.Select((p, i) => (long)(AtlasW(i) + 2) * CellOf(scale[i].sy)).Sum();
+                int CellH(int i) => CellFor(pieces[i].h, scale[i].sy);
+                long area = pieces.Select((q, i) => (long)(AtlasW(i) + 2) * CellH(i)).Sum();
                 int maxW = pieces.Count > 0 ? Enumerable.Range(0, pieces.Count).Max(i => AtlasW(i) + 2) : fb;
                 int aw = Math.Max(maxW, (int)Math.Ceiling(Math.Sqrt(Math.Max(1, area)) * 1.05));
                 aw = (aw + fb - 1) / fb * fb;
-                var rects = new int[(pieces.Count + dups.Count) * Stride];
-                var rectMasks = new int[pieces.Count + dups.Count];
-                int Pack(int sy, int baseY)
+                var rects = new int[(pieces.Count + dupRects.Count) * Stride];
+                var rectMasks = new int[pieces.Count + dupRects.Count];
+                int Pack(int cellH, int baseY)
                 {
-                    int cellH = CellOf(sy);
-                    var order = Enumerable.Range(0, pieces.Count).Where(i => scale[i].sy == sy).OrderByDescending(AtlasW).ToList();
+                    var order = Enumerable.Range(0, pieces.Count).Where(i => CellH(i) == cellH).OrderByDescending(AtlasW).ToList();
                     var shelfX = new List<int>();
                     foreach (int i in order)
                     {
-                        var p = pieces[i];
+                        var pc = pieces[i];
                         int pw = AtlasW(i) + 2;
                         int shelf = -1;
                         for (int sIdx = 0; sIdx < shelfX.Count && shelf < 0; sIdx++)
@@ -3123,12 +3142,11 @@ namespace SpriteVariantCompressor.Editor
                         int ax = shelfX[shelf];
                         // 次の区間の始まりを圧縮のブロックの境目にそろえる
                         shelfX[shelf] = Math.Min(aw, (ax + pw + fb - 1) / fb * fb);
-                        if (shelfX[shelf] < ax + pw) shelfX[shelf] = ax + pw;
                         int o = i * Stride;
-                        rects[o] = p.x0;
-                        rects[o + 1] = p.y0;
-                        rects[o + 2] = p.w;
-                        rects[o + 3] = p.h;
+                        rects[o] = pc.x0;
+                        rects[o + 1] = pc.y0;
+                        rects[o + 2] = pc.w;
+                        rects[o + 3] = pc.h;
                         rects[o + 4] = ax + 1;
                         rects[o + 5] = baseY + shelf * cellH + 1;
                         rects[o + 6] = ScaleBits(scale[i].sx, scale[i].sy);
@@ -3139,29 +3157,29 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 int atlasH = 0;
-                foreach (int sy in new[] { 1, 2, 4 }) atlasH += Pack(sy, atlasH);
+                foreach (int ch in Enumerable.Range(0, pieces.Count).Select(CellH).Distinct().OrderByDescending(c => c)) atlasH += Pack(ch, atlasH);
 
-                // 使い回すブロック: 元のブロックのアトラスでの位置を指す
-                for (int d = 0; d < dups.Count; d++)
+                // 共有するブロック: 元のアトラスでの位置を指す
+                for (int d = 0; d < dupRects.Count; d++)
                 {
-                    var (sx, sy) = uniq[dups[d].src];
-                    int pi = pieces.FindIndex(p => p.y0 == sy && sx >= p.x0 && sx + B <= p.x0 + p.w);
+                    var dr = dupRects[d];
                     int o = (pieces.Count + d) * Stride;
-                    rects[o] = dups[d].x0;
-                    rects[o + 1] = dups[d].y0;
-                    rects[o + 2] = B;
+                    rects[o] = dr.x0;
+                    rects[o + 1] = dr.y0;
+                    rects[o + 2] = dr.w;
                     rects[o + 3] = B;
-                    rects[o + 4] = rects[pi * Stride + 4] + sx - pieces[pi].x0;
-                    rects[o + 5] = rects[pi * Stride + 5];
-                    rects[o + 6] = dups[d].t | ReuseFlag;
+                    rects[o + 4] = rects[dr.pi * Stride + 4] + dr.ox;
+                    rects[o + 5] = rects[dr.pi * Stride + 5];
+                    rects[o + 6] = dr.t | ReuseFlag;
                 }
 
                 var lay = new DiceLayout
                 {
-                    block = block, atlasWidth = aw, atlasHeight = Math.Max(1, atlasH), workWidth = w, workHeight = h, rects = rects, Reused = dups.Count,
+                    block = block, atlasWidth = aw, atlasHeight = Math.Max(1, atlasH), workWidth = w, workHeight = h, rects = rects, Reused = dupRects.Count,
                     Shrunk = scale.Count(c => c.sx > 1 || c.sy > 1),
                     masks = masks.Any(m => m != 0) ? rectMasks : null,
                     variantCount = work.Length,
+                    gridX = gx, gridY = gy,
                 };
                 lay.Init();
                 return lay;
@@ -3177,7 +3195,7 @@ namespace SpriteVariantCompressor.Editor
                     masks = data.diceMasks, variantCount = data.VariantCount,
                 };
                 d.Reused = Enumerable.Range(0, d.Count).Count(r => (d.rects[r * Stride + 6] & ReuseFlag) != 0);
-                d.Shrunk = Enumerable.Range(0, d.Count).Count(r => (d.rects[r * Stride + 6] & 0xF0) != 0);
+                d.Shrunk = Enumerable.Range(0, d.Count).Count(r => (d.rects[r * Stride + 6] & ScaleMask) != 0);
                 d.Init();
                 return d;
             }
@@ -3218,12 +3236,12 @@ namespace SpriteVariantCompressor.Editor
                         for (int x = 0; x < w; x++)
                         {
                             int sx = x / scx, sy = y / scy;
-                            if (t != 0) Xf(t, w, x, y, out sx, out sy);
+                            if (t != 0) Xf(t, w, h, x, y, out sx, out sy);
                             map[(y0 + y) * workWidth + x0 + x] = (ay + sy) * atlasWidth + ax + sx;
                             rof[(y0 + y) * workWidth + x0 + x] = r;
                         }
 
-                    if ((rects[o + 6] & ReuseFlag) != 0) continue; // 使い回し: アトラスの場所は元のブロックのもの
+                    if ((rects[o + 6] & ReuseFlag) != 0) continue; // 共有: アトラスの場所は元のブロックのもの
                     // のりしろも含めて、どの区間のものか
                     int aw2 = (w + scx - 1) / scx, ah2 = (h + scy - 1) / scy;
                     for (int y = -1; y <= ah2; y++)
@@ -3275,7 +3293,7 @@ namespace SpriteVariantCompressor.Editor
                 y = Math.Min(Math.Max(rects[o + 1] + (ay - rects[o + 5]) * scy, 0), workHeight - 1);
             }
 
-            public Color32[][] ToAtlas(Color32[][] work, int w, int h)
+            public Color32[][] ToAtlas(Color32[][] work, int w, int h, float sharpness)
             {
                 var res = new Color32[work.Length][];
                 for (int k = 0; k < work.Length; k++)
@@ -3290,38 +3308,33 @@ namespace SpriteVariantCompressor.Editor
                         }
                 }
 
-                // 縮小した区間: テクセルが受け持つ範囲 (のりしろは外側の範囲。画像の外は端の画素) の平均 (乗算済みで平均してストレートに戻す)
+                // 縮小した区間: テクセルが受け持つ範囲 (のりしろは外側の範囲。画像の外は端の画素) の平均 (乗算済み) に、
+                // シャープネスをかけたもの (ShrinkError と同じ計算)
+                float[][] pm = null;
                 for (int r = 0; r < Count; r++)
                 {
                     int o = r * Stride;
                     int tt = rects[o + 6];
-                    if ((tt & 0xF0) == 0 || (tt & ReuseFlag) != 0) continue;
+                    if ((tt & ScaleMask) == 0 || (tt & ReuseFlag) != 0) continue;
+                    pm ??= Premultiplied(work, w, h);
                     int scx = ScaleX(tt), scy = ScaleY(tt);
-                    int x0 = rects[o], y0 = rects[o + 1];
                     int aw2 = (rects[o + 2] + scx - 1) / scx, ah2 = (rects[o + 3] + scy - 1) / scy;
+                    int tw = aw2 + 2;
                     for (int k = 0; k < work.Length; k++)
+                    {
+                        var tex = ShrunkTexels(pm[k], w, h, rects[o], rects[o + 1], aw2, ah2, scx, scy, sharpness);
                         for (int j = -1; j <= ah2; j++)
                             for (int i = -1; i <= aw2; i++)
                             {
                                 int px = rects[o + 4] + i, py = rects[o + 5] + j;
                                 if (px < 0 || py < 0 || px >= atlasWidth || py >= atlasHeight || _back[py * atlasWidth + px] != r) continue;
-                                float sr = 0, sg = 0, sb = 0, sa = 0;
-                                for (int yy = 0; yy < scy; yy++)
-                                    for (int xx = 0; xx < scx; xx++)
-                                    {
-                                        int wx = Math.Min(Math.Max(x0 + i * scx + xx, 0), w - 1), wy = Math.Min(Math.Max(y0 + j * scy + yy, 0), h - 1);
-                                        var c = work[k][wy * w + wx];
-                                        float a = c.a;
-                                        sr += c.r * a;
-                                        sg += c.g * a;
-                                        sb += c.b * a;
-                                        sa += a;
-                                    }
-
-                                res[k][py * atlasWidth + px] = sa <= 0 ? default
-                                    : new Color32((byte)Mathf.Clamp(Mathf.RoundToInt(sr / sa), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(sg / sa), 0, 255),
-                                        (byte)Mathf.Clamp(Mathf.RoundToInt(sb / sa), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(sa / (scx * scy)), 0, 255));
+                                int q = ((j + 1) * tw + i + 1) * 4;
+                                float a = tex[q + 3];
+                                res[k][py * atlasWidth + px] = a <= 0 ? default
+                                    : new Color32((byte)Mathf.Clamp(Mathf.RoundToInt(tex[q] / a * 255f), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(tex[q + 1] / a * 255f), 0, 255),
+                                        (byte)Mathf.Clamp(Mathf.RoundToInt(tex[q + 2] / a * 255f), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(a * 255f), 0, 255));
                             }
+                    }
                 }
 
                 return res;
@@ -3331,7 +3344,7 @@ namespace SpriteVariantCompressor.Editor
             public const float SevereDiff = 0.1f;
 
             /// <summary>色違いごとの乗算済み RGBA (0〜1、画素 × 4)。</summary>
-            static float[][] Premultiplied(Color32[][] work, int w, int h)
+            public static float[][] Premultiplied(Color32[][] work, int w, int h)
             {
                 var res = new float[work.Length][];
                 for (int k = 0; k < work.Length; k++)
@@ -3352,37 +3365,65 @@ namespace SpriteVariantCompressor.Editor
             }
 
             /// <summary>
-            /// 範囲 (x0, y0, cw, ch) を (sx, sy) 分の 1 に縮小 (平均) し、シェーダーと同じバイリニアで引き伸ばしたときの誤差
-            /// (乗算済み RGBA の 2 乗誤差の平均。どちらかが不透明な画素で数え、色違いのうち一番悪いもの)。テクセルの格子は (x0, y0) から。
+            /// 範囲 (x0, y0) から (sx, sy) 分の 1 に縮小 (平均) したテクセル nx × ny と周り 1 つ (画像の外は端の画素) を、乗算済み RGBA で返す
+            /// (テクセル (i, j) = [((j + 1) * (nx + 2) + i + 1) * 4])。縮小した向きにだけシャープネス (アンシャープマスク) をかける:
+            /// t' = t + sharpness × (2t − 左 − 右) / 4。周り 1 つのテクセルにはかけない。
             /// </summary>
-            static float ShrinkError(float[][] pm, int w, int h, int x0, int y0, int cw, int ch, int sx, int sy, out float severeShare)
+            static float[] ShrunkTexels(float[] f, int w, int h, int x0, int y0, int nx, int ny, int sx, int sy, float sharpness)
             {
-                int nx = (cw + sx - 1) / sx, ny = (ch + sy - 1) / sy;
                 int tw = nx + 2, th = ny + 2;
                 var tex = new float[tw * th * 4];
+                for (int j = -1; j <= ny; j++)
+                    for (int i = -1; i <= nx; i++)
+                    {
+                        int o = ((j + 1) * tw + i + 1) * 4;
+                        for (int yy = 0; yy < sy; yy++)
+                            for (int xx = 0; xx < sx; xx++)
+                            {
+                                int wx = Math.Min(Math.Max(x0 + i * sx + xx, 0), w - 1), wy = Math.Min(Math.Max(y0 + j * sy + yy, 0), h - 1);
+                                int q = (wy * w + wx) * 4;
+                                for (int c = 0; c < 4; c++) tex[o + c] += f[q + c];
+                            }
+
+                        for (int c = 0; c < 4; c++) tex[o + c] /= sx * sy;
+                    }
+
+                if (sharpness <= 0) return tex;
+                float s = sharpness * 0.25f;
+                void Pass(bool horizontal)
+                {
+                    var src = (float[])tex.Clone();
+                    for (int j = 0; j < ny; j++)
+                        for (int i = 0; i < nx; i++)
+                        {
+                            int o = ((j + 1) * tw + i + 1) * 4;
+                            int d = horizontal ? 4 : tw * 4;
+                            for (int c = 0; c < 4; c++) tex[o + c] = src[o + c] + s * (2 * src[o + c] - src[o - d + c] - src[o + d + c]);
+                            float a = Mathf.Clamp01(tex[o + 3]);
+                            tex[o + 3] = a;
+                            for (int c = 0; c < 3; c++) tex[o + c] = Mathf.Clamp(tex[o + c], 0, a);
+                        }
+                }
+
+                if (sx > 1) Pass(true);
+                if (sy > 1) Pass(false);
+                return tex;
+            }
+
+            /// <summary>
+            /// 範囲 (x0, y0, cw, ch) を (sx, sy) 分の 1 に縮小 (平均・シャープネス) し、シェーダーと同じバイリニアで引き伸ばしたときの誤差
+            /// (乗算済み RGBA の 2 乗誤差の平均。どちらかが不透明な画素で数え、色違いのうち一番悪いもの)。テクセルの格子は (x0, y0) から。
+            /// </summary>
+            static float ShrinkError(float[][] pm, int w, int h, int x0, int y0, int cw, int ch, int sx, int sy, float sharpness, out float severeShare)
+            {
+                int nx = (cw + sx - 1) / sx, ny = (ch + sy - 1) / sy;
+                int tw = nx + 2;
                 float worst = 0;
-                // 色の差が激しい画素 (どれかの色違いのどれかのチャンネルで SevereDiff 超)・数えた画素 (色違いのどれかで)
                 var severe = new bool[cw * ch];
                 var counted = new bool[cw * ch];
                 foreach (var f in pm)
                 {
-                    // テクセル (i, j) = tex[(j + 1) * tw + i + 1]。のりしろ (−1, n) も同じ式 (画像の外は端の画素)
-                    for (int j = -1; j <= ny; j++)
-                        for (int i = -1; i <= nx; i++)
-                        {
-                            int o = ((j + 1) * tw + i + 1) * 4;
-                            for (int c = 0; c < 4; c++) tex[o + c] = 0;
-                            for (int yy = 0; yy < sy; yy++)
-                                for (int xx = 0; xx < sx; xx++)
-                                {
-                                    int wx = Math.Min(Math.Max(x0 + i * sx + xx, 0), w - 1), wy = Math.Min(Math.Max(y0 + j * sy + yy, 0), h - 1);
-                                    int q = (wy * w + wx) * 4;
-                                    for (int c = 0; c < 4; c++) tex[o + c] += f[q + c];
-                                }
-
-                            for (int c = 0; c < 4; c++) tex[o + c] /= sx * sy;
-                        }
-
+                    var tex = ShrunkTexels(f, w, h, x0, y0, nx, ny, sx, sy, sharpness);
                     double err = 0;
                     int n = 0;
                     for (int y = 0; y < ch; y++)
@@ -3435,6 +3476,11 @@ namespace SpriteVariantCompressor.Editor
                 data.diceBlock = block;
                 data.diceRects = rects;
                 data.diceMasks = masks;
+                if (data.report != null)
+                {
+                    data.report.gridOffsetX = gridX;
+                    data.report.gridOffsetY = gridY;
+                }
             }
         }
     }

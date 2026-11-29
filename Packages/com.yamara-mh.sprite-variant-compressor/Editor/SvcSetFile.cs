@@ -16,9 +16,6 @@ namespace SpriteVariantCompressor.Editor
         public string indexFormat;
         public long indexBytes;
         public long paletteBytes;
-        public string overlayFormat;
-        public int overlayTiles;
-        public long overlayBytes;
         public bool measured;
         public float[] psnr = Array.Empty<float>();
         public bool baselineMeasured;
@@ -29,7 +26,7 @@ namespace SpriteVariantCompressor.Editor
         public float[] psnrCellMedian = Array.Empty<float>();
         public float[] diffCellMedian = Array.Empty<float>();
         public float[] cellsBelowBaseline = Array.Empty<float>(); // 目安の画質を下回る区画の割合 (0〜1)
-        // インデックスの内訳: 描く四角形の数、縮小・使い回し・色違いごとのブロックの面積の割合 (共通の区間の面積に対して)
+        // インデックスの内訳: 描く四角形の数、縮小・共有・色違いごとのブロックの面積の割合 (共通の区間の面積に対して)
         public int indexQuads;
         public float shrunkAreaRatio, reusedAreaRatio, variantBlockAreaRatio;
         public int variantBlocks;
@@ -37,19 +34,20 @@ namespace SpriteVariantCompressor.Editor
         public float buildSeconds;
         public string notes;
         public string[] autoTune = Array.Empty<string>(); // 自動調整で試した設定と結果 (★ = 採用)
-        public string mirror;      // 線対称の判定結果 (空 = 調べていない)
+        public string mirror;      // 線対称・ブロックの境目の判定結果 (空 = 調べていない)
+        public int gridOffsetX, gridOffsetY; // ブロックの境目の位置 (切り取った範囲の座標で、境目 ≡ この値 (mod ブロックの一辺))
         // 位置ズレの補正: 元画像の大きさ (0 = 補正していない) と、色違いごとに元画像の左下が作業用の画像のどこに来るか (x, y の組)
         public int alignSourceWidth;
         public int alignSourceHeight;
         public int[] alignOffsets;
         public string alignment;   // 位置ズレの確認結果 (空 = 調べていない)
-        public long drawPixels;          // 描く画素数 (メッシュの面積。線対称なら反転側も)
+        public long drawPixels;          // 描く画素数 (メッシュの面積)
         public long opaquePixels;        // 元画像のどれかの色違いで不透明な画素数
         public long baselineDrawPixels;  // 元画像の Sprite (Unity の Tight メッシュ) が覆う画素数 (1 枚の平均)
         public long otherBytes;          // 画像以外でゲームに入るもの (下の内訳の合計。推定)
-        public long materialBytes;       // 内訳: マテリアル (色違い × そのまま側・反転側 + UI 用)
+        public long materialBytes;       // 内訳: マテリアル (+ UI 用)
         public long setBytes;            // 内訳: SpriteVariantSet (ScriptableObject) と色違いの名前
-        public long spriteBytes;         // 内訳: Sprite (メッシュ。線対称の反転側用も)
+        public long spriteBytes;         // 内訳: Sprite (メッシュ)
         public long physicsShapeBytes;   // 内訳: Physics Shape
         public long textureHeaderBytes;  // 内訳: テクスチャの画素以外 (名前・設定など)
         // 配布時 (ビルドの圧縮後の目安。Deflate で測る) と実行時のメモリ。目安 (元画像をそれぞれ Sprite にしたもの) と比べる
@@ -61,8 +59,8 @@ namespace SpriteVariantCompressor.Editor
         public long baselineRuntimeOtherBytes;
         public long baselineOtherBytes;  // 比較用: 画像以外 (Sprite) の推定
 
-        /// <summary>画像 (インデックス・パレット・差分タイル) の合計。</summary>
-        public long TextureBytes => indexBytes + paletteBytes + overlayBytes;
+        /// <summary>画像 (インデックス・パレット) の合計。</summary>
+        public long TextureBytes => indexBytes + paletteBytes;
         /// <summary>ゲームに入るものの合計 (画像 + マテリアルなど)。</summary>
         public long TotalBytes => TextureBytes + otherBytes;
         public long BaselineTotal => baselineBytesTotal + baselineOtherBytes;
@@ -83,7 +81,7 @@ namespace SpriteVariantCompressor.Editor
     [Serializable]
     public sealed class SvcSetData
     {
-        public const int FormatVersion = 6;
+        public const int FormatVersion = 7;
 
         public int formatVersion = FormatVersion;
         public string inputHash;   // 元画像・設定のハッシュ (同じなら作り直さない)
@@ -129,27 +127,11 @@ namespace SpriteVariantCompressor.Editor
         public float[] editBoneData;     // ボーンごとに 13
         public bool HasCustomMesh => meshTris != null && meshTris.Length >= 3 && meshVerts != null;
         public bool HasBones => boneData != null && boneData.Length >= 13;
-        public int overlayTileSize;
-        public int overlayTilesX;
-        public int overlayTilesY;
-        public int overlayColumns;
-        public int overlayTiles;
-        public int atlasWidth;
-        public int atlasHeight;
-
-        // ---- 線対称 (左右対称・上下対称) で扱うとき
-        public int mirrorAxis;     // 0 = なし, 1 = 縦の対称線 (左右対称), 2 = 横の対称線 (上下対称)
-        public int mirrorSum;      // 元画像の画素 i の相手 = mirrorSum − i (縦なら x、横なら y)
-        public float mirrorScore;  // 対称の一致度 (0〜1)
-        public int mirrorMin;      // 反転側で描く範囲 (元画像の座標。縦の対称線なら x、横なら y)。範囲外は透明
-        public int mirrorMax;
-        public bool mirrorSharedPalette; // そのまま側と反転側でパレットを共通にした (パレットは色違いの数だけ)
-
-        // ---- パレットを使わない (色違いを作る予定がない)。インデックスに色をそのまま入れる
+        // ---- 単純描画 (パレット不使用)。インデックスに色をそのまま入れる
         public bool plain;
 
         // ---- インデックスのダイシング。diceRects = 区間ごとの (x0, y0, w, h, ax, ay, t): 切り取った範囲での位置と大きさ、
-        // アトラス (インデックス画像) での位置 (のりしろの内側)、向き (使い回すブロックの反転・回転。DiceLayout を参照)
+        // アトラス (インデックス画像) での位置 (のりしろの内側)、向き (共有するブロックの反転・回転・縮小率。DiceLayout を参照)
         public int diceBlock;   // 帯の高さ (作業用の画像の画素)
         public int[] diceRects;
         public int[] diceMasks;    // 区間ごとの描く色違い (ビット。0 = 全部)。null なら全部。色違いごとのブロックを作ったときだけ
@@ -164,7 +146,6 @@ namespace SpriteVariantCompressor.Editor
 
         // ---- テクスチャ形式 (インポート時にプラットフォームごとに選ぶ)
         public SVCFormat indexBlock;
-        public SVCFormat overlayBlock;
         public int compressionQuality;
 
         // ---- エディタ専用
@@ -183,26 +164,16 @@ namespace SpriteVariantCompressor.Editor
         [NonSerialized] public byte[] indexPng;       // インデックス (RGBA。圧縮前)
         [NonSerialized] public byte[] indexAstc;      // indexBlock で圧縮済みの生データ (ビルダーが品質を測ったものと同じ)
         [NonSerialized] public byte[] palettePng;     // パレット (RGBA、非圧縮で使う)
-        [NonSerialized] public byte[] overlayPng;     // 差分タイルのアトラス (RGBA)
-        [NonSerialized] public byte[] overlayAstc;    // overlayBlock で圧縮済みの生データ
-        [NonSerialized] public byte[] overlayMap;     // R8 生データ (幅 tilesX, 高さ tilesY × 色数)
 
 
         // ---- 画像本体 (Base64。ファイルの末尾に置くため最後に宣言する。読み込み時に上の byte[] へ戻す)
         public string indexPngBase64;
         public string indexAstcBase64;
         public string palettePngBase64;
-        public string overlayPngBase64;
-        public string overlayAstcBase64;
-        public string overlayMapBase64;
 
         public bool IsAddOn => !string.IsNullOrEmpty(baseSetGuid);
         public int VariantCount => variantNames?.Length ?? 0;
-        public bool IsMirrored => mirrorAxis != 0;
-        /// <summary>パレットと差分タイルの段数。線対称なら色違いごとに「そのまま側」と「反転側」の 2 段。</summary>
-        public int ViewCount => IsMirrored ? VariantCount * 2 : VariantCount;
-        public int PaletteRows => plain ? 0 : IsMirrored && !mirrorSharedPalette ? VariantCount * 2 : VariantCount;
-        public bool HasOverlay => overlayTiles > 0 && overlayPng != null && overlayMap != null;
+        public int PaletteRows => plain ? 0 : VariantCount;
     }
 
     /// <summary>
@@ -227,9 +198,6 @@ namespace SpriteVariantCompressor.Editor
             data.indexPngBase64 = B64(data.indexPng);
             data.indexAstcBase64 = B64(data.indexAstc);
             data.palettePngBase64 = B64(data.palettePng);
-            data.overlayPngBase64 = B64(data.overlayPng);
-            data.overlayAstcBase64 = B64(data.overlayAstc);
-            data.overlayMapBase64 = B64(data.overlayMap);
             try
             {
                 File.WriteAllText(path, JsonUtility.ToJson(data, true) + "\n", new UTF8Encoding(false));
@@ -237,7 +205,7 @@ namespace SpriteVariantCompressor.Editor
             finally
             {
                 data.indexPngBase64 = data.indexAstcBase64 = null;
-                data.palettePngBase64 = data.overlayPngBase64 = data.overlayAstcBase64 = data.overlayMapBase64 = null;
+                data.palettePngBase64 = null;
             }
         }
 
@@ -249,11 +217,8 @@ namespace SpriteVariantCompressor.Editor
             data.indexPng = Bytes(data.indexPngBase64);
             data.indexAstc = Bytes(data.indexAstcBase64);
             data.palettePng = Bytes(data.palettePngBase64);
-            data.overlayPng = Bytes(data.overlayPngBase64);
-            data.overlayAstc = Bytes(data.overlayAstcBase64);
-            data.overlayMap = Bytes(data.overlayMapBase64);
             data.indexPngBase64 = data.indexAstcBase64 = null;
-            data.palettePngBase64 = data.overlayPngBase64 = data.overlayAstcBase64 = data.overlayMapBase64 = null;
+            data.palettePngBase64 = null;
             return data;
         }
 

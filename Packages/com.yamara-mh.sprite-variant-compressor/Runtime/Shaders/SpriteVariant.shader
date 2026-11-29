@@ -2,19 +2,15 @@ Shader "SpriteVariantCompressor/Sprite"
 {
     // URP 専用 / SRP Batcher 対応。
     // セット (マテリアル) が違っても同じシェーダーバリアントなので、SetPass Call はまとまる。
-    // 色違い (線対称では反転側も) は Renderer Shader User Value (SpriteRenderer.SetShaderUserValue) で選ぶ。
+    // 色違いは Renderer Shader User Value (SpriteRenderer.SetShaderUserValue) で選ぶ。
     // マテリアルはセットに 1 つで、MaterialPropertyBlock も使わないので SRP Batcher が効く。
     // _Variant は自前のマテリアルで色違いを固定したいとき用 (Renderer Shader User Value に足される)。
     Properties
     {
         [PerRendererData] _MainTex ("Index (RGB=X, A=Y)", 2D) = "black" {}
         [NoScaleOffset] _PaletteTex ("Palette", 2D) = "black" {}
-        [NoScaleOffset] _OverlayAtlas ("Overlay Atlas", 2D) = "black" {}
-        [NoScaleOffset] _OverlayMap ("Overlay Map", 2D) = "black" {}
         _IndexParams ("Index Size (w, h)", Vector) = (1, 1, 0, 0)
         _PaletteParams ("Palette Params (G, K, 1/G, 1/(G*K))", Vector) = (32, 1, 0.03125, 0.03125)
-        _OverlayParams ("Overlay Params (tilesX, tilesY, cols, tileSize)", Vector) = (0, 0, 1, 16)
-        _MirrorParams ("Mirror Params (axis, min, max, shared palette)", Vector) = (0, 0, 0, 0)
         _Variant ("Variant", Float) = 0
         _Color ("Tint", Color) = (1,1,1,1)
     }

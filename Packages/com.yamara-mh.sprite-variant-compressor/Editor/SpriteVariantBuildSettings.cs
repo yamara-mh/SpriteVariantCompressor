@@ -50,7 +50,7 @@ namespace SpriteVariantCompressor.Editor
 
         // ---- 自動調整 (有効なら、下の「調整される項目」は自動で決める)
         public bool autoTune = true;
-        public int autoTuneTrials = 3;
+        public int autoTuneTrials = 4;
         public float autoTuneBalance = 0.5f;
 
         // ---- 基本
@@ -59,17 +59,18 @@ namespace SpriteVariantCompressor.Editor
         public bool cropToContent;
         // 色違いの位置ズレを調べ、1 枚目に合わせて (周りに透明な余白を足して) から使う
         public bool alignVariants = true;
-        public bool useMirror;     // 線対称 (左右対称・上下対称) で扱う: インデックスは広い側だけ。対称線は自動で探す
-        public bool mirrorSharePalette = true; // 線対称のとき、反転側も同じパレットを使う (違う所は差分タイル)
+        // 線対称利用を試みる: 縦・横の対称線を探し、ブロックの境目を対称線に合わせる (反対側のブロックを反転して共有しやすくなる)
+        public bool useMirror;
         public int diceBlockSize;      // ダイシングの帯の高さ (目安)。0 = 自動 (容量が一番小さいもの)、-1 = 詰めない
-        public bool reuseBlocks;       // 同じ絵のブロックを、複製・反転・回転して使い回す (インデックスが小さくなる)
-        public float reuseTolerance = 0.01f; // 使い回すブロックの許容誤差 (全色違いの乗算済み RGBA の RMS、0〜0.1)
+        public bool reuseBlocks;       // 同じブロックを共有する (同じ絵のブロックを、複製・反転・回転して使う。インデックスが小さくなる)
+        public float reuseTolerance = 0.01f; // 共有の許容誤差 (全色違いの乗算済み RGBA の RMS、0〜0.1)
         public float reuseSevereRatio = 0.01f; // 色の差が激しい画素 (どれかのチャンネルの差が 10 % 超) の許容割合 (0〜0.1)
         // 単純な所 (縮小して引き伸ばしても変わらない所) を、縮小して記録する (描くときにバイリニアで引き伸ばす)。ダイシングするときだけ
         public bool shrinkSimpleAreas;
         public float shrinkTolerance = 0.01f; // その許容誤差 (引き伸ばしたときの乗算済み RGBA の RMS、0〜0.05)
         public float shrinkSevereRatio = 0.01f; // 色の差が激しい画素の許容割合 (0〜0.1)
-        public bool noVariants;        // 色違いを作る予定がない (元画像が 1 枚のときだけ): パレットを使わず素直に描く
+        public float shrinkSharpness = 1f; // 縮小記録時のシャープネス (引き伸ばしでぼやける分を先に強調する。0 = しない、0〜3)
+        public bool noVariants;        // 単純描画 (パレット不使用。元画像が 1 枚のときだけ): パレットを使わず素直に描く
         public int compressionQuality = 100;
 
         // ---- 描画用の Sprite・テクスチャ (画像のインポート設定に相当)
@@ -80,21 +81,15 @@ namespace SpriteVariantCompressor.Editor
         public bool generatePhysicsShape;
         public SVCMeshType meshType = SVCMeshType.Tight;
 
-        // ---- 差分タイル (色違いごとに異なる部分を、共通インデックスとは別に保存する)
-        public bool detectDifferences = true;
-        // 色違いごとに大きく違う所 (表情差分など) は、その色違い専用のインデックスのブロックを持つ (ダイシングするときだけ。線対称では使わない)
-        public bool variantBlocks;
-        public SVCFormat overlayBlock = SVCFormat.ASTC_8x8;
-        public int overlayTileSize = 16;
+        // ---- 色違いごとのブロック: 色違いごとに大きく違う所 (表情差分など) は、その色違い専用のインデックスのブロックを持つ
+        // (ダイシングするとき。常に有効)。下は「違う所」を見つけるときの設定
         public float differenceThreshold = 0.3f;
         public int differenceMinPixels = 8;
-        // 描いてみて大きくずれる場所も差分タイルにする色の差 (0 = しない)。自動調整が「少し足りない」ときに使う (ウィンドウには出さない)
-        public float errorTileThreshold;
         public int differenceDilate = 2;
 
         // ---- uGUI
         public bool generateUiMaterial;
-        // 色違い (線対称では反転側も) ごとの SpriteRenderer 用マテリアルを .svcset に作っておく。オフなら実行時に作る
+        // 色違いごとの SpriteRenderer 用マテリアルを .svcset に作っておく。オフなら実行時に作る
         // (Renderer Shader User Value が SpriteRenderer で使える版では作らない)
         public bool variantMaterials;
 
@@ -121,9 +116,7 @@ namespace SpriteVariantCompressor.Editor
         public int seed = 1;
 
 
-        public const int MinTileSize = 4;
         public static readonly int[] DiceBlockChoices = { 16, 24, 32, 48, 64, 96, 128 };
-        public const int MaxTileSize = 64;
 
         public SpriteVariantBuildSettings Clone() => (SpriteVariantBuildSettings)MemberwiseClone();
     }
