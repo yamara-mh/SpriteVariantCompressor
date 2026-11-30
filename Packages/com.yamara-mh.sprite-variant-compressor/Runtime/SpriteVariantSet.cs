@@ -19,11 +19,7 @@ namespace SpriteVariantCompressor
         static readonly int IndexParamsId = Shader.PropertyToID("_IndexParams");
         static readonly int PaletteTexId = Shader.PropertyToID("_PaletteTex");
         static readonly int PaletteParamsId = Shader.PropertyToID("_PaletteParams");
-        static readonly int OverlayAtlasId = Shader.PropertyToID("_OverlayAtlas");
-        static readonly int OverlayMapId = Shader.PropertyToID("_OverlayMap");
-        static readonly int OverlayParamsId = Shader.PropertyToID("_OverlayParams");
         static readonly int VariantId = Shader.PropertyToID("_Variant");
-        static readonly int MirrorParamsId = Shader.PropertyToID("_MirrorParams");
 
         // 各項目の説明はインスペクタ (SpriteVariantSetEditor) に日英で表示する
         public Sprite sprite;
@@ -31,55 +27,17 @@ namespace SpriteVariantCompressor
         public int gridSize = 32;
         public string[] variantNames = Array.Empty<string>();
 
-        public Texture2D overlayAtlas;
-        public Texture2D overlayMap;
-        public int overlayTileSize = 16;
-        public int overlayTilesX;
-        public int overlayTilesY;
-        public int overlayColumns;
-
-        public bool HasOverlay => overlayAtlas != null && overlayMap != null;
-
-        /// <summary>線対称: 0 = なし, 1 = 縦の対称線 (左右対称), 2 = 横の対称線 (上下対称)。</summary>
-        public int mirrorAxis;
-        /// <summary>反転側の位置ずらし (ローカル座標、ワールド単位。縦の対称線なら X、横なら Y)。</summary>
-        public float mirrorOffset;
-        /// <summary>対称線の位置 (Sprite のローカル座標、ワールド単位。縦の対称線なら X、横なら Y)。ピボットを対称線に置けば 0。</summary>
-        public float mirrorLineUnits;
-        /// <summary>反転側を描く Sprite (反転すると画像の外にはみ出す部分を除いたもの)。null なら sprite と同じ。</summary>
-        public Sprite mirrorSprite;
-        /// <summary>反転側で描くテクセルの範囲 (インデックス画像の座標。範囲外は透明)。</summary>
-        public int mirrorMin;
-        public int mirrorMax;
-        /// <summary>反転側もそのまま側と同じパレットを使う (パレットは色違いの数だけ)。</summary>
-        public bool mirrorSharedPalette;
-
-        /// <summary>パレットを使わない (色違いを作る予定がない画像)。インデックス画像に色がそのまま入っている。</summary>
+        /// <summary>単純描画 (パレット不使用)。インデックス画像に色がそのまま入っている。</summary>
         public bool plain;
         /// <summary>インデックスをダイシングしている (sprite はブロックごとの四角形でアトラスを指す)。uGUI では Use Sprite Mesh が必要。</summary>
         public bool diced;
         /// <summary>Sprite が複数の四角形でできている (透明な所を描かない)。uGUI では Use Sprite Mesh で描くと負荷が下がる。</summary>
         public bool spriteMesh;
 
-        /// <summary>反転側に使う Sprite。</summary>
-        public Sprite FlippedSprite => mirrorSprite != null ? mirrorSprite : sprite;
-
-        /// <summary>
-        /// 線対称で記録されているか。そのときインデックスは片側だけで、反転した 2 枚目を重ねて全体を描く
-        /// (SpriteVariantRenderer / SpriteVariantImage が自動で行う)。
-        /// </summary>
-        public bool IsMirrored => mirrorAxis != 0;
-        public bool MirrorFlipX => mirrorAxis == 1;
-        public bool MirrorFlipY => mirrorAxis == 2;
-
-        /// <summary>反転側のローカル位置ずらし。</summary>
-        public Vector3 MirrorLocalOffset => mirrorAxis == 1 ? new Vector3(mirrorOffset, 0, 0)
-            : mirrorAxis == 2 ? new Vector3(0, mirrorOffset, 0) : Vector3.zero;
-
         /// <summary>SpriteRenderer 用のマテリアル (全部の色違いで共通。色違いは Renderer Shader User Value で選ぶ)。</summary>
         public Material spriteMaterial;
         /// <summary>
-        /// 段 (色違い・線対称の反転側) ごとの SpriteRenderer 用マテリアル (「色違いごとのマテリアルを作っておく」で作ったときだけ。
+        /// 色違いごとの SpriteRenderer 用マテリアル (「色違いごとのマテリアルを作っておく」で作ったときだけ。
         /// 0 番は spriteMaterial)。あればこちらを使い、Renderer Shader User Value・実行時のマテリアルは使わない。
         /// </summary>
         public Material[] variantMaterials;
@@ -88,15 +46,11 @@ namespace SpriteVariantCompressor
 
         public int VariantCount => variantNames != null ? variantNames.Length : 0;
 
-        /// <summary>パレットの段数 (線対称なら色違いごとに「そのまま側」「反転側」の 2 段)。</summary>
-        public int ViewCount => IsMirrored ? VariantCount * 2 : VariantCount;
+        /// <summary>パレットの段数 (= 色違いの数)。</summary>
+        public int ViewCount => VariantCount;
 
         /// <summary>シェーダーに渡す段の番号 (Renderer Shader User Value / UI の uv1)。</summary>
-        public int ViewIndex(int variant, bool flippedSide = false)
-        {
-            variant = Mathf.Clamp(variant, 0, Mathf.Max(1, VariantCount) - 1);
-            return IsMirrored ? variant * 2 + (flippedSide ? 1 : 0) : variant;
-        }
+        public int ViewIndex(int variant) => Mathf.Clamp(variant, 0, Mathf.Max(1, VariantCount) - 1);
 
         public int IndexOf(string variantName) => variantNames == null ? -1 : Array.IndexOf(variantNames, variantName);
 
@@ -107,14 +61,10 @@ namespace SpriteVariantCompressor
             {
                 if (plain) return Vector4.zero; // x = 0: パレットを使わない
                 float g = Mathf.Max(2, gridSize);
-                float k = Mathf.Max(1, IsMirrored && !mirrorSharedPalette ? ViewCount : VariantCount);
+                float k = Mathf.Max(1, VariantCount);
                 return new Vector4(g, k, 1f / g, 1f / (g * k));
             }
         }
-
-        public Vector4 OverlayParams => HasOverlay
-            ? new Vector4(overlayTilesX, overlayTilesY, Mathf.Max(1, overlayColumns), overlayTileSize)
-            : new Vector4(0, 0, 1, overlayTileSize);
 
         /// <summary>補間せずに画素をそのまま描く (フィルターモード Point)。</summary>
         public bool pointFilter;
@@ -145,39 +95,31 @@ namespace SpriteVariantCompressor
             material.SetVector(IndexParamsId, IndexParams);
             material.SetTexture(PaletteTexId, palette);
             material.SetVector(PaletteParamsId, PaletteParams);
-            material.SetTexture(OverlayAtlasId, HasOverlay ? overlayAtlas : null);
-            material.SetTexture(OverlayMapId, HasOverlay ? overlayMap : null);
-            material.SetVector(OverlayParamsId, OverlayParams);
-            material.SetVector(MirrorParamsId, IsMirrored ? new Vector4(mirrorAxis, mirrorMin, mirrorMax, mirrorSharedPalette ? 1 : 0) : Vector4.zero);
         }
 
         /// <summary>
         /// SpriteRenderer 用マテリアル (全部の色違いで共通)。色違いは ApplyTo で Renderer Shader User Value に設定する。
         /// </summary>
-        public Material GetSpriteMaterial(int variant = 0, bool flippedSide = false)
+        public Material GetSpriteMaterial(int variant = 0)
         {
-            int view = ViewIndex(variant, flippedSide && IsMirrored);
+            int view = ViewIndex(variant);
             return HasVariantMaterials && view < variantMaterials.Length && variantMaterials[view] != null ? variantMaterials[view] : spriteMaterial;
         }
 
-        /// <summary>段ごとのマテリアルを作ってあるか。</summary>
+        /// <summary>色違いごとのマテリアルを作ってあるか。</summary>
         public bool HasVariantMaterials => variantMaterials != null && variantMaterials.Length > 1;
 
         /// <summary>
         /// SpriteRenderer にこのセットとバリアントを設定する (コンポーネントを使わない場合用)。
-        /// マテリアルは共通で、色違い (と線対称の反転側) は Renderer Shader User Value で渡す
+        /// マテリアルは共通で、色違いは Renderer Shader User Value で渡す
         /// (SRP Batcher が効く。MaterialPropertyBlock は使わない)。
         /// Renderer Shader User Value は保存されないので、読み込んだあと (OnEnable など) に毎回呼ぶこと。
-        /// 線対称のセットでは片側しか描かれないので、反転側は SpriteVariantRenderer を使うか、
-        /// 2 つ目の SpriteRenderer に flippedSide = true で設定し、flipX/flipY と MirrorLocalOffset を与える
-        /// (ピボットが対称線にあれば MirrorLocalOffset は 0)。
         /// </summary>
-        public void ApplyTo(SpriteRenderer renderer, int variant, bool flippedSide = false)
+        public void ApplyTo(SpriteRenderer renderer, int variant)
         {
             if (renderer == null) return;
-            var sp = flippedSide && IsMirrored ? FlippedSprite : sprite;
-            if (renderer.sprite != sp) renderer.sprite = sp;
-            int view = ViewIndex(variant, flippedSide && IsMirrored);
+            if (renderer.sprite != sprite) renderer.sprite = sprite;
+            int view = ViewIndex(variant);
             Material mat;
             if (HasVariantMaterials && view < variantMaterials.Length && variantMaterials[view] != null)
             {
@@ -234,7 +176,7 @@ namespace SpriteVariantCompressor
 
         [NonSerialized] Material[] _runtimeMaterials;
 
-        /// <summary>Renderer Shader User Value が使えないとき: 段ごとのマテリアルを実行時に作る (使う色違いの分だけ、保存はしない)。</summary>
+        /// <summary>Renderer Shader User Value が使えないとき: 色違いごとのマテリアルを実行時に作る (使う色違いの分だけ、保存はしない)。</summary>
         Material RuntimeMaterial(int view)
         {
             if (spriteMaterial == null) return null;
@@ -247,7 +189,7 @@ namespace SpriteVariantCompressor
                 m.SetFloat(VariantId, view);
             }
             else if (m.GetTexture(MainTexId) != spriteMaterial.GetTexture(MainTexId) || m.GetTexture(PaletteTexId) != spriteMaterial.GetTexture(PaletteTexId) ||
-                     m.GetTexture(OverlayAtlasId) != spriteMaterial.GetTexture(OverlayAtlasId) || m.GetVector(IndexParamsId) != spriteMaterial.GetVector(IndexParamsId))
+                     m.GetVector(IndexParamsId) != spriteMaterial.GetVector(IndexParamsId))
             {
                 // セットが作り直された (エディタ): 元のマテリアルの値を写し直す
                 m.CopyPropertiesFromMaterial(spriteMaterial);

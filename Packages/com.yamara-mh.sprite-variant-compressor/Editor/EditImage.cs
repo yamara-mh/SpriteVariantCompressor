@@ -31,25 +31,10 @@ namespace SpriteVariantCompressor.Editor
         public static string[] FindAll() =>
             AssetDatabase.FindAssets("l:" + Label).Select(AssetDatabase.GUIDToAssetPath).Where(p => !string.IsNullOrEmpty(p)).Distinct().ToArray();
 
-        /// <summary>編集用の画像の範囲 (元画像の座標)。線対称なら反転側も含めた全体。</summary>
-        static RectInt EditRect(SvcSetData d)
-        {
-            var ir = d.report.indexRect;
-            if (!d.IsMirrored) return ir;
-            int A = d.mirrorSum;
-            if (d.mirrorAxis == 1)
-            {
-                int x0 = Math.Min(ir.xMin, A - (ir.xMax - 1)), x1 = Math.Max(ir.xMax, A - ir.xMin + 1);
-                return new RectInt(x0, ir.y, x1 - x0, ir.height);
-            }
-            else
-            {
-                int y0 = Math.Min(ir.yMin, A - (ir.yMax - 1)), y1 = Math.Max(ir.yMax, A - ir.yMin + 1);
-                return new RectInt(ir.x, y0, ir.width, y1 - y0);
-            }
-        }
+        /// <summary>編集用の画像の範囲 (元画像の座標)。</summary>
+        static RectInt EditRect(SvcSetData d) => d.report.indexRect;
 
-        /// <summary>1 色目を描いた画像 (straight アルファ)。インデックスは圧縮前のもの、差分タイルは使わない。</summary>
+        /// <summary>1 色目を描いた画像 (straight アルファ)。インデックスは圧縮前のもの。</summary>
         static Color32[] Render(SvcSetData d, RectInt e)
         {
             var ir = d.report.indexRect;
@@ -63,7 +48,6 @@ namespace SpriteVariantCompressor.Editor
                 return dice != null ? dice.WorkToAtlas(wx, wy) : wy * iw + wx;
             }
 
-            int Row(int view) => d.IsMirrored && d.mirrorSharedPalette ? view / 2 : view;
             var px = new Color32[e.width * e.height];
             for (int y = 0; y < e.height; y++)
                 for (int x = 0; x < e.width; x++)
@@ -71,22 +55,7 @@ namespace SpriteVariantCompressor.Editor
                     int ox = x + e.x, oy = y + e.y;
                     float r = 0, g = 0, b = 0, a = 0;
                     int t = Texel(ox, oy);
-                    if (t >= 0) Quality.Recon(index[t], palette, d.gridSize, Row(0), out r, out g, out b, out a);
-                    if (d.IsMirrored)
-                    {
-                        int mx = d.mirrorAxis == 1 ? d.mirrorSum - ox : ox, my = d.mirrorAxis == 2 ? d.mirrorSum - oy : oy;
-                        int mc = d.mirrorAxis == 1 ? mx : my;
-                        int mt = mc >= d.mirrorMin && mc <= d.mirrorMax ? Texel(mx, my) : -1;
-                        if (mt >= 0)
-                        {
-                            Quality.Recon(index[mt], palette, d.gridSize, Row(1), out float r2, out float g2, out float b2, out float a2);
-                            float k = 1 - a;
-                            r += r2 * k;
-                            g += g2 * k;
-                            b += b2 * k;
-                            a += a2 * k;
-                        }
-                    }
+                    if (t >= 0) Quality.Recon(index[t], palette, d.gridSize, 0, out r, out g, out b, out a);
 
                     if (a > 1e-4f)
                         px[y * e.width + x] = new Color32((byte)Mathf.Clamp(Mathf.RoundToInt(r / a * 255), 0, 255),
@@ -188,8 +157,6 @@ namespace SpriteVariantCompressor.Editor
             SpriteVariantBuilder.SetPhysicsShape(d, shapes, "edit");
             var pivotOrig = sprite.pivot * scale + new Vector2(e.x, e.y);
             var pv = new Vector2((pivotOrig.x - ir.x) / ir.width, (pivotOrig.y - ir.y) / ir.height);
-            if (d.mirrorAxis == 1) pv.x = d.pivot.x; // 線対称: 対称線の方向はピボットを対称線から動かさない
-            if (d.mirrorAxis == 2) pv.y = d.pivot.y;
             if ((pv - d.pivot).sqrMagnitude > 1e-8f)
             {
                 d.pivot = pv;

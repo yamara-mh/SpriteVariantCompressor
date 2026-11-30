@@ -107,12 +107,9 @@ namespace SpriteVariantCompressor.Editor
             to.indexBlock = from.indexBlock;
             to.gridSize = from.gridSize;
             to.compressionQuality = from.compressionQuality;
-            to.overlayBlock = from.overlayBlock;
-            to.overlayTileSize = from.overlayTileSize;
             to.differenceThreshold = from.differenceThreshold;
             to.differenceMinPixels = from.differenceMinPixels;
             to.differenceDilate = from.differenceDilate;
-            to.errorTileThreshold = from.errorTileThreshold;
             to.smoothness = from.smoothness;
             to.smoothIterations = from.smoothIterations;
             to.indexBlockSearch = from.indexBlockSearch;
@@ -125,7 +122,6 @@ namespace SpriteVariantCompressor.Editor
             to.somFinalSigma = from.somFinalSigma;
             to.paletteSmoothness = from.paletteSmoothness;
             to.seed = from.seed;
-            to.useMirror = from.useMirror;
         }
 
         /// <summary>画像を調べて特徴を返す。</summary>
@@ -226,11 +222,6 @@ namespace SpriteVariantCompressor.Editor
         static bool IsGradient(Features f) => f.gradientRatio >= 0.3f;
         static bool IsFlat(Features f) => f.distinctColors < 1000;
 
-        /// <summary>これ以上対称なら、最初から線対称で試す。</summary>
-        public const float MirrorFirstScore = 0.9f;
-        /// <summary>これ以上対称なら、線対称を試す候補に入れる。</summary>
-        public const float MirrorTryScore = 0.7f;
-
         /// <summary>
         /// 画像の特徴から最初の設定を決める (インデックスは目安と同じブロックの大きさ)。
         /// 値は、性質の違う画像 (少ない色のベタ塗り・グラデーション・明暗差の大きい色違い・模様違い・色の豊かなテクスチャ・
@@ -247,11 +238,6 @@ namespace SpriteVariantCompressor.Editor
             s.paletteRefinePasses = 2;
             // ベタ塗り・模様の多い画像は、地図をよくなめらかにすると少し良くなる
             s.smoothIterations = IsGradient(f) ? 30 : 60;
-            s.overlayTileSize = Mathf.Max(f.width, f.height) <= 256 ? 8 : 16;
-            // 差分タイル: 8x8 (目安が HDR なら HDR)
-            s.overlayBlock = SVCFormats.With(8, SVCFormats.IsHdr(baseSettings.baselineBlock));
-            // 十分に対称なら片側だけで作る (インデックスがほぼ半分になる)
-            s.useMirror = f.mirrorScore >= MirrorFirstScore;
             return s;
         }
 
@@ -293,27 +279,14 @@ namespace SpriteVariantCompressor.Editor
                     s.indexBlock = coarser;
                     what = SVCLoc.T($"目標より十分きれいなので、インデックスを 1 段小さく ({coarser}) しました", $"well above the target, so the index is one step smaller ({coarser})");
                 }
-                else if (worst >= target + 0.5f && !s.useMirror && f.mirrorScore >= MirrorTryScore && !current.HasBase)
-                {
-                    s.useMirror = true;
-                    what = SVCLoc.T("目標に余裕があり、そこそこ対称なので、線対称で扱うようにしました", "above the target and fairly symmetric, so mirroring is turned on");
-                }
                 else if (worst >= target)
                 {
                     what = SVCLoc.T("目標を満たしているので、前回の値のままです", "the target is met, so the previous values are kept");
                 }
-                else if (s.useMirror && worst < target - 0.5f)
+                else if (worst >= target - 0.5f && !plain && s.gridSize < 64)
                 {
-                    s.useMirror = false;
-                    what = SVCLoc.T("線対称で大きく足りなかったので、線対称をやめました", "mirroring fell well short, so it is turned off");
-                }
-                else if (worst >= target - 0.5f && !plain)
-                {
-                    s.differenceThreshold = Mathf.Max(0.1f, s.differenceThreshold * 0.5f);
-                    s.differenceMinPixels = Math.Max(2, s.differenceMinPixels / 2);
-                    s.errorTileThreshold = 0.12f;
-                    if (Step(s.baselineBlock, -1) is SVCFormat ob && SVCFormats.Block(s.overlayBlock) > SVCFormats.Block(ob)) s.overlayBlock = ob;
-                    what = SVCLoc.T("目標に少し足りないので、差分タイルの条件を緩めました", "slightly below the target, so difference tiles are relaxed");
+                    s.gridSize += 16;
+                    what = SVCLoc.T($"目標に少し足りないので、パレットを大きく ({s.gridSize}) しました", $"slightly below the target, so the palette is larger ({s.gridSize})");
                 }
                 else if (Step(s.indexBlock, -1) is SVCFormat finer)
                 {
@@ -482,16 +455,6 @@ namespace SpriteVariantCompressor.Editor
                 var first = InitialGuess(result.features, settings);
                 Evaluate(first, "features");
 
-                // 線対称: 試した結果が大きく足りなければ普通に作り直す。普通に作って余裕があり、そこそこ対称なら線対称も試す
-                if (!addOn && result.trials.Count < budget)
-                {
-                    var f = result.features;
-                    if (best.settings.useMirror && best.worstDiff < target - 0.5f)
-                        Evaluate(With(best.settings, x => x.useMirror = false), "mirror falls short → no mirror");
-                    else if (!best.settings.useMirror && f.mirrorScore >= MirrorTryScore && best.worstDiff >= target + 0.5f)
-                        Evaluate(With(best.settings, x => x.useMirror = true), "fairly symmetric → try mirror");
-                }
-
                 // 2 〜 n−1 回目: 目安と同じブロックの大きさのまま見直す
                 var moves = plain ? new List<(string reason, Func<SpriteVariantBuildSettings, SpriteVariantBuildSettings> apply)>() : Moves(result.features, addOn);
                 int mi = 0;
@@ -511,16 +474,8 @@ namespace SpriteVariantCompressor.Editor
                     {
                         // 目標は満たしている。見直す項目も無いので終わり
                     }
-                    else if ((w >= -0.5f || addOn) && !plain)
-                        Evaluate(With(best.settings, x =>
-                        {
-                            // 差分タイルの条件を緩める: 色違いどうしの差をより拾い、描いてみて大きくずれる場所もタイルにする
-                            x.differenceThreshold = Mathf.Max(0.1f, x.differenceThreshold * 0.5f);
-                            x.differenceMinPixels = Math.Max(2, x.differenceMinPixels / 2);
-                            x.errorTileThreshold = 0.12f;
-                            // タイルを目安と同じ形式で圧縮すると、目安を超えられない。1 段きれいにする
-                            if (StepIndex(settings.baselineBlock, -1) is SVCFormat ob && SVCFormats.Block(x.overlayBlock) > SVCFormats.Block(ob)) x.overlayBlock = ob;
-                        }), "slightly below → more difference tiles");
+                    else if (w >= target - 0.5f && !plain && !addOn && best.settings.gridSize < 64)
+                        Evaluate(With(best.settings, x => x.gridSize += 16), "slightly below → larger palette");
                     else if (StepIndex(best.settings.indexBlock, -1) is SVCFormat finer)
                         Evaluate(With(best.settings, x => x.indexBlock = finer), "below → finer index");
                 }
@@ -536,8 +491,8 @@ namespace SpriteVariantCompressor.Editor
         }
 
         static string Label(SpriteVariantBuildSettings s) =>
-            $"index {Short(s.indexBlock)}, palette {s.gridSize}, tiles {Short(s.overlayBlock)}, diff {s.differenceThreshold:0.00}/{s.differenceMinPixels}{(s.errorTileThreshold > 0 ? $"+err{s.errorTileThreshold:0.00}" : "")}, " +
-            $"refine {s.paletteRefinePasses}, sigma {s.somFinalSigma:0.0#}, smooth {s.smoothness:0e0}/{s.smoothIterations}, palSmooth {s.paletteSmoothness:0e0}, seed {s.seed}{(s.useMirror ? ", mirror" : "")}{(s.diceBlockSize > 0 ? $", dice {s.diceBlockSize}" : s.diceBlockSize < 0 ? ", no pack" : "")}{(s.reuseBlocks ? ", reuse" : "")}{(s.noVariants ? ", plain" : "")}";
+            $"index {Short(s.indexBlock)}, palette {s.gridSize}, diff {s.differenceThreshold:0.00}/{s.differenceMinPixels}, " +
+            $"refine {s.paletteRefinePasses}, sigma {s.somFinalSigma:0.0#}, smooth {s.smoothness:0e0}/{s.smoothIterations}, palSmooth {s.paletteSmoothness:0e0}, seed {s.seed}{(s.diceBlockSize > 0 ? $", dice {s.diceBlockSize}" : s.diceBlockSize < 0 ? ", no pack" : "")}{(s.reuseBlocks ? ", share" : "")}{(s.shrinkSimpleAreas ? ", shrink" : "")}{(s.noVariants ? ", plain" : "")}";
 
         static string FeatureLine(Features f, float target) => f == null ? "" :
             SVCLoc.T($"特徴: 色 {f.distinctColors:N0} 種、明るさのばらつき {f.lumStd:F2}、彩度 {f.satMean:F2}、色相の広がり {f.hueSpread:F2}、グラデーション {f.gradientRatio:P0}、色の豊かさ {f.colorRichness:F2}、対称 {f.mirrorScore:P0} / 目標: 目安 {target:+0.00;-0.00} dB 以上",

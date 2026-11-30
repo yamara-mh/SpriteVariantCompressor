@@ -54,29 +54,29 @@ namespace SpriteVariantCompressor.Editor
             "Maximum memory (MB) for cached intermediate results; the oldest are dropped beyond it. 0 disables caching. The default is 2% of this PC's memory (320 MB for 16 GB).");
 
         public static readonly LocText BaseSet = S("ベースのセット (追加の色違い)", "Base set (add-on variants)",
-            "ここにセットを指定すると「追加の色違い」になります。インデックス画像はベースのセットのものを共通で使い、このセットはパレットと差分タイルだけを持ちます。あとから AssetBundle などで色違いを追加で配るときに使います。指定すると、インデックスに関わる項目 (灰色) はベースと同じになり変えられません。",
-            "追加の色違い 1 つあたりの容量がパレット (4 KB) + 差分タイルだけになり、とても小さくなります。ベースを作り直さずに色違いを増やせます。",
-            "インデックスは追加の色違いに合わせて作られていないので、ベースに無い色や形の部分は差分タイルで補うことになり、容量が増えたり画質が下がったりします。ベースを作り直すとインデックスが変わるので、追加のセットもすべて作り直しが必要です (配布済みのものは作り直して配り直す必要があります)。画像サイズはベースと同じにしてください。",
-            "Setting a set here makes this an add-on. The index image of the base set is shared, and this set only holds palettes and difference tiles. Use it to ship extra color variants later (e.g. via AssetBundles). Index-related items (grayed out) follow the base and cannot be changed.",
-            "Each add-on variant costs only a palette (4 KB) plus difference tiles. You can add variants without rebuilding the base.",
-            "The index was not made for the add-on variants, so colors or shapes the base lacks are covered by difference tiles, which costs size or quality. Rebuilding the base changes its index, so every add-on must be rebuilt (and redistributed). Use the same image size as the base.");
+            "ここにセットを指定すると「追加の色違い」になります。インデックス画像はベースのセットのものを共通で使い、このセットはパレットだけを持ちます。あとから AssetBundle などで色違いを追加で配るときに使います。指定すると、インデックスに関わる項目 (灰色) はベースと同じになり変えられません。",
+            "追加の色違い 1 つあたりの容量がパレット (4 KB) だけになり、とても小さくなります。ベースを作り直さずに色違いを増やせます。",
+            "インデックスは追加の色違いに合わせて作られていないので、ベースに無い色や形の部分はうまく再現できず、画質が下がります。ベースを作り直すとインデックスが変わるので、追加のセットもすべて作り直しが必要です (配布済みのものは作り直して配り直す必要があります)。画像サイズはベースと同じにしてください。",
+            "Setting a set here makes this an add-on. The index image of the base set is shared, and this set only holds palettes. Use it to ship extra color variants later (e.g. via AssetBundles). Index-related items (grayed out) follow the base and cannot be changed.",
+            "Each add-on variant costs only a palette (4 KB). You can add variants without rebuilding the base.",
+            "The index was not made for the add-on variants, so colors or shapes the base lacks are reproduced poorly, which costs quality. Rebuilding the base changes its index, so every add-on must be rebuilt (and redistributed). Use the same image size as the base.");
 
         // ------------------------------------------------------------------ 設定: 自動調整
         public static readonly LocText SectionAutoTune = new LocText("自動調整", "Auto-tune");
 
         public static readonly LocText AutoTune = S("設定を自動で決める", "Choose settings automatically",
-            "「目安の画質 (元画像をそのまま ASTC にした場合) を、すべての色違いで少し上回る」ことを目標に、設定を自動で決めます。画像の特徴 (色の種類、明るさ・彩度・色相のばらつき、グラデーションの多さ) から上級者向けの値まで決めてビルドし、色違いごとの画質を目安と比べながら見直します。途中の試行はインデックスを目安と同じブロックの大きさで作り、最後の 1 回で、少し足りなければ差分タイルを増やし、大きく足りなければインデックスを 1 段きれいにします (十分上回っていれば 1 段小さくして容量を減らせるか試します)。オンの間は、自動で決まる項目 (灰色) は手で変えられません。",
+            "「目安の画質 (元画像をそのまま ASTC にした場合) を、すべての色違いで少し上回る」ことを目標に、設定を自動で決めます。画像の特徴 (色の種類、明るさ・彩度・色相のばらつき、グラデーションの多さ) から上級者向けの値まで決めてビルドし、色違いごとの画質を目安と比べながら見直します。途中の試行はインデックスを目安と同じブロックの大きさで作り、最後の 1 回で、少し足りなければパレットを大きくし、大きく足りなければインデックスを 1 段きれいにします (十分上回っていれば 1 段小さくして容量を減らせるか試します)。オンの間は、自動で決まる項目 (灰色) は手で変えられません。",
             "画像に合った設定を手間なく選べ、どの色違いも目安より劣りにくくなります。試した設定と結果はレポートに残ります。",
             "試す回数の分だけビルドに時間がかかります (2 回目以降はキャッシュで速くなります)。目安の計測が必ず行われます。",
-            "Chooses settings automatically with the goal of beating the reference quality (each original simply compressed with ASTC) for every variant. It decides even the advanced values from the image's features (number of colors, spread of lightness / saturation / hue, amount of gradients), builds, and revises while comparing each variant's quality with the reference. The intermediate trials use the same index block size as the baseline; in the last trial it adds difference tiles if slightly short, or uses a one-step finer index if far short (or tries a one-step coarser index to save size if well above). While on, the automatically chosen items (grayed out) cannot be edited.",
+            "Chooses settings automatically with the goal of beating the reference quality (each original simply compressed with ASTC) for every variant. It decides even the advanced values from the image's features (number of colors, spread of lightness / saturation / hue, amount of gradients), builds, and revises while comparing each variant's quality with the reference. The intermediate trials use the same index block size as the baseline; in the last trial it uses a larger palette if slightly short, or uses a one-step finer index if far short (or tries a one-step coarser index to save size if well above). While on, the automatically chosen items (grayed out) cannot be edited.",
             "Finds settings that suit the image without effort, so no variant falls below the reference easily. The settings tried and their results are kept in the report.",
             "Building takes longer by the number of trials (later builds are faster thanks to the cache). The reference is always measured.");
 
         public static readonly LocText AutoTuneTrials = S("試す回数", "Trials",
-            "自動調整で何回ビルドしてみるかです (1〜10、既定 3)。1 なら画像の特徴から決めた設定で 1 回だけビルドします。2 回以上なら、最後の 1 回で結果を見てインデックスや差分タイルを変えます。",
+            "自動調整で何回ビルドしてみるかです (1〜10、既定 4)。1 なら画像の特徴から決めた設定で 1 回だけビルドします。2 回以上なら、最後の 1 回で結果を見てインデックスやパレットを変えます。",
             "多いほど、より良い設定が見つかりやすくなります。",
             "多いほどビルドに時間がかかります (1 回あたり数秒)。",
-            "How many builds auto-tune tries (1–10, default 3). With 1, it builds once with the settings guessed from the image's features. With 2 or more, the last trial changes the index or difference tiles based on the results.",
+            "How many builds auto-tune tries (1–10, default 4). With 1, it builds once with the settings guessed from the image's features. With 2 or more, the last trial changes the index or palette based on the results.",
             "More trials are more likely to find better settings.",
             "More trials take longer (a few seconds each).");
 
@@ -117,19 +117,11 @@ namespace SpriteVariantCompressor.Editor
 
         public static readonly LocText AlignVariants = S("位置ズレを確認・補正", "Check and fix misalignment",
             "色違いの絵が上下左右にずれていないか、形 (アルファ) と輪郭で調べます。ずれていれば 1 枚目に合わせて動かし、全部が入るように周りに透明な余白を足してから作ります。結果は品質レポートの「位置ズレ」に出ます。",
-            "ずれたままだと、インデックスを共通にできずに差分タイルが増えたり、色が崩れたりします。合わせると小さく・きれいになります。",
+            "ずれたままだと、インデックスを共通にできずに色違いごとのブロックが増えたり、色が崩れたりします。合わせると小さく・きれいになります。",
             "動かした色違いは、元画像と比べて表示される位置が変わります (1 枚目に合う位置になります)。わざと位置を変えている色違いには使わないでください。追加の色違いでは調べません (ベースの 1 枚目と同じ位置に置きます)。",
             "Checks with the shape (alpha) and outlines whether a variant is shifted up, down, left or right. If so, it is moved to match the first one, and a transparent margin is added so everything fits. The result is shown as \"Alignment\" in the quality report.",
-            "Shifted variants prevent sharing the index, which adds difference tiles or breaks colors. Aligning makes the set smaller and cleaner.",
+            "Shifted variants prevent sharing the index, which adds per-variant blocks or breaks colors. Aligning makes the set smaller and cleaner.",
             "A moved variant is displayed at a different position than its source (the position matching the first one). Don't use this for variants that are intentionally positioned differently. Add-on variants are not checked (they are placed like the base's first image).");
-
-        public static readonly LocText Mirror = S("線対称で扱う", "Treat as mirror-symmetric",
-            "左右対称・上下対称に近い画像で、インデックスを片側 (広い側) だけで作ります。表示するときは反転した 2 枚目を重ねて、もう片側を描きます。対称線 (縦か横、画素の境目) の位置は自動で探し、真ん中でなくてもかまいません。インデックスは対称線ちょうどで切り (余白なし)、ピボットを対称線に置くので、反転側はピボットを中心に反転するだけで重なりなくつながります。左右の違いが小さければパレットを左右で共通にして違う所だけ差分タイルで直し、違いが大きければ反転側にも色違いごとのパレットを持たせます (自動で選びます)。",
-            "インデックスがほぼ半分になります。ほぼ対称な画像では、画質をほとんど落とさずに全体が 3〜4 割小さくなります。",
-            "描画が増えます (SpriteRenderer がもう 1 つ / uGUI は三角形が倍)。陰影などで左右が少しずつ違う画像では画質が下がり、対称でない部分が多いとかえって悪くなります (自動調整では、比べて良い方を選びます)。uGUI では Image Type の Sliced / Tiled に対応しません。",
-            "For images that are nearly left-right or top-bottom symmetric, builds the index for one side (the wider one) only. At display time a flipped second copy is drawn on top to show the other side. The mirror line (vertical or horizontal, on a pixel boundary) is found automatically and does not have to be centered. The index is cut exactly at the line (no margin) and the pivot is placed on the line, so the flipped side joins without overlap by just flipping around the pivot. If the sides differ only a little, both sides share the palettes and the differences are fixed with difference tiles; otherwise the flipped side gets its own palette per variant (chosen automatically).",
-            "The index becomes roughly half the size. For nearly symmetric images the whole set gets 30-40% smaller with almost no quality loss.",
-            "Adds drawing (one more SpriteRenderer / twice the triangles in uGUI). Images whose sides differ slightly everywhere (shading etc.) lose quality, and images with many asymmetric parts can get worse (auto-tune compares and keeps the better one). uGUI does not support the Sliced / Tiled image types.");
 
         public static readonly LocText DiceBlockSize = S("インデックスを詰める (ダイシング)", "Pack the index (dicing)",
             "インデックスを高さがこの大きさの帯に分け、どの色違いでも透明な部分を除いて 1 枚の画像に詰めます (各区間の周りに 1px ののりしろ付き)。描くときは区間ごとの四角形で元の位置に並べるので、大きさ・ピボットは元の画像と同じです。\n自動 … 「詰めない」と各大きさを試し、インデックス + Sprite の容量と描く画素数が一番小さいものを選びます (速いので普段はこれで十分です)。\n描く画素数 (GPU の負荷) は、詰めなくても同じように減ります (透明な所を描かないメッシュを作るため)。",
@@ -139,21 +131,45 @@ namespace SpriteVariantCompressor.Editor
             "The more transparent area (long thin shapes, shapes with holes), the smaller the index (size and memory).",
             "With a fixed size, images with little transparency can get larger because of the borders. Adds vertices (4 per span). In uGUI, Use Sprite Mesh is turned on automatically.");
 
-        public static readonly LocText ReuseBlocks = S("同じブロックを使い回す", "Reuse identical blocks",
-            "詰めるときに、帯の高さと同じ大きさの正方形のブロックごとに、全部の色違いで同じ絵 (下の許容誤差以内) のブロック (左右・上下の反転、90° 回転したものを含む。周り 1px も同じもの) が前にあれば、インデックスに入れずに前のブロックを向きを変えて使います。ベタ塗り・繰り返し模様・対称な部分の多い画像ほど小さくなります。線対称では、対称線からブロックを並べます。",
+        public static readonly LocText GridSearch = S("ブロックの境目探索品質", "Block grid search quality",
+            "詰めるときのブロックの境目 (帯の境目・共有するブロックの列) の位置を、どれだけ丁寧に探すかです (0 = 探さない)。全部の位置は調べず、ブロックごとの縮小した絵 (累積和で 1 ブロックあたり定数時間) から、共有できそうなブロックの組と縮小記録できそうなブロックを見積もり、見込みの高い位置から縦・横を交互に詰めていきます。品質を上げるほど、出発点と調べる候補が増えます。線対称の向きは対称線に合わせるので探しません。",
+            "上げるほど、共有・縮小がよく効く位置が見つかりやすく、インデックスが小さくなりやすくなります。",
+            "上げるほどビルドに時間がかかります (0.5 で、ブロックの一辺 B に対しておよそ 2B 通り)。",
+            "How carefully to search for the position of the block grid (band boundaries and shared-block columns) when packing (0 = no search). Not every position is tried: from a shrunk picture of every block (constant time per block using summed-area tables), the likely shareable block pairs and shrinkable blocks are estimated, and the search alternates between the vertical and horizontal positions starting from the most promising ones. Higher quality means more starting points and candidates. Directions with a mirror line follow the line and are not searched.",
+            "Higher values tend to find positions where sharing and shrinking work better, making the index smaller.",
+            "Higher values make building slower (about 2B positions at 0.5, for block size B).");
+
+        public static readonly LocText ReuseBlocks = S("同じブロックを共有する", "Share identical blocks",
+            "詰めるときに、帯の高さと同じ大きさの正方形のブロックごとに、全部の色違いで同じ絵 (下の許容誤差以内) のブロック (左右・上下の反転、90° 回転したものを含む。周り 1px も同じもの) が前にあれば、インデックスに入れずに前のブロックを向きを変えて共有します。候補が複数あれば、周り 1px の色がこちらの周りと一番つながる (地続きになる) ものを選びます。横に続けて共有するブロックの元も横に続いていれば、1 つの四角形にまとめます。ブロックの境目の位置は、共有が効くように探して決めます。縦・横の対称線を自動で探し、見つかれば対称線の向こう側のブロックを、こちら側のブロックの反転として共有します (左右・上下とも対称なら 4 か所で同じブロックを使います)。ベタ塗り・繰り返し模様・対称な部分の多い画像ほど小さくなります。",
             "インデックス (容量・メモリ) が小さくなります。描く負荷は変わりません。",
-            "許容誤差の分だけ色が変わることがあります。使い回すブロック 1 つにつき四角形が 1 つ増えます (約 172 B)。得にならないときは使い回しません。",
-            "When packing, for each square block (as tall as a band), if an earlier block is the same picture in every variant (within the tolerance below; including left-right / up-down flips and 90° rotations, and the 1px around it), the earlier block is reused in that orientation instead of storing it again. Images with flat fills, repeated patterns or symmetric parts get smaller. With mirroring, blocks are laid out from the mirror line.",
+            "許容誤差の分だけ色が変わることがあります。共有する四角形 1 つにつき約 172 B 増えます。得にならないときは共有しません。",
+            "When packing, for each square block (as tall as a band), if an earlier block is the same picture in every variant (within the tolerance below; including left-right / up-down flips and 90° rotations, and the 1px around it), it is shared in that orientation instead of storing it again. If several candidates match, the one whose surrounding 1px best continues this block's surroundings is chosen. Consecutive shared blocks whose sources are also consecutive become a single quad. The grid position is searched so sharing works well. Vertical and horizontal mirror lines are detected automatically; blocks on the far side are shared as flips of blocks on the near side (with both directions symmetric, one block is used in four places). Images with flat fills, repeated patterns or symmetric parts get smaller.",
             "The index (size and memory) gets smaller. Drawing cost is unchanged.",
-            "Colors can shift by up to the tolerance. Each reused block adds a quad (about 172 B); blocks are only reused when it pays off.");
+            "Colors can shift by up to the tolerance. Each shared quad adds about 172 B; blocks are only shared when it pays off.");
 
         public static readonly LocText ShrinkSimpleAreas = S("単純な箇所を縮小記録", "Shrink simple areas",
-            "詰めるときに、帯の区間を幅 4 の倍数ごとに、横・縦・縦横を 1/2 や 1/4 に縮小してから描くときに引き伸ばしても (シェーダーのバイリニア) 「縮小の許容誤差」以内に収まるかを全色違いで調べ、収まる所を縮小してインデックスに入れます。ベタ塗りやなだらかなグラデーションの多い画像ほど小さくなります。",
+            "詰めるときに、単色やなめらかなグラデーションの所 (となりの画素との色の差が「許容色変化量」以下) を、帯の区間を幅 4 の倍数ごとに、横・縦をそれぞれ 1/2〜1/16 に縮小してから描くときに引き伸ばしても (シェーダーのバイリニア) 「縮小の許容誤差」以内に収まるかを全色違いで調べ、収まる所を縮小してインデックスに入れます。縦に並んだ帯で同じ範囲になった所は 1 つのブロックにまとめます (線対称の対称線もまたぐ)。急な色の変わり目のある所は縮小しません。",
             "インデックス (容量・メモリ) が小さくなります。描く負荷は変わりません (読み込むテクセルの数は同じ)。",
             "縮小した所は少しぼやけます (許容誤差の範囲で)。区間が分かれると四角形が増えます (得なときだけ分けます)。補間しない (Point)・詰めない・Full Rect では使えません。",
-            "When packing, each span of a band is checked in chunks (width a multiple of 4): if shrinking it to 1/2 or 1/4 horizontally, vertically or both and stretching it back when drawing (the shader's bilinear) stays within the shrink tolerance for every variant, it is stored shrunk in the index. Images with many flat fills or smooth gradients get smaller.",
+            "When packing, flat colors and smooth gradients (color difference to neighboring pixels within the allowed color step) are checked in chunks (width a multiple of 4): if shrinking to 1/2–1/16 horizontally and/or vertically and stretching back when drawing (the shader's bilinear) stays within the shrink tolerance for every variant, the chunk is stored shrunk. Areas in stacked bands with the same range are merged into one block (also across a mirror line). Areas with sharp color changes are not shrunk.",
             "The index (size and memory) gets smaller. Drawing cost is unchanged (same number of texel reads).",
             "Shrunk areas blur a little (within the tolerance). Splitting spans adds quads (only when it pays off). Not available with Point filtering, without packing, or with Full Rect.");
+
+        public static readonly LocText ShrinkMaxStep = new LocText("許容色変化量 (%)", "Allowed color step (%)",
+            "単色やなめらかなグラデーションだけを縮小するための上限です。となりの画素との色の差 (全部の色違い・乗算済み RGBA のどれかのチャンネル) が、255 に対してこれを超える画素がある所は縮小しません (急な色の変わり目・輪郭・細かい模様を守る)。",
+            "The limit that keeps shrinking to flat colors and smooth gradients: areas containing a pixel whose color differs from its neighbor by more than this (any channel of premultiplied RGBA in any variant, relative to 255) are not shrunk (protects sharp color changes, outlines and fine patterns).");
+
+        public static readonly LocText MagnifyComplexAreas = S("複雑な箇所を拡大記録", "Magnify complex areas",
+            "詰めるときに、帯の区間を幅 4 の倍数ごとに情報量 (となりの画素との色の差の平均。全部の色違いで一番大きいもの) を調べ、下の値以上の所を縦横 2 倍に拡大してインデックスに入れます (画素を 2 × 2 に並べる)。描くときは 2 × 2 のテクセルの平均になるので、インデックスの圧縮のノイズが目立たなくなります。",
+            "細かい模様・文字・輪郭の多い所の画質が上がります。",
+            "拡大した所のインデックスの容量が 4 倍になります。区間が分かれると四角形が増えます。補間しない (Point)・詰めない・Full Rect では使えません。",
+            "When packing, each span of a band is checked in chunks (width a multiple of 4) for its amount of detail (average color difference to neighboring pixels, the largest over all variants); chunks at or above the value below are stored magnified 2× in each direction (each pixel as 2 × 2 texels). Drawing then averages 2 × 2 texels, so index compression noise is less visible.",
+            "Improves quality where there are fine patterns, text or many outlines.",
+            "The index takes 4× the space in magnified areas. Splitting spans adds quads. Not available with Point filtering, without packing, or with Full Rect.");
+
+        public static readonly LocText MagnifyThreshold = new LocText("拡大記録にする情報量 (%)", "Detail to magnify (%)",
+            "この値以上の情報量 (となりの画素との色の差の平均を 255 に対する % で) の所を拡大記録します。小さくするほど多くの所が拡大されます。",
+            "Areas whose detail (average color difference to neighboring pixels, % of 255) is at least this are magnified. Lower values magnify more.");
 
         public static readonly LocText SevereRatio = new LocText("色の差が激しい画素の許容割合 (%)", "Allowed share of strongly differing pixels (%)",
             "許容誤差 (平均) とは別に、色の差が激しい画素 (どれかの色違いのどれかのチャンネルで 255 の 10 % を超えて違う画素) の割合がこれ以下のときだけ使います。平均では目立たない、細い線や小さな模様の違いを見逃さないためです。",
@@ -163,16 +179,16 @@ namespace SpriteVariantCompressor.Editor
             "縮小して引き伸ばしたときの誤差の上限です (全色違いの乗算済み RGBA の 2 乗平均の平方根、255 に対する %)。大きくすると小さくなり、ぼやけやすくなります。",
             "Upper limit of the error after shrinking and stretching back (root mean square of premultiplied RGBA over all variants, % of 255). Larger values make the set smaller and blurrier.");
 
-        public static readonly LocText ReuseTolerance = new LocText("使い回しの許容誤差 (%)", "Reuse tolerance (%)",
-            "同じ絵とみなす差の上限です。全部の色違い・全部の画素 (周り 1px も) の色の差 (乗算済み RGBA。透明な所の色は数えない) の 2 乗平均の平方根が、255 に対してこれ以内なら使い回します。平均・縮小した絵で候補を絞ってから全画素で比べます。0 なら完全に同じものだけ。",
-            "The largest difference treated as the same picture: a block is reused if the root mean square of the color difference (premultiplied RGBA, so colors of transparent pixels don't count) over every pixel (including the 1px around it) of every variant is at most this, relative to 255. Candidates are narrowed with the average and a shrunk picture before comparing every pixel. 0 means identical only.");
+        public static readonly LocText ReuseTolerance = new LocText("共有の許容誤差 (%)", "Sharing tolerance (%)",
+            "同じ絵とみなす差の上限です。全部の色違い・全部の画素 (周り 1px も) の色の差 (乗算済み RGBA。透明な所の色は数えない) の 2 乗平均の平方根が、255 に対してこれ以内なら共有します。平均・縮小した絵で候補を絞ってから全画素で比べます。0 なら完全に同じものだけ。",
+            "The largest difference treated as the same picture: a block is shared if the root mean square of the color difference (premultiplied RGBA, so colors of transparent pixels don't count) over every pixel (including the 1px around it) of every variant is at most this, relative to 255. Candidates are narrowed with the average and a shrunk picture before comparing every pixel. 0 means identical only.");
 
-        public static readonly LocText NoVariants = S("色違いを作る予定がない", "No color variants planned",
-            "色違い画像が 1 枚だけで、今後も色違いを作る予定がないときに使います。パレットを使わず、元画像の色をそのまま (インデックスの形式で) 圧縮して素直に描きます。線対称・ダイシングと一緒に使えます。",
-            "パレットの分だけ小さくなり、色の再現も元画像を直接圧縮したのと同じになります。線対称・ダイシング・透明な外側の切り取りで、普通の Sprite より小さくできます。",
+        public static readonly LocText NoVariants = S("単純描画 (パレット不使用)", "Simple drawing (no palette)",
+            "色違い画像が 1 枚だけで、今後も色違いを作る予定がないときに使います。パレットを使わず、元画像の色をそのまま (インデックスの形式で) 圧縮して素直に描きます。ダイシング・共有・縮小記録と一緒に使えます。",
+            "パレットの分だけ小さくなり、色の再現も元画像を直接圧縮したのと同じになります。ダイシング・共有・透明な外側の切り取りで、普通の Sprite より小さくできます。",
             "あとから色違いを足せません (追加の色違いのベースにもできません)。作り直しが必要です。",
-            "Use when there is only one image and no color variants are planned. No palette is used: the original's colors are compressed as is (in the index format) and drawn directly. Works with mirroring and dicing.",
-            "Saves the palette, and colors match compressing the original directly. With mirroring, dicing and cropping it can be smaller than a normal sprite.",
+            "Use when there is only one image and no color variants are planned. No palette is used: the original's colors are compressed as is (in the index format) and drawn directly. Works with dicing, sharing and shrinking.",
+            "Saves the palette, and colors match compressing the original directly. With dicing, sharing and cropping it can be smaller than a normal sprite.",
             "Color variants cannot be added later (it cannot be a base for add-ons either); it has to be rebuilt.");
 
         public static readonly LocText Quality = S("ASTC 圧縮の丁寧さ", "ASTC encoding effort",
@@ -194,8 +210,8 @@ namespace SpriteVariantCompressor.Editor
             "If off, the first source sprite's value is used. A value imported from the edit image takes precedence.");
 
         public static readonly LocText Pivot = new LocText("ピボット", "Pivot",
-            "元画像の範囲での位置です。線対称では、対称線の方向はいつも対称線に置きます。編集用の画像で取り込んだ値があればそちらが優先です。",
-            "Position within the source image. With mirroring, the mirror direction is always on the mirror line. A value imported from the edit image takes precedence.");
+            "元画像の範囲での位置です。編集用の画像で取り込んだ値があればそちらが優先です。",
+            "Position within the source image. A value imported from the edit image takes precedence.");
 
         public static readonly LocText GeneratePhysicsShape = new LocText("Physics Shape を作る", "Generate Physics Shape",
             "先頭の元画像の Sprite の Physics Shape (無ければ全色違いのアルファから作った輪郭) を付けます。編集用の画像で取り込んだ形はオフでも残ります。",
@@ -216,81 +232,43 @@ namespace SpriteVariantCompressor.Editor
             "Adds one material (about 690 B, about 2.3 KB at runtime). Not needed if you only use SpriteRenderer.");
 
         public static readonly LocText VariantMaterials = S("色違いごとのマテリアルを作っておく", "Create a material per variant",
-            "SpriteRenderer で色違い (線対称では反転側も) を切り替えるマテリアルを、色違いの数だけ .svcset に作っておきます。オフなら、表示した色違いの分だけ実行時に作ります (保存しません)。",
+            "SpriteRenderer で色違いを切り替えるマテリアルを、色違いの数だけ .svcset に作っておきます。オフなら、表示した色違いの分だけ実行時に作ります (保存しません)。",
             "実行時にマテリアルを作らないので、初めて表示するときの処理 (マテリアルの複製) がありません。マテリアルをアセットとして参照・確認できます。",
-            "マテリアルが色違いの数 (線対称なら 2 倍) − 1 だけ増え、1 つ約 560 B、実行時は全部読み込むので 1 つ約 2.3 KB です。",
-            "Stores a SpriteRenderer material for each variant (and each mirrored side) in the .svcset. If off, materials are created at runtime only for the variants shown (not saved).",
+            "マテリアルが色違いの数 − 1 だけ増え、1 つ約 560 B、実行時は全部読み込むので 1 つ約 2.3 KB です。",
+            "Stores a SpriteRenderer material for each variant in the .svcset. If off, materials are created at runtime only for the variants shown (not saved).",
             "No materials are created at runtime, so there is no copying when a variant is first shown. The materials can be referenced and inspected as assets.",
-            "Adds one material per variant (twice as many when mirrored) minus one, about 560 B each; all are loaded at runtime, about 2.3 KB each.");
+            "Adds one material per variant minus one, about 560 B each; all are loaded at runtime, about 2.3 KB each.");
 
-        // ------------------------------------------------------------------ 設定: 差分タイル
-        public static readonly LocText SectionDifference = new LocText("差分タイル (色違いごとに異なる部分)", "Difference tiles (parts that differ per variant)");
-
-        public static readonly LocText VariantBlocks = S("色違いごとのブロックを持つ", "Per-variant blocks",
-            "表情差分のように、ある色違いだけ絵が大きく違うブロックは、共通のブロックとは別に、その色違い専用のインデックスのブロックを持ちます。ほかの色違いはそのブロックを使わず、その色違いは共通のブロックを使いません (描くときに Sprite の四角形を色違いで出し分けます。割り当て表は要りません)。",
-            "差分タイルを使わずにすむ所が増えます (差分タイルが無ければ、描くときの差分タイルの読み込みも無くなります)。違う所の画質が上がることがあります。",
-            "その色違いの分だけインデックスと四角形が増えます。パレットに無い色は出せないので、ほかで使わない色の所には差分タイルが残ります。詰めないとき・線対称・色違いが 20 を超えるときは使えません。",
-            "Like facial-expression variants, a block where one variant's picture differs a lot gets an index block just for that variant, separate from the shared block. Other variants skip it and that variant skips the shared block (the sprite's quads are shown per variant; no lookup table).",
-            "Fewer difference tiles are needed (with none, drawing no longer reads difference tiles). The differing areas may look better.",
-            "The index and quads grow by that variant's blocks. Colors missing from the palette can't be shown, so difference tiles remain for colors used nowhere else. Not available without packing, when mirrored, or with more than 20 variants.");
-
-        public static readonly LocText DetectDifferences = S("差分を見つけて別に保存", "Detect and store differences",
-            "「赤にだけあるマーク」のように、ある色違いにしか無い部分を自動で見つけ、小さなタイルに切り出して元の画像のまま別に保存します。",
-            "色違いごとに形や模様が違う部分も、正確に表示されます。",
-            "タイルの分だけデータが少し増えます。オフにすると、その部分が他の色違いにうっすら写ったり、色が崩れたりすることがあります。",
-            "Finds parts that exist in only one variant (like a mark only on the red one), cuts them into small tiles and stores them separately as they are.",
-            "Parts whose shape or pattern differs per variant are shown accurately.",
-            "The tiles add a little data. If off, such parts may faintly show up on other variants or lose their colors.");
-
-        public static readonly LocText OverlayBlock = S("差分タイルの圧縮", "Difference tile compression",
-            "差分タイルを ASTC でどれくらい強く圧縮するかです。右の HDR をオンにすると ASTC HDR で圧縮します。",
-            "数字を大きくするほど、差分タイルのデータが小さくなります。",
-            "数字を大きくするほど、差分タイルの細かい模様が崩れやすくなります。タイルの大きさがブロックの大きさで割り切れないと、タイルの境目が少し崩れます。",
-            "How strongly the difference tiles are compressed with ASTC. Turn on HDR on the right to use ASTC HDR.",
-            "Larger numbers make the difference tiles smaller.",
-            "Larger numbers break fine detail in the tiles more easily. If the tile size is not a multiple of the block size, tile edges degrade slightly.");
-
-        public static readonly LocText OverlayTileSize = S("差分タイルの大きさ (ピクセル)", "Difference tile size (pixels)",
-            "差分を切り出すタイル 1 枚の 1 辺のピクセル数です (4〜64)。1 セットで使えるタイルは最大 255 枚です。",
-            "小さくすると、差分の周りの無駄な部分が減り、データが小さくなります。大きくすると、広い差分も 255 枚に収まりやすくなります。",
-            "小さすぎると 255 枚を超えやすくなり、超えた分は差分タイルになりません。大きすぎると無駄な部分が増えます。",
-            "Pixels along one side of each tile used to cut out differences (4–64). Up to 255 tiles can be used per set.",
-            "Smaller wastes less space around the differences. Larger fits wide differences into 255 tiles more easily.",
-            "Too small easily exceeds 255 tiles, and the excess is not stored as tiles. Too large wastes space.");
-
-        public static readonly LocText AlignTileSize = new LocText("ブロックの倍数に合わせる", "Match block size",
-            "タイルの大きさを、選んでいる ASTC のブロックの大きさのいちばん近い倍数にします。",
-            "Rounds the tile size to the nearest multiple of the selected ASTC block size.");
-
-        public static readonly LocText DifferenceTuning = new LocText("差分の見つけ方の細かい調整 (通常は変更不要)", "How differences are found: fine-tuning (normally leave as is)");
+        // ------------------------------------------------------------------ 設定: 色違いごとのブロック
+        public static readonly LocText SectionDifference = new LocText("色違いごとのブロック (色違いごとに異なる部分)", "Per-variant blocks (parts that differ per variant)");
 
         public static readonly LocText DifferenceTuningHelp = new LocText(
-            "色違いどうしを比べて、ほかの色違いから予想した色と大きく違う部分 (ある色違いにだけある模様など) を探し、差分タイルにします。\nタイルが上限 (255 枚) を超えるときは、違う画素の割合が高いタイルを最優先し、次に明るさの差が大きいタイルを優先します。半透明の画素は軽く数えます。\n色の境目のノイズは、差分タイルではなく「パレットとインデックスの見直し」(上級者向け) で減らしています。",
-            "Compares the variants and turns parts that differ a lot from the color predicted from the other variants (such as a pattern only one variant has) into difference tiles.\nIf there are more than 255 tiles, tiles with a higher share of differing pixels win first, then tiles with a larger brightness difference. Semi-transparent pixels count less.\nNoise at color edges is reduced by 'palette / index refinement' (Advanced) rather than by difference tiles.");
+            "表情差分のように、ある色違いだけ絵が大きく違うブロックは、共通のブロックとは別に、その色違い専用のインデックスのブロックを持ちます (常に有効。詰めるとき、色違いが 2〜20 のとき)。ほかの色違いはそのブロックを使わず、その色違いは共通のブロックを使いません (描くときに Sprite の四角形を色違いで出し分けます)。\n下は「その色違いだけ違う所」の見つけ方です。色違いどうしを比べて、ほかの色違いから予想した色と大きく違う画素を探します。ブロックの不透明な画素のうち 15 % 以上 (16 画素以上) が違えば、その色違い専用のブロックにします。",
+            "Where one variant's picture differs a lot (like facial expressions), that variant gets its own index block, separate from the shared one (always on when packing with 2–20 variants). Other variants skip it and that variant skips the shared block (the sprite's quads are shown per variant).\nBelow is how \"parts only this variant has\" are found: the variants are compared, looking for pixels that differ a lot from the color predicted from the other variants. If at least 15 % (and 16 or more) of a block's opaque pixels differ, that variant gets its own block.");
 
         public static readonly LocText DifferenceThreshold = S("違いとみなす色の差", "Difference threshold",
             "ほかの色違いから「この画素はこの色のはず」と予想し、本当の色との差がこの値より大きい画素を「この色違いにだけある部分」とみなします (0.3 = 色の差 30%)。",
-            "小さくすると、うすい違いも差分タイルで正確に残せます。大きくすると、タイルが減ってデータが小さくなります。",
-            "小さくするとタイルが増えてデータが増えます。大きくすると、うすい違いが他の色違いに混ざって見えることがあります。",
+            "小さくすると、うすい違いもその色違い専用のブロックで正確に残せます。大きくすると、専用のブロックが減ってデータが小さくなります。",
+            "小さくすると専用のブロックが増えてデータが増えます。大きくすると、うすい違いが他の色違いに混ざって見えることがあります。",
             "For each pixel, the color is predicted from the other variants. If the real color differs from the prediction by more than this, the pixel counts as 'only in this variant' (0.3 = a 30% color difference).",
-            "Smaller keeps faint differences accurate in tiles. Larger means fewer tiles and smaller data.",
-            "Smaller adds tiles and data. Larger may let faint differences bleed into other variants.", true);
+            "Smaller keeps faint differences accurate in per-variant blocks. Larger means fewer such blocks and smaller data.",
+            "Smaller adds blocks and data. Larger may let faint differences bleed into other variants.", true);
 
         public static readonly LocText DifferenceMinPixels = S("小さな差を無視 (px)", "Ignore small clusters (px)",
             "「違う」とされた画素がつながったかたまりのうち、この数より小さいものはノイズとみなして無視します。",
-            "大きくすると、圧縮のノイズのような小さな点がタイルにならず、データが減ります。",
+            "大きくすると、圧縮のノイズのような小さな点で専用のブロックが作られず、データが減ります。",
             "大きくしすぎると、本当に必要な小さな模様 (ボタンやマークなど) も無視されます。",
             "Connected groups of differing pixels smaller than this are treated as noise and ignored.",
-            "Larger keeps tiny dots (like compression noise) from becoming tiles, saving data.",
+            "Larger keeps tiny dots (like compression noise) from creating blocks, saving data.",
             "Too large also ignores small details you need (buttons, marks, …).", true);
 
         public static readonly LocText DifferenceDilate = S("差の周りの余白 (px)", "Margin around clusters (px)",
-            "見つけたかたまりを、この幅だけ外へ広げてからタイルにします。",
-            "ふちのにじみ (アンチエイリアス) までタイルに入り、境目がきれいになります。",
-            "大きくするとタイルが増えてデータが増えます。",
-            "Each found cluster is grown outward by this many pixels before cutting tiles.",
+            "見つけたかたまりを、この幅だけ外へ広げてから数えます。",
+            "ふちのにじみ (アンチエイリアス) まで違う所に入り、境目がきれいになります。",
+            "大きくすると専用のブロックが増えてデータが増えます。",
+            "Each found cluster is grown outward by this many pixels before counting.",
             "Soft (anti-aliased) edges are included, so the boundary looks clean.",
-            "Larger adds tiles and data.", true);
+            "Larger adds blocks and data.", true);
 
         public static readonly LocText UseGpu = S("GPU で高速化", "Use GPU",
             "時間のかかる計算 (色の並べ方の学習など) をグラフィックボードで行います。使えない環境 (コマンドラインのバッチモードなど) では自動で CPU に切り替わります。",
@@ -434,7 +412,7 @@ namespace SpriteVariantCompressor.Editor
 
         public static readonly LocText EditImageExport = new LocText("編集用の画像を書き出す", "Export edit image",
             "1 色目を描いた普通の Sprite 画像 (<名前>_Edit.png) を書き出します。元画像が無くても書き出せます。今の Physics Shape とピボットが設定されているので、Sprite Editor で直してから「取り込む」を押してください。線対称のセットは反転側も含めた全体を書き出します (対称線の方向のピボットは対称線から動かせません)。",
-            "Exports a normal sprite image of the first variant (<name>_Edit.png), even if the sources are gone. It has the current Physics Shape and pivot; fix them in the Sprite Editor and press Import. Mirrored sets export the whole image including the flipped side (the pivot cannot move off the mirror line along that axis).");
+            "Exports a normal sprite image of the first variant (<name>_Edit.png), even if the sources are gone. It has the current Physics Shape and pivot; fix them in the Sprite Editor and press Import.");
 
         public static readonly LocText EditImageSelect = new LocText("編集用の画像を選択", "Select edit image",
             "編集用の画像を選択します。Inspector の Sprite Editor ボタンから Physics Shape・ピボットを直せます。", "Selects the edit image. Fix the Physics Shape / pivot via the Sprite Editor button in the Inspector.");
@@ -456,25 +434,13 @@ namespace SpriteVariantCompressor.Editor
             "色違いの名前の一覧です。番号の代わりに名前で切り替えられます (SetVariant(\"名前\"))。",
             "Names of the variants. You can switch variants by name instead of number (SetVariant(\"name\")).");
 
-        public static readonly LocText SetOverlayAtlas = new LocText("差分タイル", "Difference tiles",
-            "ある色違いにしか無い部分を切り出したタイルを並べた画像です (無ければ空)。",
-            "An image of tiles cut out from parts that exist in only one variant (empty if none).");
-
-        public static readonly LocText SetOverlayMap = new LocText("差分タイルの地図", "Difference tile map",
-            "「どの色違いの、どの場所に、何番のタイルを貼るか」の表です。",
-            "Table of which tile is placed where, for each variant.");
-
-        public static readonly LocText SetOverlayTileSize = new LocText("タイルの大きさ", "Tile size", "差分タイル 1 枚の 1 辺のピクセル数です。", "Pixels along one side of a difference tile.");
-        public static readonly LocText SetOverlayTilesX = new LocText("横のタイル数", "Tiles across", "画像を横に何枚のタイルに分けたかです。", "Number of tiles across the image.");
-        public static readonly LocText SetOverlayTilesY = new LocText("縦のタイル数", "Tiles down", "画像を縦に何枚のタイルに分けたかです。", "Number of tiles down the image.");
-        public static readonly LocText SetOverlayColumns = new LocText("差分タイル画像の列数", "Tile image columns", "差分タイル画像に横に何枚並んでいるかです。", "Number of tiles per row in the difference tile image.");
 
         public static readonly LocText SetSpriteMaterial = new LocText("Sprite 用マテリアル", "Sprite material",
             "SpriteRenderer 用のマテリアルです (全部の色違いで共通。色違いは Renderer Shader User Value か、実行時に作るマテリアルで選びます)。", "SpriteRenderer material (shared by every variant; the variant is selected with the Renderer Shader User Value or a material created at runtime).");
 
         public static readonly LocText SetVariantMaterials = new LocText("色違いごとのマテリアル", "Per-variant materials",
-            "「色違いごとのマテリアルを作っておく」で作った、段 (色違い。線対称では 2k = そのまま側、2k+1 = 反転側) ごとのマテリアルです。0 番は Sprite 用マテリアルと同じです。",
-            "Materials per row (variant; when mirrored 2k = as-is side, 2k+1 = flipped side) created by \"Create a material per variant\". Entry 0 is the sprite material.");
+            "「色違いごとのマテリアルを作っておく」で作った、色違いごとのマテリアルです。0 番は Sprite 用マテリアルと同じです。",
+            "Materials per variant created by \"Create a material per variant\". Entry 0 is the sprite material.");
 
         public static readonly LocText SetUiMaterial = new LocText("UI 用マテリアル", "UI material",
             "uGUI の Image 用のマテリアルです (「uGUI 用マテリアルも作る」をオンにしたときだけ)。色違いの番号は SpriteVariantImage が頂点に書き込みます。無ければ uGUI では描けません。",

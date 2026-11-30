@@ -14,7 +14,7 @@ namespace SpriteVariantCompressor.Editor
     [ScriptedImporter(Version, SvcSetFile.Extension)]
     public sealed class SpriteVariantSetImporter : ScriptedImporter
     {
-        public const int Version = 13;
+        public const int Version = 14;
 
         public override void OnImportAsset(AssetImportContext ctx)
         {
@@ -34,7 +34,7 @@ namespace SpriteVariantCompressor.Editor
 
             // ---- インデックス (.svcset の中)。ビルダーが品質を測ったのと同じ圧縮済みデータをそのまま使う (PC は BC7 に圧縮)。
             // 元の大きさで描く Sprite もここで作る (ダイシングしていれば区間ごとの四角形)
-            Sprite sprite = null, mirrorSprite = null;
+            Sprite sprite = null;
             if (data.IsAddOn)
             {
                 // 追加の色違い: ベースのセットのインデックス (Sprite) を使う
@@ -43,11 +43,7 @@ namespace SpriteVariantCompressor.Editor
                 {
                     ctx.DependsOnArtifact(basePath);
                     var baseSet = AssetDatabase.LoadAssetAtPath<SpriteVariantSet>(basePath);
-                    if (baseSet != null)
-                    {
-                        sprite = baseSet.sprite;
-                        mirrorSprite = baseSet.mirrorSprite;
-                    }
+                    if (baseSet != null) sprite = baseSet.sprite;
                 }
 
                 if (sprite == null)
@@ -59,13 +55,8 @@ namespace SpriteVariantCompressor.Editor
                     data.indexBlock, pc, data.compressionQuality,
                     FilterMode.Point, baseName + "_Index");
                 ctx.AddObjectToAsset("index", indexTex);
-                sprite = DicedSprite.Create(indexTex, data, false, baseName + "_Sprite");
+                sprite = DicedSprite.Create(indexTex, data, baseName + "_Sprite");
                 ctx.AddObjectToAsset("sprite", sprite);
-                if (data.IsMirrored && DicedSprite.NeedsMirrorClip(data))
-                {
-                    mirrorSprite = DicedSprite.Create(indexTex, data, true, baseName + "_SpriteFlip");
-                    ctx.AddObjectToAsset("spriteFlip", mirrorSprite);
-                }
             }
             else
             {
@@ -87,26 +78,6 @@ namespace SpriteVariantCompressor.Editor
                 ctx.AddObjectToAsset("palette", palette);
             }
 
-            // ---- 差分タイル
-            Texture2D atlas = null, map = null;
-            if (data.HasOverlay)
-            {
-                atlas = MakeColorTexture(data.overlayPng, data.overlayAstc, data.atlasWidth, data.atlasHeight,
-                    data.overlayBlock, pc, data.compressionQuality,
-                    FilterMode.Point, baseName + "_Overlay");
-                ctx.AddObjectToAsset("overlay", atlas);
-
-                int mw = data.overlayTilesX, mh = data.overlayTilesY * data.ViewCount;
-                map = new Texture2D(mw, mh, TextureFormat.R8, false, true)
-                {
-                    name = baseName + "_OverlayMap", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp,
-                };
-                map.LoadRawTextureData(data.overlayMap);
-                map.Apply(false, false);
-                MarkNotReadable(map);
-                ctx.AddObjectToAsset("overlayMap", map);
-            }
-
             // ---- セット本体
             var set = ScriptableObject.CreateInstance<SpriteVariantSet>();
             set.name = baseName;
@@ -114,42 +85,10 @@ namespace SpriteVariantCompressor.Editor
             set.palette = palette;
             set.gridSize = data.gridSize;
             set.variantNames = data.variantNames;
-            set.overlayAtlas = atlas;
-            set.overlayMap = map;
-            set.overlayTileSize = data.overlayTileSize;
-            set.overlayTilesX = data.overlayTilesX;
-            set.overlayTilesY = data.overlayTilesY;
-            set.overlayColumns = data.overlayColumns;
-            set.mirrorAxis = data.mirrorAxis;
-            set.mirrorSharedPalette = data.mirrorSharedPalette;
-            set.mirrorSprite = mirrorSprite;
             set.plain = data.plain;
             set.pointFilter = data.settings != null && data.settings.filterMode == FilterMode.Point;
             set.diced = data.IsDiced;
             set.spriteMesh = data.QuadRects.Length > 6;
-            if (data.IsMirrored && sprite != null)
-            {
-                // 対称線の位置 (Sprite のローカル座標、ワールド単位)。ピボットを対称線に置けば 0
-                var ir = data.report.indexRect;
-                bool v = data.mirrorAxis == 1;
-                float linePx = (data.mirrorSum + 1) * 0.5f - (v ? ir.x : ir.y); // 切り取った範囲の画素座標
-                float pivotPx = v ? data.pivot.x * ir.width : data.pivot.y * ir.height;
-                float ppu = data.pixelsPerUnit;
-                set.mirrorLineUnits = (linePx - pivotPx) / Mathf.Max(1e-3f, ppu);
-                set.mirrorOffset = 2 * set.mirrorLineUnits;
-                if (data.IsDiced)
-                {
-                    // アトラスの座標では範囲を判定できない。反転側の範囲は Sprite (mirrorSprite) の形で切る
-                    set.mirrorMin = -1000000;
-                    set.mirrorMax = 1000000;
-                }
-                else
-                {
-                    int origin = v ? ir.x : ir.y;
-                    set.mirrorMin = data.mirrorMin - origin;
-                    set.mirrorMax = data.mirrorMax - origin;
-                }
-            }
 
             // ---- マテリアル (SpriteRenderer 用 1 つ + UI 用)
             var spriteShader = Shader.Find(SpriteVariantSet.SpriteShaderName);
@@ -161,7 +100,7 @@ namespace SpriteVariantCompressor.Editor
                 return;
             }
 
-            // マテリアルは全部の色違いで 1 つ (色違い・反転側は Renderer Shader User Value で選ぶ)
+            // マテリアルは全部の色違いで 1 つ (色違いは Renderer Shader User Value で選ぶ)
             set.spriteMaterial = new Material(spriteShader) { name = baseName + "_Sprite" };
             set.ApplyTo(set.spriteMaterial, 0);
             ctx.AddObjectToAsset("mat_sprite", set.spriteMaterial);

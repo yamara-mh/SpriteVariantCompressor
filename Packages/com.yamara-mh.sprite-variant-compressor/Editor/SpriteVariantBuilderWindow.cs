@@ -17,7 +17,6 @@ namespace SpriteVariantCompressor.Editor
         [SerializeField] DefaultAsset outputFolder;
         [SerializeField] SpriteVariantBuildSettings settings = new SpriteVariantBuildSettings();
         [SerializeField] string lastPath;
-        [SerializeField] bool showDifferenceTuning;
         [SerializeField] bool showAdvanced;
 
         ReorderableList _list;
@@ -286,8 +285,8 @@ namespace SpriteVariantCompressor.Editor
                 : s.diceBlockSize == 0 ? SVCLoc.T("詰める 自動", "pack auto") : SVCLoc.T($"詰める {s.diceBlockSize} px", $"pack {s.diceBlockSize} px");
             if (Section("basic", SVCTexts.SectionBasic, true,
                     $"{SVCFormats.Label(s.indexBlock)}・" + (PlainActive ? SVCLoc.T("パレットなし", "no palette") : SVCLoc.T($"パレット {s.gridSize}", $"palette {s.gridSize}")) +
-                    $"・{pack}" + (s.shrinkSimpleAreas && s.diceBlockSize >= 0 ? SVCLoc.T($"・縮小 {s.shrinkTolerance * 100:0.##}%", $", shrink {s.shrinkTolerance * 100:0.##}%") : "") + (s.reuseBlocks && s.diceBlockSize >= 0 ? SVCLoc.T($"・使い回し {s.reuseTolerance * 100:0.##}%", $", reuse {s.reuseTolerance * 100:0.##}%") : "") +
-                    (s.alignVariants ? SVCLoc.T("・位置合わせ", ", align") : "") + (s.useMirror ? SVCLoc.T("・線対称", ", mirror") : "") + (s.cropToContent ? SVCLoc.T("・切り取り", ", crop") : "") +
+                    $"・{pack}" + (s.shrinkSimpleAreas && s.diceBlockSize >= 0 ? SVCLoc.T($"・縮小 {s.shrinkTolerance * 100:0.##}%", $", shrink {s.shrinkTolerance * 100:0.##}%") : "") + (s.reuseBlocks && s.diceBlockSize >= 0 ? SVCLoc.T($"・共有 {s.reuseTolerance * 100:0.##}%", $", share {s.reuseTolerance * 100:0.##}%") : "") +
+                    (s.alignVariants ? SVCLoc.T("・位置合わせ", ", align") : "") + (s.cropToContent ? SVCLoc.T("・切り取り", ", crop") : "") +
                     (s.generateUiMaterial ? "・uGUI" : "") + (s.variantMaterials ? SVCLoc.T("・色違いのマテリアル", ", variant materials") : "")))
             {
             using (new EditorGUI.DisabledScope(locked || baseLocked))
@@ -306,13 +305,13 @@ namespace SpriteVariantCompressor.Editor
                 using (Tint(Kind.Quality)) s.alignVariants = EditorGUILayout.Toggle(SVCTexts.AlignVariants, s.alignVariants);
                 using (Tint(Kind.PerImage)) s.cropToContent = EditorGUILayout.Toggle(SVCTexts.Crop, s.cropToContent);
             }
-            using (new EditorGUI.DisabledScope(locked || baseLocked))
-                using (Tint(Kind.PerImage)) s.useMirror = EditorGUILayout.Toggle(SVCTexts.Mirror, s.useMirror);
             using (new EditorGUI.DisabledScope(baseLocked || s.meshType == SVCMeshType.FullRect))
             {
                 var choices = new[] { 0, -1 }.Concat(SpriteVariantBuildSettings.DiceBlockChoices).ToArray();
                 var labels = choices.Select(c => new GUIContent(c == 0 ? SVCLoc.T("自動 (一番小さくなるもの)", "Auto (smallest)") : c < 0 ? SVCLoc.T("詰めない", "Don't pack") : $"{c} px")).ToArray();
                 using (Tint(Kind.PerImage)) s.diceBlockSize = EditorGUILayout.IntPopup(SVCTexts.DiceBlockSize, s.diceBlockSize, labels, choices);
+                using (new EditorGUI.DisabledScope(s.diceBlockSize < 0))
+                    using (Tint(Kind.Quality)) s.gridSearch = EditorGUILayout.Slider(SVCTexts.GridSearch, s.gridSearch, 0f, 1f);
                 using (new EditorGUI.DisabledScope(s.diceBlockSize < 0))
                 {
                     using (new EditorGUI.DisabledScope(s.filterMode == FilterMode.Point || s.meshType == SVCMeshType.FullRect))
@@ -322,7 +321,15 @@ namespace SpriteVariantCompressor.Editor
                         {
                             using (Tint(Kind.Tradeoff)) s.shrinkTolerance = PercentSlider(SVCTexts.ShrinkTolerance, s.shrinkTolerance, 5f);
                             using (Tint(Kind.Tradeoff)) s.shrinkSevereRatio = PercentSlider(SVCTexts.SevereRatio, s.shrinkSevereRatio);
+                            using (Tint(Kind.Tradeoff)) s.shrinkMaxStep = PercentSlider(SVCTexts.ShrinkMaxStep, s.shrinkMaxStep, 20f);
                         }
+                    }
+
+                    using (new EditorGUI.DisabledScope(s.filterMode == FilterMode.Point || s.meshType == SVCMeshType.FullRect))
+                    {
+                        using (Tint(Kind.Quality)) s.magnifyComplexAreas = EditorGUILayout.Toggle(SVCTexts.MagnifyComplexAreas, s.magnifyComplexAreas);
+                        using (new EditorGUI.DisabledScope(!s.magnifyComplexAreas))
+                            using (Tint(Kind.Tradeoff)) s.magnifyThreshold = PercentSlider(SVCTexts.MagnifyThreshold, s.magnifyThreshold, 50f);
                     }
 
                     using (Tint(Kind.PerImage)) s.reuseBlocks = EditorGUILayout.Toggle(SVCTexts.ReuseBlocks, s.reuseBlocks);
@@ -334,7 +341,7 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            // 色違いが 1 枚だけのときだけ: 色違いを作る予定がなければパレットを使わない
+            // 色違いが 1 枚だけのときだけ: 単純描画 (パレット不使用)
             if (sources.Count == 1 && !s.HasBase)
                 s.noVariants = EditorGUILayout.Toggle(SVCTexts.NoVariants, s.noVariants);
             s.generateUiMaterial = EditorGUILayout.Toggle(SVCTexts.GenerateUiMaterial, s.generateUiMaterial);
@@ -383,47 +390,18 @@ namespace SpriteVariantCompressor.Editor
             }
             }
 
-            // ---- 差分タイル
+            // ---- 色違いごとのブロック (常に有効)。違う所を見つける設定
             EditorGUILayout.Space();
-            if (Section("difference", SVCTexts.SectionDifference, s.detectDifferences,
-                    s.detectDifferences
-                        ? $"{SVCFormats.Label(s.overlayBlock)}・{s.overlayTileSize} px"
-                        : SVCLoc.T("オフ", "Off")))
+            if (Section("difference", SVCTexts.SectionDifference, true,
+                    SVCLoc.T($"色の差 {s.differenceThreshold:0.00}・{s.differenceMinPixels} px・余白 {s.differenceDilate}", $"diff {s.differenceThreshold:0.00}, {s.differenceMinPixels} px, margin {s.differenceDilate}")))
             {
-            using (Tint(Kind.Tradeoff)) s.detectDifferences = EditorGUILayout.Toggle(SVCTexts.DetectDifferences, s.detectDifferences);
-            using (new EditorGUI.DisabledScope(s.useMirror || s.diceBlockSize < 0 || s.meshType == SVCMeshType.FullRect))
-                using (Tint(Kind.PerImage)) s.variantBlocks = EditorGUILayout.Toggle(SVCTexts.VariantBlocks, s.variantBlocks);
-
-            using (new EditorGUI.DisabledScope(!s.detectDifferences || locked))
-            {
-                using (Tint(Kind.Tradeoff)) s.overlayBlock = FormatPopup(SVCTexts.OverlayBlock, s.overlayBlock);
-                using (Tint(Kind.Tradeoff)) s.overlayTileSize = EditorGUILayout.IntSlider(SVCTexts.OverlayTileSize, s.overlayTileSize,
-                    SpriteVariantBuildSettings.MinTileSize, SpriteVariantBuildSettings.MaxTileSize);
-                int block = SVCFormats.Block(s.overlayBlock);
-                if (s.overlayTileSize % block != 0 && !locked)
+                EditorGUILayout.HelpBox(SVCTexts.DifferenceTuningHelp.Text, MessageType.None);
+                using (new EditorGUI.DisabledScope(locked))
                 {
-                    using (new EditorGUILayout.HorizontalScope())
-                    {
-                        EditorGUILayout.HelpBox(SVCLoc.T(
-                            $"タイルの大きさ ({s.overlayTileSize}) が ASTC {block}x{block} のブロックで割り切れません。タイルの境目で隣のタイルの色が少し混ざることがあります。",
-                            $"The tile size ({s.overlayTileSize}) is not a multiple of the ASTC {block}x{block} block. Colors may slightly bleed between neighboring tiles."),
-                            MessageType.Info);
-                        if (GUILayout.Button(SVCTexts.AlignTileSize, GUILayout.Width(150), GUILayout.Height(38)))
-                            s.overlayTileSize = AlignToBlock(s.overlayTileSize, block);
-                    }
-                }
-
-                showDifferenceTuning = EditorGUILayout.Foldout(showDifferenceTuning, SVCTexts.DifferenceTuning, true);
-                if (showDifferenceTuning)
-                {
-                    EditorGUI.indentLevel++;
-                    EditorGUILayout.HelpBox(SVCTexts.DifferenceTuningHelp.Text, MessageType.None);
                     using (Tint(Kind.Tradeoff)) s.differenceThreshold = EditorGUILayout.Slider(SVCTexts.DifferenceThreshold, s.differenceThreshold, 0.02f, 0.9f);
                     using (Tint(Kind.Tradeoff)) s.differenceMinPixels = EditorGUILayout.IntSlider(SVCTexts.DifferenceMinPixels, s.differenceMinPixels, 1, 256);
                     using (Tint(Kind.PerImage)) s.differenceDilate = EditorGUILayout.IntSlider(SVCTexts.DifferenceDilate, s.differenceDilate, 0, 8);
-                    EditorGUI.indentLevel--;
                 }
-            }
             }
 
             // ---- 上級者向け
@@ -491,16 +469,6 @@ namespace SpriteVariantCompressor.Editor
             }
 
             GUIUtility.ExitGUI();
-        }
-
-        /// <summary>タイルの大きさを、ブロックの大きさのいちばん近い倍数 (範囲内) にする。</summary>
-        public static int AlignToBlock(int size, int block)
-        {
-            int down = size / block * block, up = down + block;
-            int r = size - down <= up - size ? down : up;
-            if (r < SpriteVariantBuildSettings.MinTileSize) r = up;
-            while (r > SpriteVariantBuildSettings.MaxTileSize) r -= block;
-            return Mathf.Max(block, r);
         }
 
         /// <summary>

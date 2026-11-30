@@ -108,7 +108,46 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
+            // 仕上げ: 元の解像度で、答えの周り ±2 を「両方とも画像の中にある組だけ」の差で比べ直す
+            // (画像の外を透明として数えると、端まで絵がある画像で 1 画素ずれた線が選ばれることがある)
+            {
+                int center = best;
+                double bestIn = InsideError(full, W, H, D, center, vertical); // 同じなら元の答えのまま
+                foreach (int A in new[] { center - 1, center + 1, center - 2, center + 2 })
+                {
+                    double e = InsideError(full, W, H, D, A, vertical);
+                    if (e < bestIn - 1e-12)
+                    {
+                        bestIn = e;
+                        best = A;
+                    }
+                }
+            }
+
             return new Result { axis = vertical ? Axis.Vertical : Axis.Horizontal, sum = best, score = MatchRatio(full, W, H, D, best, vertical) };
+        }
+
+        /// <summary>対称線 A で、相手も画像の中にある組だけの差の 2 乗和 / 組の数 (組が全体の 3 割未満なら大きな値)。</summary>
+        static double InsideError(float[] img, int w, int h, int D, int A, bool vertical)
+        {
+            double num = 0;
+            long n = 0;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int mx = vertical ? A - x : x, my = vertical ? y : A - y;
+                    if (mx < 0 || mx >= w || my < 0 || my >= h) continue;
+                    int o = (y * w + x) * D, mo = (my * w + mx) * D;
+                    for (int c = 0; c < D; c++)
+                    {
+                        float d = img[o + c] - img[mo + c];
+                        num += d * d;
+                    }
+
+                    n++;
+                }
+
+            return n < (long)w * h * 0.3 ? double.MaxValue : num / n;
         }
 
         /// <summary>対称線 A のとき、不透明な画素のうち相手と色がほぼ同じ画素の割合。</summary>

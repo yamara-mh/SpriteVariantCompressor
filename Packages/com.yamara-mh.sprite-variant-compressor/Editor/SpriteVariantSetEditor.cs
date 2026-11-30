@@ -124,12 +124,6 @@ namespace SpriteVariantCompressor.Editor
                 Field("palette", SVCTexts.SetPalette);
                 Field("gridSize", SVCTexts.SetGridSize);
                 Field("variantNames", SVCTexts.SetVariantNames);
-                Field("overlayAtlas", SVCTexts.SetOverlayAtlas);
-                Field("overlayMap", SVCTexts.SetOverlayMap);
-                Field("overlayTileSize", SVCTexts.SetOverlayTileSize);
-                Field("overlayTilesX", SVCTexts.SetOverlayTilesX);
-                Field("overlayTilesY", SVCTexts.SetOverlayTilesY);
-                Field("overlayColumns", SVCTexts.SetOverlayColumns);
                 Field("spriteMaterial", SVCTexts.SetSpriteMaterial);
                 if (((SpriteVariantSet)target).HasVariantMaterials) Field("variantMaterials", SVCTexts.SetVariantMaterials);
                 Field("uiMaterial", SVCTexts.SetUiMaterial);
@@ -185,7 +179,7 @@ namespace SpriteVariantCompressor.Editor
             int K = data.VariantCount;
             EditorGUILayout.LabelField(SVCTexts.Report, EditorStyles.boldLabel);
             EditorGUILayout.LabelField(SVCLoc.T("元画像", "Sources"), $"{r.sourceWidth} x {r.sourceHeight} × {K}");
-            // インデックス: 大きさ・形式・容量と、内訳 (ダイシング・縮小・使い回し・色違いごとのブロック)
+            // インデックス: 大きさ・形式・容量と、内訳 (ダイシング・縮小・共有・色違いごとのブロック)
             EditorGUILayout.LabelField(SVCLoc.T("インデックス", "Index"), $"{data.indexWidth} x {data.indexHeight}  {r.indexFormat}  {r.indexBytes:N0} B");
             using (new EditorGUI.IndentLevelScope())
             {
@@ -199,12 +193,16 @@ namespace SpriteVariantCompressor.Editor
                 EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("縮小した箇所", "Shrunk area"),
                         SVCLoc.T("「単純な箇所を縮小記録」で縮小した区間の面積の割合 (共通の区間の面積に対して)", "Share of the area stored shrunk by \"Shrink simple areas\" (of the shared spans' area)")),
                     new GUIContent(Pct(r.shrunkAreaRatio)));
-                EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("使い回した箇所", "Reused area"),
-                        SVCLoc.T("「同じブロックを使い回す」で使い回したブロックの面積の割合 (共通の区間の面積に対して)", "Share of the area covered by reused blocks (of the shared spans' area)")),
+                if (r.magnifiedAreaRatio > 0)
+                    EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("拡大した箇所", "Magnified area"),
+                            SVCLoc.T("「複雑な箇所を拡大記録」で縦横 2 倍に拡大した区間の面積の割合 (共通の区間の面積に対して)", "Share of the area stored magnified 2× by \"Magnify complex areas\" (of the shared spans' area)")),
+                        new GUIContent(Pct(r.magnifiedAreaRatio)));
+                EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("共有した箇所", "Shared area"),
+                        SVCLoc.T("「同じブロックを共有する」で共有したブロックの面積の割合 (共通の区間の面積に対して)", "Share of the area covered by shared blocks (of the shared spans' area)")),
                     new GUIContent(Pct(r.reusedAreaRatio)));
                 if (r.variantBlocks > 0)
                     EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("色違いごとのブロック", "Per-variant blocks"),
-                            SVCLoc.T("「色違いごとのブロックを持つ」で足したブロックの数と、面積の割合 (共通の区間の面積に対して)", "Number of blocks added by \"Per-variant blocks\" and their area share (of the shared spans' area)")),
+                            SVCLoc.T("色違いごとに大きく違う所 (表情差分など) に足した、その色違い専用のブロックの数と、面積の割合 (共通の区間の面積に対して)", "Number of variant-only blocks added where a variant differs a lot (e.g. facial expressions), and their area share (of the shared spans' area)")),
                         new GUIContent($"{r.variantBlocks}  ({Pct(r.variantBlockAreaRatio)})"));
             }
 
@@ -212,8 +210,6 @@ namespace SpriteVariantCompressor.Editor
                 EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), SVCLoc.T("なし (色をそのまま記録)", "none (colors stored as is)"));
             else
                 EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), $"{data.gridSize} x {data.gridSize * data.PaletteRows}  RGBA32  {r.paletteBytes:N0} B");
-            EditorGUILayout.LabelField(SVCLoc.T("差分タイル", "Difference tiles"),
-                r.overlayTiles > 0 ? $"{r.overlayTiles}  {r.overlayFormat}  {r.overlayBytes:N0} B" : "-");
             EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("画像以外", "Non-image data"),
                     SVCLoc.T("画像以外でゲームに入るものの推定 (Unity 6 でバイナリにシリアライズした大きさを測った値から)。内訳は下",
                         "Estimated size of non-image data included in the game (based on measured binary serialized sizes in Unity 6). Breakdown below")),
@@ -228,17 +224,17 @@ namespace SpriteVariantCompressor.Editor
             }
 
             Sub($"マテリアル × {matN}", $"Materials × {matN}",
-                "SpriteRenderer 用 1 つ (全部の色違い・線対称の反転側で共通) と、uGUI 用。1 つ約 560 B。色違いは Renderer Shader User Value で選びます (SpriteRenderer で使えない Unity の版では、表示する色違いのマテリアルを実行時に作ります。保存はしないので配布する大きさは増えません)。「色違いごとのマテリアルを作っておく」なら、色違い (線対称では反転側も) の数だけ作っておきます",
-                "One for SpriteRenderer (shared by every variant and the mirrored side), plus one for uGUI. About 560 B each. The variant is chosen with the Renderer Shader User Value (on Unity versions where SpriteRenderer lacks it, materials for the shown variants are created at runtime; they are not saved, so the distributed size does not grow). With \"Create a material per variant\", one is stored for each variant (and mirrored side)", r.materialBytes);
+                "SpriteRenderer 用 1 つ (全部の色違いで共通) と、uGUI 用。1 つ約 560 B。色違いは Renderer Shader User Value で選びます (SpriteRenderer で使えない Unity の版では、表示する色違いのマテリアルを実行時に作ります。保存はしないので配布する大きさは増えません)。「色違いごとのマテリアルを作っておく」なら、色違いの数だけ作っておきます",
+                "One for SpriteRenderer (shared by every variant), plus one for uGUI. About 560 B each. The variant is chosen with the Renderer Shader User Value (on Unity versions where SpriteRenderer lacks it, materials for the shown variants are created at runtime; they are not saved, so the distributed size does not grow). With \"Create a material per variant\", one is stored for each variant", r.materialBytes);
             Sub("SpriteVariantSet", "SpriteVariantSet", "セット本体 (ScriptableObject) と色違いの名前", "The set itself (ScriptableObject) and the variant names", r.setBytes);
-            int q0 = DicedSprite.QuadCount(data, false), q1 = data.IsMirrored && DicedSprite.NeedsMirrorClip(data) ? DicedSprite.QuadCount(data, true) : 0;
-            Sub(q1 > 0 ? $"Sprite × 2 ({q0} + {q1} ブロック)" : $"Sprite ({q0} ブロック)", q1 > 0 ? $"Sprites × 2 ({q0} + {q1} blocks)" : $"Sprite ({q0} blocks)",
-                "描画用の Sprite のメッシュ (線対称なら反転側用も)。ブロック = インデックスを帯ごとに分けた区間 (と使い回すブロック) で、1 つにつき四角形 1 つ。固定分 約 850 B + ブロック 1 つ約 172 B",
-                "Mesh of the drawing sprite (and the flipped-side sprite when mirrored). A block is one span of the index per band (or a reused block), drawn as one quad. About 850 B + 172 B per block", r.spriteBytes);
+            int q0 = DicedSprite.QuadCount(data);
+            Sub($"Sprite ({q0} ブロック)", $"Sprite ({q0} blocks)",
+                "描画用の Sprite のメッシュ。ブロック = インデックスを帯ごとに分けた区間 (と共有するブロック) で、1 つにつき四角形 1 つ。固定分 約 850 B + ブロック 1 つ約 172 B",
+                "Mesh of the drawing sprite. A block is one span of the index per band (or a shared block), drawn as one quad. About 850 B + 172 B per block", r.spriteBytes);
             Sub($"Physics Shape (点 {(data.physicsShapeCounts ?? Array.Empty<int>()).Sum()})", $"Physics Shape ({(data.physicsShapeCounts ?? Array.Empty<int>()).Sum()} points)",
                 "Sprite の Physics Shape。点 1 つ 8 B", "The sprite's physics shape. 8 B per point", r.physicsShapeBytes);
-            Sub("テクスチャの画素以外", "Texture headers", "テクスチャ (インデックス・パレット・差分タイルと対応表) 1 枚につき約 210 B (名前・設定など)",
-                "About 210 B per texture (index, palette, tiles and map) for its name and settings", r.textureHeaderBytes);
+            Sub("テクスチャの画素以外", "Texture headers", "テクスチャ (インデックス・パレット) 1 枚につき約 210 B (名前・設定など)",
+                "About 210 B per texture (index, palette) for its name and settings", r.textureHeaderBytes);
             EditorGUI.indentLevel--;
             EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("合計 (圧縮前)", "Total (uncompressed)"),
                 SVCLoc.T("モバイル向けの形式で、ビルドに入るものの合計 (圧縮前)。", "Everything included in the build in the mobile formats (before build compression).")),
@@ -343,7 +339,7 @@ namespace SpriteVariantCompressor.Editor
             if (!string.IsNullOrEmpty(r.alignment))
                 EditorGUILayout.LabelField(SVCLoc.T("位置ズレ", "Alignment"), r.alignment, EditorStyles.wordWrappedMiniLabel);
             if (!string.IsNullOrEmpty(r.mirror))
-                EditorGUILayout.LabelField(SVCLoc.T("線対称", "Mirror"), r.mirror, EditorStyles.wordWrappedMiniLabel);
+                EditorGUILayout.LabelField(SVCLoc.T("線対称・ブロックの境目", "Mirror / block grid"), r.mirror, EditorStyles.wordWrappedMiniLabel);
 
             if (r.autoTune != null && r.autoTune.Length > 0)
             {
@@ -410,36 +406,31 @@ namespace SpriteVariantCompressor.Editor
 
             // メモリ (テクスチャ + マテリアルなど)。セットは色違いを全部まとめて読み込む
             // 1 画素あたりのテクスチャ読み込み: 標準 = バイリニア 1 回。
-            // こちら = インデックス 4 (Load) + パレット 4、差分タイルがあれば対応表 4 + タイルのある所だけタイル 4
-            float tileFrac = 0f;
-            if (r.overlayTiles > 0 && data.indexWidth > 0)
-                tileFrac = Mathf.Clamp01(r.overlayTiles * (float)data.overlayTileSize * data.overlayTileSize
-                                         / ((float)data.indexWidth * data.indexHeight * Math.Max(1, data.ViewCount)));
+            // こちら = インデックス 4 (Load) + パレット 4
             int taps = data.settings != null && data.settings.filterMode == FilterMode.Point ? 1 : 4; // Point なら 1 テクセルだけ
-            float reads = taps * (1 + (data.plain ? 0 : 1) + (r.overlayTiles > 0 ? 1 + tileFrac : 0));
+            float reads = taps * (1 + (data.plain ? 0 : 1));
             Row("1 画素の読み込み", "Reads per pixel",
-                "1 画素を描くのに読むテクスチャの回数 (標準はバイリニア 1 回)。インデックス 4 回 + パレット 4 回、差分タイルがあれば対応表 4 回 + タイルのある所だけタイル 4 回 (フィルターモード Point ならそれぞれ 1 回)。計算 (補間・分岐) もそのぶん増えます。",
-                "Texture reads to draw one pixel (standard: one bilinear sample). Index 4 + palette 4; with difference tiles, map 4 + tile 4 only where a tile exists. Arithmetic grows similarly.",
+                "1 画素を描くのに読むテクスチャの回数 (標準はバイリニア 1 回)。インデックス 4 回 + パレット 4 回 (フィルターモード Point ならそれぞれ 1 回)。計算 (補間) もそのぶん増えます。",
+                "Texture reads to draw one pixel (standard: one bilinear sample). Index 4 + palette 4 (1 each with Point filtering). Arithmetic grows similarly.",
                 $"×{reads:0.#}");
 
             // 描く画素数: 標準は元画像の Sprite を Unity の Tight メッシュで描いたときの画素数 (1 枚の平均)
             double stdPixels = r.baselineDrawPixels > 0 ? r.baselineDrawPixels : Math.Max(1, r.opaquePixels) * 1.15;
             double pix = r.drawPixels > 0 ? r.drawPixels : (double)r.indexRect.width * r.indexRect.height;
             Row("描く画素数", "Pixels drawn",
-                "メッシュが覆う画素数の比。標準は元画像の Sprite を Unity が作った Tight メッシュで描いたときの画素数 (1 枚の平均。メッシュの三角形の面積から計算)。このセットはブロックの四角形で描くので、透明な部分も少し描きます。線対称では反転側も描きます。",
-                "Ratio of pixels covered by the mesh. The standard is the source sprite drawn with the Tight mesh Unity made (average per image, from the triangle areas). This set draws one quad per block, so some transparent area is drawn too. With mirroring, the flipped side is drawn as well.",
+                "メッシュが覆う画素数の比。標準は元画像の Sprite を Unity が作った Tight メッシュで描いたときの画素数 (1 枚の平均。メッシュの三角形の面積から計算)。このセットはブロックの四角形で描くので、透明な部分も少し描きます。",
+                "Ratio of pixels covered by the mesh. The standard is the source sprite drawn with the Tight mesh Unity made (average per image, from the triangle areas). This set draws one quad per block, so some transparent area is drawn too.",
                 $"×{pix / stdPixels:0.00}  ({pix:N0} / {stdPixels:N0} px)");
             Row("GPU の描画負荷", "GPU drawing cost",
                 "上の 2 つの積 (テクスチャの読み込みが負荷の中心とみなした目安)。画面に占める割合が小さければ、全体への影響は小さいです。",
                 "Product of the two above (assuming texture reads dominate). If the sprite covers little of the screen, the overall impact is small.",
                 $"×{reads * pix / stdPixels:0.0}");
 
-            int renderers = data.IsMirrored ? 2 : 1;
-            int verts = 4 * (DicedSprite.QuadCount(data, false) + (data.IsMirrored ? DicedSprite.QuadCount(data, data.IsMirrored && DicedSprite.NeedsMirrorClip(data)) : 0));
+            int verts = 4 * DicedSprite.QuadCount(data);
             Row("Renderer・頂点", "Renderers / vertices",
-                "1 つ表示するのに使う SpriteRenderer の数と頂点数。線対称では反転側の SpriteRenderer (隠れた子) が増えます。シェーダーはどのセット・色違いでも同じなので、SRP Batcher で SetPass Call は増えにくいです。",
-                "SpriteRenderers and vertices per displayed object. Mirroring adds a hidden child SpriteRenderer for the flipped side. The shader is the same for every set and variant, so the SRP Batcher keeps SetPass calls low.",
-                SVCLoc.T($"×{renderers}  (頂点 {verts})", $"×{renderers}  ({verts} vertices)"));
+                "1 つ表示するのに使う SpriteRenderer の数と頂点数。シェーダーはどのセット・色違いでも同じなので、SRP Batcher で SetPass Call は増えにくいです。",
+                "SpriteRenderers and vertices per displayed object. The shader is the same for every set and variant, so the SRP Batcher keeps SetPass calls low.",
+                SVCLoc.T($"×1  (頂点 {verts})", $"×1  ({verts} vertices)"));
         }
 
         /// <summary>uGUI のプレビュー: Canvas (Screen Space - Overlay) に、全部の色違いを Image で横に並べる。</summary>
@@ -458,8 +449,8 @@ namespace SpriteVariantCompressor.Editor
 
             // 大きさは Sprite の元の大きさ (ピクセル)。全部が画面に収まるように縮める
             var size = set.sprite.rect.size / Mathf.Max(1e-3f, set.sprite.pixelsPerUnit) * 100f;
-            float step = size.x * (set.MirrorFlipX ? 2f : 1f) * 1.05f;
-            float fit = Mathf.Min(1f, 1800f / Mathf.Max(1f, step * set.VariantCount), 900f / Mathf.Max(1f, size.y * (set.MirrorFlipY ? 2f : 1f)));
+            float step = size.x * 1.05f;
+            float fit = Mathf.Min(1f, 1800f / Mathf.Max(1f, step * set.VariantCount), 900f / Mathf.Max(1f, size.y));
             for (int k = 0; k < set.VariantCount; k++)
             {
                 var go = new GameObject(set.variantNames[k], typeof(RectTransform), typeof(UnityEngine.UI.Image));
@@ -482,7 +473,7 @@ namespace SpriteVariantCompressor.Editor
             var root = new GameObject(set.name + " Preview");
             Undo.RegisterCreatedObjectUndo(root, "Create Sprite Variant Preview");
             // 線対称のセットは反転側も合わせて約 2 倍の幅になるので、間隔も 2 倍にする
-            float width = set.sprite.bounds.size.x * (set.MirrorFlipX ? 2f : 1f) * 1.05f;
+            float width = set.sprite.bounds.size.x * 1.05f;
             for (int k = 0; k < set.VariantCount; k++)
             {
                 var go = new GameObject(set.variantNames[k], typeof(SpriteRenderer));
