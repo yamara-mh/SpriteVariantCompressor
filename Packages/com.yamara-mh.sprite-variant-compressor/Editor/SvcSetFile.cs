@@ -26,6 +26,10 @@ namespace SpriteVariantCompressor.Editor
         public float[] psnrCellMedian = Array.Empty<float>();
         public float[] diffCellMedian = Array.Empty<float>();
         public float[] cellsBelowBaseline = Array.Empty<float>(); // 目安の画質を下回る区画の割合 (0〜1)
+        // 区画ごとの差 (このセット − 目安、dB。色違い k の区画 c = [k * 36 + c]、c = 下から行 × 6 + 列。測れない区画は NaN)
+        public float[] cellDiff = Array.Empty<float>();
+        // 小さくても目立つ点: 色の差 (黒・白・灰の背景のどれかで RGB の 2 乗平均の平方根) が 25 % を超える画素の割合 (色違いごと)
+        public float[] spotRatio = Array.Empty<float>();
         // インデックスの内訳: 描く四角形の数、縮小・共有・色違いごとのブロックの面積の割合 (共通の区間の面積に対して)
         public int indexQuads;
         public float shrunkAreaRatio, reusedAreaRatio, variantBlockAreaRatio, magnifiedAreaRatio;
@@ -81,7 +85,7 @@ namespace SpriteVariantCompressor.Editor
     [Serializable]
     public sealed class SvcSetData
     {
-        public const int FormatVersion = 7;
+        public const int FormatVersion = 8;
 
         public int formatVersion = FormatVersion;
         public string inputHash;   // 元画像・設定のハッシュ (同じなら作り直さない)
