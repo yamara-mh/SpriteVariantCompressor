@@ -14,6 +14,21 @@ namespace SpriteVariantCompressor.Editor
         public static Color32[] ReadSourcePixels(Texture2D tex, out int width, out int height)
         {
             string path = AssetDatabase.GetAssetPath(tex);
+            string key = BuildCache.Key("src", path, AssetDatabase.GetAssetDependencyHash(path), File.Exists(path) ? File.GetLastWriteTimeUtc(path).Ticks : 0);
+            if (BuildCache.TryGet(key, out (Color32[] px, int w, int h) hit))
+            {
+                width = hit.w;
+                height = hit.h;
+                return (Color32[])hit.px.Clone();
+            }
+
+            var px = ReadSourcePixelsCore(tex, path, out width, out height);
+            BuildCache.Put(key, ((Color32[])px.Clone(), width, height), px.Length * 4L);
+            return px;
+        }
+
+        static Color32[] ReadSourcePixelsCore(Texture2D tex, string path, out int width, out int height)
+        {
             string ext = Path.GetExtension(path).ToLowerInvariant();
             if (ext == ".png" || ext == ".jpg" || ext == ".jpeg")
             {
@@ -61,33 +76,78 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
-        public static TextureFormat ToTextureFormat(IndexBlockSize b)
-        {
-            switch (b)
-            {
-                case IndexBlockSize.ASTC_4x4: return TextureFormat.ASTC_4x4;
-                case IndexBlockSize.ASTC_5x5: return TextureFormat.ASTC_5x5;
-                case IndexBlockSize.ASTC_6x6: return TextureFormat.ASTC_6x6;
-                default: return TextureFormat.ASTC_8x8;
-            }
-        }
+        public static TextureFormat ToTextureFormat(SVCFormat f) => SVCFormats.ToTextureFormat(f);
 
-        public static TextureImporterFormat ToImporterFormat(IndexBlockSize b)
+        /// <summary>
+        /// アルファから輪郭 (Sprite の外形・Physics Shape 用) を作る。座標は Sprite の矩形の中心を原点としたピクセル単位。
+        /// Sprite Editor と同じ Unity 内部の輪郭生成を使う。使えなければ null。
+        /// </summary>
+        public static System.Collections.Generic.List<Vector2[]> GenerateOutline(byte[] alpha, int w, int h,
+            float detail = 0.25f, byte alphaTolerance = 0)
         {
-            switch (b)
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false, true);
+            try
             {
-                case IndexBlockSize.ASTC_4x4: return TextureImporterFormat.ASTC_4x4;
-                case IndexBlockSize.ASTC_5x5: return TextureImporterFormat.ASTC_5x5;
-                case IndexBlockSize.ASTC_6x6: return TextureImporterFormat.ASTC_6x6;
-                default: return TextureImporterFormat.ASTC_8x8;
-            }
-        }
+                var px = new Color32[w * h];
+                for (int i = 0; i < px.Length; i++) px[i] = new Color32(255, 255, 255, alpha[i]);
+                tex.SetPixels32(px);
+                tex.Apply(false, false);
+                // Unity の版によって引数 (zeroExtrusion) の有無が違うので、名前と先頭の型で探す
+                System.Reflection.MethodInfo m = null;
+                foreach (var c in typeof(UnityEditor.Sprites.SpriteUtility).GetMethods(
+                             System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic))
+                {
+                    var ps = c.GetParameters();
+                    if (c.Name == "GenerateOutline" && ps.Length >= 6 && ps[0].ParameterType == typeof(Texture2D) && ps[5].ParameterType.IsByRef)
+                    {
+                        m = c;
+                        break;
+                    }
+                }
 
-        public static long AstcBytes(int width, int height, int block)
-        {
-            long bx = (width + block - 1) / block;
-            long by = (height + block - 1) / block;
-            return bx * by * 16;
+                if (m == null)
+                {
+                    Debug.LogWarning("[SpriteVariantCompressor] outline generator not found");
+                    return null;
+                }
+
+                var args = new object[m.GetParameters().Length];
+                args[0] = tex;
+                args[1] = new Rect(0, 0, w, h);
+                args[2] = detail;
+                args[3] = alphaTolerance;
+                args[4] = true;  // 穴も検出する
+                for (int i = 6; i < args.Length; i++) args[i] = false; // zeroExtrusion など
+                m.Invoke(null, args);
+                var paths = args[5] as Vector2[][];
+                if (paths == null) return null;
+                // ふちのかすかな画素などでできる、ごく小さな島 (16 px² 未満) は捨てる
+                var list = new System.Collections.Generic.List<Vector2[]>();
+                foreach (var p in paths)
+                {
+                    if (p == null || p.Length < 3) continue;
+                    float area = 0;
+                    for (int i = 0; i < p.Length; i++)
+                    {
+                        var a = p[i];
+                        var b = p[(i + 1) % p.Length];
+                        area += a.x * b.y - b.x * a.y;
+                    }
+
+                    if (Mathf.Abs(area) * 0.5f >= 16f) list.Add(p);
+                }
+
+                return list.Count == 0 ? null : list;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[SpriteVariantCompressor] outline: " + (e.InnerException?.Message ?? e.Message));
+                return null;
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(tex);
+            }
         }
 
         /// <summary>
@@ -95,9 +155,31 @@ namespace SpriteVariantCompressor.Editor
         /// 失敗した場合は null。
         /// </summary>
         public static Color32[] CompressAndDecode(Color32[] pixels, int width, int height, TextureFormat format,
-            int quality, out string error)
+            int quality, out string error) => CompressAndDecode(pixels, width, height, format, quality, out error, out _);
+
+        /// <summary>同上。圧縮後の生データ (GPU にそのまま渡せるバイト列) も返す。</summary>
+        public static Color32[] CompressAndDecode(Color32[] pixels, int width, int height, TextureFormat format,
+            int quality, out string error, out byte[] compressed)
+        {
+            string key = BuildCache.Key("astc", BuildCache.Hash(pixels), width, height, format, quality);
+            if (BuildCache.TryGet(key, out (Color32[] dec, byte[] raw) hit))
+            {
+                error = null;
+                compressed = (byte[])hit.raw.Clone();
+                return (Color32[])hit.dec.Clone();
+            }
+
+            var result = CompressAndDecodeCore(pixels, width, height, format, quality, out error, out compressed);
+            if (result != null && compressed != null)
+                BuildCache.Put(key, ((Color32[])result.Clone(), (byte[])compressed.Clone()), result.Length * 4L + compressed.Length);
+            return result;
+        }
+
+        static Color32[] CompressAndDecodeCore(Color32[] pixels, int width, int height, TextureFormat format,
+            int quality, out string error, out byte[] compressed)
         {
             error = null;
+            compressed = null;
             var tex = new Texture2D(width, height, TextureFormat.RGBA32, false, true);
             try
             {
@@ -110,6 +192,8 @@ namespace SpriteVariantCompressor.Editor
                     return null;
                 }
 
+                compressed = tex.GetRawTextureData();
+
                 Color32[] decoded = null;
                 try
                 {
@@ -120,7 +204,7 @@ namespace SpriteVariantCompressor.Editor
                     error = "GetPixels32: " + e.Message;
                 }
 
-                if (!LooksValid(decoded, pixels))
+                if (!LooksValid(decoded, pixels, format))
                 {
                     try
                     {
@@ -134,7 +218,7 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
-                if (!LooksValid(decoded, pixels))
+                if (!LooksValid(decoded, pixels, format))
                 {
                     error = (error != null ? error + " / " : "") + "展開結果が不正です";
                     return null;
@@ -148,8 +232,9 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
-        static bool LooksValid(Color32[] decoded, Color32[] reference)
+        static bool LooksValid(Color32[] decoded, Color32[] reference, TextureFormat format)
         {
+
             if (decoded == null || decoded.Length != reference.Length) return false;
             long diff = 0;
             int step = Math.Max(1, reference.Length / 4096);
@@ -163,19 +248,99 @@ namespace SpriteVariantCompressor.Editor
             return n > 0 && diff / (double)(n * 4) < 24.0;
         }
 
-        public static void WritePng(string assetPath, Color32[] pixels, int width, int height)
+        /// <summary>Deflate で圧縮した大きさ (配布時の大きさの目安。Unity のビルドの LZ4 だと少し大きめになる)。</summary>
+        public static long DeflatedSize(byte[] data)
+        {
+            if (data == null || data.Length == 0) return 0;
+            using (var ms = new MemoryStream())
+            {
+                using (var ds = new System.IO.Compression.DeflateStream(ms, System.IO.Compression.CompressionLevel.Optimal, true))
+                    ds.Write(data, 0, data.Length);
+                return ms.Length;
+            }
+        }
+
+        public static long DeflatedSize(Color32[] px) =>
+            px == null ? 0 : DeflatedSize(System.Runtime.InteropServices.MemoryMarshal.AsBytes(px.AsSpan()).ToArray());
+
+        public static byte[] EncodePng(Color32[] pixels, int width, int height)
         {
             var tex = new Texture2D(width, height, TextureFormat.RGBA32, false, true);
             try
             {
                 tex.SetPixels32(pixels);
                 tex.Apply(false, false);
-                File.WriteAllBytes(assetPath, tex.EncodeToPNG());
+                return tex.EncodeToPNG();
             }
             finally
             {
                 UnityEngine.Object.DestroyImmediate(tex);
             }
         }
+
+        /// <summary>PNG を RGBA32 (リニア扱い) の画素に戻す。</summary>
+        public static Color32[] DecodePng(byte[] png, out int width, out int height)
+        {
+            var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false, true);
+            try
+            {
+                if (!tex.LoadImage(png, false)) throw new InvalidOperationException("PNG decode failed");
+                width = tex.width;
+                height = tex.height;
+                return tex.GetPixels32();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(tex);
+            }
+        }
+    }
+
+    /// <summary>テクスチャの形式 (SVCFormat) の性質。</summary>
+    public static class SVCFormats
+    {
+        public static bool IsHdr(SVCFormat f) => (int)f >= 100;
+
+        /// <summary>ブロックの一辺 (4〜12)。</summary>
+        public static int Block(SVCFormat f) => (int)f % 100;
+
+        /// <summary>同じブロックの大きさで、HDR かどうかを切り替えた形式。</summary>
+        public static SVCFormat With(int block, bool hdr) => (SVCFormat)(block + (hdr ? 100 : 0));
+
+        /// <summary>メモリ (GPU) 上の大きさ (16 バイト / ブロック)。</summary>
+        public static long Bytes(SVCFormat f, int w, int h)
+        {
+            int b = Block(f);
+            return (long)((w + b - 1) / b) * ((h + b - 1) / b) * 16;
+        }
+
+        /// <summary>1 画素あたりのビット数。</summary>
+        public static float BitsPerPixel(SVCFormat f) => 128f / (Block(f) * Block(f));
+
+        public static TextureFormat ToTextureFormat(SVCFormat f)
+        {
+            switch (f)
+            {
+                case SVCFormat.ASTC_4x4: return TextureFormat.ASTC_4x4;
+                case SVCFormat.ASTC_5x5: return TextureFormat.ASTC_5x5;
+                case SVCFormat.ASTC_6x6: return TextureFormat.ASTC_6x6;
+                case SVCFormat.ASTC_10x10: return TextureFormat.ASTC_10x10;
+                case SVCFormat.ASTC_12x12: return TextureFormat.ASTC_12x12;
+                case SVCFormat.ASTC_HDR_4x4: return TextureFormat.ASTC_HDR_4x4;
+                case SVCFormat.ASTC_HDR_5x5: return TextureFormat.ASTC_HDR_5x5;
+                case SVCFormat.ASTC_HDR_6x6: return TextureFormat.ASTC_HDR_6x6;
+                case SVCFormat.ASTC_HDR_8x8: return TextureFormat.ASTC_HDR_8x8;
+                case SVCFormat.ASTC_HDR_10x10: return TextureFormat.ASTC_HDR_10x10;
+                case SVCFormat.ASTC_HDR_12x12: return TextureFormat.ASTC_HDR_12x12;
+                default: return TextureFormat.ASTC_8x8;
+            }
+        }
+
+        /// <summary>表示名。</summary>
+        public static string Label(SVCFormat f) => $"ASTC {(IsHdr(f) ? "HDR " : "")}{Block(f)}x{Block(f)}";
+
+        /// <summary>インデックスを圧縮して展開する。raw は圧縮後の生データ。</summary>
+        public static Color32[] CompressIndex(Color32[] index, int w, int h, SVCFormat f, int quality, out string error, out byte[] raw) =>
+            TextureUtil.CompressAndDecode(index, w, h, ToTextureFormat(f), quality, out error, out raw);
     }
 }

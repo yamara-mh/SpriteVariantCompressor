@@ -1,13 +1,15 @@
 Shader "SpriteVariantCompressor/UI"
 {
+    // uGUI 用 (URP)。uGUI は SRP Batcher を通らず Canvas 独自のバッチングで描画される。
+    // バリアント番号は頂点の UV1.x (SpriteVariantImage が書き込む) で渡すので、
+    // 同じセットなら色違いが混在しても 1 バッチになる。
     Properties
     {
         [PerRendererData] _MainTex ("Index (RGB=X, A=Y)", 2D) = "black" {}
-        _PaletteTex ("Palette", 2D) = "black" {}
+        [NoScaleOffset] _PaletteTex ("Palette", 2D) = "black" {}
+        _IndexParams ("Index Size (w, h)", Vector) = (1, 1, 0, 0)
         _PaletteParams ("Palette Params (G, K, 1/G, 1/(G*K))", Vector) = (32, 1, 0.03125, 0.03125)
-        _OverlayAtlas ("Overlay Atlas", 2D) = "black" {}
-        _OverlayMap ("Overlay Map", 2D) = "black" {}
-        _OverlayParams ("Overlay Params (tilesX, tilesY, cols, tileSize)", Vector) = (1, 1, 1, 16)
+        _Variant ("Base Variant", Float) = 0
         _Color ("Tint", Color) = (1,1,1,1)
 
         _StencilComp ("Stencil Comparison", Float) = 8
@@ -41,7 +43,6 @@ Shader "SpriteVariantCompressor/UI"
         }
 
         Cull Off
-        Lighting Off
         ZWrite Off
         ZTest [unity_GUIZTestMode]
         Blend One OneMinusSrcAlpha
@@ -50,60 +51,59 @@ Shader "SpriteVariantCompressor/UI"
         Pass
         {
             Name "Default"
-            CGPROGRAM
+            HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.0
-            #pragma shader_feature_local _ SVC_OVERLAY
-            #include "UnityCG.cginc"
-            #include "UnityUI.cginc"
-            #include "SpriteVariantCompressor.cginc"
-
             #pragma multi_compile_local _ UNITY_UI_CLIP_RECT
             #pragma multi_compile_local _ UNITY_UI_ALPHACLIP
 
-            fixed4 _Color;
+            #include "SpriteVariantCompressor.hlsl"
+
             float4 _ClipRect;
 
-            struct appdata
+            struct Attributes
             {
-                float4 vertex : POSITION;
-                float4 color : COLOR;
-                float2 texcoord : TEXCOORD0;
-                float4 texcoord1 : TEXCOORD1; // x = バリアント番号 (SpriteVariantImage が書き込む)
+                float4 positionOS : POSITION;
+                half4 color : COLOR;
+                float2 uv : TEXCOORD0;
+                float4 uv1 : TEXCOORD1; // x = バリアント番号
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
-            struct v2f
+            struct Varyings
             {
-                float4 vertex : SV_POSITION;
-                fixed4 color : COLOR;
-                float2 texcoord : TEXCOORD0;
-                float4 worldPosition : TEXCOORD1;
-                float variant : TEXCOORD2;
+                float4 positionCS : SV_POSITION;
+                half4 color : COLOR;
+                float2 uv : TEXCOORD0;
+                float4 positionOS : TEXCOORD1;
+                nointerpolation float variant : TEXCOORD2;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
-            v2f vert(appdata v)
+            Varyings vert(Attributes v)
             {
-                v2f o;
+                Varyings o = (Varyings)0;
                 UNITY_SETUP_INSTANCE_ID(v);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-                o.worldPosition = v.vertex;
-                o.vertex = UnityObjectToClipPos(v.vertex);
-                o.texcoord = v.texcoord;
+                o.positionOS = v.positionOS;
+                o.positionCS = TransformObjectToHClip(v.positionOS.xyz);
+                o.uv = v.uv;
                 o.color = v.color * _Color;
-                o.variant = v.texcoord1.x;
+                o.variant = _Variant + floor(v.uv1.x + 0.5);
+                // 色違いごとのブロック: 描かない色違いの四角形は潰す (線対称では使わないので、段 = 色違い)
+                if (!SVC_VariantVisible(o.uv, o.variant)) o.positionCS = float4(0, 0, 0, 0);
                 return o;
             }
 
-            fixed4 frag(v2f i) : SV_Target
+            half4 frag(Varyings i) : SV_Target
             {
-                half4 c = SVC_Sample(i.texcoord, floor(i.variant + 0.5));
+                half4 c = SVC_Sample(i.uv, i.variant);
                 c = SVC_Tint(c, i.color);
 
                 #ifdef UNITY_UI_CLIP_RECT
-                c *= UnityGet2DClipping(i.worldPosition.xy, _ClipRect);
+                float2 inside = step(_ClipRect.xy, i.positionOS.xy) * step(i.positionOS.xy, _ClipRect.zw);
+                c *= inside.x * inside.y;
                 #endif
 
                 #ifdef UNITY_UI_ALPHACLIP
@@ -112,7 +112,7 @@ Shader "SpriteVariantCompressor/UI"
 
                 return c;
             }
-            ENDCG
+            ENDHLSL
         }
     }
 

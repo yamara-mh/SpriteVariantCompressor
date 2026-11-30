@@ -3,71 +3,123 @@ using UnityEngine;
 
 namespace SpriteVariantCompressor.Editor
 {
-    public enum IndexBlockSize
+    /// <summary>
+    /// テクスチャの形式 (モバイル向け)。ASTC の値はブロックの一辺 (4〜12)、ASTC HDR は + 100。
+    /// PC (ASTC が使えない GPU) 向けには BC7 に作り直す。
+    /// </summary>
+    public enum SVCFormat
     {
         ASTC_4x4 = 4,
         ASTC_5x5 = 5,
         ASTC_6x6 = 6,
         ASTC_8x8 = 8,
+        ASTC_10x10 = 10,
+        ASTC_12x12 = 12,
+        ASTC_HDR_4x4 = 104,
+        ASTC_HDR_5x5 = 105,
+        ASTC_HDR_6x6 = 106,
+        ASTC_HDR_8x8 = 108,
+        ASTC_HDR_10x10 = 110,
+        ASTC_HDR_12x12 = 112,
     }
 
+    /// <summary>ピボットの決め方。</summary>
+    public enum SVCPivot
+    {
+        Source, Center, TopLeft, Top, TopRight, Left, Right, BottomLeft, Bottom, BottomRight, Custom,
+    }
+
+    /// <summary>描画用の Sprite のメッシュ。</summary>
+    public enum SVCMeshType
+    {
+        Tight,     // 帯ごとの区間の四角形 (透明な所をなるべく描かない)
+        FullRect,  // 四角形 1 枚 (インデックスは詰めない)
+    }
+
+    /// <summary>
+    /// ビルド設定。各項目の説明はビルダーウィンドウのツールチップ (SVCTexts) を参照。
+    /// JsonUtility でそのまま保存・復元できる (外部ツールから JSON で渡してもよい)。
+    /// </summary>
     [Serializable]
     public sealed class SpriteVariantBuildSettings
     {
-        [Tooltip("インデックス画像の ASTC ブロックサイズ (Android / iOS)。小さいほど高画質・大容量。")]
-        public IndexBlockSize indexBlock = IndexBlockSize.ASTC_6x6;
+        // ---- 追加の色違い: ベースのセット (.svcset) の GUID。空なら通常のセット (自分のインデックスを作る)
+        public string baseSetGuid = "";
 
-        [Tooltip("パレット 1 枚の一辺。32 で十分なことが多い。")]
+        public bool HasBase => !string.IsNullOrEmpty(baseSetGuid);
+
+        // ---- 自動調整 (有効なら、下の「調整される項目」は自動で決める)
+        public bool autoTune = true;
+        public int autoTuneTrials = 4;
+        public float autoTuneBalance = 0.5f;
+
+        // ---- 基本
+        public SVCFormat indexBlock = SVCFormat.ASTC_6x6;
         public int gridSize = 32;
+        public bool cropToContent;
+        // 色違いの位置ズレを調べ、1 枚目に合わせて (周りに透明な余白を足して) から使う
+        public bool alignVariants = true;
+        public int diceBlockSize;      // ダイシングの帯の高さ (目安)。0 = 自動 (容量が一番小さいもの)、-1 = 詰めない
+        public float gridSearch = 0.5f; // ブロックの境目探索品質 (0 = 調べない、1 = 丁寧に)。期待できる候補から効率よく調べる
+        public bool reuseBlocks;       // 同じブロックを共有する (同じ絵のブロックを、複製・反転・回転して使う。インデックスが小さくなる)
+        public float reuseTolerance = 0.01f; // 共有の許容誤差 (全色違いの乗算済み RGBA の RMS、0〜0.1)
+        public float reuseSevereRatio = 0.01f; // 色の差が激しい画素 (どれかのチャンネルの差が 10 % 超) の許容割合 (0〜0.1)
+        // 単純な所 (縮小して引き伸ばしても変わらない所) を、縮小して記録する (描くときにバイリニアで引き伸ばす)。ダイシングするときだけ
+        public bool shrinkSimpleAreas;
+        public float shrinkTolerance = 0.01f; // その許容誤差 (引き伸ばしたときの乗算済み RGBA の RMS、0〜0.05)
+        public float shrinkSevereRatio = 0.01f; // 色の差が激しい画素の許容割合 (0〜0.1)
+        public float shrinkMaxStep = 0.03f; // 縮小記録の許容色変化量: となりの画素との色の差 (乗算済み RGBA のどれかのチャンネル) がこれを超える所は縮小しない (0〜0.2)
+        // 複雑な箇所を拡大記録: 情報量 (となりの画素との色の差の平均) が多い所を、縦横 2 倍に拡大してインデックスに入れる (圧縮のノイズが目立たなくなる)
+        public bool magnifyComplexAreas;
+        public float magnifyThreshold = 0.15f; // 拡大記録にする情報量 (0〜0.5)
+        public bool noVariants;        // 単純描画 (パレット不使用。元画像が 1 枚のときだけ): パレットを使わず素直に描く
+        public int compressionQuality = 100;
 
-        [Tooltip("座標マップの平滑化の強さ。大きいほど ASTC 劣化に強いが細部が甘くなる。")]
+        // ---- 描画用の Sprite・テクスチャ (画像のインポート設定に相当)
+        public FilterMode filterMode = FilterMode.Bilinear; // Point なら補間せずに画素をそのまま描く (ドット絵向け)
+        public float pixelsPerUnit;    // 0 = 先頭の元画像の Sprite と同じ
+        public SVCPivot pivot = SVCPivot.Source;
+        public Vector2 customPivot = new Vector2(0.5f, 0.5f); // 元画像の範囲での位置 (0〜1)
+        public bool generatePhysicsShape;
+        public SVCMeshType meshType = SVCMeshType.Tight;
+
+        // ---- 色違いごとのブロック: 色違いごとに大きく違う所 (表情差分など) は、その色違い専用のインデックスのブロックを持つ
+        // (ダイシングするとき。常に有効)。下は「違う所」を見つけるときの設定
+        public float differenceThreshold = 0.3f;
+        public int differenceMinPixels = 8;
+        public int differenceDilate = 2;
+
+        // ---- uGUI
+        public bool generateUiMaterial;
+        // 色違いごとの SpriteRenderer 用マテリアルを .svcset に作っておく。オフなら実行時に作る
+        // (Renderer Shader User Value が SpriteRenderer で使える版では作らない)
+        public bool variantMaterials;
+
+        // ---- 品質レポート
+        public bool measureQuality = true;
+        public bool measureBaseline = true;
+        public SVCFormat baselineBlock = SVCFormat.ASTC_8x8;
+
+        // ---- 速度
+        public bool useGpu = true;
+
+        // ---- 上級者向け (通常は変更不要)
         public float smoothness = 1e-4f;
-
-        [Tooltip("平滑化の反復回数。")]
         public int smoothIterations = 30;
-
-        [Tooltip("SOM 学習の反復回数。")]
-        public int somIterations = 25;
-
-        [Tooltip("SOM 学習に使う最大画素数 (多いほど遅いが安定)。")]
+        public bool indexBlockSearch = true;
+        public bool indexSnap = true;
+        public int paletteRefinePasses = 1;
+        public float somContrastWeight = 32f;
+        public float somBlendSamples = 0.5f;
+        public int somIterations = 30;
         public int somSamples = 40000;
-
-        [Tooltip("SOM の最終近傍幅 (グリッド単位)。")]
         public float somFinalSigma = 0.6f;
-
-        [Tooltip("パレット再推定の平滑化係数。")]
-        public float paletteSmoothness = 1e-5f;
-
-        [Tooltip("全バリアントで透明な外周を切り詰める。")]
-        public bool cropToContent = true;
-
-        [Tooltip("ASTC 圧縮品質 (0-100)。インポート設定とパレット再推定の両方に使う。")]
-        [Range(0, 100)] public int compressionQuality = 100;
-
-        [Tooltip("PC (Standalone) 向けインデックスの形式。ASTC 非対応のため BC7 か非圧縮。")]
-        public bool standaloneUseBC7 = true;
-
-        [Tooltip("比較用ベースライン (元画像をそのまま ASTC 圧縮した場合) のブロックサイズ。")]
-        public IndexBlockSize baselineBlock = IndexBlockSize.ASTC_8x8;
-
-        [Tooltip("バリアント固有の装飾 (他の色違いに無い紋章など) を検出し、共通インデックスから外して別タイルに保存する。")]
-        public bool detectDecorations = true;
-
-        [Tooltip("装飾とみなす色の差 (0-1)。小さいほど敏感。")]
-        public float decorationThreshold = 0.15f;
-
-        [Tooltip("これより小さい装飾領域 (画素数) は無視する。")]
-        public int decorationMinPixels = 8;
-
-        [Tooltip("装飾領域の膨張 (画素)。")]
-        public int decorationDilate = 2;
-
-        [Tooltip("装飾タイルの ASTC ブロックサイズ (Android / iOS)。")]
-        public IndexBlockSize overlayBlock = IndexBlockSize.ASTC_4x4;
-
-        [Tooltip("乱数シード。")]
+        public float paletteSmoothness = 1e-3f;
         public int seed = 1;
 
-        public int BlockSize => (int)indexBlock;
+
+        public static readonly int[] DiceBlockChoices = { 16, 24, 32, 48, 64, 96, 128 };
+
+        public SpriteVariantBuildSettings Clone() => (SpriteVariantBuildSettings)MemberwiseClone();
     }
 }

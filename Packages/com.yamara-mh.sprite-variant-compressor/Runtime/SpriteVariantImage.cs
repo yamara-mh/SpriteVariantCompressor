@@ -4,8 +4,11 @@ using UnityEngine.UI;
 namespace SpriteVariantCompressor
 {
     /// <summary>
-    /// uGUI Image に SpriteVariantSet を表示する。バリアント番号は頂点の UV1 に書き込むので、
-    /// 同じセットなら色違いが混在していても 1 つのマテリアルでバッチングされる。
+    /// uGUI Image に SpriteVariantSet を表示する。
+    /// セットに UI 用マテリアルがあれば、バリアント番号を頂点の UV1 に書き込むので、同じセットなら色違いが混在していても
+    /// 1 つのマテリアルでバッチングされ、Mask / RectMask2D も使える。
+    /// UI 用マテリアルが無ければ (既定)、色違いごとの Sprite 用マテリアルで描く (Mask / RectMask2D は効かない)。
+    /// ダイシングしたセットでは Use Sprite Mesh を自動でオンにする。
     /// </summary>
     [ExecuteAlways]
     [DisallowMultipleComponent]
@@ -74,8 +77,14 @@ namespace SpriteVariantCompressor
             if (variantSet != null)
             {
                 if (_image.sprite != variantSet.sprite) _image.sprite = variantSet.sprite;
-                if (variantSet.uiMaterial != null && _image.material != variantSet.uiMaterial)
-                    _image.material = variantSet.uiMaterial;
+                // ダイシングした Sprite はブロックごとの四角形なので、Sprite のメッシュで描く必要がある。
+                // ダイシングしていなくても、Sprite のメッシュで描くと透明な所を描かずに済む
+                if ((variantSet.diced || variantSet.spriteMesh) && !_image.useSpriteMesh) _image.useSpriteMesh = true;
+                // UI 用マテリアル (Mask / RectMask2D 対応、色違いが混ざっても 1 バッチ。色違いは頂点の uv1 で渡す)
+                var mat = variantSet.uiMaterial;
+                if (mat == null)
+                    Debug.LogWarning("[SpriteVariantCompressor] uGUI で描くには UI 用マテリアルが必要です。ビルダーで「uGUI 用マテリアルも作る」をオンにして作り直してください: " + variantSet.name, this);
+                else if (_image.material != mat) _image.material = mat;
             }
 
             var canvas = _image.canvas;
@@ -89,12 +98,12 @@ namespace SpriteVariantCompressor
         {
             if (!IsActive()) return;
             int count = variantSet != null ? Mathf.Max(1, variantSet.VariantCount) : 1;
-            float v = Mathf.Clamp(variant, 0, count - 1);
+            int k = Mathf.Clamp(variant, 0, count - 1);
             var vert = new UIVertex();
             for (int i = 0; i < vh.currentVertCount; i++)
             {
                 vh.PopulateUIVertex(ref vert, i);
-                vert.uv1 = new Vector4(v, 0, 0, 0);
+                vert.uv1 = new Vector4(k, 0, 0, 0);
                 vh.SetUIVertex(vert, i);
             }
         }

@@ -6,129 +6,197 @@ namespace SpriteVariantCompressor
     /// <summary>
     /// 1 着分の色違いセット。全バリアント共通のインデックス画像 (Sprite) と、
     /// バリアントごとの 2D カラーパレット (1 枚のテクスチャに縦に並べたもの) を持つ。
+    /// 通常はビルダーが生成する .svcset ファイルのインポート結果 (メインオブジェクト) として作られ、
+    /// テクスチャ・マテリアルはすべてそのサブアセット。ゲームで使う情報だけを持ち、
+    /// 品質レポートや元画像の情報 (エディタ専用) は .svcset 側にだけ保存される。
     /// </summary>
-    [CreateAssetMenu(menuName = "Sprite Variant Compressor/Variant Set (empty)", fileName = "SpriteVariantSet")]
     public sealed class SpriteVariantSet : ScriptableObject
     {
         public const string SpriteShaderName = "SpriteVariantCompressor/Sprite";
         public const string UIShaderName = "SpriteVariantCompressor/UI";
 
-        public const string OverlayKeyword = "SVC_OVERLAY";
-
+        static readonly int MainTexId = Shader.PropertyToID("_MainTex");
+        static readonly int IndexParamsId = Shader.PropertyToID("_IndexParams");
         static readonly int PaletteTexId = Shader.PropertyToID("_PaletteTex");
         static readonly int PaletteParamsId = Shader.PropertyToID("_PaletteParams");
-        static readonly int OverlayAtlasId = Shader.PropertyToID("_OverlayAtlas");
-        static readonly int OverlayMapId = Shader.PropertyToID("_OverlayMap");
-        static readonly int OverlayParamsId = Shader.PropertyToID("_OverlayParams");
+        static readonly int VariantId = Shader.PropertyToID("_Variant");
 
-        [Tooltip("全バリアント共通のインデックス画像。RGB = パレット X, A = パレット Y。")]
+        // 各項目の説明はインスペクタ (SpriteVariantSetEditor) に日英で表示する
         public Sprite sprite;
-
-        [Tooltip("バリアントごとの G×G パレットを縦に並べたテクスチャ (幅 G, 高さ G×バリアント数)。")]
         public Texture2D palette;
-
-        [Tooltip("パレット 1 枚の一辺 (G)。")]
         public int gridSize = 32;
-
         public string[] variantNames = Array.Empty<string>();
 
-        [Header("装飾タイル (バリアント固有の部分)")]
-        [Tooltip("バリアント固有の装飾を含むタイルを並べたアトラス (無ければ空)。")]
-        public Texture2D overlayAtlas;
+        /// <summary>単純描画 (パレット不使用)。インデックス画像に色がそのまま入っている。</summary>
+        public bool plain;
+        /// <summary>インデックスをダイシングしている (sprite はブロックごとの四角形でアトラスを指す)。uGUI では Use Sprite Mesh が必要。</summary>
+        public bool diced;
+        /// <summary>Sprite が複数の四角形でできている (透明な所を描かない)。uGUI では Use Sprite Mesh で描くと負荷が下がる。</summary>
+        public bool spriteMesh;
 
-        [Tooltip("タイル → アトラス番号の対応表 (幅 tilesX, 高さ tilesY×バリアント数, R8)。")]
-        public Texture2D overlayMap;
-
-        public int overlayTileSize = 16;
-        public int overlayTilesX;
-        public int overlayTilesY;
-        public int overlayColumns;
-
-        public bool HasOverlay => overlayAtlas != null && overlayMap != null;
-
-        [Tooltip("SpriteRenderer 用マテリアル (ビルダーが自動生成)。")]
+        /// <summary>SpriteRenderer 用のマテリアル (全部の色違いで共通。色違いは Renderer Shader User Value で選ぶ)。</summary>
         public Material spriteMaterial;
-
-        [Tooltip("uGUI Image 用マテリアル (ビルダーが自動生成)。")]
+        /// <summary>
+        /// 色違いごとの SpriteRenderer 用マテリアル (「色違いごとのマテリアルを作っておく」で作ったときだけ。
+        /// 0 番は spriteMaterial)。あればこちらを使い、Renderer Shader User Value・実行時のマテリアルは使わない。
+        /// </summary>
+        public Material[] variantMaterials;
+        /// <summary>uGUI 用のマテリアル (色違いは頂点の uv1 で選ぶ)。「uGUI 用マテリアルも作る」で作ったときだけ。</summary>
         public Material uiMaterial;
-
-        public SpriteVariantReport report = new SpriteVariantReport();
-
-        // 再ビルド用 (エディタ専用の情報だが、参照で元画像がビルドに含まれないよう GUID 文字列で持つ)
-        [HideInInspector] public string[] sourceGuids = Array.Empty<string>();
-        [HideInInspector] public string buildSettingsJson;
 
         public int VariantCount => variantNames != null ? variantNames.Length : 0;
 
+        /// <summary>パレットの段数 (= 色違いの数)。</summary>
+        public int ViewCount => VariantCount;
+
+        /// <summary>シェーダーに渡す段の番号 (Renderer Shader User Value / UI の uv1)。</summary>
+        public int ViewIndex(int variant) => Mathf.Clamp(variant, 0, Mathf.Max(1, VariantCount) - 1);
+
         public int IndexOf(string variantName) => variantNames == null ? -1 : Array.IndexOf(variantNames, variantName);
 
-        /// <summary>シェーダーに渡すパレット情報 (G, バリアント数, 1/G, 1/(G*数))。</summary>
+        /// <summary>シェーダーに渡すパレット情報 (G, パレットの段数, 1/G, 1/(G*段数))。パレットを使わないなら 0。</summary>
         public Vector4 PaletteParams
         {
             get
             {
+                if (plain) return Vector4.zero; // x = 0: パレットを使わない
                 float g = Mathf.Max(2, gridSize);
                 float k = Mathf.Max(1, VariantCount);
                 return new Vector4(g, k, 1f / g, 1f / (g * k));
             }
         }
 
-        /// <summary>マテリアルにパレットを設定する (自前のマテリアルを使う場合用)。</summary>
-        public Vector4 OverlayParams => new Vector4(overlayTilesX, overlayTilesY, Mathf.Max(1, overlayColumns), overlayTileSize);
+        /// <summary>補間せずに画素をそのまま描く (フィルターモード Point)。</summary>
+        public bool pointFilter;
 
-        public void ApplyTo(Material material)
+        /// <summary>インデックス画像のサイズ (幅, 高さ)、Point なら z = 1。</summary>
+        public Vector4 IndexParams
+        {
+            get
+            {
+                var tex = sprite != null ? sprite.texture : null;
+                return new Vector4(tex != null ? tex.width : 1, tex != null ? tex.height : 1, pointFilter ? 1 : 0, 0);
+            }
+        }
+
+        /// <summary>
+        /// マテリアルにこのセットの情報を書き込む。ビルダーが生成時に呼ぶので通常は不要
+        /// (自前のマテリアルを使う場合用)。
+        /// </summary>
+        public void ApplyTo(Material material) => ApplyTo(material, 0);
+
+        /// <summary>マテリアルにこのセットの情報と基準バリアントを書き込む。</summary>
+        public void ApplyTo(Material material, int variant)
         {
             if (material == null) return;
+            material.SetFloat(VariantId, variant);
+            material.shaderKeywords = Array.Empty<string>();
+            if (sprite != null) material.SetTexture(MainTexId, sprite.texture);
+            material.SetVector(IndexParamsId, IndexParams);
             material.SetTexture(PaletteTexId, palette);
             material.SetVector(PaletteParamsId, PaletteParams);
-            if (HasOverlay)
+        }
+
+        /// <summary>
+        /// SpriteRenderer 用マテリアル (全部の色違いで共通)。色違いは ApplyTo で Renderer Shader User Value に設定する。
+        /// </summary>
+        public Material GetSpriteMaterial(int variant = 0)
+        {
+            int view = ViewIndex(variant);
+            return HasVariantMaterials && view < variantMaterials.Length && variantMaterials[view] != null ? variantMaterials[view] : spriteMaterial;
+        }
+
+        /// <summary>色違いごとのマテリアルを作ってあるか。</summary>
+        public bool HasVariantMaterials => variantMaterials != null && variantMaterials.Length > 1;
+
+        /// <summary>
+        /// SpriteRenderer にこのセットとバリアントを設定する (コンポーネントを使わない場合用)。
+        /// マテリアルは共通で、色違いは Renderer Shader User Value で渡す
+        /// (SRP Batcher が効く。MaterialPropertyBlock は使わない)。
+        /// Renderer Shader User Value は保存されないので、読み込んだあと (OnEnable など) に毎回呼ぶこと。
+        /// </summary>
+        public void ApplyTo(SpriteRenderer renderer, int variant)
+        {
+            if (renderer == null) return;
+            if (renderer.sprite != sprite) renderer.sprite = sprite;
+            int view = ViewIndex(variant);
+            Material mat;
+            if (HasVariantMaterials && view < variantMaterials.Length && variantMaterials[view] != null)
             {
-                material.SetTexture(OverlayAtlasId, overlayAtlas);
-                material.SetTexture(OverlayMapId, overlayMap);
-                material.SetVector(OverlayParamsId, OverlayParams);
-                material.EnableKeyword(OverlayKeyword);
+                mat = variantMaterials[view]; // 作っておいたマテリアル
+                TrySetUserValue(renderer, 0u);
             }
             else
             {
-                material.SetTexture(OverlayAtlasId, null);
-                material.SetTexture(OverlayMapId, null);
-                material.DisableKeyword(OverlayKeyword);
+                mat = spriteMaterial;
+                if (!TrySetUserValue(renderer, (uint)view)) mat = RuntimeMaterial(view); // Renderer Shader User Value が使えない版
             }
+            if (mat != null && renderer.sharedMaterial != mat) renderer.sharedMaterial = mat;
         }
 
-        public void ApplyTo(MaterialPropertyBlock block)
+        // ---- Renderer Shader User Value (Unity 6.3 以降。SpriteRenderer 用の API が無い版では使えない)
+        static Action<SpriteRenderer, uint> s_setUserValue;
+        static bool s_searched;
+
+        /// <summary>
+        /// SpriteRenderer で Renderer Shader User Value が使えるか (Unity 6.3 では MeshRenderer などだけで、SpriteRenderer はそれより新しい版)。
+        /// 使えなければ、段ごとのマテリアルを実行時に作る (保存はしないので、配布する大きさは増えない)。
+        /// </summary>
+        public static bool UserValueSupported
         {
-            if (block == null) return;
-            if (palette != null) block.SetTexture(PaletteTexId, palette);
-            block.SetVector(PaletteParamsId, PaletteParams);
-            if (HasOverlay)
+            get
             {
-                block.SetTexture(OverlayAtlasId, overlayAtlas);
-                block.SetTexture(OverlayMapId, overlayMap);
-                block.SetVector(OverlayParamsId, OverlayParams);
+                TrySetUserValue(null, 0);
+                return s_setUserValue != null;
             }
         }
-    }
 
-    [Serializable]
-    public sealed class SpriteVariantReport
-    {
-        public int sourceWidth;
-        public int sourceHeight;
-        public RectInt indexRect;
-        public string indexFormat;
-        public long indexBytes;
-        public long paletteBytes;
-        public int overlayTiles;
-        public long overlayBytes;
-        public string baselineFormat;
-        public long baselineBytesTotal;
-        public float[] psnr = Array.Empty<float>();
-        public float[] baselinePsnr = Array.Empty<float>();
-        public bool decodedIndexUsed;
-        public string notes;
+        static bool TrySetUserValue(SpriteRenderer renderer, uint value)
+        {
+            if (!s_searched)
+            {
+                s_searched = true;
+                const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic |
+                                                         System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance;
+                var ext = typeof(SpriteRenderer).Assembly.GetType("UnityEngine.U2D.SpriteRendererDataAccessExtensions");
+                var m = ext?.GetMethod("SetShaderUserValue", F, null, new[] { typeof(SpriteRenderer), typeof(uint) }, null);
+                if (m != null) s_setUserValue = (Action<SpriteRenderer, uint>)Delegate.CreateDelegate(typeof(Action<SpriteRenderer, uint>), m);
+                else
+                {
+                    var im = typeof(SpriteRenderer).GetMethod("SetShaderUserValue", F, null, new[] { typeof(uint) }, null)
+                             ?? typeof(Renderer).GetMethod("SetShaderUserValue", F, null, new[] { typeof(uint) }, null);
+                    if (im != null) s_setUserValue = (r, v) => im.Invoke(r, new object[] { v });
+                }
+            }
 
-        public long TotalBytes => indexBytes + paletteBytes + overlayBytes;
-        public float SizeRatio => baselineBytesTotal > 0 ? TotalBytes / (float)baselineBytesTotal : 0f;
+            if (s_setUserValue == null) return false;
+            if (renderer != null) s_setUserValue(renderer, value);
+            return true;
+        }
+
+        [NonSerialized] Material[] _runtimeMaterials;
+
+        /// <summary>Renderer Shader User Value が使えないとき: 色違いごとのマテリアルを実行時に作る (使う色違いの分だけ、保存はしない)。</summary>
+        Material RuntimeMaterial(int view)
+        {
+            if (spriteMaterial == null) return null;
+            if (_runtimeMaterials == null || _runtimeMaterials.Length < ViewCount) _runtimeMaterials = new Material[Mathf.Max(1, ViewCount)];
+            if (view < 0 || view >= _runtimeMaterials.Length) return spriteMaterial;
+            var m = _runtimeMaterials[view];
+            if (m == null)
+            {
+                m = _runtimeMaterials[view] = new Material(spriteMaterial) { name = spriteMaterial.name + "_" + view, hideFlags = HideFlags.DontSave };
+                m.SetFloat(VariantId, view);
+            }
+            else if (m.GetTexture(MainTexId) != spriteMaterial.GetTexture(MainTexId) || m.GetTexture(PaletteTexId) != spriteMaterial.GetTexture(PaletteTexId) ||
+                     m.GetVector(IndexParamsId) != spriteMaterial.GetVector(IndexParamsId))
+            {
+                // セットが作り直された (エディタ): 元のマテリアルの値を写し直す
+                m.CopyPropertiesFromMaterial(spriteMaterial);
+                m.SetFloat(VariantId, view);
+            }
+
+            return m;
+        }
     }
 }
