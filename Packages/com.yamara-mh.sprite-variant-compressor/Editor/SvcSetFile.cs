@@ -28,7 +28,7 @@ namespace SpriteVariantCompressor.Editor
         public float[] cellsBelowBaseline = Array.Empty<float>(); // 目安の画質を下回る区画の割合 (0〜1)
         // インデックスの内訳: 描く四角形の数、縮小・共有・色違いごとのブロックの面積の割合 (共通の区間の面積に対して)
         public int indexQuads;
-        public float shrunkAreaRatio, reusedAreaRatio, variantBlockAreaRatio;
+        public float shrunkAreaRatio, reusedAreaRatio, variantBlockAreaRatio, magnifiedAreaRatio;
         public int variantBlocks;
         public bool decodedIndexUsed;
         public float buildSeconds;

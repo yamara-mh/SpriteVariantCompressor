@@ -59,10 +59,8 @@ namespace SpriteVariantCompressor.Editor
         public bool cropToContent;
         // 色違いの位置ズレを調べ、1 枚目に合わせて (周りに透明な余白を足して) から使う
         public bool alignVariants = true;
-        // 線対称利用を試みる: 縦・横の対称線を探し、ブロックの境目を対称線に合わせる (反対側のブロックを反転して共有しやすくなる)
-        public bool useMirror;
         public int diceBlockSize;      // ダイシングの帯の高さ (目安)。0 = 自動 (容量が一番小さいもの)、-1 = 詰めない
-        public float gridSearch = 0.5f; // ブロックの境目の位置を調べる量 (0 = 調べない、1 = 全部)。期待できる候補から調べる
+        public float gridSearch = 0.5f; // ブロックの境目探索品質 (0 = 調べない、1 = 丁寧に)。期待できる候補から効率よく調べる
         public bool reuseBlocks;       // 同じブロックを共有する (同じ絵のブロックを、複製・反転・回転して使う。インデックスが小さくなる)
         public float reuseTolerance = 0.01f; // 共有の許容誤差 (全色違いの乗算済み RGBA の RMS、0〜0.1)
         public float reuseSevereRatio = 0.01f; // 色の差が激しい画素 (どれかのチャンネルの差が 10 % 超) の許容割合 (0〜0.1)
@@ -70,7 +68,10 @@ namespace SpriteVariantCompressor.Editor
         public bool shrinkSimpleAreas;
         public float shrinkTolerance = 0.01f; // その許容誤差 (引き伸ばしたときの乗算済み RGBA の RMS、0〜0.05)
         public float shrinkSevereRatio = 0.01f; // 色の差が激しい画素の許容割合 (0〜0.1)
-        public float shrinkSharpness = 1f; // 縮小記録時のシャープネス (引き伸ばしでぼやける分を先に強調する。0 = しない、0〜3)
+        public float shrinkMaxStep = 0.03f; // 縮小記録の許容色変化量: となりの画素との色の差 (乗算済み RGBA のどれかのチャンネル) がこれを超える所は縮小しない (0〜0.2)
+        // 複雑な箇所を拡大記録: 情報量 (となりの画素との色の差の平均) が多い所を、縦横 2 倍に拡大してインデックスに入れる (圧縮のノイズが目立たなくなる)
+        public bool magnifyComplexAreas;
+        public float magnifyThreshold = 0.15f; // 拡大記録にする情報量 (0〜0.5)
         public bool noVariants;        // 単純描画 (パレット不使用。元画像が 1 枚のときだけ): パレットを使わず素直に描く
         public int compressionQuality = 100;
 
