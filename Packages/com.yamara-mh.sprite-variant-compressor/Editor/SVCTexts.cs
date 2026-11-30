@@ -132,12 +132,12 @@ namespace SpriteVariantCompressor.Editor
             "With a fixed size, images with little transparency can get larger because of the borders. Adds vertices (4 per span). In uGUI, Use Sprite Mesh is turned on automatically.");
 
         public static readonly LocText GridSearch = S("ブロックの境目探索品質", "Block grid search quality",
-            "詰めるときのブロックの境目 (帯の境目・共有するブロックの列) の位置を、どれだけ丁寧に探すかです (0 = 探さない)。全部の位置は調べず、ブロックごとの縮小した絵 (累積和で 1 ブロックあたり定数時間) から、共有できそうなブロックの組と縮小記録できそうなブロックを見積もり、見込みの高い位置から縦・横を交互に詰めていきます。品質を上げるほど、出発点と調べる候補が増えます。線対称の向きは対称線に合わせるので探しません。",
+            "詰めるときのブロックの境目 (帯の境目・共有するブロックの列) の位置を、どれだけ丁寧に探すかです (0 = 探さない〜100)。全部の位置は調べず、ブロックごとの縮小した絵 (累積和で 1 ブロックあたり定数時間) から、共有できそうなブロックの組と縮小記録できそうなブロックを見積もり、見込みの高い位置から縦・横を交互に詰めていきます。品質を上げるほど、出発点と調べる候補が増えます。線対称の向きは対称線に合わせるので探しません。",
             "上げるほど、共有・縮小がよく効く位置が見つかりやすく、インデックスが小さくなりやすくなります。",
-            "上げるほどビルドに時間がかかります (0.5 で、ブロックの一辺 B に対しておよそ 2B 通り)。",
-            "How carefully to search for the position of the block grid (band boundaries and shared-block columns) when packing (0 = no search). Not every position is tried: from a shrunk picture of every block (constant time per block using summed-area tables), the likely shareable block pairs and shrinkable blocks are estimated, and the search alternates between the vertical and horizontal positions starting from the most promising ones. Higher quality means more starting points and candidates. Directions with a mirror line follow the line and are not searched.",
+            "上げるほどビルドに時間がかかります (100 で、ブロックの一辺 B に対しておよそ 2B 通り)。",
+            "How carefully to search for the position of the block grid (band boundaries and shared-block columns) when packing (0 = no search to 100). Not every position is tried: from a shrunk picture of every block (constant time per block using summed-area tables), the likely shareable block pairs and shrinkable blocks are estimated, and the search alternates between the vertical and horizontal positions starting from the most promising ones. Higher quality means more starting points and candidates. Directions with a mirror line follow the line and are not searched.",
             "Higher values tend to find positions where sharing and shrinking work better, making the index smaller.",
-            "Higher values make building slower (about 2B positions at 0.5, for block size B).");
+            "Higher values make building slower (about 2B positions at 100, for block size B).");
 
         public static readonly LocText ReuseBlocks = S("同じブロックを共有する", "Share identical blocks",
             "詰めるときに、帯の高さと同じ大きさの正方形のブロックごとに、全部の色違いで同じ絵 (下の許容誤差以内) のブロック (左右・上下の反転、90° 回転したものを含む。周り 1px も同じもの) が前にあれば、インデックスに入れずに前のブロックを向きを変えて共有します。候補が複数あれば、周り 1px の色がこちらの周りと一番つながる (地続きになる) ものを選びます。横に続けて共有するブロックの元も横に続いていれば、1 つの四角形にまとめます。ブロックの境目の位置は、共有が効くように探して決めます。縦・横の対称線を自動で探し、見つかれば対称線の向こう側のブロックを、こちら側のブロックの反転として共有します (左右・上下とも対称なら 4 か所で同じブロックを使います)。ベタ塗り・繰り返し模様・対称な部分の多い画像ほど小さくなります。",
@@ -148,10 +148,10 @@ namespace SpriteVariantCompressor.Editor
             "Colors can shift by up to the tolerance. Each shared quad adds about 172 B; blocks are only shared when it pays off.");
 
         public static readonly LocText ShrinkSimpleAreas = S("単純な箇所を縮小記録", "Shrink simple areas",
-            "詰めるときに、単色やなめらかなグラデーションの所 (となりの画素との色の差が「許容色変化量」以下) を、帯の区間を幅 4 の倍数ごとに、横・縦をそれぞれ 1/2〜1/16 に縮小してから描くときに引き伸ばしても (シェーダーのバイリニア) 「縮小の許容誤差」以内に収まるかを全色違いで調べ、収まる所を縮小してインデックスに入れます。縦に並んだ帯で同じ範囲になった所は 1 つのブロックにまとめます (線対称の対称線もまたぐ)。急な色の変わり目のある所は縮小しません。",
+            "詰めるときに、単色やなめらかなグラデーションの所 (その向きのとなりの画素との色の差が「許容色変化量」以下) を、横・縦それぞれ、描くときに引き伸ばしても (シェーダーのバイリニア) 「縮小の許容誤差」以内に収まる一番低い解像度 (1/16〜7/8。大きさは 1 テクセル単位で、圧縮のブロックの区切りまでの空きも使う) にしてインデックスに入れます。テクセルの値は、引き伸ばしたときに画素の中心が元に近くなるよう最小二乗で求めます。帯の区間を幅 4 の倍数ごとに調べ、となりと解像度をそろえてまとめると得な所は 1 つにまとめ、縦に並んだ帯で同じ範囲になった所も 1 つのブロックにまとめます (線対称の対称線もまたぐ)。横縞なら縦だけ、縦のグラデーションなら横だけ、のように向きごとに縮小します。",
             "インデックス (容量・メモリ) が小さくなります。描く負荷は変わりません (読み込むテクセルの数は同じ)。",
             "縮小した所は少しぼやけます (許容誤差の範囲で)。区間が分かれると四角形が増えます (得なときだけ分けます)。補間しない (Point)・詰めない・Full Rect では使えません。",
-            "When packing, flat colors and smooth gradients (color difference to neighboring pixels within the allowed color step) are checked in chunks (width a multiple of 4): if shrinking to 1/2–1/16 horizontally and/or vertically and stretching back when drawing (the shader's bilinear) stays within the shrink tolerance for every variant, the chunk is stored shrunk. Areas in stacked bands with the same range are merged into one block (also across a mirror line). Areas with sharp color changes are not shrunk.",
+            "When packing, flat colors and smooth gradients (color difference to the neighboring pixel in that direction within the allowed color step) are stored, horizontally and vertically separately, at the lowest resolution (1/16–7/8; sizes in 1-texel steps, also using the room up to the compression block boundary) that stays within the shrink tolerance for every variant after stretching back when drawing (the shader's bilinear). Texel values are solved by least squares so pixel centers come out close to the original. Spans are checked in chunks (width a multiple of 4); neighbors are merged at a common resolution when that pays off, and areas in stacked bands with the same range become one block (also across a mirror line). Horizontal stripes shrink only vertically, horizontal gradients only horizontally, and so on.",
             "The index (size and memory) gets smaller. Drawing cost is unchanged (same number of texel reads).",
             "Shrunk areas blur a little (within the tolerance). Splitting spans adds quads (only when it pays off). Not available with Point filtering, without packing, or with Full Rect.");
 
@@ -160,16 +160,24 @@ namespace SpriteVariantCompressor.Editor
             "The limit that keeps shrinking to flat colors and smooth gradients: areas containing a pixel whose color differs from its neighbor by more than this (any channel of premultiplied RGBA in any variant, relative to 255) are not shrunk (protects sharp color changes, outlines and fine patterns).");
 
         public static readonly LocText MagnifyComplexAreas = S("複雑な箇所を拡大記録", "Magnify complex areas",
-            "詰めるときに、帯の区間を幅 4 の倍数ごとに情報量 (となりの画素との色の差の平均。全部の色違いで一番大きいもの) を調べ、下の値以上の所を縦横 2 倍に拡大してインデックスに入れます (画素を 2 × 2 に並べる)。描くときは 2 × 2 のテクセルの平均になるので、インデックスの圧縮のノイズが目立たなくなります。",
+            "詰めるときに、帯の区間を幅 4 の倍数ごとに、横・縦それぞれの情報量 (その向きのとなりの画素との色の差の平均。全部の色違いで一番大きいもの) を調べ、下の値以上の所を、多いほど高い解像度 (しきい値で約 1.1 倍〜しきい値の 2 倍で 2 倍。大きさは 1 テクセル単位) にしてインデックスに入れます。描くときは複数のテクセルの平均になるので、インデックスの圧縮のノイズが目立たなくなります。",
             "細かい模様・文字・輪郭の多い所の画質が上がります。",
-            "拡大した所のインデックスの容量が 4 倍になります。区間が分かれると四角形が増えます。補間しない (Point)・詰めない・Full Rect では使えません。",
-            "When packing, each span of a band is checked in chunks (width a multiple of 4) for its amount of detail (average color difference to neighboring pixels, the largest over all variants); chunks at or above the value below are stored magnified 2× in each direction (each pixel as 2 × 2 texels). Drawing then averages 2 × 2 texels, so index compression noise is less visible.",
+            "拡大した所のインデックスの容量が増えます (縦横 2 倍で 4 倍)。区間が分かれると四角形が増えます。補間しない (Point)・詰めない・Full Rect では使えません。",
+            "When packing, each span of a band is checked in chunks (width a multiple of 4) for its amount of detail horizontally and vertically (average color difference to the neighboring pixel in that direction, the largest over all variants); chunks at or above the value below are stored at a higher resolution the more detail they have (about 1.1× at the threshold up to 2× at twice the threshold; sizes in 1-texel steps). Drawing then averages several texels, so index compression noise is less visible.",
             "Improves quality where there are fine patterns, text or many outlines.",
-            "The index takes 4× the space in magnified areas. Splitting spans adds quads. Not available with Point filtering, without packing, or with Full Rect.");
+            "The index takes more space in magnified areas (4× at 2× in each direction). Splitting spans adds quads. Not available with Point filtering, without packing, or with Full Rect.");
 
         public static readonly LocText MagnifyThreshold = new LocText("拡大記録にする情報量 (%)", "Detail to magnify (%)",
             "この値以上の情報量 (となりの画素との色の差の平均を 255 に対する % で) の所を拡大記録します。小さくするほど多くの所が拡大されます。",
             "Areas whose detail (average color difference to neighboring pixels, % of 255) is at least this are magnified. Lower values magnify more.");
+
+        public static readonly LocText MagnifySpread = new LocText("まわりも複雑とみなす度合い (%)", "Spread to neighbors (%)",
+            "左右・上下のとなりに拡大する所があれば、その情報量に寄せて複雑とみなします (100 % でとなりと同じ)。解像度の差の境目が目立ちにくくなります。",
+            "If a neighbor (left, right, above, below) is magnified, this area is treated as that much closer to the neighbor's detail (100 % = the same as the neighbor). Resolution changes become less visible.");
+
+        public static readonly LocText SeamBlend = new LocText("解像度の境目をなじませる度合い (%)", "Blend resolution seams (%)",
+            "解像度が違うブロックの境目で、解像度が高い側の絵を、となりの解像度に合わせてなめらかにぼかしてなじませます (境目で一番強く、離れるほど弱く)。ぼかす幅は、度合い × ブロックの大きさです。0 でなじませません。共有するブロックとその元は変えません。",
+            "At the boundary between blocks of different resolution, the higher-resolution side is blurred smoothly toward the neighbor's resolution (strongest at the boundary, fading with distance). The blurred width is this value × the block size. 0 turns it off. Shared blocks and their sources are left unchanged.");
 
         public static readonly LocText SevereRatio = new LocText("色の差が激しい画素の許容割合 (%)", "Allowed share of strongly differing pixels (%)",
             "許容誤差 (平均) とは別に、色の差が激しい画素 (どれかの色違いのどれかのチャンネルで 255 の 10 % を超えて違う画素) の割合がこれ以下のときだけ使います。平均では目立たない、細い線や小さな模様の違いを見逃さないためです。",

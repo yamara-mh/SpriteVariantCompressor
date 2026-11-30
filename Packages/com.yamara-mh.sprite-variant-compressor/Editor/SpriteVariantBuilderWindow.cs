@@ -292,6 +292,17 @@ namespace SpriteVariantCompressor.Editor
             using (new EditorGUI.DisabledScope(locked || baseLocked))
             {
                 using (Tint(Kind.Tradeoff)) s.indexBlock = FormatPopup(SVCTexts.IndexBlock, s.indexBlock);
+            }
+
+            // 色違いが 1 枚だけのときだけ: 単純描画 (パレット不使用)。パレットの大きさの上に太字で
+            if (sources.Count == 1 && !s.HasBase)
+            {
+                var field = EditorGUI.PrefixLabel(EditorGUILayout.GetControlRect(), SVCTexts.NoVariants, EditorStyles.boldLabel);
+                s.noVariants = EditorGUI.Toggle(field, s.noVariants);
+            }
+
+            using (new EditorGUI.DisabledScope(locked || baseLocked))
+            {
                 using (new EditorGUI.DisabledScope(PlainActive))
                 using (Tint(Kind.Tradeoff)) s.gridSize = EditorGUILayout.IntPopup(SVCTexts.GridSize, s.gridSize,
                     new[] { new GUIContent("16 x 16"), new GUIContent("32 x 32"), new GUIContent("48 x 48"), new GUIContent("64 x 64") },
@@ -311,7 +322,7 @@ namespace SpriteVariantCompressor.Editor
                 var labels = choices.Select(c => new GUIContent(c == 0 ? SVCLoc.T("自動 (一番小さくなるもの)", "Auto (smallest)") : c < 0 ? SVCLoc.T("詰めない", "Don't pack") : $"{c} px")).ToArray();
                 using (Tint(Kind.PerImage)) s.diceBlockSize = EditorGUILayout.IntPopup(SVCTexts.DiceBlockSize, s.diceBlockSize, labels, choices);
                 using (new EditorGUI.DisabledScope(s.diceBlockSize < 0))
-                    using (Tint(Kind.Quality)) s.gridSearch = EditorGUILayout.Slider(SVCTexts.GridSearch, s.gridSearch, 0f, 1f);
+                    using (Tint(Kind.Quality)) s.gridSearch = EditorGUILayout.IntSlider(SVCTexts.GridSearch, s.gridSearch, 0, 100);
                 using (new EditorGUI.DisabledScope(s.diceBlockSize < 0))
                 {
                     using (new EditorGUI.DisabledScope(s.filterMode == FilterMode.Point || s.meshType == SVCMeshType.FullRect))
@@ -329,7 +340,13 @@ namespace SpriteVariantCompressor.Editor
                     {
                         using (Tint(Kind.Quality)) s.magnifyComplexAreas = EditorGUILayout.Toggle(SVCTexts.MagnifyComplexAreas, s.magnifyComplexAreas);
                         using (new EditorGUI.DisabledScope(!s.magnifyComplexAreas))
+                        {
                             using (Tint(Kind.Tradeoff)) s.magnifyThreshold = PercentSlider(SVCTexts.MagnifyThreshold, s.magnifyThreshold, 50f);
+                            using (Tint(Kind.Quality)) s.magnifySpread = PercentSlider(SVCTexts.MagnifySpread, s.magnifySpread, 100f);
+                        }
+
+                        using (new EditorGUI.DisabledScope(!s.magnifyComplexAreas && !s.shrinkSimpleAreas))
+                            using (Tint(Kind.Quality)) s.seamBlend = PercentSlider(SVCTexts.SeamBlend, s.seamBlend, 100f);
                     }
 
                     using (Tint(Kind.PerImage)) s.reuseBlocks = EditorGUILayout.Toggle(SVCTexts.ReuseBlocks, s.reuseBlocks);
@@ -341,9 +358,6 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            // 色違いが 1 枚だけのときだけ: 単純描画 (パレット不使用)
-            if (sources.Count == 1 && !s.HasBase)
-                s.noVariants = EditorGUILayout.Toggle(SVCTexts.NoVariants, s.noVariants);
             s.generateUiMaterial = EditorGUILayout.Toggle(SVCTexts.GenerateUiMaterial, s.generateUiMaterial);
             using (Tint(Kind.Tradeoff)) s.variantMaterials = EditorGUILayout.Toggle(SVCTexts.VariantMaterials, s.variantMaterials);
             }

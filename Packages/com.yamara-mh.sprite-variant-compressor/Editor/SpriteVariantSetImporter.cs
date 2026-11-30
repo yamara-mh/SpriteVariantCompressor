@@ -14,7 +14,7 @@ namespace SpriteVariantCompressor.Editor
     [ScriptedImporter(Version, SvcSetFile.Extension)]
     public sealed class SpriteVariantSetImporter : ScriptedImporter
     {
-        public const int Version = 14;
+        public const int Version = 15;
 
         public override void OnImportAsset(AssetImportContext ctx)
         {

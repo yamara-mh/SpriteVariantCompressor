@@ -81,7 +81,7 @@ namespace SpriteVariantCompressor.Editor
     [Serializable]
     public sealed class SvcSetData
     {
-        public const int FormatVersion = 7;
+        public const int FormatVersion = 8;
 
         public int formatVersion = FormatVersion;
         public string inputHash;   // 元画像・設定のハッシュ (同じなら作り直さない)
