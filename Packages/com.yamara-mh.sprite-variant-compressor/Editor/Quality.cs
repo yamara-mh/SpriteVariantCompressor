@@ -132,8 +132,13 @@ namespace SpriteVariantCompressor.Editor
         /// インデックス (展開後) + パレットから、シェーダーと同じ計算 (4 テクセルのバイリニア) で色を再構成して PSNR を求める。
         /// palette = null ならパレットを使わない (インデックスが色そのもの)。cells は区画ごとの PSNR。
         /// </summary>
-        public static float PsnrReconstruction(Color32[] original, int W, int H, ReconSource src, int variant, Grid grid, out float[] cells)
+        public static float PsnrReconstruction(Color32[] original, int W, int H, ReconSource src, int variant, Grid grid, out float[] cells) =>
+            PsnrReconstruction(original, W, H, src, variant, grid, out cells, out _);
+
+        /// <summary>spots = 色の差が大きい画素 (どれかの背景で RGB の RMS が 25 % 超) の割合 (小さくても目立つ点)。</summary>
+        public static float PsnrReconstruction(Color32[] original, int W, int H, ReconSource src, int variant, Grid grid, out float[] cells, out float spots)
         {
+            long spot = 0;
             var acc = new double[3];
             var d3 = new double[3];
             var cs = new Cells(grid);
@@ -145,9 +150,11 @@ namespace SpriteVariantCompressor.Editor
                 if (o.a == 0 && a <= 0) continue;
                 Accumulate(acc, o, r, g, b, a, d3);
                 count++;
+                if (Math.Max(d3[0], Math.Max(d3[1], d3[2])) > 0.25 * 0.25) spot++;
                 cs.Add(i % W, i / W, d3);
             }
 
+            spots = count > 0 ? spot / (float)count : 0;
             cells = cs.Result();
             return ToPsnr(acc, count);
         }

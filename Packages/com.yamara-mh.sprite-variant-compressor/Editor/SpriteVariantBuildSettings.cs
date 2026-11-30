@@ -68,16 +68,16 @@ namespace SpriteVariantCompressor.Editor
         public float reuseSevereRatio = 0.01f; // 色の差が激しい画素 (どれかのチャンネルの差が 10 % 超) の許容割合 (0〜0.1)
         // 単純な所 (縮小して引き伸ばしても変わらない所) を、縮小して記録する (描くときにバイリニアで引き伸ばす)。ダイシングするときだけ
         public bool shrinkSimpleAreas;
-        public float shrinkTolerance = 0.01f; // その許容誤差 (引き伸ばしたときの乗算済み RGBA の RMS、0〜0.05)
-        public float shrinkSevereRatio = 0.01f; // 色の差が激しい画素の許容割合 (0〜0.1)
-        public float shrinkMaxStep = 0.03f; // 縮小記録の許容色変化量: となりの画素との色の差 (乗算済み RGBA のどれかのチャンネル) がこれを超える所は縮小しない (0〜0.2)
+        // 縮小記録の許容色変化量 (0〜0.2): その向きのとなりの画素との色の差がこれ以下で、引き伸ばしたときにどの画素もこれ以上
+        // 変わらない (乗算済み RGBA のどのチャンネルも) 一番低い解像度にする
+        public float shrinkMaxStep = 0.03f;
         // 複雑な箇所を拡大記録: 情報量 (となりの画素との色の差の平均。横・縦それぞれ) が多い所を、多いほど高い解像度 (2 倍まで) で
         // インデックスに入れる (圧縮のノイズが目立たなくなる)
         public bool magnifyComplexAreas;
         public float magnifyThreshold = 0.15f; // 拡大記録にする情報量 (0〜0.5)
-        public float magnifySpread = 0.5f; // 複雑な箇所のまわりも複雑とみなす度合い (0〜1。1 = まわりと同じ解像度に)
+        public float magnifySpread = 0.3f; // 複雑な箇所のまわりも複雑とみなす度合い (0〜1。1 = まわりと同じ解像度に)
         // 解像度が違うブロックの境目で、解像度が高い側をなめらかにぼかしてなじませる度合い (0〜1。ぼかす幅 = 度合い × ブロックの大きさ)
-        public float seamBlend = 0.3f;
+        public float seamBlend = 0.15f;
         public bool noVariants;        // 単純描画 (パレット不使用。元画像が 1 枚のときだけ): パレットを使わず素直に描く
         public int compressionQuality = 100;
 
@@ -94,6 +94,10 @@ namespace SpriteVariantCompressor.Editor
         public float differenceThreshold = 0.3f;
         public int differenceMinPixels = 8;
         public int differenceDilate = 2;
+        // 同一箇所の許容誤差 (0〜0.2): 色違いの同じ箇所の絵が、ほかの色違いから予測した色とこれ以内 (RMS) なら、色違いごとのブロックにしない
+        public float sameSpotTolerance = 0.05f;
+        // まわりも固有とみなす度合い (0〜1): 色違いごとのブロックにしたブロックのとなりは、同一箇所の許容誤差をこの割合だけ厳しくする
+        public float variantSpread = 0.3f;
 
         // ---- uGUI
         public bool generateUiMaterial;
@@ -117,7 +121,7 @@ namespace SpriteVariantCompressor.Editor
         public int paletteRefinePasses = 1;
         public float somContrastWeight = 32f;
         public float somBlendSamples = 0.5f;
-        public int somIterations = 30;
+        public int somIterations = 50;
         public int somSamples = 40000;
         public float somFinalSigma = 0.6f;
         public float paletteSmoothness = 1e-3f;

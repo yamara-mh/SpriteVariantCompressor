@@ -43,9 +43,13 @@ namespace SpriteVariantCompressor.Editor
             public float psnr;
             public float worstDiff;  // 目安との差が一番小さい (悪い) 色違いの差 (dB)
             public float meanDiff;
+            public float spots;      // 小さくても目立つ点 (色の差が 25 % を超える画素) の割合。一番多い色違い
             public float seconds;
             public bool best;
         }
+
+        /// <summary>自動調整で許す、小さくても目立つ点 (色の差が 25 % を超える画素) の割合 (1 万画素に 1 つ)。</summary>
+        public const float SpotLimit = 1e-4f;
 
         public sealed class TuneResult
         {
@@ -389,13 +393,16 @@ namespace SpriteVariantCompressor.Editor
             var tried = new Dictionary<string, Trial>();
             Trial best = null;
 
-            bool Ok(Trial t) => t.worstDiff >= target;
+            // 目標の画質に加え、小さくても目立つ点 (1 ドットの白い点など) が 1 万画素に 1 つ以下
+            bool Ok(Trial t) => t.worstDiff >= target && t.spots <= SpotLimit;
             bool Better(Trial a, Trial b)
             {
                 if (b == null) return true;
                 if (Ok(a) && Ok(b)) return a.bytes < b.bytes || (a.bytes == b.bytes && a.worstDiff > b.worstDiff);
                 if (Ok(a) != Ok(b)) return Ok(a);
-                return a.worstDiff > b.worstDiff + 0.005f || (Mathf.Abs(a.worstDiff - b.worstDiff) <= 0.005f && a.bytes < b.bytes);
+                // どちらも満たさない: 目立つ点の多さを画質の差に換算 (目安を超えた 0.01 % ごとに −0.5 dB) して比べる
+                float Score(Trial t) => t.worstDiff - Mathf.Max(0, t.spots - SpotLimit) * 5000f;
+                return Score(a) > Score(b) + 0.005f || (Mathf.Abs(Score(a) - Score(b)) <= 0.005f && a.bytes < b.bytes);
             }
 
             Trial Evaluate(SpriteVariantBuildSettings s, string reason)
@@ -423,6 +430,7 @@ namespace SpriteVariantCompressor.Editor
                     psnr = r.psnr.Length > 0 ? r.psnr.Average() : 0f,
                     worstDiff = diffs.Length > 0 ? diffs.Min() : 0f,
                     meanDiff = diffs.Length > 0 ? diffs.Average() : 0f,
+                    spots = r.spotRatio != null && r.spotRatio.Length > 0 ? r.spotRatio.Max() : 0f,
                     seconds = (float)sw.Elapsed.TotalSeconds,
                 };
                 tried[key] = t;
@@ -457,9 +465,22 @@ namespace SpriteVariantCompressor.Editor
 
                 // 2 〜 n−1 回目: 目安と同じブロックの大きさのまま見直す
                 var moves = plain ? new List<(string reason, Func<SpriteVariantBuildSettings, SpriteVariantBuildSettings> apply)>() : Moves(result.features, addOn);
-                int mi = 0;
+                int mi = 0, spotTries = 0;
                 while (result.trials.Count < budget - 1 && mi < moves.Count)
                 {
+                    // 小さくても目立つ点 (色の差が激しい 1 ドットのノイズ) が多ければ、先に色の並べ方を丁寧にする
+                    // (明暗差の大きい境目を重視 +4、学習回数 +10。パレット上で目立つ色に広い場所を割り当てる)
+                    if (!plain && best.spots > SpotLimit && best.settings.somIterations < 100 && spotTries < 2)
+                    {
+                        spotTries++;
+                        Evaluate(With(best.settings, x =>
+                        {
+                            x.somContrastWeight = Mathf.Min(64, x.somContrastWeight + 4);
+                            x.somIterations = Mathf.Min(100, x.somIterations + 10);
+                        }), "spots → contrast weight +4, training +10");
+                        continue;
+                    }
+
                     var (reason, apply) = moves[mi++];
                     Evaluate(apply(best.settings), reason);
                 }

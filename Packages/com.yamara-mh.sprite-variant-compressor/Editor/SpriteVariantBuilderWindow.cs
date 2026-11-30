@@ -285,7 +285,7 @@ namespace SpriteVariantCompressor.Editor
                 : s.diceBlockSize == 0 ? SVCLoc.T("詰める 自動", "pack auto") : SVCLoc.T($"詰める {s.diceBlockSize} px", $"pack {s.diceBlockSize} px");
             if (Section("basic", SVCTexts.SectionBasic, true,
                     $"{SVCFormats.Label(s.indexBlock)}・" + (PlainActive ? SVCLoc.T("パレットなし", "no palette") : SVCLoc.T($"パレット {s.gridSize}", $"palette {s.gridSize}")) +
-                    $"・{pack}" + (s.shrinkSimpleAreas && s.diceBlockSize >= 0 ? SVCLoc.T($"・縮小 {s.shrinkTolerance * 100:0.##}%", $", shrink {s.shrinkTolerance * 100:0.##}%") : "") + (s.reuseBlocks && s.diceBlockSize >= 0 ? SVCLoc.T($"・共有 {s.reuseTolerance * 100:0.##}%", $", share {s.reuseTolerance * 100:0.##}%") : "") +
+                    $"・{pack}" + (s.shrinkSimpleAreas && s.diceBlockSize >= 0 ? SVCLoc.T($"・縮小 {s.shrinkMaxStep * 100:0.##}%", $", shrink {s.shrinkMaxStep * 100:0.##}%") : "") + (s.reuseBlocks && s.diceBlockSize >= 0 ? SVCLoc.T($"・共有 {s.reuseTolerance * 100:0.##}%", $", share {s.reuseTolerance * 100:0.##}%") : "") +
                     (s.alignVariants ? SVCLoc.T("・位置合わせ", ", align") : "") + (s.cropToContent ? SVCLoc.T("・切り取り", ", crop") : "") +
                     (s.generateUiMaterial ? "・uGUI" : "") + (s.variantMaterials ? SVCLoc.T("・色違いのマテリアル", ", variant materials") : "")))
             {
@@ -322,7 +322,16 @@ namespace SpriteVariantCompressor.Editor
                 var labels = choices.Select(c => new GUIContent(c == 0 ? SVCLoc.T("自動 (一番小さくなるもの)", "Auto (smallest)") : c < 0 ? SVCLoc.T("詰めない", "Don't pack") : $"{c} px")).ToArray();
                 using (Tint(Kind.PerImage)) s.diceBlockSize = EditorGUILayout.IntPopup(SVCTexts.DiceBlockSize, s.diceBlockSize, labels, choices);
                 using (new EditorGUI.DisabledScope(s.diceBlockSize < 0))
+                {
+                    using (Tint(Kind.PerImage)) s.reuseBlocks = EditorGUILayout.Toggle(SVCTexts.ReuseBlocks, s.reuseBlocks);
+                    using (new EditorGUI.DisabledScope(!s.reuseBlocks))
+                    {
+                        using (Tint(Kind.Tradeoff)) s.reuseTolerance = PercentSlider(SVCTexts.ReuseTolerance, s.reuseTolerance);
+                        using (Tint(Kind.Tradeoff)) s.reuseSevereRatio = PercentSlider(SVCTexts.SevereRatio, s.reuseSevereRatio);
+                    }
+
                     using (Tint(Kind.Quality)) s.gridSearch = EditorGUILayout.IntSlider(SVCTexts.GridSearch, s.gridSearch, 0, 100);
+                }
                 using (new EditorGUI.DisabledScope(s.diceBlockSize < 0))
                 {
                     using (new EditorGUI.DisabledScope(s.filterMode == FilterMode.Point || s.meshType == SVCMeshType.FullRect))
@@ -330,8 +339,6 @@ namespace SpriteVariantCompressor.Editor
                         using (Tint(Kind.PerImage)) s.shrinkSimpleAreas = EditorGUILayout.Toggle(SVCTexts.ShrinkSimpleAreas, s.shrinkSimpleAreas);
                         using (new EditorGUI.DisabledScope(!s.shrinkSimpleAreas))
                         {
-                            using (Tint(Kind.Tradeoff)) s.shrinkTolerance = PercentSlider(SVCTexts.ShrinkTolerance, s.shrinkTolerance, 5f);
-                            using (Tint(Kind.Tradeoff)) s.shrinkSevereRatio = PercentSlider(SVCTexts.SevereRatio, s.shrinkSevereRatio);
                             using (Tint(Kind.Tradeoff)) s.shrinkMaxStep = PercentSlider(SVCTexts.ShrinkMaxStep, s.shrinkMaxStep, 20f);
                         }
                     }
@@ -349,12 +356,6 @@ namespace SpriteVariantCompressor.Editor
                             using (Tint(Kind.Quality)) s.seamBlend = PercentSlider(SVCTexts.SeamBlend, s.seamBlend, 100f);
                     }
 
-                    using (Tint(Kind.PerImage)) s.reuseBlocks = EditorGUILayout.Toggle(SVCTexts.ReuseBlocks, s.reuseBlocks);
-                    using (new EditorGUI.DisabledScope(!s.reuseBlocks))
-                    {
-                        using (Tint(Kind.Tradeoff)) s.reuseTolerance = PercentSlider(SVCTexts.ReuseTolerance, s.reuseTolerance);
-                        using (Tint(Kind.Tradeoff)) s.reuseSevereRatio = PercentSlider(SVCTexts.SevereRatio, s.reuseSevereRatio);
-                    }
                 }
             }
 
@@ -415,6 +416,8 @@ namespace SpriteVariantCompressor.Editor
                     using (Tint(Kind.Tradeoff)) s.differenceThreshold = EditorGUILayout.Slider(SVCTexts.DifferenceThreshold, s.differenceThreshold, 0.02f, 0.9f);
                     using (Tint(Kind.Tradeoff)) s.differenceMinPixels = EditorGUILayout.IntSlider(SVCTexts.DifferenceMinPixels, s.differenceMinPixels, 1, 256);
                     using (Tint(Kind.PerImage)) s.differenceDilate = EditorGUILayout.IntSlider(SVCTexts.DifferenceDilate, s.differenceDilate, 0, 8);
+                    using (Tint(Kind.Tradeoff)) s.sameSpotTolerance = PercentSlider(SVCTexts.SameSpotTolerance, s.sameSpotTolerance, 20f);
+                    using (Tint(Kind.Quality)) s.variantSpread = PercentSlider(SVCTexts.VariantSpread, s.variantSpread, 100f);
                 }
             }
 
@@ -436,7 +439,7 @@ namespace SpriteVariantCompressor.Editor
                     using (Tint(Kind.Quality)) s.paletteRefinePasses = EditorGUILayout.IntSlider(SVCTexts.PaletteRefinePasses, s.paletteRefinePasses, 0, 3);
                     using (Tint(Kind.Quality)) s.somBlendSamples = EditorGUILayout.Slider(SVCTexts.SomBlendSamples, s.somBlendSamples, 0f, 1f);
                     using (Tint(Kind.PerImage)) s.somContrastWeight = EditorGUILayout.Slider(SVCTexts.SomContrastWeight, s.somContrastWeight, 0f, 64f);
-                    using (Tint(Kind.Quality)) s.somIterations = EditorGUILayout.IntSlider(SVCTexts.SomIterations, s.somIterations, 5, 60);
+                    using (Tint(Kind.Quality)) s.somIterations = EditorGUILayout.IntSlider(SVCTexts.SomIterations, s.somIterations, 10, 100);
                     using (Tint(Kind.Quality)) s.somSamples = EditorGUILayout.IntField(SVCTexts.SomSamples, s.somSamples);
                     using (Tint(Kind.Quality)) s.somFinalSigma = EditorGUILayout.Slider(SVCTexts.SomSigma, s.somFinalSigma, 0.3f, 4f);
                     s.seed = EditorGUILayout.IntField(SVCTexts.Seed, s.seed);

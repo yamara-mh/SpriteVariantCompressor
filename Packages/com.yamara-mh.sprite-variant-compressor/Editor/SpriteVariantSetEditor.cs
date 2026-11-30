@@ -173,6 +173,65 @@ namespace SpriteVariantCompressor.Editor
             EditorGUI.indentLevel--;
         }
 
+        /// <summary>
+        /// 目安の画質を下回った区画 (6 × 6) を、色違いの元画像を並べた上に #FF00FF の枠で示す。画像にカーソルを合わせると、その画像の枠を消す。
+        /// </summary>
+        static void DrawBelowCells(SvcSetData data)
+        {
+            var r = data.report;
+            const int N = 6;
+            int K = data.VariantCount;
+            if (!r.baselineMeasured || r.cellDiff == null || r.cellDiff.Length < K * N * N || data.sourcePaths == null) return;
+            EditorGUILayout.Space(4);
+            EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("目安を下回った区画", "Areas below the reference"),
+                    SVCLoc.T("元画像を 6 × 6 に分けた区画のうち、目安より画質が低い所を #FF00FF の枠で囲みます。画像にカーソルを合わせると枠が消えます。",
+                        "Of the 6 × 6 areas of each source image, those with lower quality than the reference are framed in #FF00FF. Hover over an image to hide its frames.")),
+                EditorStyles.miniBoldLabel);
+            var win = EditorWindow.mouseOverWindow;
+            if (win != null) win.wantsMouseMove = true;
+            if (Event.current.type == EventType.MouseMove && win != null) win.Repaint();
+            float avail = Mathf.Max(64, EditorGUIUtility.currentViewWidth - 40);
+            int cols = Mathf.Clamp(Mathf.FloorToInt((avail + 4) / 100f), 1, K);
+            float tw = Mathf.Min(256, (avail - 4 * (cols - 1)) / cols);
+            var frame = new Color(1f, 0f, 1f, 1f);
+            for (int row = 0; row * cols < K; row++)
+            {
+                float th = 0;
+                for (int k = row * cols; k < Mathf.Min(K, (row + 1) * cols); k++)
+                {
+                    var tex = k < data.sourcePaths.Length ? AssetDatabase.LoadAssetAtPath<Texture2D>(data.sourcePaths[k]) : null;
+                    if (tex != null) th = Mathf.Max(th, tw * tex.height / Mathf.Max(1, tex.width));
+                }
+
+                if (th <= 0) th = tw;
+                var line = GUILayoutUtility.GetRect(avail, th + 16);
+                for (int k = row * cols; k < Mathf.Min(K, (row + 1) * cols); k++)
+                {
+                    var tex = k < data.sourcePaths.Length ? AssetDatabase.LoadAssetAtPath<Texture2D>(data.sourcePaths[k]) : null;
+                    float ih = tex != null ? tw * tex.height / Mathf.Max(1, tex.width) : th;
+                    var rect = new Rect(line.x + (k - row * cols) * (tw + 4), line.y, tw, ih);
+                    if (Event.current.type != EventType.Repaint) continue;
+                    if (tex != null) GUI.DrawTexture(rect, tex, ScaleMode.StretchToFill);
+                    else EditorGUI.DrawRect(rect, new Color(0, 0, 0, 0.2f));
+                    GUI.Label(new Rect(rect.x, line.y + th, tw, 16), k < data.variantNames.Length ? data.variantNames[k] : $"#{k}", EditorStyles.miniLabel);
+                    if (rect.Contains(Event.current.mousePosition)) continue;
+                    for (int c = 0; c < N * N; c++)
+                    {
+                        float d = r.cellDiff[k * N * N + c];
+                        if (float.IsNaN(d) || d >= 0) continue;
+                        int cx = c % N, cy = c / N; // cy は下から
+                        float x0 = rect.x + rect.width * cx / N, x1 = rect.x + rect.width * (cx + 1) / N;
+                        float y1 = rect.yMax - rect.height * cy / N, y0 = rect.yMax - rect.height * (cy + 1) / N;
+                        const float t = 2f;
+                        EditorGUI.DrawRect(new Rect(x0, y0, x1 - x0, t), frame);
+                        EditorGUI.DrawRect(new Rect(x0, y1 - t, x1 - x0, t), frame);
+                        EditorGUI.DrawRect(new Rect(x0, y0, t, y1 - y0), frame);
+                        EditorGUI.DrawRect(new Rect(x1 - t, y0, t, y1 - y0), frame);
+                    }
+                }
+            }
+        }
+
         public static void DrawReport(SvcSetData data)
         {
             var r = data.report;
@@ -326,6 +385,7 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
+                DrawBelowCells(data);
                 EditorGUILayout.HelpBox(SVCLoc.T(
                     "PSNR は「元画像とどれくらい同じか」を表す数字で、大きいほど元画像に近いです (30 dB 以上でほぼ見分けがつかない程度)。黒・灰・白の背景に重ねた結果の平均です。",
                     "PSNR tells how close the result is to the original; higher is closer (above ~30 dB is hard to tell apart). Averaged over black, gray and white backgrounds."),

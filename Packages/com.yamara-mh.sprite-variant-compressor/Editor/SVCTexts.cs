@@ -148,16 +148,20 @@ namespace SpriteVariantCompressor.Editor
             "Colors can shift by up to the tolerance. Each shared quad adds about 172 B; blocks are only shared when it pays off.");
 
         public static readonly LocText ShrinkSimpleAreas = S("単純な箇所を縮小記録", "Shrink simple areas",
-            "詰めるときに、単色やなめらかなグラデーションの所 (その向きのとなりの画素との色の差が「許容色変化量」以下) を、横・縦それぞれ、描くときに引き伸ばしても (シェーダーのバイリニア) 「縮小の許容誤差」以内に収まる一番低い解像度 (1/16〜7/8。大きさは 1 テクセル単位で、圧縮のブロックの区切りまでの空きも使う) にしてインデックスに入れます。テクセルの値は、引き伸ばしたときに画素の中心が元に近くなるよう最小二乗で求めます。帯の区間を幅 4 の倍数ごとに調べ、となりと解像度をそろえてまとめると得な所は 1 つにまとめ、縦に並んだ帯で同じ範囲になった所も 1 つのブロックにまとめます (線対称の対称線もまたぐ)。横縞なら縦だけ、縦のグラデーションなら横だけ、のように向きごとに縮小します。",
+            "詰めるときに、単色やなめらかなグラデーションの所 (その向きのとなりの画素との色の差が「許容色変化量」以下) を、横・縦それぞれ、描くときに引き伸ばしても (シェーダーのバイリニア) どの画素も「許容色変化量」以上変わらない一番低い解像度 (1/16〜7/8。大きさは 1 テクセル単位で、圧縮のブロックの区切りまでの空きも使う) にしてインデックスに入れます。テクセルの値は、引き伸ばしたときに画素の中心が元に近くなるよう最小二乗で求めます。帯の区間を幅 4 の倍数ごとに調べ、となりと解像度をそろえてまとめると得な所は 1 つにまとめ、縦に並んだ帯で同じ範囲になった所も 1 つのブロックにまとめます (線対称の対称線もまたぐ)。横縞なら縦だけ、縦のグラデーションなら横だけ、のように向きごとに縮小します。",
             "インデックス (容量・メモリ) が小さくなります。描く負荷は変わりません (読み込むテクセルの数は同じ)。",
             "縮小した所は少しぼやけます (許容誤差の範囲で)。区間が分かれると四角形が増えます (得なときだけ分けます)。補間しない (Point)・詰めない・Full Rect では使えません。",
-            "When packing, flat colors and smooth gradients (color difference to the neighboring pixel in that direction within the allowed color step) are stored, horizontally and vertically separately, at the lowest resolution (1/16–7/8; sizes in 1-texel steps, also using the room up to the compression block boundary) that stays within the shrink tolerance for every variant after stretching back when drawing (the shader's bilinear). Texel values are solved by least squares so pixel centers come out close to the original. Spans are checked in chunks (width a multiple of 4); neighbors are merged at a common resolution when that pays off, and areas in stacked bands with the same range become one block (also across a mirror line). Horizontal stripes shrink only vertically, horizontal gradients only horizontally, and so on.",
+            "When packing, flat colors and smooth gradients (color difference to the neighboring pixel in that direction within the allowed color step) are stored, horizontally and vertically separately, at the lowest resolution (1/16–7/8; sizes in 1-texel steps, also using the room up to the compression block boundary) at which no pixel of any variant changes by more than the allowed color step after stretching back when drawing (the shader's bilinear). Texel values are solved by least squares so pixel centers come out close to the original. Spans are checked in chunks (width a multiple of 4); neighbors are merged at a common resolution when that pays off, and areas in stacked bands with the same range become one block (also across a mirror line). Horizontal stripes shrink only vertically, horizontal gradients only horizontally, and so on.",
             "The index (size and memory) gets smaller. Drawing cost is unchanged (same number of texel reads).",
             "Shrunk areas blur a little (within the tolerance). Splitting spans adds quads (only when it pays off). Not available with Point filtering, without packing, or with Full Rect.");
 
-        public static readonly LocText ShrinkMaxStep = new LocText("許容色変化量 (%)", "Allowed color step (%)",
-            "単色やなめらかなグラデーションだけを縮小するための上限です。となりの画素との色の差 (全部の色違い・乗算済み RGBA のどれかのチャンネル) が、255 に対してこれを超える画素がある所は縮小しません (急な色の変わり目・輪郭・細かい模様を守る)。",
-            "The limit that keeps shrinking to flat colors and smooth gradients: areas containing a pixel whose color differs from its neighbor by more than this (any channel of premultiplied RGBA in any variant, relative to 255) are not shrunk (protects sharp color changes, outlines and fine patterns).");
+        public static readonly LocText ShrinkMaxStep = S("許容色変化量 (%)", "Allowed color step (%)",
+            "縮小記録の唯一の基準です。横・縦それぞれ、その向きのとなりの画素との色の差 (全部の色違い・乗算済み RGBA のどれかのチャンネル) がこれ以下の所だけを縮小し、引き伸ばしたときにどの画素もこれ以上変わらない一番低い解像度にします (解像度の候補を二分探索。誤差がこれを超えた時点で打ち切る)。",
+            "大きくすると、より多くの所をより低い解像度にでき、インデックスが小さくなります。",
+            "大きくすると、なだらかな所の色の段差やぼやけが見えやすくなります。小さくすると縮小される所が減ります。",
+            "The only criterion for shrinking. Horizontally and vertically separately, only areas where the color difference to the neighboring pixel in that direction (any channel of premultiplied RGBA in any variant) is at most this are shrunk, to the lowest resolution at which no pixel changes by more than this after stretching back (binary search over resolutions; stops as soon as the error exceeds it).",
+            "Larger lets more areas use lower resolutions, so the index gets smaller.",
+            "Larger makes steps and blur in smooth areas easier to see. Smaller shrinks fewer areas.");
 
         public static readonly LocText MagnifyComplexAreas = S("複雑な箇所を拡大記録", "Magnify complex areas",
             "詰めるときに、帯の区間を幅 4 の倍数ごとに、横・縦それぞれの情報量 (その向きのとなりの画素との色の差の平均。全部の色違いで一番大きいもの) を調べ、下の値以上の所を、多いほど高い解像度 (しきい値で約 1.1 倍〜しきい値の 2 倍で 2 倍。大きさは 1 テクセル単位) にしてインデックスに入れます。描くときは複数のテクセルの平均になるので、インデックスの圧縮のノイズが目立たなくなります。",
@@ -167,29 +171,59 @@ namespace SpriteVariantCompressor.Editor
             "Improves quality where there are fine patterns, text or many outlines.",
             "The index takes more space in magnified areas (4× at 2× in each direction). Splitting spans adds quads. Not available with Point filtering, without packing, or with Full Rect.");
 
-        public static readonly LocText MagnifyThreshold = new LocText("拡大記録にする情報量 (%)", "Detail to magnify (%)",
-            "この値以上の情報量 (となりの画素との色の差の平均を 255 に対する % で) の所を拡大記録します。小さくするほど多くの所が拡大されます。",
-            "Areas whose detail (average color difference to neighboring pixels, % of 255) is at least this are magnified. Lower values magnify more.");
+        public static readonly LocText MagnifyThreshold = S("拡大記録にする情報量 (%)", "Detail to magnify (%)",
+            "この値以上の情報量 (その向きのとなりの画素との色の差を足し合わせ、画素の数で割ったもの。255 に対する %) の向きを 2 倍の解像度で記録します。",
+            "小さくするほど多くの所が拡大され、細かい所の画質が上がります。",
+            "小さくするほどインデックスが大きくなります (拡大した所は 2〜4 倍)。",
+            "Directions whose detail (sum of color differences to the neighboring pixel in that direction, divided by the pixel count; % of 255) is at least this are recorded at 2× resolution.",
+            "Lower values magnify more areas and improve fine detail.",
+            "Lower values make the index larger (2–4× in magnified areas).");
 
-        public static readonly LocText MagnifySpread = new LocText("まわりも複雑とみなす度合い (%)", "Spread to neighbors (%)",
-            "左右・上下のとなりに拡大する所があれば、その情報量に寄せて複雑とみなします (100 % でとなりと同じ)。解像度の差の境目が目立ちにくくなります。",
-            "If a neighbor (left, right, above, below) is magnified, this area is treated as that much closer to the neighbor's detail (100 % = the same as the neighbor). Resolution changes become less visible.");
+        public static readonly LocText MagnifySpread = S("まわりも複雑とみなす度合い (%)", "Spread to neighbors (%)",
+            "左右・上下のとなりに拡大する所があれば、その情報量に寄せて複雑とみなします (100 % でとなりと同じ)。",
+            "拡大する所が点々と島にならず、解像度の差の境目が目立ちにくくなります。四角形もまとまりやすくなります。",
+            "大きくすると拡大する所が広がり、インデックスが大きくなります。",
+            "If a neighbor (left, right, above, below) is magnified, this area is treated as that much closer to the neighbor's detail (100 % = the same as the neighbor).",
+            "Magnified areas form larger patches instead of scattered islands, so resolution changes are less visible and quads merge more easily.",
+            "Larger values magnify more area, making the index larger.");
 
-        public static readonly LocText SeamBlend = new LocText("解像度の境目をなじませる度合い (%)", "Blend resolution seams (%)",
-            "解像度が違うブロックの境目で、解像度が高い側の絵を、となりの解像度に合わせてなめらかにぼかしてなじませます (境目で一番強く、離れるほど弱く)。ぼかす幅は、度合い × ブロックの大きさです。0 でなじませません。共有するブロックとその元は変えません。",
-            "At the boundary between blocks of different resolution, the higher-resolution side is blurred smoothly toward the neighbor's resolution (strongest at the boundary, fading with distance). The blurred width is this value × the block size. 0 turns it off. Shared blocks and their sources are left unchanged.");
+        public static readonly LocText SeamBlend = S("解像度の境目をなじませる度合い (%)", "Blend resolution seams (%)",
+            "解像度が違うブロックの境目 (ふつうのブロックと縮小したブロックの間も) で、解像度が高い側の色を、となりのテクセル 1 つ分の幅でぼかした色に近づけます (境目で一番強く、度合い × ブロックの大きさ離れた所で 0)。不透明度は変えません。共有するブロックとその元・色違いごとのブロックは変えません。",
+            "くっきりした所とぼやけた所がいきなり切り替わる段差が目立たなくなります。",
+            "境目の近くが元の絵より少しぼやけ、品質レポートの画質は少し下がります。",
+            "At the boundary between blocks of different resolution (including between a normal block and a shrunk one), the higher-resolution side's color is moved toward its blur over one neighbor texel (strongest at the boundary, zero at this value × the block size). Opacity is unchanged. Shared blocks, their sources and per-variant blocks are left unchanged.",
+            "Sudden switches between sharp and blurry areas become less visible.",
+            "Near boundaries the picture becomes slightly blurrier than the original, so the reported quality drops a little.");
 
-        public static readonly LocText SevereRatio = new LocText("色の差が激しい画素の許容割合 (%)", "Allowed share of strongly differing pixels (%)",
-            "許容誤差 (平均) とは別に、色の差が激しい画素 (どれかの色違いのどれかのチャンネルで 255 の 10 % を超えて違う画素) の割合がこれ以下のときだけ使います。平均では目立たない、細い線や小さな模様の違いを見逃さないためです。",
-            "Besides the (average) tolerance, this is only used when the share of strongly differing pixels (any channel of any variant off by more than 10 % of 255) is at most this. It catches thin lines and small marks that an average would hide.");
+        public static readonly LocText SevereRatio = S("色の差が激しい画素の許容割合 (%)", "Allowed share of strongly differing pixels (%)",
+            "共有の許容誤差 (平均) とは別に、色の差が激しい画素 (どれかの色違いのどれかのチャンネルで 255 の 10 % を超えて違う画素) の割合がこれ以下のときだけ共有します。",
+            "平均では目立たない、細い線や小さな模様の違いを見逃さず、共有で絵が崩れにくくなります。",
+            "小さくすると共有されるブロックが減り、インデックスが大きくなります。",
+            "Besides the (average) sharing tolerance, a block is shared only when the share of strongly differing pixels (any channel of any variant off by more than 10 % of 255) is at most this.",
+            "Catches thin lines and small marks an average would hide, so sharing breaks the picture less.",
+            "Smaller shares fewer blocks, making the index larger.");
 
-        public static readonly LocText ShrinkTolerance = new LocText("縮小の許容誤差 (%)", "Shrink tolerance (%)",
-            "縮小して引き伸ばしたときの誤差の上限です (全色違いの乗算済み RGBA の 2 乗平均の平方根、255 に対する %)。大きくすると小さくなり、ぼやけやすくなります。",
-            "Upper limit of the error after shrinking and stretching back (root mean square of premultiplied RGBA over all variants, % of 255). Larger values make the set smaller and blurrier.");
-
-        public static readonly LocText ReuseTolerance = new LocText("共有の許容誤差 (%)", "Sharing tolerance (%)",
-            "同じ絵とみなす差の上限です。全部の色違い・全部の画素 (周り 1px も) の色の差 (乗算済み RGBA。透明な所の色は数えない) の 2 乗平均の平方根が、255 に対してこれ以内なら共有します。平均・縮小した絵で候補を絞ってから全画素で比べます。0 なら完全に同じものだけ。",
-            "The largest difference treated as the same picture: a block is shared if the root mean square of the color difference (premultiplied RGBA, so colors of transparent pixels don't count) over every pixel (including the 1px around it) of every variant is at most this, relative to 255. Candidates are narrowed with the average and a shrunk picture before comparing every pixel. 0 means identical only.");
+        public static readonly LocText ReuseTolerance = S("共有の許容誤差 (%)", "Sharing tolerance (%)",
+            "別の場所の同じ絵とみなす差の上限です。全部の色違い・全部の画素 (周り 1px も) の色の差 (乗算済み RGBA。透明な所の色は数えない) の 2 乗平均の平方根が、255 に対してこれ以内なら共有します。0 なら完全に同じものだけ。",
+            "大きくすると共有されるブロックが増え、インデックスが小さくなります。",
+            "大きくすると、少し違う絵どうしが同じになり、細部が変わって見えることがあります。",
+            "The largest difference treated as the same picture elsewhere: a block is shared if the root mean square of the color difference (premultiplied RGBA, so colors of transparent pixels don't count) over every pixel (including the 1px around it) of every variant is at most this, relative to 255. 0 means identical only.",
+            "Larger shares more blocks, making the index smaller.",
+            "Larger can merge slightly different pictures, changing small details.");
+        public static readonly LocText SameSpotTolerance = S("同一箇所の許容誤差 (%)", "Same-spot tolerance (%)",
+            "色違いごとのブロックを作るかの基準です。違う画素が多いブロックでも、その色違いの絵が、ほかの色違いから予測した色と (2 乗平均の平方根で) これ以内なら、色違いごとのブロックにせず共通のブロックを使います。",
+            "同じ箇所なのに僅かな違い (アンチエイリアスのにじみなど) で色違いごとのブロックになるのを防ぎ、インデックスと四角形が減ります。",
+            "大きくすると、うすい違いが色違いごとのブロックにならず、ほかの色違いの色に寄って見えることがあります。",
+            "The criterion for per-variant blocks: even if a block has many differing pixels, it uses the common block when that variant's picture is within this (root mean square) of the color predicted from the other variants.",
+            "Keeps blocks at the same spot from becoming per-variant blocks over slight differences (such as anti-aliasing), saving index and quads.",
+            "Larger can let faint differences fall back to the common block, drifting toward the other variants' colors.");
+        public static readonly LocText VariantSpread = S("まわりも固有とみなす度合い (%)", "Spread of per-variant blocks (%)",
+            "同一箇所の許容誤差を超えて色違いごとのブロックになったブロックのとなり (左右・上下) では、許容誤差をこの割合だけ厳しくします (30 % なら 0.7 倍)。",
+            "本当に違う所 (表情差分など) のふちまで色違いごとのブロックになり、境目が自然になります。",
+            "大きくすると色違いごとのブロックが増え、インデックスが大きくなります。",
+            "Next to (left, right, above, below) a block that exceeded the same-spot tolerance and became a per-variant block, the tolerance is tightened by this fraction (30 % → 0.7×).",
+            "The edges of truly different parts (such as expressions) also get per-variant blocks, so the boundary looks natural.",
+            "Larger adds per-variant blocks, making the index larger.");
 
         public static readonly LocText NoVariants = S("単純描画 (パレット不使用)", "Simple drawing (no palette)",
             "色違い画像が 1 枚だけで、今後も色違いを作る予定がないときに使います。パレットを使わず、元画像の色をそのまま (インデックスの形式で) 圧縮して素直に描きます。ダイシング・共有・縮小記録と一緒に使えます。",
@@ -209,27 +243,53 @@ namespace SpriteVariantCompressor.Editor
 
         public static readonly LocText SectionSprite = new LocText("描画用の Sprite (インポート設定)", "Drawing sprite (import settings)");
 
-        public static readonly LocText FilterMode = new LocText("フィルターモード", "Filter mode",
-            "バイリニア … 近くの 4 画素を混ぜてなめらかに描く (普通の画像と同じ) / ポイント … 一番近い 1 画素をそのまま描く (ドット絵向け。読み込みも 4 分の 1)。作り直すとすぐに反映されます。",
-            "Bilinear … blends the 4 nearest pixels (like a normal image) / Point … draws the nearest pixel as is (for pixel art; a quarter of the reads). Applied on rebuild.");
+        public static readonly LocText FilterMode = S("フィルターモード", "Filter mode",
+            "バイリニア … 近くの 4 画素を混ぜてなめらかに描く (普通の画像と同じ) / ポイント … 一番近い 1 画素をそのまま描く (ドット絵向け)。作り直すとすぐに反映されます。",
+            "ポイントはドット絵がくっきりし、読み込みも 4 分の 1 です。バイリニアは拡大縮小してもなめらかです。",
+            "ポイントでは縮小記録・拡大記録が使えず、拡大縮小で画素の形が目立ちます。",
+            "Bilinear … blends the 4 nearest pixels (like a normal image) / Point … draws the nearest pixel as is (for pixel art). Applied on rebuild.",
+            "Point keeps pixel art crisp with a quarter of the reads. Bilinear stays smooth when scaled.",
+            "Point can't use shrinking or magnifying, and pixels show when scaled.");
 
-        public static readonly LocText PixelsPerUnit = new LocText("Pixels Per Unit を指定", "Set Pixels Per Unit",
+        public static readonly LocText PixelsPerUnit = S("Pixels Per Unit を指定", "Set Pixels Per Unit",
             "オフなら先頭の元画像の Sprite と同じ値を使います。編集用の画像で取り込んだ値があればそちらが優先です。",
-            "If off, the first source sprite's value is used. A value imported from the edit image takes precedence.");
+            "元画像と違う大きさでシーンに置けます。",
+            "元画像の Sprite と大きさがそろわなくなります。",
+            "If off, the first source sprite's value is used. A value imported from the edit image takes precedence.",
+            "Lets the set appear at a different size than the source.",
+            "Sizes no longer match the source sprite.");
 
-        public static readonly LocText Pivot = new LocText("ピボット", "Pivot",
+        public static readonly LocText Pivot = S("ピボット", "Pivot",
             "元画像の範囲での位置です。編集用の画像で取り込んだ値があればそちらが優先です。",
-            "Position within the source image. A value imported from the edit image takes precedence.");
+            "置く位置・回転の中心を元画像と変えられます。",
+            "元画像の Sprite と位置がずれます。",
+            "Position within the source image. A value imported from the edit image takes precedence.",
+            "Changes where the set is placed and rotates around.",
+            "Positions no longer match the source sprite.");
 
-        public static readonly LocText GeneratePhysicsShape = new LocText("Physics Shape を作る", "Generate Physics Shape",
+        public static readonly LocText GeneratePhysicsShape = S("Physics Shape を作る", "Generate Physics Shape",
             "先頭の元画像の Sprite の Physics Shape (無ければ全色違いのアルファから作った輪郭) を付けます。編集用の画像で取り込んだ形はオフでも残ります。",
-            "Adds the first source sprite's physics shape (or an outline made from every variant's alpha). A shape imported from the edit image is kept even when off.");
+            "PolygonCollider2D などがそのまま使えます。",
+            "形の点の分だけデータが増えます。",
+            "Adds the first source sprite's physics shape (or an outline made from every variant's alpha). A shape imported from the edit image is kept even when off.",
+            "PolygonCollider2D and the like work out of the box.",
+            "Adds data for the shape's points.");
 
-        public static readonly LocText MeshType = new LocText("メッシュの形", "Mesh type",
-            "Tight … 帯ごとの区間の四角形で、透明な所をなるべく描かない (GPU の負荷が下がる) / Full Rect … 四角形 1 枚 (インデックスは詰めない。uGUI の Sliced などに)。",
-            "Tight … one quad per span of each band, skipping transparent areas (lower GPU cost) / Full Rect … a single quad (the index is not packed; for uGUI Sliced and the like).");
+        public static readonly LocText MeshType = S("メッシュの形", "Mesh type",
+            "Tight … 帯ごとの区間の四角形で、透明な所をなるべく描かない / Full Rect … 四角形 1 枚 (インデックスは詰めない。uGUI の Sliced などに)。",
+            "Tight は透明な所を描かないので GPU の負荷が下がり、インデックスも詰められます。Full Rect は 9 スライスなどが使えます。",
+            "Tight は四角形 (頂点) が増えます。Full Rect は詰め・縮小・拡大・共有が使えず、透明な所も描きます。",
+            "Tight … one quad per span of each band, skipping transparent areas / Full Rect … a single quad (the index is not packed; for uGUI Sliced and the like).",
+            "Tight skips transparent areas (lower GPU cost) and allows packing. Full Rect supports 9-slicing and the like.",
+            "Tight adds quads (vertices). Full Rect can't pack, shrink, magnify or share, and draws transparent areas too.");
 
-        public static readonly LocText Hdr = new LocText("HDR", "HDR", "ASTC HDR で圧縮します。", "Compress with ASTC HDR.");
+        public static readonly LocText Hdr = S("HDR", "HDR",
+            "ASTC HDR で圧縮します。",
+            "1 より明るい色 (HDR) を扱えます。",
+            "容量・対応端末に注意 (HDR 対応の GPU が必要)。",
+            "Compress with ASTC HDR.",
+            "Handles colors brighter than 1 (HDR).",
+            "Needs an HDR-capable GPU.");
 
         public static readonly LocText GenerateUiMaterial = S("uGUI 用マテリアルも作る", "Also create uGUI material",
             "uGUI (Image / SpriteVariantImage) で描くためのマテリアルを作ります。uGUI で使うなら必要です (オフだと uGUI では描けません)。",
