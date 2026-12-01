@@ -404,18 +404,6 @@ namespace SpriteVariantCompressor.Editor
                             using (Tint(Kind.Quality)) s.seamBlend = PercentSlider(SVCTexts.SeamBlend, s.seamBlend, 100f);
                     }
 
-                    // ピンチマップ (パレットを使う・補間するときだけ)
-                    using (new EditorGUI.DisabledScope(s.filterMode == FilterMode.Point || PlainActive))
-                    {
-                        using (Tint(Kind.Tradeoff)) s.pinchMap = EditorGUILayout.Toggle(SVCTexts.PinchMap, s.pinchMap);
-                        using (new EditorGUI.DisabledScope(!s.pinchMap))
-                        {
-                            using (Tint(Kind.Tradeoff)) s.indexScale = EditorGUILayout.Slider(SVCTexts.IndexScale, s.indexScale, 0.01f, 1f);
-                            using (Tint(Kind.PerImage)) s.pinchSteps = EditorGUILayout.IntSlider(SVCTexts.PinchSteps, s.pinchSteps, 2, 256);
-                            using (Tint(Kind.Tradeoff)) s.pinchQuality = EditorGUILayout.IntSlider(SVCTexts.PinchQuality, s.pinchQuality, 0, 100);
-                        }
-                    }
-
                 }
             }
 

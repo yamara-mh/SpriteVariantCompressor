@@ -27,7 +27,7 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     public static class SpriteVariantBuilder
     {
-        public const string BuilderVersion = "0.25.0";
+        public const string BuilderVersion = "0.26.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -552,7 +552,7 @@ namespace SpriteVariantCompressor.Editor
                 var wOrigY = new int[canvasW * canvasH];
                 if (dice != null)
                 {
-                    src = dice.ToAtlas(src, cwW, chW, settings.seamBlend, settings.PinchStepsUsed > 0);
+                    src = dice.ToAtlas(src, cwW, chW, settings.seamBlend);
                     canvasW = dice.atlasWidth;
                     canvasH = dice.atlasHeight;
                     wOrigX = new int[canvasW * canvasH];
@@ -1144,100 +1144,6 @@ namespace SpriteVariantCompressor.Editor
                     usedDecodedF = usedDecoded;
                 }
 
-                // ---------------------------------------------------------- ピンチマップ
-                // テクセルごとのずれを B に入れる。圧縮でほかのチャンネルが少し変わるので、圧縮し直した結果でもう一度求める
-                int pinchSteps = bi != null ? bi.data.pinchSteps : !plain && indexF != null ? settings.PinchStepsUsed : 0;
-                if (pinchSteps > 0 && bi == null)
-                {
-                    Progress(SVCLoc.T("ピンチマップを計算中", "Solving pinch map"), 0.78f);
-                    var posK = Enumerable.Range(0, K0).Select(k => o2aV != null && k < o2aV.Length ? o2aV[k] : o2a).ToArray();
-                    float[][] Cols(Color32[] dec)
-                    {
-                        var res = new float[K0][];
-                        System.Threading.Tasks.Parallel.For(0, K0, k =>
-                        {
-                            var f = res[k] = new float[cw * ch * 4];
-                            for (int t = 0; t < cw * ch; t++)
-                            {
-                                Quality.Recon(dec[t], paletteF, G, k, out f[t * 4], out f[t * 4 + 1], out f[t * 4 + 2], out f[t * 4 + 3]);
-                            }
-                        });
-                        return res;
-                    }
-
-                    var origK = Enumerable.Range(0, K0).Select(k => orig[k]).ToArray();
-                    var notes2 = new List<string>();
-                    // 圧縮のブロックごとに、ずらさないもの・品質ごとのずれ (いくつかの強さ) を圧縮して比べ、圧縮後に元画像に一番近いものを選ぶ
-                    // (B を R から離すとほかのチャンネルの圧縮が乱れるため。ブロックは独立に圧縮されるので組み合わせられる)
-                    int bsz = SVCFormats.Block(ifmt);
-                    var pblocks = new List<RectInt>();
-                    for (int by = 0; by < ch; by += bsz)
-                        for (int bx = 0; bx < cw; bx += bsz)
-                            pblocks.Add(new RectInt(bx, by, Math.Min(bsz, cw - bx), Math.Min(bsz, ch - by)));
-                    double[] BlockSums(double[] perTexel)
-                    {
-                        var r = new double[pblocks.Count];
-                        for (int bI = 0; bI < pblocks.Count; bI++)
-                        {
-                            var rc = pblocks[bI];
-                            for (int y = rc.yMin; y < rc.yMax; y++)
-                                for (int x = rc.xMin; x < rc.xMax; x++)
-                                    r[bI] += perTexel[y * cw + x];
-                        }
-
-                        return r;
-                    }
-
-                    Func<int, int> QOf(Color32[] dec) => t => Core.PinchMap.Decode(dec[t].b, dec[t].r, pinchSteps);
-                    var noPinch = (Color32[])indexF.Clone();
-                    for (int t = 0; t < noPinch.Length; t++) noPinch[t].b = noPinch[t].r;
-                    var bestIdx = noPinch;
-                    var bestDec = usedDecodedF ? CompressIdx(noPinch, out _) ?? noPinch : noPinch;
-                    double e00 = Core.PinchMap.TotalError(Cols(bestDec), cw, ch, posK, origK, pinchSteps, QOf(bestDec));
-                    float qual = Mathf.Clamp(settings.pinchQuality, 0, 100) / 100f;
-                    // 強さの候補: 指定の品質と、そこから罰を強めたもの
-                    var quals = new[] { qual, qual * 0.75f, qual * 0.5f }.Distinct().ToArray();
-                    for (int it = 0; it < 2; it++)
-                    {
-                        var cols = Cols(bestDec);
-                        var bestBlk = BlockSums(Core.PinchMap.TexelErrors(cols, cw, ch, posK, origK, pinchSteps, QOf(bestDec)));
-                        var combined = (Color32[])bestIdx.Clone();
-                        int won = 0;
-                        foreach (float qq in quals)
-                        {
-                            var q = Core.PinchMap.Solve(cols, cw, ch, posK, origK, pinchSteps, qq);
-                            var cand = (Color32[])noPinch.Clone();
-                            for (int t = 0; t < cand.Length; t++) cand[t].b = Core.PinchMap.Encode(q[t], cand[t].r, pinchSteps);
-                            var dec = usedDecodedF ? CompressIdx(cand, out _) ?? cand : cand;
-                            var blk = BlockSums(Core.PinchMap.TexelErrors(Cols(dec), cw, ch, posK, origK, pinchSteps, QOf(dec)));
-                            for (int bI = 0; bI < pblocks.Count; bI++)
-                            {
-                                if (blk[bI] >= bestBlk[bI] * 0.995) continue;
-                                bestBlk[bI] = blk[bI];
-                                won++;
-                                var rc = pblocks[bI];
-                                for (int y = rc.yMin; y < rc.yMax; y++)
-                                    for (int x = rc.xMin; x < rc.xMax; x++)
-                                        combined[y * cw + x] = cand[y * cw + x];
-                            }
-                        }
-
-                        var decC = usedDecodedF ? CompressIdx(combined, out _) ?? combined : combined;
-                        double eC = Core.PinchMap.TotalError(Cols(decC), cw, ch, posK, origK, pinchSteps, QOf(decC));
-                        double eB = Core.PinchMap.TotalError(Cols(bestDec), cw, ch, posK, origK, pinchSteps, QOf(bestDec));
-                        notes2.Add($"{eB:F1} -> {eC:F1} ({won} blocks)");
-                        if (eC >= eB) break;
-                        bestIdx = combined;
-                        bestDec = decC;
-                    }
-
-                    indexF = bestIdx;
-                    decodedF = bestDec;
-                    notes2.Insert(0, $"no pinch {e00:F1}");
-                    log.AppendLine($"  pinch map: {pinchSteps} steps, quality {settings.pinchQuality}: {string.Join(" | ", notes2)}");
-                    Lap("pinch map");
-                }
-
                 // ---------------------------------------------------------- report (CPU で再構成して PSNR)
                 var report = new SpriteVariantReport
                 {
@@ -1268,7 +1174,7 @@ namespace SpriteVariantCompressor.Editor
                     report.spotRatio = new float[K0];
                     // 区画は色違いごとの元画像 (位置ズレを補正する前) の範囲を 6 × 6 に分ける (目安と同じ区画で比べる)
                     Quality.Grid GridOf(int k) => new Quality.Grid(alignOx != null ? alignOx[k] : 0, alignOy != null ? alignOy[k] : 0, Ws, Hs);
-                    var ctx = new Quality.ReconSource(o2a, cw, ch, decodedF, paletteF, G) { posByVariant = o2aV, pinchSteps = pinchSteps };
+                    var ctx = new Quality.ReconSource(o2a, cw, ch, decodedF, paletteF, G) { posByVariant = o2aV };
                     System.Threading.Tasks.Parallel.For(0, K0, k =>
                         report.psnr[k] = Quality.PsnrReconstruction(orig[k], W0, H0, ctx, k, GridOf(k), out cellsOut[k], out report.spotRatio[k]));
                     report.psnrCellMedian = cellsOut.Select(Quality.Median).ToArray();
@@ -1341,7 +1247,6 @@ namespace SpriteVariantCompressor.Editor
                     indexOutline = outlineAlpha != null ? TextureUtil.GenerateOutline(outlineAlpha, cwW, chW) : null,
                     palettePng = plain ? null : TextureUtil.EncodePng(paletteF, G, G * K),
                     plain = plain,
-                    pinchSteps = pinchSteps,
                 };
 
                 dice?.WriteTo(data);
@@ -2052,8 +1957,7 @@ namespace SpriteVariantCompressor.Editor
             var notes = new List<string>();
             // 色違いごとのブロックを持つなら、詰める (詰めないと色違いごとのブロックを作れない)
             bool needDice = (variantDiff != null && variantDiff.Any(m => m.Any(v => v))) ||
-                            (settings.magnifyComplexAreas && settings.filterMode != FilterMode.Point) ||
-                            (settings.PinchStepsUsed > 0 && settings.indexScale < 1);
+                            (settings.magnifyComplexAreas && settings.filterMode != FilterMode.Point);
             if (settings.diceBlockSize < 0 || (settings.diceBlockSize == 0 && !needDice))
             {
                 var m = DiceLayout.MeshRects(work, w, h);
@@ -2107,7 +2011,6 @@ namespace SpriteVariantCompressor.Editor
                     shareSevere = settings.reuseSevereRatio, shrinkMaxStep = settings.shrinkMaxStep, sameSpotTolerance = settings.sameSpotTolerance, variantSpread = settings.variantSpread,
                     magnifyThreshold = settings.magnifyComplexAreas && settings.filterMode != FilterMode.Point ? settings.magnifyThreshold : -1f,
                     magnifySpread = settings.magnifySpread,
-                    indexScale = settings.PinchStepsUsed > 0 && settings.meshType != SVCMeshType.FullRect ? Mathf.Clamp(settings.indexScale, 0.01f, 1f) : 1f,
                     variantDiff = variantDiff, variantResidual = variantResidual, pm = pm,
                 };
                 foreach (var (gx, gy, mir, strict) in offs.SelectMany(o => o.mir ? new[] { (o.gx, o.gy, true, true), (o.gx, o.gy, true, false) } : new[] { (o.gx, o.gy, false, false) }))
@@ -2548,7 +2451,6 @@ namespace SpriteVariantCompressor.Editor
                 /// <summary>拡大記録: 情報量 (となりとの色の差の平均) がこれ以上の所を 2 倍に拡大する。負なら拡大しない。</summary>
                 public float magnifyThreshold = -1f;
                 public float magnifySpread;
-                public float indexScale = 1f; // インデックスの縮小率 (ピンチマップのとき。共有の元以外の区間の解像度に掛ける)
                 public float sameSpotTolerance = 0.05f, variantSpread;
                 public float[][] variantResidual; // 色違いごとの、ほかの色違いから予測した色との差 (画素ごと、0〜1)
                 /// <summary>ブロックの境目の位置 (境目 ≡ gridX, gridY (mod ブロックの一辺))。</summary>
@@ -3914,34 +3816,6 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
-                // ---- インデックスの縮小率 (ピンチマップのとき): 共有の元を含まない区間の解像度に掛ける
-                // (縮小した区間は低い方、拡大した区間は 2 倍 × 縮小率)。描くときはその分引き伸ばし、ピンチマップで輪郭を戻す
-                if (p.indexScale < 1 - 1e-6)
-                {
-                    double s = p.indexScale;
-                    int Tx(int n, int m)
-                    {
-                        double d = m / (double)n;
-                        d = d < 1 - 1e-9 ? Math.Min(d, s) : d * s;
-                        return d >= 2 - 1e-9 ? 2 * n : d >= 1 - 1e-9 ? n : Math.Max(1, Texels(n, d, fb));
-                    }
-
-                    for (int i = 0; i < pieces.Count; i++)
-                    {
-                        var pc = pieces[i];
-                        bool src = false;
-                        foreach (var g in guard)
-                            if (g.y0 >= pc.y0 && g.y0 < pc.y0 + pc.h && g.x0 < pc.x0 + pc.w && g.x0 + B > pc.x0)
-                            {
-                                src = true;
-                                break;
-                            }
-
-                        if (src) continue;
-                        tex[i] = (Tx(pc.w, tex[i].ax), Tx(pc.h, tex[i].ay));
-                    }
-                }
-
                 // ---- 共有の列を、元がアトラスで 1 つの区間に収まる単位に分ける (ふつうは列のまま)
                 var dupRects = new List<(int x0, int y0, int w, int pi, int ox, int t)>(); // ox = 区間の中での元の左端
                 int FindPiece(int sx, int sy, int width) => pieces.FindIndex(q => q.y0 == sy && sx >= q.x0 && sx + width <= q.x0 + q.w) is int i && i >= 0 &&
@@ -4159,7 +4033,7 @@ namespace SpriteVariantCompressor.Editor
             /// 画素の中心が元に近くなるテクセル (最小二乗) にする。seamBlend &gt; 0 なら、解像度が違う区間の境目で高い解像度の側を
             /// となりの解像度に合わせてなめらかにぼかす (0〜1。ぼかす幅 = seamBlend × ブロックの大きさ)。
             /// </summary>
-            public Color32[][] ToAtlas(Color32[][] work, int w, int h, float seamBlend = 0, bool keepRare = false)
+            public Color32[][] ToAtlas(Color32[][] work, int w, int h, float seamBlend = 0)
             {
                 float[][] pm = null;
                 bool anyResized = false;
@@ -4220,7 +4094,6 @@ namespace SpriteVariantCompressor.Editor
                     for (int k = 0; k < work.Length; k++)
                         if (InMask(mask, k))
                             texs[k] = FitTexels(pm[k], w, h, rects[o], rects[o + 1], axX, axY);
-                    if (keepRare && (nx < rw || ny < rh)) KeepRareColors(pm, w, h, rects[o], rects[o + 1], rw, rh, nx, ny, texs);
                     for (int k = 0; k < work.Length; k++)
                     {
                         if (!InMask(mask, k)) continue;
@@ -4236,68 +4109,6 @@ namespace SpriteVariantCompressor.Editor
                 });
 
                 return res;
-            }
-
-            /// <summary>
-            /// 縮小したテクセルが受け持つ範囲に、まわり (となりのテクセルの範囲) に無い珍しい色の画素があれば、その画素の色 (全色違いの組)
-            /// をそのままテクセルにする。平均すると滲んで消えてしまう細い線・小さな点の色を残し、ピンチマップで元の位置に戻せるようにする。
-            /// 珍しさ = まわりの画素との色の差 (全色違い・乗算済み RGBA のどれかのチャンネル) の最小。20 % を超えるものだけ。
-            /// </summary>
-            static void KeepRareColors(float[][] pm, int w, int h, int x0, int y0, int rw, int rh, int nx, int ny, float[][] texs)
-            {
-                const float RareDiff = 0.2f;
-                int tw = nx + 2;
-                float D(int p, int q)
-                {
-                    float m = 0;
-                    foreach (var f in pm)
-                        for (int c = 0; c < 4; c++)
-                            m = Math.Max(m, Math.Abs(f[p * 4 + c] - f[q * 4 + c]));
-                    return m;
-                }
-
-                for (int j = 0; j < ny; j++)
-                    for (int i = 0; i < nx; i++)
-                    {
-                        int fx0 = x0 + (int)Math.Floor(i * (double)rw / nx), fx1 = x0 + Math.Max(1 + (int)Math.Floor(i * (double)rw / nx), (int)Math.Ceiling((i + 1) * (double)rw / nx));
-                        int fy0 = y0 + (int)Math.Floor(j * (double)rh / ny), fy1 = y0 + Math.Max(1 + (int)Math.Floor(j * (double)rh / ny), (int)Math.Ceiling((j + 1) * (double)rh / ny));
-                        int fw = fx1 - fx0, fh = fy1 - fy0;
-                        if (fw * fh <= 1) continue;
-                        int sx0 = Math.Max(0, fx0 - fw), sx1 = Math.Min(w, fx1 + fw), sy0 = Math.Max(0, fy0 - fh), sy1 = Math.Min(h, fy1 + fh);
-                        // 大きい範囲は間引く (候補 ≤ 64、まわり ≤ 128)
-                        int cs = Math.Max(1, (int)Math.Sqrt(fw * fh / 64.0)), ss = Math.Max(1, (int)Math.Sqrt((sx1 - sx0) * (sy1 - sy0) / 128.0));
-                        float bestR = RareDiff;
-                        int best = -1;
-                        for (int y = fy0; y < fy1; y += cs)
-                            for (int x = fx0; x < fx1; x += cs)
-                            {
-                                int pq = y * w + x;
-                                bool any = false;
-                                foreach (var f in pm) any |= f[pq * 4 + 3] > 0;
-                                if (!any) continue;
-                                float rar = float.MaxValue;
-                                for (int yy = sy0; yy < sy1 && rar > bestR; yy += ss)
-                                    for (int xx = sx0; xx < sx1 && rar > bestR; xx += ss)
-                                    {
-                                        if (xx >= fx0 && xx < fx1 && yy >= fy0 && yy < fy1) continue;
-                                        rar = Math.Min(rar, D(pq, yy * w + xx));
-                                    }
-
-                                if (rar > bestR && rar < float.MaxValue)
-                                {
-                                    bestR = rar;
-                                    best = pq;
-                                }
-                            }
-
-                        if (best < 0) continue;
-                        int ti = ((j + 1) * tw + i + 1) * 4;
-                        for (int k = 0; k < texs.Length; k++)
-                        {
-                            if (texs[k] == null) continue;
-                            for (int c = 0; c < 4; c++) texs[k][ti + c] = pm[k][best * 4 + c];
-                        }
-                    }
             }
 
             static Color32 FromPremultiplied(float[] f, int q)

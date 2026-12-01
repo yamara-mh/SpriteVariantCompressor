@@ -116,8 +116,6 @@ namespace SpriteVariantCompressor.Editor
             public readonly Color32[] index, palette;
             /// <summary>色違いごとのブロックがあるとき、色違い (段) ごとの座標 (null = pos を共通に使う)。</summary>
             public float[][] posByVariant;
-            /// <summary>ピンチマップの点の数 (0 = 使わない。インデックスの B)。</summary>
-            public int pinchSteps;
 
             public ReconSource(float[] pos, int width, int height, Color32[] index, Color32[] palette, int G)
             {
@@ -168,15 +166,6 @@ namespace SpriteVariantCompressor.Editor
             var pos = s.posByVariant != null && variant < s.posByVariant.Length ? s.posByVariant[variant] : s.pos;
             float px = pos[i * 2], py = pos[i * 2 + 1];
             if (px < 0) return;
-            if (s.pinchSteps > 0)
-            {
-                // 描く画素が入るテクセルのずれ (シェーダーの SVC_PinchOffset と同じ)
-                int tx = Math.Min(Math.Max((int)Math.Floor(px), 0), s.width - 1), ty = Math.Min(Math.Max((int)Math.Floor(py), 0), s.height - 1);
-                var o = Core.PinchMap.Offset(Core.PinchMap.Decode(s.index[ty * s.width + tx].b, s.index[ty * s.width + tx].r, s.pinchSteps), s.pinchSteps);
-                px += o.x;
-                py += o.y;
-            }
-
             float u = px - 0.5f, v = py - 0.5f;
             int x0 = (int)Math.Floor(u), y0 = (int)Math.Floor(v);
             float fx = u - x0, fy = v - y0;

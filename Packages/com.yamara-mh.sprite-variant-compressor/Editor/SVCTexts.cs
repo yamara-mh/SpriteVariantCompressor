@@ -241,38 +241,6 @@ namespace SpriteVariantCompressor.Editor
             "Higher gives better quality at the same size.",
             "Higher builds take longer. Lower it to around 50 only when building many sets for testing.");
 
-        public static readonly LocText PinchMap = S("ピンチマップ", "Pinch map",
-            "インデックスに 1 チャンネル (B) を足し、テクセルごとに「描くときの UV をテクセルの中でどちらへずらすか」を入れます。ずらす先は、テクセルの中心から四角い螺旋状に並べた点の番号です (0 = 中心 = ずらさない)。描く画素が入るテクセルのずれだけサンプル位置をずらしてからバイリニアにするので、テクセルの境目にくっきりした輪郭を作れます。下の縮小率でインデックスを小さくし、ピンチマップで元の画像に近づけます (縮小するときは、まわりに無い珍しい色をそのまま残します)。ずれは、描いたときに元画像に一番近くなるものを全部の番号から選びます。",
-            "縮小したインデックスでも輪郭がぼやけにくくなります。インデックスを縮小した分だけ容量が減ります。",
-            "試験的: 測った限りでは、圧縮すると B の細かい値が残らず、改善は小さいです (同じ容量なら、縮小せずにインデックスの圧縮を粗くする方がきれい)。圧縮後に良くなるブロックだけで使うので、悪くはなりません。描くときにテクセルを 1 つ多く読みます。ビルドに時間がかかります。共有の元のブロックは縮小しません。詰めない・Full Rect では縮小しません。",
-            "Adds one channel (B) to the index holding, per texel, where to shift the UV within the texel when drawing: the number of a point on a square spiral around the texel center (0 = center = no shift). The sample position is shifted by the offset of the texel the drawn pixel falls in before the bilinear lookup, so sharp edges can form at texel boundaries. Combined with the index scale below, a smaller index is pulled back toward the original (when shrinking, rare colors not found around them are kept as is). Each offset is chosen from all point numbers as the one that renders closest to the original.",
-            "Edges stay sharper even with a downscaled index. The index shrinks by the scale.",
-            "Experimental: in our measurements compression erases most of B's fine values, so the gain is small (at equal size, a coarser index format without downscaling looks better). It is only used in blocks where it helps after compression, so it never makes things worse. Reads one more texel when drawing. Building takes longer. Shared source blocks are not downscaled. No downscaling without packing or with Full Rect.");
-
-        public static readonly LocText IndexScale = S("インデックスの縮小率", "Index scale",
-            "ピンチマップが有効なとき、インデックスの解像度をこの倍率にします (0.01〜1)。描くときはその分引き伸ばします。縮小記録した所は低い方、拡大記録した所は 2 倍 × 縮小率です。",
-            "小さいほどインデックスの容量が減ります (0.5 で約 1/4)。",
-            "小さいほど、ピンチマップでも戻せない細部 (色のにじみ・小さな模様) が増えます。",
-            "With the pinch map on, the index resolution is multiplied by this (0.01–1) and stretched back when drawing. Shrunk areas use the lower of the two; magnified areas 2× this.",
-            "Smaller values shrink the index (about 1/4 at 0.5).",
-            "Smaller values lose more detail the pinch map can't restore (color bleeding, small patterns).");
-
-        public static readonly LocText PinchSteps = S("ピンチマップの点の数", "Pinch map steps",
-            "ずらす先の点の数です (2〜256)。四角い螺旋状に並べ、B の値 0〜255 をこの数で等分して番号にします。",
-            "多いほど細かい位置にずらせます。",
-            "多いほど、B の圧縮の誤差で別の点にずれやすくなります (少ないと 1 つの点の幅が広く、誤差に強い)。",
-            "Number of points to shift to (2–256), placed on a square spiral; the B value 0–255 is divided into this many numbers.",
-            "More points allow finer shifts.",
-            "More points make B's compression error land on a different point more easily (fewer points are more robust).");
-
-        public static readonly LocText PinchQuality = S("ピンチマップの品質", "Pinch map quality",
-            "高いほど、描いたときに元画像に一番近くなるずれをそのまま使います。低いほど、ずらすこと自体に罰を付けて中心 (ずらさない) に寄せます (0〜100)。",
-            "高いほど輪郭が元に近くなります。",
-            "高いほど B の値がばらつき、同じ圧縮のブロックのほかのチャンネル (パレットの座標) の品質が下がりやすくなります。",
-            "Higher uses the offset that renders closest to the original; lower penalizes shifting itself and pulls toward the center (no shift) (0–100).",
-            "Higher brings edges closer to the original.",
-            "Higher spreads B values more, which tends to lower the other channels' (palette coordinates) quality in the same compression block.");
-
         public static readonly LocText UiScale = new LocText("UI の拡大率", "UI scale",
             "このウィンドウの文字や項目の大きさです (100〜200 %)。このコンピューターに保存されます。",
             "Size of text and controls in this window (100–200 %). Saved on this computer.");

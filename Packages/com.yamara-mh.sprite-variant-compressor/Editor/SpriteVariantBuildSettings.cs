@@ -78,13 +78,6 @@ namespace SpriteVariantCompressor.Editor
         public float magnifySpread = 0.3f; // 複雑な箇所のまわりも複雑とみなす度合い (0〜1。1 = まわりと同じ解像度に)
         // 解像度が違うブロックの境目で、解像度が高い側をなめらかにぼかしてなじませる度合い (0〜1。ぼかす幅 = 度合い × ブロックの大きさ)
         public float seamBlend = 0.15f;
-        // ピンチマップ: インデックスに 1 チャンネル (B) 足し、テクセルごとに描くときの UV をテクセルの中でずらして元画像に近づける
-        public bool pinchMap;
-        public int pinchSteps = 256; // ずらす先の点の数 (四角い螺旋。2〜256)
-        public int pinchQuality = 50; // ピンチマップの品質 (0〜100。高いほど理想のずれ、低いほどほかのチャンネルを乱さない)
-        public float indexScale = 0.5f; // ピンチマップが有効なときのインデックスの縮小率 (0.01〜1。描くときはその分拡大する)
-        /// <summary>ビルドで使うピンチマップの点の数 (0 = 使わない)。パレットを使わないとき・補間しないときは使わない。</summary>
-        public int PinchStepsUsed => pinchMap && !noVariants && filterMode != FilterMode.Point ? Mathf.Clamp(pinchSteps, 2, 256) : 0;
         public bool noVariants;        // 単純描画 (パレット不使用。元画像が 1 枚のときだけ): パレットを使わず素直に描く
         public int compressionQuality = 100;
 

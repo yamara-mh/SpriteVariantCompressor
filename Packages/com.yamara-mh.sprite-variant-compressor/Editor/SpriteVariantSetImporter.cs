@@ -87,7 +87,6 @@ namespace SpriteVariantCompressor.Editor
             set.variantNames = data.variantNames;
             set.plain = data.plain;
             set.pointFilter = data.settings != null && data.settings.filterMode == FilterMode.Point;
-            set.pinchSteps = data.pinchSteps;
             set.diced = data.IsDiced;
             set.spriteMesh = data.QuadRects.Length > 6;
 
