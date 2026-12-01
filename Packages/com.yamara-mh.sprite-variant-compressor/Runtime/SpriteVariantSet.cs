@@ -69,13 +69,16 @@ namespace SpriteVariantCompressor
         /// <summary>補間せずに画素をそのまま描く (フィルターモード Point)。</summary>
         public bool pointFilter;
 
+        /// <summary>ピンチマップの点の数 (0 = 使わない。インデックスの B に、描くときのずれの番号が入っている)。</summary>
+        public int pinchSteps;
+
         /// <summary>インデックス画像のサイズ (幅, 高さ)、Point なら z = 1。</summary>
         public Vector4 IndexParams
         {
             get
             {
                 var tex = sprite != null ? sprite.texture : null;
-                return new Vector4(tex != null ? tex.width : 1, tex != null ? tex.height : 1, pointFilter ? 1 : 0, 0);
+                return new Vector4(tex != null ? tex.width : 1, tex != null ? tex.height : 1, pointFilter ? 1 : 0, pointFilter ? 0 : pinchSteps);
             }
         }
 

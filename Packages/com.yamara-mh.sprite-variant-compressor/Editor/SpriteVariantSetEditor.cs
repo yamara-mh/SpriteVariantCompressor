@@ -173,62 +173,204 @@ namespace SpriteVariantCompressor.Editor
             EditorGUI.indentLevel--;
         }
 
+        // 区画の地図: 表示する種類 (縮小・拡大・共有元・共有先・目安を下回る) と、黒い点線
+        static readonly bool[] MapShow = { true, true, true, true, true };
+        static bool _mapDots;
+
+        static readonly Color[] MapColors =
+        {
+            new Color(1f, 0.15f, 0.15f), // 縮小記録した箇所
+            new Color(0.2f, 0.45f, 1f), // 拡大記録した箇所
+            new Color(0.1f, 0.85f, 0.2f), // 共有元
+            new Color(1f, 0.9f, 0.1f), // 共有先
+            new Color(1f, 0f, 1f), // 目安を下回っている箇所 (#FF00FF)
+        };
+
+        static readonly LocText[] MapNames =
+        {
+            new LocText("縮小", "Shrunk", "縮小記録した箇所 (赤)", "Areas stored shrunk (red)"),
+            new LocText("拡大", "Magnified", "拡大記録した箇所 (青)", "Areas stored magnified (blue)"),
+            new LocText("共有元", "Source", "ブロックの共有元 (緑)。カーソルを合わせると共有先に線を引きます", "Shared-block sources (green). Hover to draw lines to where they are reused"),
+            new LocText("共有先", "Reuse", "ブロックの共有先 (黄)。カーソルを合わせると共有元に線を引きます", "Reused blocks (yellow). Hover to draw a line to the source"),
+            new LocText("目安未満", "Below ref.", "目安の画質を下回っている区画 (6 × 6。紫 #FF00FF)", "6 × 6 areas below the reference quality (purple #FF00FF)"),
+        };
+
         /// <summary>
-        /// 目安の画質を下回った区画 (6 × 6) を、色違いの元画像を並べた上に #FF00FF の枠で示す。画像にカーソルを合わせると、その画像の枠を消す。
+        /// 色違いの元画像を並べ、縮小 (赤)・拡大 (青)・共有元 (緑)・共有先 (黄)・目安を下回る区画 (紫) を枠で示す。
+        /// 共有元・共有先にカーソルを合わせると、対応するブロックへ線を引く。画像をクリックすると、枠に黒い点線を付ける・外す。
         /// </summary>
         static void DrawBelowCells(SvcSetData data)
         {
             var r = data.report;
             const int N = 6;
             int K = data.VariantCount;
-            if (!r.baselineMeasured || r.cellDiff == null || r.cellDiff.Length < K * N * N || data.sourcePaths == null) return;
-            EditorGUILayout.Space(4);
-            EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("目安を下回った区画", "Areas below the reference"),
-                    SVCLoc.T("元画像を 6 × 6 に分けた区画のうち、目安より画質が低い所を #FF00FF の枠で囲みます。画像にカーソルを合わせると枠が消えます。",
-                        "Of the 6 × 6 areas of each source image, those with lower quality than the reference are framed in #FF00FF. Hover over an image to hide its frames.")),
-                EditorStyles.miniBoldLabel);
-            var win = EditorWindow.mouseOverWindow;
-            if (win != null) win.wantsMouseMove = true;
-            if (Event.current.type == EventType.MouseMove && win != null) win.Repaint();
-            float avail = Mathf.Max(64, EditorGUIUtility.currentViewWidth - 40);
-            int cols = Mathf.Clamp(Mathf.FloorToInt((avail + 4) / 100f), 1, K);
-            float tw = Mathf.Min(256, (avail - 4 * (cols - 1)) / cols);
-            var frame = new Color(1f, 0f, 1f, 1f);
-            for (int row = 0; row * cols < K; row++)
+            if (data.sourcePaths == null || K == 0) return;
+            const int S = 7;
+            var rects = data.diceRects ?? data.meshRects ?? Array.Empty<int>();
+            int R = rects.Length / S;
+            bool cells = r.baselineMeasured && r.cellDiff != null && r.cellDiff.Length >= K * N * N;
+
+            // 区間の種類と、共有先 → 共有元
+            var kind = new int[R]; // ビット: 1 縮小, 2 拡大, 4 共有元, 8 共有先
+            var srcOf = new int[R];
+            for (int i = 0; i < R; i++)
             {
-                float th = 0;
-                for (int k = row * cols; k < Mathf.Min(K, (row + 1) * cols); k++)
+                srcOf[i] = -1;
+                int t = rects[i * S + 6];
+                if ((t & 8) != 0)
                 {
-                    var tex = k < data.sourcePaths.Length ? AssetDatabase.LoadAssetAtPath<Texture2D>(data.sourcePaths[k]) : null;
-                    if (tex != null) th = Mathf.Max(th, tw * tex.height / Mathf.Max(1, tex.width));
+                    kind[i] |= 8;
+                    continue;
                 }
 
-                if (th <= 0) th = tw;
+                if ((t & 0x0FFFFFF0) == 0) continue;
+                int tw = ((t >> 4) & 0xFFF) is int a1 && a1 != 0 ? a1 : rects[i * S + 2];
+                int th = ((t >> 16) & 0xFFF) is int a2 && a2 != 0 ? a2 : rects[i * S + 3];
+                long ta = (long)tw * th, pa = (long)rects[i * S + 2] * rects[i * S + 3];
+                if (ta < pa) kind[i] |= 1;
+                else if (ta > pa) kind[i] |= 2;
+            }
+
+            for (int i = 0; i < R; i++)
+            {
+                if ((kind[i] & 8) == 0) continue;
+                int ax = rects[i * S + 4], ay = rects[i * S + 5];
+                for (int j = 0; j < R; j++)
+                {
+                    if ((kind[j] & 8) != 0) continue;
+                    int o = j * S;
+                    int tw = ((rects[o + 6] >> 4) & 0xFFF) is int a1 && a1 != 0 ? a1 : rects[o + 2];
+                    int th = ((rects[o + 6] >> 16) & 0xFFF) is int a2 && a2 != 0 ? a2 : rects[o + 3];
+                    if (ax >= rects[o + 4] && ax < rects[o + 4] + tw && ay >= rects[o + 5] && ay < rects[o + 5] + th)
+                    {
+                        srcOf[i] = j;
+                        kind[j] |= 4;
+                        break;
+                    }
+                }
+            }
+
+            EditorGUILayout.Space(4);
+            EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("区画の地図", "Area map"),
+                    SVCLoc.T("色違いの元画像に、縮小・拡大・共有・目安を下回る所を枠で示します。共有元・共有先にカーソルを合わせると、対応するブロックに線を引きます。画像をクリックすると、枠に黒い点線を付ける・外すを切り替えます (枠が絵の色と同化して見えないとき)。",
+                        "Frames on each variant's source image show shrunk, magnified, shared and below-reference areas. Hover over a shared block to draw lines to its counterparts. Click an image to toggle black dotted outlines (when frames blend into the picture).")),
+                EditorStyles.miniBoldLabel);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                for (int c = 0; c < MapShow.Length; c++)
+                {
+                    if (c == 4 && !cells) continue;
+                    var st = new GUIStyle(EditorStyles.miniLabel) { normal = { textColor = MapColors[c] } };
+                    MapShow[c] = GUILayout.Toggle(MapShow[c], GUIContent.none, GUILayout.Width(14));
+                    GUILayout.Label(MapNames[c], st, GUILayout.ExpandWidth(false));
+                    GUILayout.Space(6);
+                }
+
+                GUILayout.FlexibleSpace();
+            }
+
+            var win = EditorWindow.mouseOverWindow;
+            if (win != null) win.wantsMouseMove = true;
+            var ev = Event.current;
+            if (ev.type == EventType.MouseMove && win != null) win.Repaint();
+            float avail = Mathf.Max(64, SpriteVariantBuilderWindow.ViewWidth - 40);
+            int cols = Mathf.Clamp(Mathf.FloorToInt((avail + 4) / 160f), 1, K);
+            float tw0 = Mathf.Min(384, (avail - 4 * (cols - 1)) / cols);
+            var ir = r.indexRect;
+            int sw = Mathf.Max(1, r.sourceWidth), sh = Mathf.Max(1, r.sourceHeight);
+            for (int row = 0; row * cols < K; row++)
+            {
+                float th = tw0 * sh / sw;
                 var line = GUILayoutUtility.GetRect(avail, th + 16);
                 for (int k = row * cols; k < Mathf.Min(K, (row + 1) * cols); k++)
                 {
+                    var rect = new Rect(line.x + (k - row * cols) * (tw0 + 4), line.y, tw0, th);
+                    if (ev.type == EventType.MouseDown && ev.button == 0 && rect.Contains(ev.mousePosition))
+                    {
+                        _mapDots = !_mapDots;
+                        ev.Use();
+                        win?.Repaint();
+                    }
+
+                    if (ev.type != EventType.Repaint) continue;
+                    // カーソルが画像の上にある間は描き直し続ける (線をカーソルに追従させる)
+                    if (rect.Contains(ev.mousePosition)) win?.Repaint();
                     var tex = k < data.sourcePaths.Length ? AssetDatabase.LoadAssetAtPath<Texture2D>(data.sourcePaths[k]) : null;
-                    float ih = tex != null ? tw * tex.height / Mathf.Max(1, tex.width) : th;
-                    var rect = new Rect(line.x + (k - row * cols) * (tw + 4), line.y, tw, ih);
-                    if (Event.current.type != EventType.Repaint) continue;
                     if (tex != null) GUI.DrawTexture(rect, tex, ScaleMode.StretchToFill);
                     else EditorGUI.DrawRect(rect, new Color(0, 0, 0, 0.2f));
-                    GUI.Label(new Rect(rect.x, line.y + th, tw, 16), k < data.variantNames.Length ? data.variantNames[k] : $"#{k}", EditorStyles.miniLabel);
-                    if (rect.Contains(Event.current.mousePosition)) continue;
-                    for (int c = 0; c < N * N; c++)
+                    GUI.Label(new Rect(rect.x, line.y + th, tw0, 16), k < data.variantNames.Length ? data.variantNames[k] : $"#{k}", EditorStyles.miniLabel);
+                    float px = rect.width / sw, py = rect.height / sh;
+                    // 作業用の画像の座標 (下から) → 画面
+                    Rect ToGui(float x, float y, float w, float h) =>
+                        new Rect(rect.x + (ir.x + x) * px, rect.yMax - (ir.y + y + h) * py, w * px, h * py);
+
+                    int mask = 1 << k;
+                    bool Visible(int i) => data.diceMasks == null || i >= data.diceMasks.Length || data.diceMasks[i] == 0 || (data.diceMasks[i] & mask) != 0;
+                    int hover = -1;
+                    for (int c = 0; c < 4; c++)
                     {
-                        float d = r.cellDiff[k * N * N + c];
-                        if (float.IsNaN(d) || d >= 0) continue;
-                        int cx = c % N, cy = c / N; // cy は下から
-                        float x0 = rect.x + rect.width * cx / N, x1 = rect.x + rect.width * (cx + 1) / N;
-                        float y1 = rect.yMax - rect.height * cy / N, y0 = rect.yMax - rect.height * (cy + 1) / N;
-                        const float t = 2f;
-                        EditorGUI.DrawRect(new Rect(x0, y0, x1 - x0, t), frame);
-                        EditorGUI.DrawRect(new Rect(x0, y1 - t, x1 - x0, t), frame);
-                        EditorGUI.DrawRect(new Rect(x0, y0, t, y1 - y0), frame);
-                        EditorGUI.DrawRect(new Rect(x1 - t, y0, t, y1 - y0), frame);
+                        if (!MapShow[c]) continue;
+                        int bit = 1 << c;
+                        for (int i = 0; i < R; i++)
+                        {
+                            if ((kind[i] & bit) == 0 || !Visible(i)) continue;
+                            var g = ToGui(rects[i * S], rects[i * S + 1], rects[i * S + 2], rects[i * S + 3]);
+                            Frame(g, MapColors[c], c >= 2 ? 1 : 0);
+                            if ((c == 2 || c == 3) && g.Contains(ev.mousePosition)) hover = i;
+                        }
+                    }
+
+                    if (cells && MapShow[4])
+                        for (int c = 0; c < N * N; c++)
+                        {
+                            float d = r.cellDiff[k * N * N + c];
+                            if (float.IsNaN(d) || d >= 0) continue;
+                            int cx = c % N, cy = c / N; // cy は下から
+                            var g = new Rect(rect.x + rect.width * cx / N, rect.yMax - rect.height * (cy + 1) / N, rect.width / N, rect.height / N);
+                            Frame(g, MapColors[4], 2);
+                        }
+
+                    // 共有の対応に線を引く
+                    if (hover >= 0)
+                    {
+                        Vector2 Center(int i) => ToGui(rects[i * S], rects[i * S + 1], rects[i * S + 2], rects[i * S + 3]).center;
+                        Handles.BeginGUI();
+                        Handles.color = Color.white;
+                        if ((kind[hover] & 8) != 0 && srcOf[hover] >= 0)
+                        {
+                            Handles.color = MapColors[3];
+                            Handles.DrawAAPolyLine(3f, Center(hover), Center(srcOf[hover]));
+                        }
+                        else
+                        {
+                            Handles.color = MapColors[2];
+                            for (int i = 0; i < R; i++)
+                                if (srcOf[i] == hover && Visible(i))
+                                    Handles.DrawAAPolyLine(3f, Center(hover), Center(i));
+                        }
+
+                        Handles.EndGUI();
                     }
                 }
+            }
+
+            void Frame(Rect g, Color col, int inset)
+            {
+                g = new Rect(g.x + inset, g.y + inset, g.width - inset * 2, g.height - inset * 2);
+                const float t = 1f;
+                EditorGUI.DrawRect(new Rect(g.x, g.y, g.width, t), col);
+                EditorGUI.DrawRect(new Rect(g.x, g.yMax - t, g.width, t), col);
+                EditorGUI.DrawRect(new Rect(g.x, g.y, t, g.height), col);
+                EditorGUI.DrawRect(new Rect(g.xMax - t, g.y, t, g.height), col);
+                if (!_mapDots) return;
+                // 外側に黒い点線 (2 px 間隔)
+                Handles.BeginGUI();
+                Handles.color = Color.black;
+                Handles.DrawDottedLine(new Vector3(g.x - 1, g.y - 1), new Vector3(g.xMax + 1, g.y - 1), 2f);
+                Handles.DrawDottedLine(new Vector3(g.x - 1, g.yMax + 1), new Vector3(g.xMax + 1, g.yMax + 1), 2f);
+                Handles.DrawDottedLine(new Vector3(g.x - 1, g.y - 1), new Vector3(g.x - 1, g.yMax + 1), 2f);
+                Handles.DrawDottedLine(new Vector3(g.xMax + 1, g.y - 1), new Vector3(g.xMax + 1, g.yMax + 1), 2f);
+                Handles.EndGUI();
             }
         }
 

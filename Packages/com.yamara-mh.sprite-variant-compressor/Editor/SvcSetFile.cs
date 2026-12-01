@@ -91,6 +91,7 @@ namespace SpriteVariantCompressor.Editor
         public string inputHash;   // 元画像・設定のハッシュ (同じなら作り直さない)
 
         // ---- ゲーム用データの元
+        public int pinchSteps; // ピンチマップの点の数 (0 = 使わない)。追加の色違いはベースと同じ
         public string baseSetGuid; // 追加の色違いのとき: ベースのセット (.svcset) の GUID。インデックスはベースのものを使う
         public string baseInputHash; // 作ったときのベースの inputHash (ベースが作り直されたら、こちらも作り直しが必要)
         public int gridSize;

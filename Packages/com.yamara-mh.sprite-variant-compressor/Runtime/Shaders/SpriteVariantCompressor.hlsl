@@ -26,7 +26,7 @@ SAMPLER(sampler_PaletteTex);
 
 // レイアウトは全シェーダー・全パスで同一にすること (SRP Batcher の条件)
 CBUFFER_START(UnityPerMaterial)
-    float4 _IndexParams;    // (幅, 高さ, 1 = 補間しない (Point), 0)
+    float4 _IndexParams;    // (幅, 高さ, 1 = 補間しない (Point), ピンチマップの点の数 (0 = 使わない))
     float4 _PaletteParams;  // (G, K, 1/G, 1/(G*K))
     half4 _Color;
     float _Variant;         // バリアント番号 (SpriteRenderer はバリアント別マテリアル、uGUI は UV1 で加算)
@@ -55,6 +55,38 @@ inline half4 SVC_Texel(int2 t, float variant)
     return c;
 }
 
+// ピンチマップ: インデックスの B − R = ずらす先の番号 (±交互、1 段 = 256 / steps、256 で一周。0 = 中心 = ずらさない)。
+// 四角い螺旋の点の、テクセル単位のずれ (−0.5〜0.5) を返す (エディターの PinchMap.Decode / Offset と同じ計算)
+float2 SVC_PinchOffset(half4 idx, float steps)
+{
+    float delta = round((idx.b - idx.r) * 255.0);
+    delta = delta - 256.0 * floor((delta + 128.0) / 256.0); // −128〜127
+    float d = round(delta * steps / 256.0);
+    float q = min(d > 0 ? 2.0 * d - 1.0 : -2.0 * d, steps - 1.0);
+    if (q < 0.5) return float2(0, 0);
+    float rings = max(1.0, ceil((sqrt(max(2.0, steps)) - 1.0) * 0.5));
+    float n = q + 1.0;
+    float k = ceil((sqrt(n) - 1.0) * 0.5);
+    float t = 2.0 * k + 1.0;
+    float m = t * t;
+    t -= 1.0;
+    float2 s;
+    if (n >= m - t) s = float2(k - (m - n), -k);
+    else
+    {
+        m -= t;
+        if (n >= m - t) s = float2(-k, -k + (m - n));
+        else
+        {
+            m -= t;
+            if (n >= m - t) s = float2(-k + (m - n), k);
+            else s = float2(k, k - (m - n - t));
+        }
+    }
+
+    return s * (0.5 / rings);
+}
+
 // 4 テクセルそれぞれをパレットで色に変換してから補間する (座標を補間すると無関係な色が混ざるため)。
 // 戻り値は乗算済みアルファ。プロジェクトがリニア色空間ならリニアに変換済み。
 inline half4 SVC_Sample(float2 uv, float variant)
@@ -68,7 +100,16 @@ inline half4 SVC_Sample(float2 uv, float variant)
     }
     else
     {
-        float2 p = uv * _IndexParams.xy - 0.5;
+        float2 pp = uv * _IndexParams.xy;
+        UNITY_BRANCH
+        if (_IndexParams.w > 0.5)
+        {
+            // 描く画素が入るテクセルのずれだけサンプル位置をずらす
+            int2 n = clamp((int2)floor(pp), int2(0, 0), int2(_IndexParams.xy) - 1);
+            pp += SVC_PinchOffset(LOAD_TEXTURE2D_LOD(_MainTex, n, 0), _IndexParams.w);
+        }
+
+        float2 p = pp - 0.5;
         float2 fl = floor(p);
         float2 f = p - fl;
         int2 i0 = (int2)fl;
