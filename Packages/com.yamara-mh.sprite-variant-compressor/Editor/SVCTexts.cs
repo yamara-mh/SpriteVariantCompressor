@@ -241,6 +241,10 @@ namespace SpriteVariantCompressor.Editor
             "Higher gives better quality at the same size.",
             "Higher builds take longer. Lower it to around 50 only when building many sets for testing.");
 
+        public static readonly LocText UiScale = new LocText("UI の拡大率", "UI scale",
+            "このウィンドウの文字や項目の大きさです (100〜200 %)。このコンピューターに保存されます。",
+            "Size of text and controls in this window (100–200 %). Saved on this computer.");
+
         public static readonly LocText SectionSprite = new LocText("描画用の Sprite (インポート設定)", "Drawing sprite (import settings)");
 
         public static readonly LocText FilterMode = S("フィルターモード", "Filter mode",

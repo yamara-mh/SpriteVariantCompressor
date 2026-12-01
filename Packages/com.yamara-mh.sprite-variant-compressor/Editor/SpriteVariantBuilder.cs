@@ -27,7 +27,7 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     public static class SpriteVariantBuilder
     {
-        public const string BuilderVersion = "0.24.0";
+        public const string BuilderVersion = "0.26.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -3080,26 +3080,40 @@ namespace SpriteVariantCompressor.Editor
                     }
 
                     int severeLimit = (int)Math.Floor(Mathf.Clamp(p.shareSevere, 0f, 1f) * E * E);
+                    // 目に見える境目を作らないための追加の条件 (全体の RMS が許容誤差以内でも):
+                    //  ・ずれの平均 (ブロック全体が少し明るい・暗いなど、なだらかな所で四角く浮いて見える) が許容誤差の 1/3 以内
+                    //  ・ふち (周り 1px と、その内側 1px) の RMS が許容誤差の 2/3 以内 (となりのブロックとの段差になる所)
+                    //  どちらも色違い・チャンネルごと
+                    const double BiasRatio = 1 / 3.0, EdgeRatio = 2 / 3.0;
+                    int edgeCount = E * E - Math.Max(0, B - 2) * Math.Max(0, B - 2);
+                    double edgeLimit = (double)tol * tol * EdgeRatio * EdgeRatio * edgeCount * 4 * KK + 1e-9;
+                    double biasLimit = tol * BiasRatio * E * E + 1e-9;
                     bool Close(int dx, int dy, List<(int i, int j)> order, int sx, int sy, int t)
                     {
-                        double sum = 0;
+                        double sum = 0, edge = 0;
                         int severe = 0;
+                        var bias = new double[KK * 4];
                         foreach (var (i, j) in order)
                         {
                             Xf(t, B, i, j, out int si, out int sj);
-                            bool sev = false;
+                            bool sev = false, onEdge = i <= 0 || j <= 0 || i >= B - 1 || j >= B - 1;
                             for (int k = 0; k < KK; k++)
                                 for (int c = 0; c < 4; c++)
                                 {
                                     float v = Pm(k, dx + i, dy + j, c) - Pm(k, sx + si, sy + sj, c);
                                     sum += v * v;
+                                    bias[k * 4 + c] += v;
+                                    if (onEdge) edge += v * v;
                                     if (v > SevereDiff || v < -SevereDiff) sev = true;
                                 }
 
                             if (sev && ++severe > severeLimit) return false;
-                            if (sum > limit) return false;
+                            if (sum > limit || edge > edgeLimit) return false;
                         }
 
+                        foreach (double b in bias)
+                            if (Math.Abs(b) > biasLimit)
+                                return false;
                         return true;
                     }
 
@@ -3224,14 +3238,16 @@ namespace SpriteVariantCompressor.Editor
                                 for (int ci = 0; ci < uniq.Count; ci++)
                                 {
                                     var ud = uniqDesc[ci];
-                                    double lb = 0;
+                                    double lb = 0, maxBias = 0;
                                     for (int q = 0; q < ud.mean.Length; q++)
                                     {
                                         double v = desc.mean[q] - ud.mean[q];
                                         lb += v * v;
+                                        maxBias = Math.Max(maxBias, Math.Abs(v));
                                     }
 
-                                    if (lb * E * E > limit) continue;
+                                    // 平均の差 = ずれの平均 (向きによらない) なので、ここで外れたものは Close でも外れる
+                                    if (lb * E * E > limit || maxBias * E * E > biasLimit) continue;
                                     for (int t = 0; t < 8; t++)
                                     {
                                         double lt = 0;
@@ -4074,10 +4090,14 @@ namespace SpriteVariantCompressor.Editor
                     var axY = FitAxis.Get(rh, ny);
                     int tw = nx + 2;
                     int mask = MaskOf(r);
+                    var texs = new float[work.Length][];
+                    for (int k = 0; k < work.Length; k++)
+                        if (InMask(mask, k))
+                            texs[k] = FitTexels(pm[k], w, h, rects[o], rects[o + 1], axX, axY);
                     for (int k = 0; k < work.Length; k++)
                     {
                         if (!InMask(mask, k)) continue;
-                        var tex = FitTexels(pm[k], w, h, rects[o], rects[o + 1], axX, axY);
+                        var tex = texs[k];
                         for (int j = -1; j <= ny; j++)
                             for (int i = -1; i <= nx; i++)
                             {

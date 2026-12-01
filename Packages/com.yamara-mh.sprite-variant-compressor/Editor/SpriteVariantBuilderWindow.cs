@@ -117,7 +117,46 @@ namespace SpriteVariantCompressor.Editor
             return string.IsNullOrEmpty(n) ? names[0] : n;
         }
 
+        /// <summary>ウィンドウ内の UI の拡大率 (%。100〜200。このコンピューターに保存)。</summary>
+        static int UiScale
+        {
+            get => Mathf.Clamp(EditorPrefs.GetInt("SpriteVariantCompressor.UiScale", 100), 100, 200);
+            set => EditorPrefs.SetInt("SpriteVariantCompressor.UiScale", Mathf.Clamp(value, 100, 200));
+        }
+
+        /// <summary>拡大率を考えた、描ける幅 (EditorGUIUtility.currentViewWidth の代わり)。</summary>
+        public static float ViewWidth => EditorGUIUtility.currentViewWidth / (_drawingScale > 0 ? _drawingScale : 1f);
+
+        static float _drawingScale = 1f;
+
         void OnGUI()
+        {
+            float sc = UiScale / 100f;
+            if (sc <= 1.001f)
+            {
+                _drawingScale = 1f;
+                DrawWindow();
+                return;
+            }
+
+            // 全体を拡大して描く (描ける範囲は拡大率で割った大きさ)
+            var m = GUI.matrix;
+            _drawingScale = sc;
+            GUIUtility.ScaleAroundPivot(Vector2.one * sc, Vector2.zero);
+            GUILayout.BeginArea(new Rect(0, 0, position.width / sc, position.height / sc));
+            try
+            {
+                DrawWindow();
+            }
+            finally
+            {
+                GUILayout.EndArea();
+                GUI.matrix = m;
+                _drawingScale = 1f;
+            }
+        }
+
+        void DrawWindow()
         {
             if (_so == null || _list == null) Rebind();
             _so.Update();
@@ -129,6 +168,15 @@ namespace SpriteVariantCompressor.Editor
                 settings.useGpu = GUILayout.Toggle(settings.useGpu, SVCTexts.UseGpu);
                 if (settings.useGpu && !SpriteVariantCompressor.Editor.Core.GpuBmu.Available)
                     GUILayout.Label(SVCLoc.T("(この環境では CPU)", "(CPU here)"), EditorStyles.miniLabel);
+                GUILayout.Space(12);
+                GUILayout.Label(SVCTexts.UiScale, EditorStyles.miniLabel, GUILayout.ExpandWidth(false));
+                int ui = Mathf.RoundToInt(GUILayout.HorizontalSlider(UiScale, 100, 200, GUILayout.Width(80)) / 10f) * 10;
+                GUILayout.Label($"{ui}%", EditorStyles.miniLabel, GUILayout.Width(36));
+                if (ui != UiScale)
+                {
+                    UiScale = ui;
+                    Repaint();
+                }
             });
             EditorGUILayout.HelpBox(SVCTexts.WindowIntro.Text, MessageType.None);
             DrawKindLegend();
