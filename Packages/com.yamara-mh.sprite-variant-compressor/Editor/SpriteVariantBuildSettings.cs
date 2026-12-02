@@ -78,6 +78,9 @@ namespace SpriteVariantCompressor.Editor
         public float magnifySpread = 0.3f; // 複雑な箇所のまわりも複雑とみなす度合い (0〜1。1 = まわりと同じ解像度に)
         // 解像度が違うブロックの境目で、解像度が高い側をなめらかにぼかしてなじませる度合い (0〜1。ぼかす幅 = 度合い × ブロックの大きさ)
         public float seamBlend = 0.15f;
+        // 反転用のパレット: 線対称に近い画像で、対称な位置のブロックを共有するとき、共有先は 2 つ目のパレット (反転用) で描く。
+        // 同じインデックスを左右で別の色に対応させられるので、陰影などで左右が少し違っても共有できる (パレットは 2 倍)
+        public bool mirrorPalette;
         public bool noVariants;        // 単純描画 (パレット不使用。元画像が 1 枚のときだけ): パレットを使わず素直に描く
         public int compressionQuality = 100;
 

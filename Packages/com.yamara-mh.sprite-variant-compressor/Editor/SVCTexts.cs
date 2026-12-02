@@ -241,6 +241,14 @@ namespace SpriteVariantCompressor.Editor
             "Higher gives better quality at the same size.",
             "Higher builds take longer. Lower it to around 50 only when building many sets for testing.");
 
+        public static readonly LocText MirrorPalette = S("反転用のパレット", "Mirror palette",
+            "線対称に近い画像で、対称な位置のブロックを共有するとき、共有先を 2 つ目のパレット (反転用) で描きます。同じインデックスを、こちら側ではふつうのパレット、反対側では反転用のパレットで別の色にできるので、陰影や柄で左右が少し違っても共有できます。共有するかは、反対側の色を「こちら側の色から予測した色」との差 (全色違い) が「同一箇所の許容誤差」以内かで決めます。対称線は自動で探し、縦横両方あれば縦 (左右対称) に使います。色違いが 10 以下のときだけ使えます。",
+            "左右がわずかに違うだけの画像で、ブロックの共有が大きく増え、インデックスが小さくなります。",
+            "パレットが 2 倍になります。左右の違いが大きい所は共有されません。",
+            "For near-symmetric images, a block shared with its mirror position is drawn with a second (mirror) palette. The same index maps to different colors on each side (normal palette here, mirror palette over there), so blocks can be shared even when shading or patterns differ slightly between the sides. A block is shared when the far side's colors are within the same-spot tolerance of colors predicted from this side's colors (all variants). The mirror line is found automatically; if both exist, the vertical one (left-right) is used. Available with up to 10 variants.",
+            "For images whose sides differ only slightly, much more is shared and the index gets smaller.",
+            "The palette doubles in size. Areas where the sides differ a lot are not shared.");
+
         public static readonly LocText UiScale = new LocText("UI の拡大率", "UI scale",
             "このウィンドウの文字や項目の大きさです (100〜200 %)。このコンピューターに保存されます。",
             "Size of text and controls in this window (100–200 %). Saved on this computer.");

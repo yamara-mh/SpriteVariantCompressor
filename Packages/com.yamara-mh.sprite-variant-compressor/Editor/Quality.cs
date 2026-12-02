@@ -116,6 +116,9 @@ namespace SpriteVariantCompressor.Editor
             public readonly Color32[] index, palette;
             /// <summary>色違いごとのブロックがあるとき、色違い (段) ごとの座標 (null = pos を共通に使う)。</summary>
             public float[][] posByVariant;
+            /// <summary>反転用のパレット: 色違いごとの、2 つ目のパレット (段 + altOffset) で描く画素 (null = なし)。</summary>
+            public bool[][] altByVariant;
+            public int altOffset;
 
             public ReconSource(float[] pos, int width, int height, Color32[] index, Color32[] palette, int G)
             {
@@ -166,6 +169,7 @@ namespace SpriteVariantCompressor.Editor
             var pos = s.posByVariant != null && variant < s.posByVariant.Length ? s.posByVariant[variant] : s.pos;
             float px = pos[i * 2], py = pos[i * 2 + 1];
             if (px < 0) return;
+            if (s.altByVariant != null && variant < s.altByVariant.Length && s.altByVariant[variant] != null && s.altByVariant[variant][i]) variant += s.altOffset;
             float u = px - 0.5f, v = py - 0.5f;
             int x0 = (int)Math.Floor(u), y0 = (int)Math.Floor(v);
             float fx = u - x0, fy = v - y0;

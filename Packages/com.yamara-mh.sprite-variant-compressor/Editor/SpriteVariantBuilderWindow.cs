@@ -376,6 +376,8 @@ namespace SpriteVariantCompressor.Editor
                     {
                         using (Tint(Kind.Tradeoff)) s.reuseTolerance = PercentSlider(SVCTexts.ReuseTolerance, s.reuseTolerance);
                         using (Tint(Kind.Tradeoff)) s.reuseSevereRatio = PercentSlider(SVCTexts.SevereRatio, s.reuseSevereRatio);
+                        using (new EditorGUI.DisabledScope(PlainActive))
+                            using (Tint(Kind.PerImage)) s.mirrorPalette = EditorGUILayout.Toggle(SVCTexts.MirrorPalette, s.mirrorPalette);
                     }
 
                     using (Tint(Kind.Quality)) s.gridSearch = EditorGUILayout.IntSlider(SVCTexts.GridSearch, s.gridSearch, 0, 100);

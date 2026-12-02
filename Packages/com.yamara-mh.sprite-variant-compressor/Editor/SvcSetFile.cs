@@ -133,6 +133,7 @@ namespace SpriteVariantCompressor.Editor
         public bool HasBones => boneData != null && boneData.Length >= 13;
         // ---- 単純描画 (パレット不使用)。インデックスに色をそのまま入れる
         public bool plain;
+        public bool mirrorPalette; // 反転用のパレットがある (パレットの段が 2K。あとの K 段は共有先の一部を描く)
 
         // ---- インデックスのダイシング。diceRects = 区間ごとの (x0, y0, w, h, ax, ay, t): 切り取った範囲での位置と大きさ、
         // アトラス (インデックス画像) での位置 (のりしろの内側)、向き (共有するブロックの反転・回転・縮小率。DiceLayout を参照)
