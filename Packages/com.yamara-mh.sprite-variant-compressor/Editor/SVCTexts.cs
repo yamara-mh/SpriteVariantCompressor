@@ -249,6 +249,22 @@ namespace SpriteVariantCompressor.Editor
             "For images whose sides differ only slightly, much more is shared and the index gets smaller.",
             "The palette doubles in size. Areas where the sides differ a lot are not shared.");
 
+        public static readonly LocText OptimizeImage = S("画像の最適加工度", "Image optimization",
+            "最初に、全部の色違いをまとめて加工し、ASTC やブロックの共有で扱いやすい画像にします (0〜100)。輪郭を残すぼかし (となりとの色の差が小さい画素だけを混ぜる) でノイズ・ディザの細かい揺れを均し、まわりがほぼ同じ色の所はその平均にそろえます (色の数が減る)。不透明度は変えません。品質レポートの画質は加工前の元画像と比べます。区画の地図で画像をクリックすると、加工前と後を見比べられます。",
+            "ノイズやディザが消えて圧縮のノイズが減り、ブロックの共有・縮小記録もされやすくなります。",
+            "元の画像と少し違う見た目になります (細かい質感・意図したディザも均されます)。上げすぎるとのっぺりします。",
+            "First, all variants are processed together into an image that is easier for ASTC and block sharing (0–100). An edge-preserving blur (mixing only neighbors with a small color difference) smooths noise and dithering, and areas whose surroundings are nearly the same color are set to their average (fewer colors). Opacity is unchanged. The quality report still compares with the original. Click an image in the area map to compare before and after.",
+            "Removes noise and dithering, reducing compression noise and making block sharing and shrinking more likely.",
+            "The look differs slightly from the original (fine texture and intended dithering are smoothed too). Too high looks flat.");
+
+        public static readonly LocText RdoLz4 = S("RDO (LZ4 向け)", "RDO (for LZ4)",
+            "レート歪み最適化の度合いです (0〜100)。インデックスの ASTC のブロックを、少し前の同じようなブロックと同じバイト列に置き換えて、LZ4 (AssetBundle の圧縮) で縮みやすくします。置き換えで増える色の誤差 (ブロックの RMS) が度合いに応じた幅 (100 で 3 %) 以内のときだけ置き換えます。モバイル向け (ASTC) のデータだけに効きます。",
+            "配布サイズ (LZ4 で圧縮したアセットバンドル) が小さくなります。",
+            "わずかに画質が下がります。実行時のメモリは変わりません。PC 向け (BC7) には効きません。",
+            "Rate-distortion optimization strength (0–100). ASTC blocks of the index are replaced by the exact bytes of a similar recent block so LZ4 (AssetBundle compression) shrinks them better. A block is replaced only if its color error (block RMS) grows by at most a margin set by this (3 % at 100). Only affects the mobile (ASTC) data.",
+            "Smaller download size (LZ4-compressed AssetBundles).",
+            "Slightly lower quality. Runtime memory is unchanged. No effect on PC (BC7).");
+
         public static readonly LocText UiScale = new LocText("UI の拡大率", "UI scale",
             "このウィンドウの文字や項目の大きさです (100〜200 %)。このコンピューターに保存されます。",
             "Size of text and controls in this window (100–200 %). Saved on this computer.");

@@ -81,6 +81,10 @@ namespace SpriteVariantCompressor.Editor
         // 反転用のパレット: 線対称に近い画像で、対称な位置のブロックを共有するとき、共有先は 2 つ目のパレット (反転用) で描く。
         // 同じインデックスを左右で別の色に対応させられるので、陰影などで左右が少し違っても共有できる (パレットは 2 倍)
         public bool mirrorPalette;
+        // 画像の最適加工度 (0〜100): ASTC・ブロックの共有で扱いやすいよう、ノイズ・ディザを均し、ほぼ同じ色をそろえる (最初に行う)
+        public int optimizeImage = 25;
+        // RDO (レート歪み最適化) の度合い (0〜100): わずかに画質を犠牲にして、インデックスの ASTC のブロック列を LZ4 で縮みやすくする
+        public int rdoLz4 = 25;
         public bool noVariants;        // 単純描画 (パレット不使用。元画像が 1 枚のときだけ): パレットを使わず素直に描く
         public int compressionQuality = 100;
 

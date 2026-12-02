@@ -359,6 +359,10 @@ namespace SpriteVariantCompressor.Editor
 
             using (new EditorGUI.DisabledScope(locked))
                 using (Tint(Kind.Quality)) s.compressionQuality = EditorGUILayout.IntSlider(SVCTexts.Quality, s.compressionQuality, 0, 100);
+            using (new EditorGUI.DisabledScope(s.HasBase))
+                using (Tint(Kind.Tradeoff)) s.optimizeImage = EditorGUILayout.IntSlider(SVCTexts.OptimizeImage, s.optimizeImage, 0, 100);
+            using (new EditorGUI.DisabledScope(locked))
+                using (Tint(Kind.Tradeoff)) s.rdoLz4 = EditorGUILayout.IntSlider(SVCTexts.RdoLz4, s.rdoLz4, 0, 100);
             using (new EditorGUI.DisabledScope(baseLocked))
             {
                 using (Tint(Kind.Quality)) s.alignVariants = EditorGUILayout.Toggle(SVCTexts.AlignVariants, s.alignVariants);

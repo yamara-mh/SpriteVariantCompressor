@@ -249,6 +249,52 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>Deflate で圧縮した大きさ (配布時の大きさの目安。Unity のビルドの LZ4 だと少し大きめになる)。</summary>
+        /// <summary>
+        /// LZ4 (ブロック形式) で圧縮したときのおおよその大きさ。貪欲法 (4 バイトのハッシュ、64KB の窓)。
+        /// AssetBundle の LZ4 圧縮とまったく同じではないが、置き換えの効果を比べる目安にする。
+        /// </summary>
+        public static long Lz4Size(byte[] d)
+        {
+            if (d == null) return 0;
+            int n = d.Length;
+            const int HashBits = 16, MinMatch = 4, Window = 65535;
+            var table = new int[1 << HashBits];
+            for (int i = 0; i < table.Length; i++) table[i] = -1;
+            uint Read(int p) => (uint)(d[p] | d[p + 1] << 8 | d[p + 2] << 16 | d[p + 3] << 24);
+            int Hash(uint v) => (int)((v * 2654435761u) >> (32 - HashBits));
+            long size = 0;
+            int lit = 0, ip = 0;
+            void Seq(int litLen, int matchLen)
+            {
+                size += 1 + litLen + (litLen >= 15 ? (litLen - 15) / 255 + 1 : 0);
+                if (matchLen > 0) size += 2 + (matchLen - 4 >= 15 ? (matchLen - 4 - 15) / 255 + 1 : 0);
+            }
+            while (ip + MinMatch <= n - 5)
+            {
+                uint v = Read(ip);
+                int h = Hash(v);
+                int r = table[h];
+                table[h] = ip;
+                if (r >= 0 && ip - r <= Window && Read(r) == v)
+                {
+                    int len = MinMatch;
+                    while (ip + len < n - 5 && d[r + len] == d[ip + len]) len++;
+                    Seq(lit, len);
+                    lit = 0;
+                    for (int k = 1; k < len && ip + k + MinMatch <= n; k += 2) table[Hash(Read(ip + k))] = ip + k;
+                    ip += len;
+                }
+                else
+                {
+                    lit++;
+                    ip++;
+                }
+            }
+            lit += n - ip;
+            Seq(lit, 0);
+            return size;
+        }
+
         public static long DeflatedSize(byte[] data)
         {
             if (data == null || data.Length == 0) return 0;

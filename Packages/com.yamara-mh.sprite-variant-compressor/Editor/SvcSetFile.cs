@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -57,6 +58,8 @@ namespace SpriteVariantCompressor.Editor
         // 配布時 (ビルドの圧縮後の目安。Deflate で測る) と実行時のメモリ。目安 (元画像をそれぞれ Sprite にしたもの) と比べる
         public long distTextureBytes;          // 画像を圧縮した大きさ
         public long distOtherBytes;            // 画像以外を圧縮した大きさ (推定)
+        public int rdoBlocks;                  // RDO で置き換えた ASTC のブロックの数
+        public long lz4BeforeRdo, lz4AfterRdo; // インデックス (ASTC) を LZ4 で圧縮した大きさの目安 (RDO の前・後)
         public long runtimeOtherBytes;         // 実行時のメモリ: 画像以外 (推定)
         public long baselineDistTextureBytes;
         public long baselineDistOtherBytes;
@@ -134,6 +137,8 @@ namespace SpriteVariantCompressor.Editor
         // ---- 単純描画 (パレット不使用)。インデックスに色をそのまま入れる
         public bool plain;
         public bool mirrorPalette; // 反転用のパレットがある (パレットの段が 2K。あとの K 段は共有先の一部を描く)
+        [NonSerialized] public byte[][] processedPng; // 画像の最適加工をしたとき、加工後の元画像 (区画の地図で見比べる用。色違いごと)
+        public string[] processedPngBase64;
 
         // ---- インデックスのダイシング。diceRects = 区間ごとの (x0, y0, w, h, ax, ay, t): 切り取った範囲での位置と大きさ、
         // アトラス (インデックス画像) での位置 (のりしろの内側)、向き (共有するブロックの反転・回転・縮小率。DiceLayout を参照)
@@ -203,6 +208,7 @@ namespace SpriteVariantCompressor.Editor
             data.indexPngBase64 = B64(data.indexPng);
             data.indexAstcBase64 = B64(data.indexAstc);
             data.palettePngBase64 = B64(data.palettePng);
+            data.processedPngBase64 = data.processedPng?.Select(B64).ToArray();
             try
             {
                 File.WriteAllText(path, JsonUtility.ToJson(data, true) + "\n", new UTF8Encoding(false));
@@ -211,6 +217,7 @@ namespace SpriteVariantCompressor.Editor
             {
                 data.indexPngBase64 = data.indexAstcBase64 = null;
                 data.palettePngBase64 = null;
+                data.processedPngBase64 = null;
             }
         }
 
@@ -222,6 +229,8 @@ namespace SpriteVariantCompressor.Editor
             data.indexPng = Bytes(data.indexPngBase64);
             data.indexAstc = Bytes(data.indexAstcBase64);
             data.palettePng = Bytes(data.palettePngBase64);
+            data.processedPng = data.processedPngBase64 != null && data.processedPngBase64.Length > 0 ? data.processedPngBase64.Select(Bytes).ToArray() : null;
+            data.processedPngBase64 = null;
             data.indexPngBase64 = data.indexAstcBase64 = null;
             data.palettePngBase64 = null;
             return data;
