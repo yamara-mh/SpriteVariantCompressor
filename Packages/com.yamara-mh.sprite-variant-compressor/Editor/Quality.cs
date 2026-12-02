@@ -162,6 +162,25 @@ namespace SpriteVariantCompressor.Editor
             return ToPsnr(acc, count);
         }
 
+        /// <summary>診断用: mask[i] == want の画素だけで PSNR。</summary>
+        public static float PsnrMasked(Color32[] original, int W, int H, ReconSource src, int variant, bool[] mask, bool want)
+        {
+            var acc = new double[3];
+            var d3 = new double[3];
+            long count = 0;
+            for (int i = 0; i < W * H; i++)
+            {
+                if ((mask != null && mask[i]) != want) continue;
+                SampleAt(src, i, variant, out float r, out float g, out float b, out float a);
+                var o = original[i];
+                if (o.a == 0 && a <= 0) continue;
+                Accumulate(acc, o, r, g, b, a, d3);
+                count++;
+            }
+
+            return ToPsnr(acc, count);
+        }
+
         /// <summary>元画像の画素 i を段 variant で描いたときの色 (乗算済み)。シェーダーの SVC_Sample と同じバイリニア。</summary>
         static void SampleAt(ReconSource s, int i, int variant, out float r, out float g, out float b, out float a)
         {

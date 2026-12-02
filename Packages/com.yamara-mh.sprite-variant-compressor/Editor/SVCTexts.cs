@@ -204,17 +204,24 @@ namespace SpriteVariantCompressor.Editor
             "Smaller shares fewer blocks, making the index larger.");
 
         public static readonly LocText ReuseTolerance = S("共有の許容誤差 (%)", "Sharing tolerance (%)",
-            "別の場所の同じ絵とみなす差の上限です。全部の色違い・全部の画素 (周り 1px も) の色の差 (乗算済み RGBA。透明な所の色は数えない) の 2 乗平均の平方根が、255 に対してこれ以内なら共有します。0 なら完全に同じものだけ。",
+            "別の場所の同じ絵とみなす差の上限です。色違いを 1 枚ずつ比べ、どの色違いでも、全部の画素 (周り 1px も) の色の差 (乗算済み RGBA。透明な所の色は数えない) の 2 乗平均の平方根が、255 に対してこれ以内なら共有します (共有するとどの色違いも元のブロックの色で描かれるため)。0 なら完全に同じものだけ。インデックスを作る前の元画像で比べるので、パレットの誤差に左右されません。",
             "大きくすると共有されるブロックが増え、インデックスが小さくなります。",
             "大きくすると、少し違う絵どうしが同じになり、細部が変わって見えることがあります。",
-            "The largest difference treated as the same picture elsewhere: a block is shared if the root mean square of the color difference (premultiplied RGBA, so colors of transparent pixels don't count) over every pixel (including the 1px around it) of every variant is at most this, relative to 255. 0 means identical only.",
+            "The largest difference treated as the same picture elsewhere. Variants are compared one by one: a block is shared if, for every variant, the root mean square of the color difference (premultiplied RGBA, so colors of transparent pixels don't count) over every pixel (including the 1px around it) is at most this, relative to 255 (a shared block draws every variant with the source block's colors). 0 means identical only. It compares the source images before the index is made, so palette error doesn't affect it.",
             "Larger shares more blocks, making the index smaller.",
             "Larger can merge slightly different pictures, changing small details.");
+        public static readonly LocText MirrorTolerance = S("反転の許容誤差 (%)", "Mirror tolerance (%)",
+            "反転用のパレットで描くかの基準です (0〜30 %)。反対側の色の切り替わる所 (となりとの色の差が大きい所) が、こちら側の対称な位置 (±1 px) の切り替わりとそろっているかを見ます。こちら側に無い切り替わりの強さ (2 乗平均の平方根) と、こちら側の色から予測した色との差が、どの色違いでもこれ以内なら描きます。切り替わる所がそろっていれば、左右で色合いが多少違っても、反転用のパレットが同じインデックスを反対側の色にします。",
+            "大きくすると反転用のパレットで描くブロックが増え、インデックスが小さくなります。",
+            "大きくすると、左右で形が少し違う所 (非対称な手など) がにじんだり、ノイズが出たりします。",
+            "The criterion for drawing with the mirror palette (0–30 %). It checks whether the places where colors change on the far side (large differences to neighbors) line up with those at the mirrored position (±1 px) on this side. A block is drawn when, for every variant, the strength of changes not found on this side (root mean square) and the difference from colors predicted from this side are both within this. When the changes line up, the mirror palette maps the same index to the far side's colors even if the hues differ somewhat.",
+            "Larger draws more blocks with the mirror palette, making the index smaller.",
+            "Larger can blur or add noise where the sides differ slightly in shape (such as asymmetric hands).");
         public static readonly LocText SameSpotTolerance = S("同一箇所の許容誤差 (%)", "Same-spot tolerance (%)",
-            "色違いごとのブロックを作るかの基準です。違う画素が多いブロックでも、その色違いの絵が、ほかの色違いから予測した色と (2 乗平均の平方根で) これ以内なら、色違いごとのブロックにせず共通のブロックを使います。",
+            "色違いの同じ箇所のブロックを、共通のインデックスで描くかの基準です (0〜15 %)。違う画素が多いブロックでも、その色違いの絵が、ほかの色違いから予測した色と (2 乗平均の平方根で) これ以内なら、色違いごとのブロックにせず共通のブロックを使います。大きくするほど判定が緩くなります。",
             "同じ箇所なのに僅かな違い (アンチエイリアスのにじみなど) で色違いごとのブロックになるのを防ぎ、インデックスと四角形が減ります。",
             "大きくすると、うすい違いが色違いごとのブロックにならず、ほかの色違いの色に寄って見えることがあります。",
-            "The criterion for per-variant blocks: even if a block has many differing pixels, it uses the common block when that variant's picture is within this (root mean square) of the color predicted from the other variants.",
+            "Whether a block at the same spot in every variant is drawn with the common index (0–15 %). Even if a block has many differing pixels, it uses the common block when that variant's picture is within this (root mean square) of the color predicted from the other variants. Larger is more lenient.",
             "Keeps blocks at the same spot from becoming per-variant blocks over slight differences (such as anti-aliasing), saving index and quads.",
             "Larger can let faint differences fall back to the common block, drifting toward the other variants' colors.");
         public static readonly LocText VariantSpread = S("まわりも固有とみなす度合い (%)", "Spread of per-variant blocks (%)",
@@ -242,10 +249,10 @@ namespace SpriteVariantCompressor.Editor
             "Higher builds take longer. Lower it to around 50 only when building many sets for testing.");
 
         public static readonly LocText MirrorPalette = S("反転用のパレット", "Mirror palette",
-            "線対称に近い画像で、対称な位置のブロックを共有するとき、共有先を 2 つ目のパレット (反転用) で描きます。同じインデックスを、こちら側ではふつうのパレット、反対側では反転用のパレットで別の色にできるので、陰影や柄で左右が少し違っても共有できます。共有するかは、反対側の色を「こちら側の色から予測した色」との差 (全色違い) が「同一箇所の許容誤差」以内かで決めます。対称線は自動で探し、縦横両方あれば縦 (左右対称) に使います。色違いが 10 以下のときだけ使えます。",
+            "線対称に近い画像で、対称な位置のブロックを共有するとき、共有先を 2 つ目のパレット (反転用) で描きます。同じインデックスを、こちら側ではふつうのパレット、反対側では反転用のパレットで別の色にできるので、陰影や柄で左右が少し違っても共有できます。共有するかは「反転の許容誤差」で決めます。対称線は自動で探し、縦横両方あれば縦 (左右対称) に使います。色違いが 10 以下のときだけ使えます。",
             "左右がわずかに違うだけの画像で、ブロックの共有が大きく増え、インデックスが小さくなります。",
             "パレットが 2 倍になります。左右の違いが大きい所は共有されません。",
-            "For near-symmetric images, a block shared with its mirror position is drawn with a second (mirror) palette. The same index maps to different colors on each side (normal palette here, mirror palette over there), so blocks can be shared even when shading or patterns differ slightly between the sides. A block is shared when the far side's colors are within the same-spot tolerance of colors predicted from this side's colors (all variants). The mirror line is found automatically; if both exist, the vertical one (left-right) is used. Available with up to 10 variants.",
+            "For near-symmetric images, a block shared with its mirror position is drawn with a second (mirror) palette. The same index maps to different colors on each side (normal palette here, mirror palette over there), so blocks can be shared even when shading or patterns differ slightly between the sides. Whether a block is shared is decided by the mirror tolerance. The mirror line is found automatically; if both exist, the vertical one (left-right) is used. Available with up to 10 variants.",
             "For images whose sides differ only slightly, much more is shared and the index gets smaller.",
             "The palette doubles in size. Areas where the sides differ a lot are not shared.");
 

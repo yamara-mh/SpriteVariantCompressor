@@ -81,10 +81,12 @@ namespace SpriteVariantCompressor.Editor
         // 反転用のパレット: 線対称に近い画像で、対称な位置のブロックを共有するとき、共有先は 2 つ目のパレット (反転用) で描く。
         // 同じインデックスを左右で別の色に対応させられるので、陰影などで左右が少し違っても共有できる (パレットは 2 倍)
         public bool mirrorPalette;
+        // 反転の許容誤差 (0〜0.3): 色の切り替わる所の食い違い・予測との差の RMS がこれ以内なら反転用のパレットで描く
+        public float mirrorTolerance = 0.15f;
         // 画像の最適加工度 (0〜100): ASTC・ブロックの共有で扱いやすいよう、ノイズ・ディザを均し、ほぼ同じ色をそろえる (最初に行う)
-        public int optimizeImage = 25;
+        public int optimizeImage = 0;
         // RDO (レート歪み最適化) の度合い (0〜100): わずかに画質を犠牲にして、インデックスの ASTC のブロック列を LZ4 で縮みやすくする
-        public int rdoLz4 = 25;
+        public int rdoLz4 = 0;
         public bool noVariants;        // 単純描画 (パレット不使用。元画像が 1 枚のときだけ): パレットを使わず素直に描く
         public int compressionQuality = 100;
 
@@ -102,7 +104,7 @@ namespace SpriteVariantCompressor.Editor
         public int differenceMinPixels = 8;
         public int differenceDilate = 2;
         // 同一箇所の許容誤差 (0〜0.2): 色違いの同じ箇所の絵が、ほかの色違いから予測した色とこれ以内 (RMS) なら、色違いごとのブロックにしない
-        public float sameSpotTolerance = 0.05f;
+        public float sameSpotTolerance = 0.1f;
         // まわりも固有とみなす度合い (0〜1): 色違いごとのブロックにしたブロックのとなりは、同一箇所の許容誤差をこの割合だけ厳しくする
         public float variantSpread = 0.3f;
 
