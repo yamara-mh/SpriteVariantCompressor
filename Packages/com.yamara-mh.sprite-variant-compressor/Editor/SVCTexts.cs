@@ -204,17 +204,24 @@ namespace SpriteVariantCompressor.Editor
             "Smaller shares fewer blocks, making the index larger.");
 
         public static readonly LocText ReuseTolerance = S("共有の許容誤差 (%)", "Sharing tolerance (%)",
-            "別の場所の同じ絵とみなす差の上限です。全部の色違い・全部の画素 (周り 1px も) の色の差 (乗算済み RGBA。透明な所の色は数えない) の 2 乗平均の平方根が、255 に対してこれ以内なら共有します。0 なら完全に同じものだけ。",
+            "別の場所の同じ絵とみなす差の上限です。色違いを 1 枚ずつ比べ、どの色違いでも、全部の画素 (周り 1px も) の色の差 (乗算済み RGBA。透明な所の色は数えない) の 2 乗平均の平方根が、255 に対してこれ以内なら共有します (共有するとどの色違いも元のブロックの色で描かれるため)。0 なら完全に同じものだけ。インデックスを作る前の元画像で比べるので、パレットの誤差に左右されません。",
             "大きくすると共有されるブロックが増え、インデックスが小さくなります。",
             "大きくすると、少し違う絵どうしが同じになり、細部が変わって見えることがあります。",
-            "The largest difference treated as the same picture elsewhere: a block is shared if the root mean square of the color difference (premultiplied RGBA, so colors of transparent pixels don't count) over every pixel (including the 1px around it) of every variant is at most this, relative to 255. 0 means identical only.",
+            "The largest difference treated as the same picture elsewhere. Variants are compared one by one: a block is shared if, for every variant, the root mean square of the color difference (premultiplied RGBA, so colors of transparent pixels don't count) over every pixel (including the 1px around it) is at most this, relative to 255 (a shared block draws every variant with the source block's colors). 0 means identical only. It compares the source images before the index is made, so palette error doesn't affect it.",
             "Larger shares more blocks, making the index smaller.",
             "Larger can merge slightly different pictures, changing small details.");
+        public static readonly LocText MirrorTolerance = S("反転の許容誤差 (%)", "Mirror tolerance (%)",
+            "反転用のパレットで描くかの基準です (0〜30 %)。反対側の色の切り替わる所 (となりとの色の差が大きい所) が、こちら側の対称な位置 (±1 px) の切り替わりとそろっているかを見ます。こちら側に無い切り替わりの強さ (2 乗平均の平方根) と、こちら側の色から予測した色との差が、どの色違いでもこれ以内なら描きます。切り替わる所がそろっていれば、左右で色合いが多少違っても、反転用のパレットが同じインデックスを反対側の色にします。",
+            "大きくすると反転用のパレットで描くブロックが増え、インデックスが小さくなります。",
+            "大きくすると、左右で形が少し違う所 (非対称な手など) がにじんだり、ノイズが出たりします。",
+            "The criterion for drawing with the mirror palette (0–30 %). It checks whether the places where colors change on the far side (large differences to neighbors) line up with those at the mirrored position (±1 px) on this side. A block is drawn when, for every variant, the strength of changes not found on this side (root mean square) and the difference from colors predicted from this side are both within this. When the changes line up, the mirror palette maps the same index to the far side's colors even if the hues differ somewhat.",
+            "Larger draws more blocks with the mirror palette, making the index smaller.",
+            "Larger can blur or add noise where the sides differ slightly in shape (such as asymmetric hands).");
         public static readonly LocText SameSpotTolerance = S("同一箇所の許容誤差 (%)", "Same-spot tolerance (%)",
-            "色違いごとのブロックを作るかの基準です。違う画素が多いブロックでも、その色違いの絵が、ほかの色違いから予測した色と (2 乗平均の平方根で) これ以内なら、色違いごとのブロックにせず共通のブロックを使います。",
+            "色違いの同じ箇所のブロックを、共通のインデックスで描くかの基準です (0〜15 %)。違う画素が多いブロックでも、その色違いの絵が、ほかの色違いから予測した色と (2 乗平均の平方根で) これ以内なら、色違いごとのブロックにせず共通のブロックを使います。大きくするほど判定が緩くなります。",
             "同じ箇所なのに僅かな違い (アンチエイリアスのにじみなど) で色違いごとのブロックになるのを防ぎ、インデックスと四角形が減ります。",
             "大きくすると、うすい違いが色違いごとのブロックにならず、ほかの色違いの色に寄って見えることがあります。",
-            "The criterion for per-variant blocks: even if a block has many differing pixels, it uses the common block when that variant's picture is within this (root mean square) of the color predicted from the other variants.",
+            "Whether a block at the same spot in every variant is drawn with the common index (0–15 %). Even if a block has many differing pixels, it uses the common block when that variant's picture is within this (root mean square) of the color predicted from the other variants. Larger is more lenient.",
             "Keeps blocks at the same spot from becoming per-variant blocks over slight differences (such as anti-aliasing), saving index and quads.",
             "Larger can let faint differences fall back to the common block, drifting toward the other variants' colors.");
         public static readonly LocText VariantSpread = S("まわりも固有とみなす度合い (%)", "Spread of per-variant blocks (%)",
@@ -240,6 +247,30 @@ namespace SpriteVariantCompressor.Editor
             "How much time the encoder spends to get a good result (0–100). The data size does not change.",
             "Higher gives better quality at the same size.",
             "Higher builds take longer. Lower it to around 50 only when building many sets for testing.");
+
+        public static readonly LocText MirrorPalette = S("反転用のパレット", "Mirror palette",
+            "線対称に近い画像で、対称な位置のブロックを共有するとき、共有先を 2 つ目のパレット (反転用) で描きます。同じインデックスを、こちら側ではふつうのパレット、反対側では反転用のパレットで別の色にできるので、陰影や柄で左右が少し違っても共有できます。共有するかは「反転の許容誤差」で決めます。対称線は自動で探し、縦横両方あれば縦 (左右対称) に使います。色違いが 10 以下のときだけ使えます。",
+            "左右がわずかに違うだけの画像で、ブロックの共有が大きく増え、インデックスが小さくなります。",
+            "パレットが 2 倍になります。左右の違いが大きい所は共有されません。",
+            "For near-symmetric images, a block shared with its mirror position is drawn with a second (mirror) palette. The same index maps to different colors on each side (normal palette here, mirror palette over there), so blocks can be shared even when shading or patterns differ slightly between the sides. Whether a block is shared is decided by the mirror tolerance. The mirror line is found automatically; if both exist, the vertical one (left-right) is used. Available with up to 10 variants.",
+            "For images whose sides differ only slightly, much more is shared and the index gets smaller.",
+            "The palette doubles in size. Areas where the sides differ a lot are not shared.");
+
+        public static readonly LocText OptimizeImage = S("画像の最適加工度", "Image optimization",
+            "最初に、全部の色違いをまとめて加工し、ASTC やブロックの共有で扱いやすい画像にします (0〜100)。輪郭を残すぼかし (となりとの色の差が小さい画素だけを混ぜる) でノイズ・ディザの細かい揺れを均し、まわりがほぼ同じ色の所はその平均にそろえます (色の数が減る)。不透明度は変えません。品質レポートの画質は加工前の元画像と比べます。区画の地図で画像をクリックすると、加工前と後を見比べられます。",
+            "ノイズやディザが消えて圧縮のノイズが減り、ブロックの共有・縮小記録もされやすくなります。",
+            "元の画像と少し違う見た目になります (細かい質感・意図したディザも均されます)。上げすぎるとのっぺりします。",
+            "First, all variants are processed together into an image that is easier for ASTC and block sharing (0–100). An edge-preserving blur (mixing only neighbors with a small color difference) smooths noise and dithering, and areas whose surroundings are nearly the same color are set to their average (fewer colors). Opacity is unchanged. The quality report still compares with the original. Click an image in the area map to compare before and after.",
+            "Removes noise and dithering, reducing compression noise and making block sharing and shrinking more likely.",
+            "The look differs slightly from the original (fine texture and intended dithering are smoothed too). Too high looks flat.");
+
+        public static readonly LocText RdoLz4 = S("RDO (LZ4 向け)", "RDO (for LZ4)",
+            "レート歪み最適化の度合いです (0〜100)。インデックスの ASTC のブロックを、少し前の同じようなブロックと同じバイト列に置き換えて、LZ4 (AssetBundle の圧縮) で縮みやすくします。置き換えで増える色の誤差 (ブロックの RMS) が度合いに応じた幅 (100 で 3 %) 以内のときだけ置き換えます。モバイル向け (ASTC) のデータだけに効きます。",
+            "配布サイズ (LZ4 で圧縮したアセットバンドル) が小さくなります。",
+            "わずかに画質が下がります。実行時のメモリは変わりません。PC 向け (BC7) には効きません。",
+            "Rate-distortion optimization strength (0–100). ASTC blocks of the index are replaced by the exact bytes of a similar recent block so LZ4 (AssetBundle compression) shrinks them better. A block is replaced only if its color error (block RMS) grows by at most a margin set by this (3 % at 100). Only affects the mobile (ASTC) data.",
+            "Smaller download size (LZ4-compressed AssetBundles).",
+            "Slightly lower quality. Runtime memory is unchanged. No effect on PC (BC7).");
 
         public static readonly LocText UiScale = new LocText("UI の拡大率", "UI scale",
             "このウィンドウの文字や項目の大きさです (100〜200 %)。このコンピューターに保存されます。",

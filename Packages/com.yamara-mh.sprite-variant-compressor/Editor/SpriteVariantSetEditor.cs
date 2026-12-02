@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
@@ -176,6 +177,9 @@ namespace SpriteVariantCompressor.Editor
         // 区画の地図: 表示する種類 (縮小・拡大・共有元・共有先・目安を下回る) と、黒い点線
         static readonly bool[] MapShow = { true, true, true, true, true };
         static bool _mapDots;
+        static float _mapZoom = 1f;
+        static bool _mapProcessed; // 最適加工後の画像を出す
+        static readonly Dictionary<string, Texture2D[]> ProcessedCache = new Dictionary<string, Texture2D[]>();
 
         static readonly Color[] MapColors =
         {
@@ -210,9 +214,10 @@ namespace SpriteVariantCompressor.Editor
             int R = rects.Length / S;
             bool cells = r.baselineMeasured && r.cellDiff != null && r.cellDiff.Length >= K * N * N;
 
-            // 区間の種類と、共有先 → 共有元
+            // 区間の種類と、共有先 → 共有元 (共有元は、共有先が指す部分だけを枠で示す)
             var kind = new int[R]; // ビット: 1 縮小, 2 拡大, 4 共有元, 8 共有先
             var srcOf = new int[R];
+            var srcArea = new RectInt[R]; // 共有先 i が指す、共有元の作業用の画像での範囲
             for (int i = 0; i < R; i++)
             {
                 srcOf[i] = -1;
@@ -245,6 +250,10 @@ namespace SpriteVariantCompressor.Editor
                     {
                         srcOf[i] = j;
                         kind[j] |= 4;
+                        // 共有先の大きさ (90° 回すなら縦横を入れ替え)。共有の元は大きさを変えないので、テクセル = 画素
+                        int dw = rects[i * S + 2], dh = rects[i * S + 3];
+                        if ((rects[i * S + 6] & 1) != 0) (dw, dh) = (dh, dw);
+                        srcArea[i] = new RectInt(rects[o] + ax - rects[o + 4], rects[o + 1] + ay - rects[o + 5], dw, dh);
                         break;
                     }
                 }
@@ -252,9 +261,19 @@ namespace SpriteVariantCompressor.Editor
 
             EditorGUILayout.Space(4);
             EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("区画の地図", "Area map"),
-                    SVCLoc.T("色違いの元画像に、縮小・拡大・共有・目安を下回る所を枠で示します。共有元・共有先にカーソルを合わせると、対応するブロックに線を引きます。画像をクリックすると、枠に黒い点線を付ける・外すを切り替えます (枠が絵の色と同化して見えないとき)。",
-                        "Frames on each variant's source image show shrunk, magnified, shared and below-reference areas. Hover over a shared block to draw lines to its counterparts. Click an image to toggle black dotted outlines (when frames blend into the picture).")),
+                    SVCLoc.T("色違いの元画像に、縮小・拡大・共有・目安を下回る所を枠で示します。共有元・共有先にカーソルを合わせると、対応するブロックに線を引きます。画像をクリックすると、最適加工の前と後の画像を切り替えます (最適加工したときだけ)。",
+                        "Frames on each variant's source image show shrunk, magnified, shared and below-reference areas. Hover over a shared block to draw lines to its counterparts. Click an image to switch between the image before and after optimization (only when optimized).")),
                 EditorStyles.miniBoldLabel);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                _mapDots = GUILayout.Toggle(_mapDots, new GUIContent(SVCLoc.T("点線", "Dotted"), SVCLoc.T("枠の外側に黒い点線を付けます (枠が絵の色と同化して見えないとき)", "Adds a black dotted outline around frames (when frames blend into the picture)")), GUILayout.ExpandWidth(false));
+                GUILayout.Space(8);
+                GUILayout.Label(new GUIContent(SVCLoc.T("拡大", "Zoom"), SVCLoc.T("画像の表示の大きさ (幅に合わせた大きさに対する倍率)", "Display size of the images (relative to fitting the width)")), EditorStyles.miniLabel, GUILayout.ExpandWidth(false));
+                _mapZoom = GUILayout.HorizontalSlider(_mapZoom, 0.25f, 4f, GUILayout.Width(90));
+                GUILayout.Label($"{_mapZoom * 100:0}%", EditorStyles.miniLabel, GUILayout.Width(40));
+                GUILayout.FlexibleSpace();
+            }
+
             using (new EditorGUILayout.HorizontalScope())
             {
                 for (int c = 0; c < MapShow.Length; c++)
@@ -274,8 +293,10 @@ namespace SpriteVariantCompressor.Editor
             var ev = Event.current;
             if (ev.type == EventType.MouseMove && win != null) win.Repaint();
             float avail = Mathf.Max(64, SpriteVariantBuilderWindow.ViewWidth - 40);
-            int cols = Mathf.Clamp(Mathf.FloorToInt((avail + 4) / 160f), 1, K);
-            float tw0 = Mathf.Min(384, (avail - 4 * (cols - 1)) / cols);
+            float fit = Mathf.Min(384, (avail - 4 * (Mathf.Clamp(Mathf.FloorToInt((avail + 4) / 160f), 1, K) - 1)) / Mathf.Clamp(Mathf.FloorToInt((avail + 4) / 160f), 1, K));
+            float tw0 = Mathf.Max(32, fit * _mapZoom);
+            int cols = Mathf.Clamp(Mathf.FloorToInt((avail + 4) / (tw0 + 4)), 1, K);
+            var processed = ProcessedTextures(data);
             var ir = r.indexRect;
             int sw = Mathf.Max(1, r.sourceWidth), sh = Mathf.Max(1, r.sourceHeight);
             for (int row = 0; row * cols < K; row++)
@@ -285,9 +306,9 @@ namespace SpriteVariantCompressor.Editor
                 for (int k = row * cols; k < Mathf.Min(K, (row + 1) * cols); k++)
                 {
                     var rect = new Rect(line.x + (k - row * cols) * (tw0 + 4), line.y, tw0, th);
-                    if (ev.type == EventType.MouseDown && ev.button == 0 && rect.Contains(ev.mousePosition))
+                    if (ev.type == EventType.MouseDown && ev.button == 0 && rect.Contains(ev.mousePosition) && processed != null)
                     {
-                        _mapDots = !_mapDots;
+                        _mapProcessed = !_mapProcessed;
                         ev.Use();
                         win?.Repaint();
                     }
@@ -295,10 +316,12 @@ namespace SpriteVariantCompressor.Editor
                     if (ev.type != EventType.Repaint) continue;
                     // カーソルが画像の上にある間は描き直し続ける (線をカーソルに追従させる)
                     if (rect.Contains(ev.mousePosition)) win?.Repaint();
-                    var tex = k < data.sourcePaths.Length ? AssetDatabase.LoadAssetAtPath<Texture2D>(data.sourcePaths[k]) : null;
+                    var tex = _mapProcessed && processed != null && k < processed.Length ? processed[k]
+                        : k < data.sourcePaths.Length ? AssetDatabase.LoadAssetAtPath<Texture2D>(data.sourcePaths[k]) : null;
                     if (tex != null) GUI.DrawTexture(rect, tex, ScaleMode.StretchToFill);
                     else EditorGUI.DrawRect(rect, new Color(0, 0, 0, 0.2f));
-                    GUI.Label(new Rect(rect.x, line.y + th, tw0, 16), k < data.variantNames.Length ? data.variantNames[k] : $"#{k}", EditorStyles.miniLabel);
+                    GUI.Label(new Rect(rect.x, line.y + th, tw0, 16), (k < data.variantNames.Length ? data.variantNames[k] : $"#{k}") +
+                        (processed != null ? SVCLoc.T(_mapProcessed ? " (加工後)" : " (加工前)", _mapProcessed ? " (optimized)" : " (original)") : ""), EditorStyles.miniLabel);
                     float px = rect.width / sw, py = rect.height / sh;
                     // 作業用の画像の座標 (下から) → 画面
                     Rect ToGui(float x, float y, float w, float h) =>
@@ -313,10 +336,21 @@ namespace SpriteVariantCompressor.Editor
                         int bit = 1 << c;
                         for (int i = 0; i < R; i++)
                         {
+                            if (c == 2)
+                            {
+                                // 共有元: 共有先が指す部分 (区間全体ではなく)
+                                if ((kind[i] & 8) == 0 || srcOf[i] < 0 || !Visible(i)) continue;
+                                var a = srcArea[i];
+                                var gs = ToGui(a.x, a.y, a.width, a.height);
+                                Frame(gs, MapColors[2], 1);
+                                if (gs.Contains(ev.mousePosition)) hover = ~i; // 負 = 共有先 i の元にカーソル
+                                continue;
+                            }
+
                             if ((kind[i] & bit) == 0 || !Visible(i)) continue;
                             var g = ToGui(rects[i * S], rects[i * S + 1], rects[i * S + 2], rects[i * S + 3]);
                             Frame(g, MapColors[c], c >= 2 ? 1 : 0);
-                            if ((c == 2 || c == 3) && g.Contains(ev.mousePosition)) hover = i;
+                            if (c == 3 && g.Contains(ev.mousePosition)) hover = i;
                         }
                     }
 
@@ -331,22 +365,25 @@ namespace SpriteVariantCompressor.Editor
                         }
 
                     // 共有の対応に線を引く
-                    if (hover >= 0)
+                    if (hover != -1)
                     {
                         Vector2 Center(int i) => ToGui(rects[i * S], rects[i * S + 1], rects[i * S + 2], rects[i * S + 3]).center;
+                        Vector2 SrcCenter(int i) => ToGui(srcArea[i].x, srcArea[i].y, srcArea[i].width, srcArea[i].height).center;
                         Handles.BeginGUI();
-                        Handles.color = Color.white;
-                        if ((kind[hover] & 8) != 0 && srcOf[hover] >= 0)
+                        if (hover >= 0)
                         {
+                            // 共有先 → 共有元
                             Handles.color = MapColors[3];
-                            Handles.DrawAAPolyLine(3f, Center(hover), Center(srcOf[hover]));
+                            if (srcOf[hover] >= 0) Handles.DrawAAPolyLine(3f, Center(hover), SrcCenter(hover));
                         }
                         else
                         {
+                            // 共有元 → それを指す共有先すべて (同じ範囲を指すもの)
+                            int h0 = ~hover;
                             Handles.color = MapColors[2];
                             for (int i = 0; i < R; i++)
-                                if (srcOf[i] == hover && Visible(i))
-                                    Handles.DrawAAPolyLine(3f, Center(hover), Center(i));
+                                if (srcOf[i] == srcOf[h0] && srcArea[i].Equals(srcArea[h0]) && Visible(i))
+                                    Handles.DrawAAPolyLine(3f, SrcCenter(h0), Center(i));
                         }
 
                         Handles.EndGUI();
@@ -372,6 +409,27 @@ namespace SpriteVariantCompressor.Editor
                 Handles.DrawDottedLine(new Vector3(g.xMax + 1, g.y - 1), new Vector3(g.xMax + 1, g.yMax + 1), 2f);
                 Handles.EndGUI();
             }
+        }
+
+        /// <summary>最適加工後の元画像 (なければ null)。.svcset を読み直したときだけ作り直す。</summary>
+        static Texture2D[] ProcessedTextures(SvcSetData data)
+        {
+            // ヘッダーだけ読んだデータは base64 のまま
+            int count = data.processedPng?.Length ?? data.processedPngBase64?.Length ?? 0;
+            if (count == 0) return null;
+            string key = data.inputHash + "/" + count;
+            if (ProcessedCache.TryGetValue(key, out var t) && t != null && t.All(x => x != null)) return t;
+            var pngs = data.processedPng ?? data.processedPngBase64.Where(b => !string.IsNullOrEmpty(b)).Select(Convert.FromBase64String).ToArray();
+            t = pngs.Select(png =>
+            {
+                var px = TextureUtil.DecodePng(png, out int w, out int h);
+                var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Point };
+                tex.SetPixels32(px);
+                tex.Apply(false, false);
+                return tex;
+            }).ToArray();
+            ProcessedCache[key] = t;
+            return t;
         }
 
         public static void DrawReport(SvcSetData data)
@@ -401,6 +459,10 @@ namespace SpriteVariantCompressor.Editor
                 EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("共有した箇所", "Shared area"),
                         SVCLoc.T("「同じブロックを共有する」で共有したブロックの面積の割合 (共通の区間の面積に対して)", "Share of the area covered by shared blocks (of the shared spans' area)")),
                     new GUIContent(Pct(r.reusedAreaRatio)));
+                if (r.lz4BeforeRdo > 0)
+                    EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("RDO (LZ4 向け)", "RDO (for LZ4)"),
+                            SVCLoc.T("インデックスの ASTC を LZ4 で圧縮した大きさの目安 (RDO の前 → 後) と、置き換えたブロックの数", "Estimated LZ4 size of the index ASTC (before → after RDO) and the number of replaced blocks")),
+                        new GUIContent($"{r.lz4BeforeRdo / 1024f:F1} KB → {r.lz4AfterRdo / 1024f:F1} KB  ({r.rdoBlocks})"));
                 if (r.variantBlocks > 0)
                     EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("色違いごとのブロック", "Per-variant blocks"),
                             SVCLoc.T("色違いごとに大きく違う所 (表情差分など) に足した、その色違い専用のブロックの数と、面積の割合 (共通の区間の面積に対して)", "Number of variant-only blocks added where a variant differs a lot (e.g. facial expressions), and their area share (of the shared spans' area)")),

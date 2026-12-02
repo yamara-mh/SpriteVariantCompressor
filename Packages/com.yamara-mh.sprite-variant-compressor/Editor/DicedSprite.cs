@@ -76,7 +76,7 @@ namespace SpriteVariantCompressor.Editor
                     pos.Add(new Vector2(x, y));
                     // 共有するブロックは、元のブロックを反転・回転した向きで指す
                     atlas.Add(SpriteVariantBuilder.DiceLayout.AtlasPoint(rects, q.r, x, y));
-                    masks.Add(d.diceMasks != null && q.r < d.diceMasks.Length ? d.diceMasks[q.r] : 0);
+                    masks.Add(SpriteVariantBuilder.DiceLayout.VertexMask(d, rects, q.r));
                 }
 
                 idx.AddRange(new[] { v0, v0 + 2, v0 + 1, v0, v0 + 3, v0 + 2 });
@@ -125,11 +125,15 @@ namespace SpriteVariantCompressor.Editor
             bool bones = d.HasBones;
             var g = Geometry(d, bones);
             var pos = g.pos.Select(p => new Vector3((p.x - px) / ppu, (p.y - py) / ppu, 0)).ToList();
-            // 色違いごとのブロック: 描く色違いのビットを UV の整数部に入れる (u に 0〜9 番、v に 10〜19 番。シェーダーが読んで描かない色違いでは消す)
+            // 色違いごとのブロック: 描く色違いのビットを UV の整数部に入れる (u に 0〜9 番、v に 10〜19 番。シェーダーが読んで描かない色違いでは消す)。
+            // 反転用のパレットで描く四角形は v を −1 − v にする (シェーダーが負なら 2 つ目のパレットの段を使う)
             var uv = g.atlas.Select((p, i) =>
             {
                 int m = i < g.masks.Count ? g.masks[i] : 0;
-                return new Vector2(p.x / aw + 2 * (m & 1023), p.y / ah + 2 * (m >> 10));
+                bool alt = (m & SpriteVariantBuilder.DiceLayout.AltVertexBit) != 0;
+                m &= SpriteVariantBuilder.DiceLayout.VariantMaskBits;
+                float v = p.y / ah + 2 * (m >> 10);
+                return new Vector2(p.x / aw + 2 * (m & 1023), alt ? -1 - v : v);
             }).ToList();
             var idx = g.idx.Select(i => (ushort)i).ToList();
             var weights = g.weights;

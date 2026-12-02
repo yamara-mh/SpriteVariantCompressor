@@ -20,7 +20,7 @@ namespace SpriteVariantCompressor.Editor.Core
 
         /// <param name="residual">色違いごとの、予測した色との差 (画素ごと。どれかのチャンネルの差の最大、0〜1)。</param>
         public static bool[][] Detect(float[] x, int w, int h, int groups, IList<int> opaque, float threshold,
-            int minSize, int dilate, int seed, out float[][] residual, bool useGpu = false)
+            int minSize, int dilate, int seed, out float[][] residual, bool useGpu = false, int grid = 16, int onlyFrom = -1)
         {
             int n = w * h;
             const int gs = 4;
@@ -41,6 +41,7 @@ namespace SpriteVariantCompressor.Editor.Core
 
             for (int k = 0; k < groups; k++)
             {
+                if (onlyFrom >= 0 && k < onlyFrom) continue; // 予測しなくてよい段
                 // k 以外のバリアントの特徴
                 var other = new float[count * od];
                 for (int i = 0; i < count; i++)
@@ -62,7 +63,7 @@ namespace SpriteVariantCompressor.Editor.Core
                     Array.Copy(other, j * od, sample, i * od, od);
                 }
 
-                const int g16 = 16;
+                int g16 = grid;
                 var som = SomEmbedding.Train(sample, s, od, g16, 15, 0.6f, useGpu: useGpu);
                 var bmu = new int[count];
                 som.FindBmuAll(other, count, bmu, null, useGpu);

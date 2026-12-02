@@ -116,6 +116,9 @@ namespace SpriteVariantCompressor.Editor
             public readonly Color32[] index, palette;
             /// <summary>色違いごとのブロックがあるとき、色違い (段) ごとの座標 (null = pos を共通に使う)。</summary>
             public float[][] posByVariant;
+            /// <summary>反転用のパレット: 色違いごとの、2 つ目のパレット (段 + altOffset) で描く画素 (null = なし)。</summary>
+            public bool[][] altByVariant;
+            public int altOffset;
 
             public ReconSource(float[] pos, int width, int height, Color32[] index, Color32[] palette, int G)
             {
@@ -159,6 +162,25 @@ namespace SpriteVariantCompressor.Editor
             return ToPsnr(acc, count);
         }
 
+        /// <summary>診断用: mask[i] == want の画素だけで PSNR。</summary>
+        public static float PsnrMasked(Color32[] original, int W, int H, ReconSource src, int variant, bool[] mask, bool want)
+        {
+            var acc = new double[3];
+            var d3 = new double[3];
+            long count = 0;
+            for (int i = 0; i < W * H; i++)
+            {
+                if ((mask != null && mask[i]) != want) continue;
+                SampleAt(src, i, variant, out float r, out float g, out float b, out float a);
+                var o = original[i];
+                if (o.a == 0 && a <= 0) continue;
+                Accumulate(acc, o, r, g, b, a, d3);
+                count++;
+            }
+
+            return ToPsnr(acc, count);
+        }
+
         /// <summary>元画像の画素 i を段 variant で描いたときの色 (乗算済み)。シェーダーの SVC_Sample と同じバイリニア。</summary>
         static void SampleAt(ReconSource s, int i, int variant, out float r, out float g, out float b, out float a)
         {
@@ -166,6 +188,7 @@ namespace SpriteVariantCompressor.Editor
             var pos = s.posByVariant != null && variant < s.posByVariant.Length ? s.posByVariant[variant] : s.pos;
             float px = pos[i * 2], py = pos[i * 2 + 1];
             if (px < 0) return;
+            if (s.altByVariant != null && variant < s.altByVariant.Length && s.altByVariant[variant] != null && s.altByVariant[variant][i]) variant += s.altOffset;
             float u = px - 0.5f, v = py - 0.5f;
             int x0 = (int)Math.Floor(u), y0 = (int)Math.Floor(v);
             float fx = u - x0, fy = v - y0;

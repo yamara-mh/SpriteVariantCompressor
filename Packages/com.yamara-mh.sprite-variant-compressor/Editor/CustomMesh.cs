@@ -289,7 +289,7 @@ namespace SpriteVariantCompressor.Editor
                     {
                         pos.Add(p);
                         atlasPx.Add(SpriteVariantBuilder.DiceLayout.AtlasPoint(rects, q.r, p.x, p.y));
-                        masks?.Add(d.diceMasks != null && q.r < d.diceMasks.Length ? d.diceMasks[q.r] : 0);
+                        masks?.Add(SpriteVariantBuilder.DiceLayout.VertexMask(d, rects, q.r));
                         if (skinned) weights.Add(Blend(d, i0, i1, i2, bc));
                     }
 

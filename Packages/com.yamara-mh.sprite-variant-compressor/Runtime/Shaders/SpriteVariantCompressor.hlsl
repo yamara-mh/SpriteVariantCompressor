@@ -11,13 +11,21 @@
 #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
 
 // 色違いごとのブロック: 頂点の UV の整数部に「この四角形を描く色違い」のビット (u: 0〜9 番、v: 10〜19 番) が入っている (0 = 全部)。
-// UV を元に戻し、描かない色違いなら false
-bool SVC_VariantVisible(inout float2 uv, float variant)
+// 反転用のパレットで描く四角形は v が −1 − v になっている (alt = 1)。UV を元に戻し、描かない色違いなら false
+bool SVC_VariantVisible(inout float2 uv, float variant, out float alt)
 {
+    alt = uv.y < 0 ? 1.0 : 0.0;
+    if (uv.y < 0) uv.y = -1.0 - uv.y;
     float2 hi = floor(uv * 0.5);
     uv -= hi * 2;
     uint mask = (uint)hi.x | ((uint)hi.y << 10);
     return mask == 0 || ((mask >> (uint)variant) & 1u) != 0;
+}
+
+bool SVC_VariantVisible(inout float2 uv, float variant)
+{
+    float alt;
+    return SVC_VariantVisible(uv, variant, alt);
 }
 
 TEXTURE2D(_MainTex);        // インデックス (整数座標で Load)
@@ -27,7 +35,7 @@ SAMPLER(sampler_PaletteTex);
 // レイアウトは全シェーダー・全パスで同一にすること (SRP Batcher の条件)
 CBUFFER_START(UnityPerMaterial)
     float4 _IndexParams;    // (幅, 高さ, 1 = 補間しない (Point), 0)
-    float4 _PaletteParams;  // (G, K, 1/G, 1/(G*K))
+    float4 _PaletteParams;  // (G, K, 1/G, 1/(G*段数))。反転用のパレットがあれば段数 = 2K (あとの K 段が反転用)
     half4 _Color;
     float _Variant;         // バリアント番号 (SpriteRenderer はバリアント別マテリアル、uGUI は UV1 で加算)
 CBUFFER_END
