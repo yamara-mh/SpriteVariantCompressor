@@ -27,7 +27,7 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     public static class SpriteVariantBuilder
     {
-        public const string BuilderVersion = "0.29.0";
+        public const string BuilderVersion = "0.31.0";
 
         /// <summary>
         /// RDO: ASTC のブロック (16 バイト) を、ラスタ順で前にある似たブロック (左・上・左上・右上・最近の別のブロック) のバイト列に置き換える。
@@ -316,6 +316,12 @@ namespace SpriteVariantCompressor.Editor
 
             /// <summary>1 件の Build で失敗したとき例外を投げる (BuildMany では各 Result.error に入る)。</summary>
             public bool throwOnError = true;
+
+            /// <summary>
+            /// 並べ方 (縮小・拡大・共有・色違いごとのブロック) だけを決めて止める (ファイルは書かない)。
+            /// Result.data に、区画の地図を描くのに要るもの (四角形・元画像・切り取り範囲) だけが入る。ビルド前の予測用。
+            /// </summary>
+            public bool layoutOnly;
         }
 
         public sealed class Result
@@ -507,6 +513,25 @@ namespace SpriteVariantCompressor.Editor
 
             SvcSetData data;
             string log;
+            if (options.layoutOnly)
+            {
+                // ビルド前の予測: 並べ方だけ (自動調整はしない。ファイルも書かない)
+                s_layoutOnly = true;
+                try
+                {
+                    data = BuildData(sources, sourcePaths, settings, variantNames, out log);
+                }
+                finally
+                {
+                    s_layoutOnly = false;
+                }
+
+                res.data = data;
+                res.log = log;
+                res.skipped = true;
+                return;
+            }
+
             if (settings.autoTune)
             {
                 // 自動調整: 何通りか試して一番良い設定のビルド結果を使う
@@ -551,6 +576,14 @@ namespace SpriteVariantCompressor.Editor
             if (options.logResult)
                 Debug.Log($"[SpriteVariantCompressor] {Path.GetFileName(path)} ({sw.Elapsed.TotalSeconds:F1}s)\n{res.log}");
         }
+
+        [ThreadStatic] static bool s_layoutOnly;
+
+        /// <summary>ダイシングのブロックの大きさの指定 → 実際の一辺 (圧縮のブロックの倍数からのりしろ 2 を引いたもの)。</summary>
+        public static int DiceBlockActual(int requested, int formatBlock) => DiceLayout.CellSize(requested, formatBlock) - 2;
+
+        /// <summary>診断用: null 以外なら、線対称の並びで対称な相手と比べた値を書く。</summary>
+        public static System.Text.StringBuilder ShareDiagnostics { get => DiceLayout.ShareDiag; set => DiceLayout.ShareDiag = value; }
 
         /// <summary>画像を読み込んで .svcset の中身を作る (ファイルには書かない)。</summary>
         public static SvcSetData BuildData(IList<Texture2D> sources, IList<string> sourcePaths,
@@ -822,7 +855,7 @@ namespace SpriteVariantCompressor.Editor
                     // 差が小さい所は、同じインデックスを 2 つ目のパレットで描けば反対側の色になる
                     float[][] mirrorResidual = null;
                     int mirrorAltT = -1;
-                    if (settings.mirrorPalette && !plain && (fixX >= 0 || fixY >= 0) && 2 * K <= DiceLayout.MaxVariantBlocks)
+                    if (settings.mirrorPalette && !plain && (fixX >= 0 || fixY >= 0) && K <= DiceLayout.MaxVariantBlocks)
                     {
                         Progress(SVCLoc.T("反転用のパレットで描ける所を調べています", "Checking areas for the mirror palette"), 0.035f);
                         int A = fixX >= 0 ? fixX : fixY;
@@ -991,6 +1024,24 @@ namespace SpriteVariantCompressor.Editor
                     if (mirrorNote != null && gridNote != null) mirrorNote += SVCLoc.T("。", ". ") + gridNote;
                 }
 
+                if (s_layoutOnly)
+                {
+                    // ビルド前の予測: 区画の地図に要るものだけ
+                    var pd = new SvcSetData
+                    {
+                        variantNames = variantNames.ToArray(),
+                        sourcePaths = sourcePaths.ToArray(),
+                        settings = settings,
+                        report = new SpriteVariantReport { sourceWidth = W0, sourceHeight = H0, indexRect = indexRect },
+                        builderVersion = BuilderVersion,
+                        isPreview = true,
+                    };
+                    dice?.WriteTo(pd);
+                    pd.meshRects = meshRects;
+                    logText = log.ToString();
+                    return pd;
+                }
+
                 int canvasW = cwW, canvasH = chW;
                 var wOrigX = new int[canvasW * canvasH];
                 var wOrigY = new int[canvasW * canvasH];
@@ -999,7 +1050,7 @@ namespace SpriteVariantCompressor.Editor
                 if (dice != null)
                 {
                     var workPre = src;
-                    src = dice.ToAtlas(src, cwW, chW, settings.seamBlend);
+                    src = dice.ToAtlas(src, cwW, chW, settings.seamBlend, settings.scale2x);
                     // 反転用のパレット: 2 つ目のパレットで描く共有するブロックの、共有先の色を、元のテクセルの「反転用の段」の色にする
                     // (ほかのテクセルの反転用の段はふつうの段と同じ色。パレットの学習では段が 2K あるものとして扱う)
                     if (!plain && dice.HasAltPalette)
@@ -1014,10 +1065,19 @@ namespace SpriteVariantCompressor.Editor
                                 {
                                     int r = dice.RectOf(x, y, k);
                                     if (r < 0 || !dice.IsAlt(r)) continue;
-                                    int t = dice.WorkToAtlas(x, y, k);
-                                    if (t < 0) continue;
-                                    altImgs[k][t] = workPre[k][y * cwW + x];
-                                    altTexel[t] = true;
+                                    // 画素が覆うテクセルすべて (元が拡大した区間なら 2 つ以上)
+                                    var pa = DiceLayout.AtlasPoint(dice.rects, r, x, y); // 作業用の画像の座標
+                                    var pb = DiceLayout.AtlasPoint(dice.rects, r, x + 1, y + 1);
+                                    int tx0 = Mathf.FloorToInt(Math.Min(pa.x, pb.x) + 1e-4f), tx1 = Mathf.CeilToInt(Math.Max(pa.x, pb.x) - 1e-4f);
+                                    int ty0 = Mathf.FloorToInt(Math.Min(pa.y, pb.y) + 1e-4f), ty1 = Mathf.CeilToInt(Math.Max(pa.y, pb.y) - 1e-4f);
+                                    for (int ty = ty0; ty < ty1; ty++)
+                                        for (int tx = tx0; tx < tx1; tx++)
+                                        {
+                                            if (tx < 0 || ty < 0 || tx >= dice.atlasWidth || ty >= dice.atlasHeight) continue;
+                                            int t = ty * dice.atlasWidth + tx;
+                                            altImgs[k][t] = workPre[k][y * cwW + x];
+                                            altTexel[t] = true;
+                                        }
                                 }
 
                         src = src.Concat(altImgs).ToArray();
@@ -2459,12 +2519,16 @@ namespace SpriteVariantCompressor.Editor
         const double StrictMirrorBias = 0.01;
 
         static void ChooseLayout(Color32[][] work, int w, int h, SpriteVariantBuildSettings settings, System.Text.StringBuilder log,
-            out DiceLayout dice, out int[] meshRects, int fixX, int fixY, bool[][] variantDiff, float[][] variantResidual, out string gridNote,
+            out DiceLayout diceOut, out int[] meshRectsOut, int fixX, int fixY, bool[][] variantDiff, float[][] variantResidual, out string gridNoteOut,
             float[][] mirrorResidual = null, int mirrorAltT = -1)
         {
-            dice = null;
-            meshRects = null;
-            gridNote = null;
+            // 中の関数 (TryBlock) から書けるように、結果は一度ローカルに持つ
+            DiceLayout dice = null;
+            int[] meshRects = null;
+            string gridNote = null;
+            diceOut = null;
+            meshRectsOut = null;
+            gridNoteOut = null;
             if (settings.meshType == SVCMeshType.FullRect)
             {
                 log.AppendLine("  layout: full rect (not packed)");
@@ -2504,6 +2568,7 @@ namespace SpriteVariantCompressor.Editor
             if (blocks.Length == 0)
             {
                 log.AppendLine($"  layout: not packed (cost {string.Join(", ", notes)})");
+                meshRectsOut = meshRects;
                 return;
             }
 
@@ -2511,9 +2576,11 @@ namespace SpriteVariantCompressor.Editor
             var any = DiceLayout.Occupancy(work, w, h);
             int fb = SVCFormats.Block(fmt);
             bool usedMirror = false, usedStrict = false;
-            foreach (int b in blocks)
+            var triedCells = new HashSet<int>();
+            void TryBlock(int b)
             {
-                if (b >= h && settings.diceBlockSize == 0) continue;
+                if (b >= h && settings.diceBlockSize == 0) return;
+                if (!triedCells.Add(DiceLayout.CellSize(b, fb))) return;
                 int B = DiceLayout.CellSize(b, fb) - 2;
                 // ブロックの境目の位置: だいたいの容量で総当たりし、一番良いもの (線対称なら対称線に合わせたものと、合わせないもの) を実際に作って比べる
                 var offs = new List<(int gx, int gy, bool mir)>();
@@ -2541,7 +2608,7 @@ namespace SpriteVariantCompressor.Editor
                 var p = new DiceLayout.Params
                 {
                     requestedBlock = b, formatBlock = fb, bitsPerPixel = bpp, share = settings.reuseBlocks, tolerance = settings.reuseTolerance,
-                    shareSevere = settings.reuseSevereRatio, shrinkMaxStep = settings.shrinkMaxStep, sameSpotTolerance = settings.sameSpotTolerance, variantSpread = settings.variantSpread,
+                    noiseTolerance = settings.noiseTolerance, shrinkMaxStep = settings.shrinkMaxStep, sameSpotTolerance = settings.sameSpotTolerance, variantSpread = settings.variantSpread,
                     mirrorTolerance = settings.mirrorTolerance,
                     magnifyThreshold = settings.magnifyComplexAreas && settings.filterMode != FilterMode.Point ? settings.magnifyThreshold : -1f,
                     magnifySpread = settings.magnifySpread,
@@ -2599,6 +2666,19 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
+            foreach (int b in blocks) TryBlock(b);
+            // 自動なら、一番良かった大きさのとなり (圧縮のブロック 1 つ分だけ大きい・小さい) も試す。決まった候補の間の大きさが良いことがある
+            if (settings.diceBlockSize == 0 && dice != null)
+            {
+                for (int step = 0; step < 3; step++)
+                {
+                    int before = dice.block;
+                    foreach (int c in new[] { dice.block + 2 - fb, dice.block + 2 + fb })
+                        if (c - 2 >= 8) TryBlock(c - 2);
+                    if (dice.block == before) break; // となりの方が良ければ、さらにその先も
+                }
+            }
+
             if (dice != null)
             {
                 gridNote = SVCLoc.T($"ブロックの境目 x ≡ {dice.gridX}, y ≡ {dice.gridY} (一辺 {dice.block} px)", $"block grid x ≡ {dice.gridX}, y ≡ {dice.gridY} ({dice.block} px)");
@@ -2608,7 +2688,10 @@ namespace SpriteVariantCompressor.Editor
                         : SVCLoc.T("、対称線に合わせても得にならないため総当たりの位置", ", the searched position (aligning to the mirror line didn't pay off)");
             }
 
-            log.AppendLine($"  layout: {(dice != null ? $"diced {dice.block}px grid {dice.gridX},{dice.gridY}, {dice.Count} quads ({dice.Reused} shared, {dice.Shrunk} shrunk, {dice.Magnified} magnified, {dice.VariantBlockCount} variant blocks) -> {dice.atlasWidth}x{dice.atlasHeight} fill {dice.PackFill:P0}" : "not packed")} (cost {string.Join(", ", notes)})");
+            log.AppendLine($"  layout: {(dice != null ? $"diced {dice.block}px grid {dice.gridX},{dice.gridY}, {dice.Count} quads ({dice.Reused} shared, {dice.Shrunk} shrunk, {dice.Magnified} magnified, {dice.MagnifiedShared} magnified shared, {dice.VariantBlockCount} variant blocks) -> {dice.atlasWidth}x{dice.atlasHeight} fill {dice.PackFill:P0}" : "not packed")} (cost {string.Join(", ", notes)})");
+            diceOut = dice;
+            meshRectsOut = meshRects;
+            gridNoteOut = gridNote;
         }
 
         /// <summary>
@@ -2636,6 +2719,10 @@ namespace SpriteVariantCompressor.Editor
 
             public int block, atlasWidth, atlasHeight, workWidth, workHeight;
             public int[] rects;
+            /// <summary>診断用 (null 以外なら、線対称の並びで対称な相手と比べた値を書く)。</summary>
+            public static System.Text.StringBuilder ShareDiag;
+            /// <summary>拡大した元を指す共有するブロック (四角形) の数。</summary>
+            public int MagnifiedShared;
             /// <summary>
             /// 区間ごとの描く色違い (ビット。0 = 全部)。null なら全部の区間が全部の色違い。色違いごとのブロックを作ったときだけ。
             /// </summary>
@@ -2779,9 +2866,10 @@ namespace SpriteVariantCompressor.Editor
                 float u = x - rects[o], v = y - rects[o + 1];
                 int tt = rects[o + 6];
                 int t = tt & 7;
-                if (Resized(tt)) // 大きさを変えた区間 (向きは 0)
-                    return new Vector2(rects[o + 4] + u * TexW(tt, rects[o + 2]) / rects[o + 2], rects[o + 5] + v * TexH(tt, rects[o + 3]) / rects[o + 3]);
+                // 向きを元の画素の位置にしてから、テクセルの倍率 (大きさを変えた区間・拡大した元を指す共有) を掛ける
                 var p = t == 0 ? new Vector2(u, v) : XfC(t, rects[o + 2], rects[o + 3], u, v);
+                if (Resized(tt))
+                    p = new Vector2(p.x * TexW(tt, rects[o + 2]) / rects[o + 2], p.y * TexH(tt, rects[o + 3]) / rects[o + 3]);
                 return p + new Vector2(rects[o + 4], rects[o + 5]);
             }
 
@@ -2985,10 +3073,11 @@ namespace SpriteVariantCompressor.Editor
                 public float bitsPerPixel = 8;
                 /// <summary>同じブロックを共有する。</summary>
                 public bool share;
-                /// <summary>共有の許容誤差 (0〜0.1。全色違い・周り 1px も含めた乗算済み RGBA の RMS)。</summary>
+                /// <summary>共有の許容誤差 (0〜0.15。色違いごと、周り 1px も含めた乗算済み RGBA。不透明の割合 × 不透明の RMS)。</summary>
                 public float tolerance;
                 /// <summary>共有: 色の差が激しい画素の許容割合。</summary>
-                public float shareSevere = 1f;
+                /// <summary>ノイズ許容度 (0〜1): 孤立した 1 画素の誤差を差し引く割合。</summary>
+                public float noiseTolerance = 0.5f;
                 /// <summary>単純な所を縮小して記録するときの許容誤差 (引き伸ばしたときの RMS)。負なら縮小しない。</summary>
                 public float shrinkTolerance = -1f;
                 /// <summary>縮小: 色の差が激しい画素の許容割合。</summary>
@@ -3540,14 +3629,104 @@ namespace SpriteVariantCompressor.Editor
                 bool SmoothX(int x, int y, int cw, int ch) => SmoothIn(steepXPre, x, y, cw, ch);
                 bool SmoothY(int x, int y, int cw, int ch) => SmoothIn(steepYPre, x, y, cw, ch);
 
-                // 範囲のその向きの情報量: 不透明な画素の、となりとの色の差の平均
-                double InfoIn(double[] pre, int x, int y, int cw, int ch)
+
+                // ---- 情報量 (拡大記録の判定): ブロックの大きさによらないよう、16 px の升目で求めて均す
+                //  1) 升目の情報量 = 升目の全画素 (透明な画素は 0) の、となりとの色の差の平均。白黒の市松模様 (色のノイズ) で 100 %。
+                //     透明な所は 0 なので、3 割が透明なら 70 % が上限
+                //  2) 均す: 自分の情報量のうち (1 − まわりも複雑とみなす度合い²) を、まわり 8 マスへ配る (距離 1 : √2 の逆数の重み)。
+                //     受け取るマスが自分より透明なら、その割合だけ減らす (画像の外は透明)。細かい所が 1 マスだけあっても拡大しにくい
+                //  3) 均した値が基準以上のマスを拡大の候補にする
+                //  4) 候補のまわり 8 マスへ「8 × 基準 × まわりも複雑とみなす度合い」を同じ重みで配って足す。基準を超えたマスも候補 (連鎖はしない)
+                //  5) ブロック (区間) の情報量 = 重なるマスの値の、重なる面積での平均 (16 px でそろっていればそのマスの値)
+                int ox16 = Mod(gx, 16), oy16 = Mod(gy, 16);
+                if (ox16 > 0) ox16 -= 16;
+                if (oy16 > 0) oy16 -= 16;
+                int ncx = (w - ox16 + 15) / 16, ncy = (h - oy16 + 15) / 16;
+                double[] Info16(double[] pre, double thr)
                 {
-                    if (pre == null) return 0;
-                    var (a0, b0, a1, b1) = Clip(x, y, cw, ch);
-                    if (a1 <= a0 || b1 <= b0) return 0;
-                    int n = SumI(opaquePre, a0, b0, a1, b1);
-                    return n == 0 ? 0 : Sum(pre, a0, b0, a1, b1) / n;
+                    int nc = ncx * ncy;
+                    var raw = new double[nc];
+                    var op = new double[nc];
+                    for (int cy = 0; cy < ncy; cy++)
+                        for (int cx = 0; cx < ncx; cx++)
+                        {
+                            var (a0, b0, a1, b1) = Clip(ox16 + cx * 16, oy16 + cy * 16, 16, 16);
+                            if (a1 <= a0 || b1 <= b0) continue;
+                            raw[cy * ncx + cx] = Sum(pre, a0, b0, a1, b1) / 256.0;
+                            op[cy * ncx + cx] = SumI(opaquePre, a0, b0, a1, b1) / 256.0;
+                        }
+
+                    double s = Mathf.Clamp01(p.magnifySpread), give = 1 - s * s;
+                    const double Diag = 0.70710678;
+                    const double W8 = 4 + 4 * Diag;
+                    double Op(int cx, int cy) => cx < 0 || cy < 0 || cx >= ncx || cy >= ncy ? 0 : op[cy * ncx + cx];
+                    // c から m へ配る割合 (重み × 透明さの比)
+                    double Share(int c, int mx, int my, int dx, int dy)
+                    {
+                        double oc = op[c];
+                        if (oc <= 0) return 0;
+                        return (dx != 0 && dy != 0 ? Diag : 1) / W8 * Math.Min(1, Op(mx, my) / oc);
+                    }
+
+                    var val = new double[nc];
+                    for (int cy = 0; cy < ncy; cy++)
+                        for (int cx = 0; cx < ncx; cx++)
+                        {
+                            int c = cy * ncx + cx;
+                            if (raw[c] <= 0) continue;
+                            val[c] += (1 - give) * raw[c];
+                            for (int dy = -1; dy <= 1; dy++)
+                                for (int dx = -1; dx <= 1; dx++)
+                                {
+                                    if (dx == 0 && dy == 0) continue;
+                                    int mx = cx + dx, my = cy + dy;
+                                    if (mx < 0 || my < 0 || mx >= ncx || my >= ncy) continue;
+                                    val[my * ncx + mx] += give * raw[c] * Share(c, mx, my, dx, dy);
+                                }
+                        }
+
+                    if (s > 0)
+                    {
+                        var add = new double[nc];
+                        double amount = 8 * thr * s;
+                        foreach (int c in Enumerable.Range(0, nc).Where(c => val[c] >= thr).OrderByDescending(c => val[c]))
+                        {
+                            int cx = c % ncx, cy = c / ncx;
+                            for (int dy = -1; dy <= 1; dy++)
+                                for (int dx = -1; dx <= 1; dx++)
+                                {
+                                    if (dx == 0 && dy == 0) continue;
+                                    int mx = cx + dx, my = cy + dy;
+                                    if (mx < 0 || my < 0 || mx >= ncx || my >= ncy) continue;
+                                    add[my * ncx + mx] += amount * Share(c, mx, my, dx, dy);
+                                }
+                        }
+
+                        for (int c = 0; c < nc; c++)
+                            if (val[c] < thr && val[c] + add[c] >= thr) val[c] = Math.Max(val[c] + add[c], thr); // 連鎖させない (候補の判定は足す前の値)
+                    }
+
+                    return val;
+                }
+
+                // 範囲の情報量: 重なる 16 px のマスの値を、重なる面積で平均
+                double InfoOfArea(double[] val, int x, int y, int cw, int ch)
+                {
+                    double sum = 0, area = 0;
+                    int cx0 = Math.Max(0, (x - ox16) / 16), cx1 = Math.Min(ncx - 1, (x + cw - 1 - ox16) / 16);
+                    int cy0 = Math.Max(0, (y - oy16) / 16), cy1 = Math.Min(ncy - 1, (y + ch - 1 - oy16) / 16);
+                    for (int cy = cy0; cy <= cy1; cy++)
+                        for (int cx = cx0; cx <= cx1; cx++)
+                        {
+                            int ax0 = Math.Max(x, ox16 + cx * 16), ax1 = Math.Min(x + cw, ox16 + cx * 16 + 16);
+                            int ay0 = Math.Max(y, oy16 + cy * 16), ay1 = Math.Min(y + ch, oy16 + cy * 16 + 16);
+                            if (ax1 <= ax0 || ay1 <= ay0) continue;
+                            double a = (ax1 - ax0) * (ay1 - ay0);
+                            sum += val[cy * ncx + cx] * a;
+                            area += a;
+                        }
+
+                    return area > 0 ? sum / area : 0;
                 }
 
                 // ---- 共有するブロックを探す
@@ -3563,8 +3742,7 @@ namespace SpriteVariantCompressor.Editor
                     //  1) 2) は 3) の下限 (平均の差の 2 乗 ≤ 2 乗の平均) なので、そこで外れたものは 3) でも必ず外れる。
                     // 候補が複数あれば、周り 1px がこちらの周りと一番つながる (地続きになる) ものを選ぶ。
                     // 1 つ前のブロックを共有していて、その元の続き (横のとなり) も合うなら、それを選ぶ (1 つの四角形にまとまる)
-                    float tol = Mathf.Clamp(p.tolerance, 0f, 0.1f);
-                    double limit = (double)tol * tol * E * E * 4 * KK + 1e-9;
+                    float tol = Mathf.Clamp(p.tolerance, 0f, 0.15f);
                     int NT = B % 2 == 0 ? 4 : 3;
                     var cuts = NT == 4 ? new[] { -1, B / 4, B / 2, B - B / 4, B + 1 } : new[] { -1, (B + 1) / 3, B - (B + 1) / 3, B + 1 };
                     int CutOf(int v)
@@ -3576,7 +3754,7 @@ namespace SpriteVariantCompressor.Editor
 
                     float Pm(int k, int x, int y, int c) => x < 0 || y < 0 || x >= w || y >= h ? 0f : pm[k][(y * w + x) * 4 + c];
 
-                    (float[] mean, float[] thumb) Describe(int x0, int y0)
+                    (float[] mean, float[] thumb, int opq) Describe(int x0, int y0)
                     {
                         var mean = new float[KK * 4];
                         var thumb = new float[NT * NT * KK * 4];
@@ -3604,7 +3782,7 @@ namespace SpriteVariantCompressor.Editor
                                 for (int q = 0; q < KK * 4; q++) thumb[(cy * NT + cx) * KK * 4 + q] /= area;
                             }
 
-                        return (mean, thumb);
+                        return (mean, thumb, OpqCount(x0, y0));
                     }
 
                     float CellArea(int cx, int cy) => (cuts[cx + 1] - cuts[cx]) * (cuts[cy + 1] - cuts[cy]);
@@ -3629,51 +3807,213 @@ namespace SpriteVariantCompressor.Editor
                         return list.OrderByDescending(q => q.d).Select(q => (q.i, q.j)).ToList();
                     }
 
-                    int severeLimit = (int)Math.Floor(Mathf.Clamp(p.shareSevere, 0f, 1f) * E * E);
                     // 目に見える境目を作らないための追加の条件 (全体の RMS が許容誤差以内でも):
                     //  ・ずれの平均 (ブロック全体が少し明るい・暗いなど、なだらかな所で四角く浮いて見える) が許容誤差の 1/3 以内
-                    //  ・ふち (周り 1px と、その内側 1px) の RMS が許容誤差の 2/3 以内 (となりのブロックとの段差になる所)
+                    //  ・ふち (周り 1px と、その内側 1px) の RMS も許容誤差以内 (となりのブロックとの段差になる所。0.31 で 2/3 から緩めた)
                     //  どちらも色違い・チャンネルごと
-                    const double BiasRatio = 1 / 3.0, EdgeRatio = 2 / 3.0;
+                    const double BiasRatio = 1 / 3.0, EdgeRatio = 1.0;
                     int edgeCount = E * E - Math.Max(0, B - 2) * Math.Max(0, B - 2);
-                    double edgeLimit = (double)tol * tol * EdgeRatio * EdgeRatio * edgeCount * 4 * KK + 1e-9;
                     double biasLimit = tol * BiasRatio * E * E + 1e-9;
-                    // 色違いを 1 枚ずつ比べる: 共有するとどの色違いも元のブロックの色で描かれるので、
-                    // 全体の平均ではなく、どの色違いでも許容誤差以内であること (1 枚だけ大きく違うのを平均で見逃さない)
-                    double limitK = limit / KK, edgeLimitK = edgeLimit / KK;
+                    // 透明な所も割合に含める: 誤差 = (不透明な画素の割合) × (不透明な画素の RMS)。
+                    // 9 割が透明で残り 1 割に 30 % の誤差なら 3 %。2 乗の和で書くと、和 ≤ tol² × 4 × (全画素)² / (不透明な画素)
+                    double LimitK(int opq) => (double)tol * tol * 4 * E * E * ((double)E * E / Math.Max(1, opq)) + 1e-9;
+                    double EdgeLimitK(int opq) => (double)tol * tol * EdgeRatio * EdgeRatio * 4 * edgeCount * ((double)E * E / Math.Max(1, opq)) + 1e-9;
+                    // 全色違いの和の上限 (粗い候補選び用): 不透明な画素の数は max(こちら, 元) 以上なので、それで上限を見積もる
+                    double LimitAll(int opq) => LimitK(opq) * KK;
+                    bool Opq(int x, int y)
+                    {
+                        for (int k = 0; k < KK; k++)
+                            if (Pm(k, x, y, 3) > 0) return true;
+                        return false;
+                    }
+
+                    int OpqCount(int x0, int y0)
+                    {
+                        int n = 0;
+                        for (int j = -1; j <= B; j++)
+                            for (int i = -1; i <= B; i++)
+                                if (Opq(x0 + i, y0 + j)) n++;
+                        return n;
+                    }
+
+                    // ノイズ許容度: 拡縮した絵などで、色の変わり目に 1 画素だけ極端な誤差がぽつぽつ出るのを無視する。
+                    // まわり 8 画素の誤差の最大より大きい分 (孤立した点の誤差) を、この割合だけ差し引く
+                    float noise = Mathf.Clamp01(p.noiseTolerance);
+                    // 1 画素の位置ずれを許す度合い (ノイズ許容度 50 % で全部): 手描きの左右や拡縮した絵では、線や色の変わり目が所々 1 画素ずれていて、
+                    // 見た目は同じでも画素ごとの差が大きくなる。3x3 でぼかした絵どうしの差に寄せる
+                    // (画素ごとにまわりで一番近い色を選ぶと、細かい模様ならどこでも合ってしまうので、ぼかして比べる)
+                    float shiftT = Math.Min(1f, noise * 2);
+                    // 3x3 の平均でぼかした絵 (乗算済み RGBA)
+                    float[][] pmB = null;
+                    if (shiftT > 0)
+                    {
+                        pmB = new float[KK][];
+                        for (int k = 0; k < KK; k++)
+                        {
+                            var src0 = pm[k];
+                            var dst = pmB[k] = new float[src0.Length];
+                            System.Threading.Tasks.Parallel.For(0, h, y =>
+                            {
+                                for (int x = 0; x < w; x++)
+                                    for (int c = 0; c < 4; c++)
+                                    {
+                                        float sum = 0;
+                                        for (int yy = y - 1; yy <= y + 1; yy++)
+                                            for (int xx = x - 1; xx <= x + 1; xx++)
+                                                if (xx >= 0 && yy >= 0 && xx < w && yy < h) sum += src0[(yy * w + xx) * 4 + c];
+                                        dst[(y * w + x) * 4 + c] = sum / 9f; // 外は透明 (0)
+                                    }
+                            });
+                        }
+                    }
+
+                    float PmB(int k, int x, int y, int c) => x < 0 || y < 0 || x >= w || y >= h ? 0f : pmB[k][(y * w + x) * 4 + c];
+                    var errBuf = new float[E * E * KK];
+                    var opqBuf = new bool[E * E];
+                    // ブロックの大きさによらないよう、16 px より大きいブロックは 16 px 前後の升目ごとにも許容誤差以内か調べる
+                    // (大きなブロックの平均で、一部の大きな違いが薄まらないように)。升目はまわりと少し均す
+                    int nSub = (B + 15) / 16;
+                    int SubOf(int v) => Math.Min(nSub - 1, Math.Max(0, v) * nSub / B);
+                    var subSum = new double[nSub * nSub];
+                    var subCnt = new int[nSub * nSub];
+                    var subOpq = new int[nSub * nSub];
                     var sumK = new double[KK];
                     var edgeK = new double[KK];
-                    bool Close(int dx, int dy, List<(int i, int j)> order, int sx, int sy, int t)
+                    // dg != null なら診断: 打ち切らずに、各条件の値 (許容誤差と同じ単位: 全体・ふち・ずれの平均・升目) を dg に入れる
+                    bool Close(int dx, int dy, List<(int i, int j)> order, int sx, int sy, int t, double[] dg = null)
                     {
+                        // 早く打ち切るための上限 (不透明な画素の数の下限 max(こちら, 元) から)
+                        int opqLow = Math.Max(OpqCount(dx, dy), OpqCount(sx, sy));
+                        double boundK = dg != null ? double.MaxValue : LimitK(opqLow) / Math.Max(1e-3, 1 - noise); // 差し引いても (1 − noise) 倍は残る
+                        bool fail = false;
+                        if (dg != null) Array.Clear(dg, 0, dg.Length);
                         Array.Clear(sumK, 0, KK);
-                        Array.Clear(edgeK, 0, KK);
-                        int severe = 0;
+                        int opq = 0;
                         var bias = new double[KK * 4];
                         foreach (var (i, j) in order)
                         {
                             Xf(t, B, i, j, out int si, out int sj);
-                            bool sev = false, onEdge = i <= 0 || j <= 0 || i >= B - 1 || j >= B - 1;
+                            bool o = Opq(dx + i, dy + j) || Opq(sx + si, sy + sj);
+                            opqBuf[(j + 1) * E + i + 1] = o;
+                            if (o) opq++;
+                            int q = ((j + 1) * E + i + 1) * KK;
                             for (int k = 0; k < KK; k++)
                             {
+                                float e = 0;
                                 for (int c = 0; c < 4; c++)
                                 {
                                     float v = Pm(k, dx + i, dy + j, c) - Pm(k, sx + si, sy + sj, c);
-                                    sumK[k] += v * v;
-                                    bias[k * 4 + c] += v;
-                                    if (onEdge) edgeK[k] += v * v;
-                                    if (v > SevereDiff || v < -SevereDiff) sev = true;
+                                    e += v * v;
                                 }
 
-                                if (sumK[k] > limitK || edgeK[k] > edgeLimitK) return false;
-                            }
+                                if (shiftT > 0)
+                                {
+                                    // 3x3 でぼかした絵どうしの差に寄せる (1 画素のずれ・点のノイズは小さくなり、陰影などの本当の違いは残る)
+                                    float eb = 0;
+                                    for (int c = 0; c < 4; c++)
+                                    {
+                                        float v = PmB(k, dx + i, dy + j, c) - PmB(k, sx + si, sy + sj, c);
+                                        eb += v * v;
+                                    }
 
-                            if (sev && ++severe > severeLimit) return false;
+                                    e += (eb - e) * shiftT;
+                                }
+
+                                for (int c = 0; c < 4; c++) bias[k * 4 + c] += Pm(k, dx + i, dy + j, c) - Pm(k, sx + si, sy + sj, c);
+
+                                errBuf[q + k] = e;
+                                sumK[k] += e;
+                                if (sumK[k] > boundK) return false;
+                            }
                         }
 
                         foreach (double b in bias)
+                        {
+                            if (dg != null) dg[2] = Math.Max(dg[2], Math.Abs(b) / (E * E) / BiasRatio);
                             if (Math.Abs(b) > biasLimit)
-                                return false;
-                        return true;
+                            {
+                                if (dg == null) return false;
+                                fail = true;
+                            }
+                        }
+
+                        double limK = LimitK(opq), edgeLimK = EdgeLimitK(opq);
+                        for (int k = 0; k < KK; k++)
+                        {
+                            double sum = 0, edge = 0;
+                            if (nSub > 1)
+                            {
+                                Array.Clear(subSum, 0, subSum.Length);
+                                Array.Clear(subCnt, 0, subCnt.Length);
+                                Array.Clear(subOpq, 0, subOpq.Length);
+                            }
+
+                            for (int j = 0; j < E; j++)
+                                for (int i = 0; i < E; i++)
+                                {
+                                    float e = errBuf[(j * E + i) * KK + k];
+                                    if (noise > 0 && e > 0)
+                                    {
+                                        float nmax = 0;
+                                        for (int yy = Math.Max(0, j - 1); yy <= Math.Min(E - 1, j + 1); yy++)
+                                            for (int xx = Math.Max(0, i - 1); xx <= Math.Min(E - 1, i + 1); xx++)
+                                                if (xx != i || yy != j) nmax = Math.Max(nmax, errBuf[(yy * E + xx) * KK + k]);
+                                        if (e > nmax) e -= noise * (e - nmax);
+                                    }
+
+                                    sum += e;
+                                    int bi2 = i - 1, bj2 = j - 1;
+                                    if (bi2 <= 0 || bj2 <= 0 || bi2 >= B - 1 || bj2 >= B - 1) edge += e;
+                                    if (nSub > 1)
+                                    {
+                                        int sc = SubOf(bj2) * nSub + SubOf(bi2);
+                                        subSum[sc] += e;
+                                        subCnt[sc]++;
+                                        if (opqBuf[j * E + i]) subOpq[sc]++;
+                                    }
+                                }
+
+                            if (dg != null)
+                            {
+                                dg[0] = Math.Max(dg[0], Math.Sqrt(sum * opq) / (2.0 * E * E));
+                                dg[1] = Math.Max(dg[1], Math.Sqrt(edge * opq / (4.0 * edgeCount * E * E)) / EdgeRatio);
+                            }
+
+                            if (sum > limK || edge > edgeLimK)
+                            {
+                                if (dg == null) return false;
+                                fail = true;
+                            }
+
+                            if (nSub > 1)
+                            {
+                                // 升目の誤差² = 和 × 不透明の数 / (4 × 画素数²)。まわり (重み 辺 0.5・角 0.35) と均して、どれも許容誤差² 以内
+                                double tol2 = (double)tol * tol + 1e-12;
+                                for (int cy = 0; cy < nSub; cy++)
+                                    for (int cx = 0; cx < nSub; cx++)
+                                    {
+                                        double acc = 0, wsum = 0;
+                                        for (int yy = Math.Max(0, cy - 1); yy <= Math.Min(nSub - 1, cy + 1); yy++)
+                                            for (int xx = Math.Max(0, cx - 1); xx <= Math.Min(nSub - 1, cx + 1); xx++)
+                                            {
+                                                int sc = yy * nSub + xx;
+                                                if (subCnt[sc] == 0) continue;
+                                                double wgt = xx == cx && yy == cy ? 1 : xx == cx || yy == cy ? 0.5 : 0.35;
+                                                acc += wgt * subSum[sc] * subOpq[sc] / (4.0 * subCnt[sc] * subCnt[sc]);
+                                                wsum += wgt;
+                                            }
+
+                                        if (dg != null && wsum > 0) dg[3] = Math.Max(dg[3], Math.Sqrt(acc / wsum));
+                                        if (wsum > 0 && acc / wsum > tol2)
+                                        {
+                                            if (dg == null) return false;
+                                            fail = true;
+                                        }
+                                    }
+                            }
+                        }
+
+                        return !fail;
                     }
 
                     // 周り 1px のつながり: こちらの周り 1px と、元の周り 1px (向き t) の差の 2 乗和
@@ -3697,7 +4037,7 @@ namespace SpriteVariantCompressor.Editor
                     }
 
                     var uniq = new List<(int x0, int y0)>();
-                    var uniqDesc = new List<(float[] mean, float[] thumb)>();
+                    var uniqDesc = new List<(float[] mean, float[] thumb, int opq)>();
                     var uniqAt = new Dictionary<(int, int), int>();
                     var placed = new Dictionary<(int, int), (int ci, int t)>(); // ブロックの位置 → 元 (アトラスに入るものは自分、向き 0)
                     // 縮小記録するなら、一番強い縮小でも許容誤差に収まるブロック (ベタ塗りなど) は縮小に任せる
@@ -3716,6 +4056,10 @@ namespace SpriteVariantCompressor.Editor
                     {
                         if (p.mirrorResidual == null) return false;
                         float lim = p.mirrorTolerance * p.mirrorTolerance;
+                        float noiseM = Mathf.Clamp01(p.noiseTolerance);
+                        int total = 0;
+                        for (int y = y0 - 1; y <= y0 + B; y++)
+                            for (int x = x0 - 1; x <= x0 + B; x++) total++;
                         foreach (var rk in p.mirrorResidual) // 色違いごとの予測との差、色違いごとの切り替わる所の食い違い
                         {
                             double s = 0;
@@ -3726,12 +4070,23 @@ namespace SpriteVariantCompressor.Editor
                                     bool any = false;
                                     for (int k = 0; k < KK && !any; k++) any = Pm(k, x, y, 3) > 0;
                                     if (!any) continue;
-                                    float v = rk[y * w + x];
-                                    s += v * v;
+                                    float v = rk[y * w + x], e = v * v;
+                                    if (noiseM > 0 && e > 0)
+                                    {
+                                        // 孤立した 1 画素の誤差 (まわり 8 画素の最大より大きい分) をノイズ許容度の割合だけ差し引く
+                                        float nmax = 0;
+                                        for (int yy = Math.Max(0, y - 1); yy <= Math.Min(h - 1, y + 1); yy++)
+                                            for (int xx = Math.Max(0, x - 1); xx <= Math.Min(w - 1, x + 1); xx++)
+                                                if (xx != x || yy != y) nmax = Math.Max(nmax, rk[yy * w + xx] * rk[yy * w + xx]);
+                                        if (e > nmax) e -= noiseM * (e - nmax);
+                                    }
+
+                                    s += e;
                                     n++;
                                 }
 
-                            if (n > 0 && s / n > lim) return false;
+                            // 透明な所も割合に含める: (不透明の割合 × 不透明の RMS)² = 和 × 不透明の数 / 全画素²
+                            if (n > 0 && s * n / ((double)total * total) > lim) return false;
                         }
 
                         return true;
@@ -3768,6 +4123,7 @@ namespace SpriteVariantCompressor.Editor
                         {
                             if (LeaveToShrink(bx, sp.y0))
                             {
+                                if (ShareDiag != null && p.mirrorStrict && iter == 0) ShareDiag.AppendLine($"    blk {bx},{sp.y0} shrink");
                                 blocks.Add((bx, -2, 0)); // 共有しない・元にもしない
                                 continue;
                             }
@@ -3813,6 +4169,13 @@ namespace SpriteVariantCompressor.Editor
                                     int tc = Compose(pt, pl.t & 7);
                                     var u = uniq[pl.ci];
                                     order ??= FarFirst(bx, sp.y0, desc.mean);
+                                    if (ShareDiag != null && p.mirrorStrict && pt == 4)
+                                    {
+                                        var dg = new double[4];
+                                        Close(bx, sp.y0, order, u.x0, u.y0, tc, dg);
+                                        ShareDiag.AppendLine($"    pair {bx},{sp.y0} opq {desc.opq}: all {dg[0] * 100:F1} edge {dg[1] * 100:F1} bias {dg[2] * 100:F1} sub {dg[3] * 100:F1}");
+                                    }
+
                                     if (!Close(bx, sp.y0, order, u.x0, u.y0, tc))
                                     {
                                         // 反転用のパレット: 対称な相手がアトラスに入るブロックそのものなら、反転用のパレットで描けば
@@ -3842,11 +4205,12 @@ namespace SpriteVariantCompressor.Editor
                                     }
 
                                     // 平均の差 = ずれの平均 (向きによらない) なので、ここで外れたものは Close でも外れる
-                                    if (lb * E * E > limit || maxBias * E * E > biasLimit) continue;
+                                    double limitPair = LimitAll(Math.Max(desc.opq, ud.opq));
+                                    if (lb * E * E > limitPair || maxBias * E * E > biasLimit) continue;
                                     for (int t = 0; t < 8; t++)
                                     {
                                         double lt = 0;
-                                        for (int cy = 0; cy < NT && lt <= limit; cy++)
+                                        for (int cy = 0; cy < NT && lt <= limitPair; cy++)
                                             for (int cx = 0; cx < NT; cx++)
                                             {
                                                 Xf(t, NT, cx, cy, out int scx, out int scy);
@@ -3861,7 +4225,7 @@ namespace SpriteVariantCompressor.Editor
                                                 lt += e * CellArea(cx, cy);
                                             }
 
-                                        if (lt <= limit) cands.Add((ci, t, Ring(bx, sp.y0, uniq[ci].x0, uniq[ci].y0, t)));
+                                        if (lt <= limitPair) cands.Add((ci, t, Ring(bx, sp.y0, uniq[ci].x0, uniq[ci].y0, t)));
                                     }
                                 }
 
@@ -3875,6 +4239,8 @@ namespace SpriteVariantCompressor.Editor
                                 }
                             }
 
+                            if (ShareDiag != null && p.mirrorStrict && iter == 0)
+                                ShareDiag.AppendLine($"    blk {bx},{sp.y0} {(found >= 0 ? (ft & AltShare) != 0 ? "alt" : "share" : force ? "forced" : "atlas")} opq {desc.opq}");
                             if (found >= 0)
                             {
                                 blocks.Add((bx, found, ft));
@@ -4307,15 +4673,8 @@ namespace SpriteVariantCompressor.Editor
                 if (p.magnifyThreshold >= 0)
                 {
                     double thr = Math.Max(1e-6, p.magnifyThreshold);
-                    double Eff(double[] pre, int x, int y, int cw, int ch)
-                    {
-                        double own = InfoIn(pre, x, y, cw, ch);
-                        if (p.magnifySpread <= 0) return own;
-                        double nb = Math.Max(Math.Max(InfoIn(pre, x - chunkW, y, chunkW, ch), InfoIn(pre, x + cw, y, chunkW, ch)),
-                            Math.Max(InfoIn(pre, x, y - B, cw, B), InfoIn(pre, x, y + ch, cw, B)));
-                        return nb >= thr && nb > own ? own + p.magnifySpread * (nb - own) : own;
-                    }
-
+                    var infoX = Info16(stepXPre, thr);
+                    var infoY = Info16(stepYPre, thr);
                     double MagDensity(double info) => info >= thr ? 2 : 1;
 
                     var outP = new List<(int x0, int y0, int w, int h)>();
@@ -4333,11 +4692,26 @@ namespace SpriteVariantCompressor.Editor
                         }
 
                         var runs = new List<(int x0, int w, int ax, int ay, double dx, double dy, bool lk)>();
-                        foreach (var (x, cwid) in Chunks(pc.x0, pc.w))
+                        // 共有の元のブロックは 1 つの単位にする (単位の境目を元のブロックの境目に合わせ、元のブロックの中の境目は消す)
+                        var cuts = new SortedSet<int>(Chunks(pc.x0, pc.w).Select(c => c.x)) { pc.x0 + pc.w };
+                        foreach (var g in guard)
+                            if (g.y0 == pc.y0 && g.x0 < pc.x0 + pc.w && g.x0 + B > pc.x0)
+                            {
+                                cuts.RemoveWhere(c => c > g.x0 && c < g.x0 + B);
+                                if (g.x0 > pc.x0) cuts.Add(g.x0);
+                                if (g.x0 + B < pc.x0 + pc.w) cuts.Add(g.x0 + B);
+                            }
+
+                        var cutList = cuts.ToList();
+                        var units = new List<(int x, int w)>();
+                        for (int ci = 0; ci + 1 < cutList.Count; ci++) units.Add((cutList[ci], cutList[ci + 1] - cutList[ci]));
+                        foreach (var (x, cwid) in units)
                         {
-                            bool lk = Guarded(pc.y0, x, cwid);
-                            double dx = lk ? 1 : MagDensity(Eff(stepXPre, x, pc.y0, cwid, pc.h));
-                            double dy = lk ? 1 : MagDensity(Eff(stepYPre, x, pc.y0, cwid, pc.h));
+                            // 共有の元も拡大してよい (共有するブロックも同じ拡大したテクセルを指す)。ただし拡大の単位 (chunkW) が
+                            // ブロックの位置とずれていて、元のブロックが単位をまたぐと倍率の違う区間に分かれるので、そのときは拡大しない
+                            bool lk = guard.Any(g => g.y0 == pc.y0 && g.x0 < x + cwid && g.x0 + B > x && (g.x0 < x || g.x0 + B > x + cwid));
+                            double dx = lk ? 1 : MagDensity(InfoOfArea(infoX, x, pc.y0, cwid, pc.h));
+                            double dy = lk ? 1 : MagDensity(InfoOfArea(infoY, x, pc.y0, cwid, pc.h));
                             runs.Add((x, cwid, Texels(cwid, dx, fb), Texels(pc.h, dy, fb), dx, dy, lk));
                         }
 
@@ -4357,7 +4731,9 @@ namespace SpriteVariantCompressor.Editor
                 // ---- 縦にまとめる: すぐ上の帯に同じ範囲・同じ向き (縮小どうし・拡大どうし) の大きさを変えた区間があり、
                 // まとめると得なら 1 つにする (縮小は、まとめた範囲で収まる一番小さい大きさ)
                 {
-                    int Kind(int i) => !ResizedP(i) ? 0 : tex[i].ax <= pieces[i].w && tex[i].ay <= pieces[i].h ? 1 : tex[i].ax >= pieces[i].w && tex[i].ay >= pieces[i].h ? 2 : 0;
+                    // 共有の元を含む区間はまとめない (共有するブロックが元の帯の区間を指すため)
+                    bool HasSource(int i) => guard.Any(g => g.y0 == pieces[i].y0 && g.x0 < pieces[i].x0 + pieces[i].w && g.x0 + B > pieces[i].x0);
+                    int Kind(int i) => !ResizedP(i) || HasSource(i) ? 0 : tex[i].ax <= pieces[i].w && tex[i].ay <= pieces[i].h ? 1 : tex[i].ax >= pieces[i].w && tex[i].ay >= pieces[i].h ? 2 : 0;
                     bool merged = true;
                     while (merged)
                     {
@@ -4413,8 +4789,10 @@ namespace SpriteVariantCompressor.Editor
 
                 // ---- 共有の列を、元がアトラスで 1 つの区間に収まる単位に分ける (ふつうは列のまま)
                 var dupRects = new List<(int x0, int y0, int w, int pi, int ox, int t)>(); // ox = 区間の中での元の左端
+                // 元の区間は、そのままか拡大 (整数倍) したもの。拡大した元を指すときは、テクセルの位置・数も同じ倍率にする
+                bool IntScale(int i) => tex[i].ax % pieces[i].w == 0 && tex[i].ay % pieces[i].h == 0;
                 int FindPiece(int sx, int sy, int width) => pieces.FindIndex(q => q.y0 == sy && sx >= q.x0 && sx + width <= q.x0 + q.w) is int i && i >= 0 &&
-                                                            !ResizedP(i) && masks[i] == 0 ? i : -1;
+                                                            IntScale(i) && masks[i] == 0 ? i : -1;
                 foreach (var sh in shares)
                 {
                     int pi = FindPiece(sh.sx, sh.sy, sh.m * B);
@@ -4491,14 +4869,17 @@ namespace SpriteVariantCompressor.Editor
                     rects[o + 1] = dr.y0;
                     rects[o + 2] = dr.w;
                     rects[o + 3] = B;
-                    rects[o + 4] = rects[dr.pi * Stride + 4] + dr.ox;
+                    int scx = tex[dr.pi].ax / pieces[dr.pi].w, scy = tex[dr.pi].ay / pieces[dr.pi].h;
+                    rects[o + 4] = rects[dr.pi * Stride + 4] + dr.ox * scx;
                     rects[o + 5] = rects[dr.pi * Stride + 5];
-                    rects[o + 6] = (dr.t & 7) | ReuseFlag | ((dr.t & AltShare) != 0 ? AltPaletteFlag : 0);
+                    // 元が拡大した区間なら、共有するブロックも同じ倍率のテクセルを指す (元の向きでの大きさ)
+                    rects[o + 6] = (dr.t & 7) | ReuseFlag | ((dr.t & AltShare) != 0 ? AltPaletteFlag : 0) | SizeBits(dr.w * scx, B * scy, dr.w, B);
                 }
 
                 var lay = new DiceLayout
                 {
                     block = block, atlasWidth = aw, atlasHeight = Math.Max(1, atlasH), workWidth = w, workHeight = h, rects = rects, Reused = dupRects.Count,
+                    MagnifiedShared = dupRects.Count(dr => tex[dr.pi].ax > pieces[dr.pi].w || tex[dr.pi].ay > pieces[dr.pi].h),
                     Shrunk = Enumerable.Range(0, pieces.Count).Count(i => (long)tex[i].ax * tex[i].ay < (long)pieces[i].w * pieces[i].h),
                     Magnified = Enumerable.Range(0, pieces.Count).Count(i => (long)tex[i].ax * tex[i].ay > (long)pieces[i].w * pieces[i].h),
                     masks = masks.Any(m => m != 0) ? rectMasks : null,
@@ -4562,8 +4943,9 @@ namespace SpriteVariantCompressor.Editor
                         for (int x = 0; x < w; x++)
                         {
                             // 画素の中心が入るテクセル
-                            int sx = tw == w ? x : (int)((x + 0.5) * tw / w), sy = th == h ? y : (int)((y + 0.5) * th / h);
-                            if (t != 0) Xf(t, w, h, x, y, out sx, out sy);
+                            int px0 = x, py0 = y;
+                            if (t != 0) Xf(t, w, h, x, y, out px0, out py0);
+                            int sx = tw == w ? px0 : (int)((px0 + 0.5) * tw / w), sy = th == h ? py0 : (int)((py0 + 0.5) * th / h);
                             map[(y0 + y) * workWidth + x0 + x] = (ay + sy) * atlasWidth + ax + sx;
                             rof[(y0 + y) * workWidth + x0 + x] = r;
                         }
@@ -4636,7 +5018,7 @@ namespace SpriteVariantCompressor.Editor
             /// 画素の中心が元に近くなるテクセル (最小二乗) にする。seamBlend &gt; 0 なら、解像度が違う区間の境目で高い解像度の側を
             /// となりの解像度に合わせてなめらかにぼかす (0〜1。ぼかす幅 = seamBlend × ブロックの大きさ)。
             /// </summary>
-            public Color32[][] ToAtlas(Color32[][] work, int w, int h, float seamBlend = 0)
+            public Color32[][] ToAtlas(Color32[][] work, int w, int h, float seamBlend = 0, bool scale2x = false)
             {
                 float[][] pm = null;
                 bool anyResized = false;
@@ -4682,6 +5064,22 @@ namespace SpriteVariantCompressor.Editor
 
                 // 大きさを変えた区間: 最小二乗のテクセル (のりしろも。FitError と同じ計算)
                 if (!anyResized) return res;
+                // Scale2x: 拡大した区間は、Scale2x (EPX) で 2 倍にした絵からテクセルを求める (斜めの輪郭がなめらかになる)。
+                // 色が同じかは全色違いで見る (色違いでインデックスの形がそろうように)
+                float[][] pm2 = null;
+                if (scale2x)
+                {
+                    bool anyMag = false;
+                    for (int r = 0; r < Count && !anyMag; r++)
+                    {
+                        int tt = rects[r * Stride + 6];
+                        anyMag = (tt & ReuseFlag) == 0 && Resized(tt) && (TexW(tt, rects[r * Stride + 2]) > rects[r * Stride + 2] || TexH(tt, rects[r * Stride + 3]) > rects[r * Stride + 3]);
+                    }
+
+                    if (anyMag) pm2 = Scale2x(pm, w, h);
+                }
+
+
                 System.Threading.Tasks.Parallel.For(0, Count, r =>
                 {
                     int o = r * Stride;
@@ -4694,9 +5092,16 @@ namespace SpriteVariantCompressor.Editor
                     int tw = nx + 2;
                     int mask = MaskOf(r);
                     var texs = new float[work.Length][];
+                    bool mag = pm2 != null && (nx > rw || ny > rh);
+                    if (mag)
+                    {
+                        axX = FitAxis.Get(rw * 2, nx);
+                        axY = FitAxis.Get(rh * 2, ny);
+                    }
+
                     for (int k = 0; k < work.Length; k++)
                         if (InMask(mask, k))
-                            texs[k] = FitTexels(pm[k], w, h, rects[o], rects[o + 1], axX, axY);
+                            texs[k] = mag ? FitTexels(pm2[k], w * 2, h * 2, rects[o] * 2, rects[o + 1] * 2, axX, axY) : FitTexels(pm[k], w, h, rects[o], rects[o + 1], axX, axY);
                     for (int k = 0; k < work.Length; k++)
                     {
                         if (!InMask(mask, k)) continue;
@@ -4711,6 +5116,53 @@ namespace SpriteVariantCompressor.Editor
                     }
                 });
 
+                return res;
+            }
+
+            /// <summary>Scale2x (EPX) で縦横 2 倍にする (乗算済み RGBA)。色が同じか (差が 2/255 以下) は全色違いで見る。</summary>
+            static float[][] Scale2x(float[][] pm, int w, int h)
+            {
+                int K = pm.Length, w2 = w * 2;
+                var res = new float[K][];
+                for (int k = 0; k < K; k++) res[k] = new float[w2 * h * 2 * 4];
+                const float Eps = 2f / 255f;
+                bool Eq(int a, int b)
+                {
+                    if (a == b) return true;
+                    foreach (var f in pm)
+                        for (int c = 0; c < 4; c++)
+                            if (Math.Abs(f[a * 4 + c] - f[b * 4 + c]) > Eps) return false;
+                    return true;
+                }
+
+                System.Threading.Tasks.Parallel.For(0, h, y =>
+                {
+                    for (int x = 0; x < w; x++)
+                    {
+                        int P = y * w + x;
+                        int A = y > 0 ? P - w : P, Bq = x < w - 1 ? P + 1 : P, C = x > 0 ? P - 1 : P, D = y < h - 1 ? P + w : P;
+                        // 作業用の画像は y が下からでも上からでも、上下の入れ替えは対称なので同じ規則でよい
+                        int e0 = P, e1 = P, e2 = P, e3 = P;
+                        bool ca = Eq(C, A), ab = Eq(A, Bq), dc = Eq(D, C), bd = Eq(Bq, D);
+                        if (ca && !Eq(C, D) && !Eq(A, Bq)) e0 = A;
+                        if (ab && !Eq(A, C) && !Eq(Bq, D)) e1 = Bq;
+                        if (dc && !Eq(D, Bq) && !Eq(C, A)) e2 = C;
+                        if (bd && !Eq(Bq, A) && !Eq(D, C)) e3 = D;
+                        int q0 = (y * 2 * w2 + x * 2) * 4, q1 = q0 + 4, q2 = q0 + w2 * 4, q3 = q2 + 4;
+                        for (int k = 0; k < K; k++)
+                        {
+                            var f = pm[k];
+                            var o = res[k];
+                            for (int c = 0; c < 4; c++)
+                            {
+                                o[q0 + c] = f[e0 * 4 + c];
+                                o[q1 + c] = f[e1 * 4 + c];
+                                o[q2 + c] = f[e2 * 4 + c];
+                                o[q3 + c] = f[e3 * 4 + c];
+                            }
+                        }
+                    }
+                });
                 return res;
             }
 

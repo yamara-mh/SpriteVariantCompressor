@@ -137,6 +137,7 @@ namespace SpriteVariantCompressor.Editor
         // ---- 単純描画 (パレット不使用)。インデックスに色をそのまま入れる
         public bool plain;
         public bool mirrorPalette; // 反転用のパレットがある (パレットの段が 2K。あとの K 段は共有先の一部を描く)
+        [NonSerialized] public bool isPreview; // ビルド前の予測 (並べ方だけ)
         [NonSerialized] public byte[][] processedPng; // 画像の最適加工をしたとき、加工後の元画像 (区画の地図で見比べる用。色違いごと)
         public string[] processedPngBase64;
 

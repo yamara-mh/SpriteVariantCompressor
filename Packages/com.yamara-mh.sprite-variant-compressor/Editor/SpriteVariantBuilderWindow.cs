@@ -233,8 +233,14 @@ namespace SpriteVariantCompressor.Editor
             if (problem != null) EditorGUILayout.HelpBox(problem, MessageType.Warning);
             using (new EditorGUI.DisabledScope(problem != null))
             {
-                if (GUILayout.Button(SVCTexts.Build, GUILayout.Height(32))) DoBuild();
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    if (GUILayout.Button(SVCTexts.Build, GUILayout.Height(32))) DoBuild();
+                    if (GUILayout.Button(SVCTexts.PredictMap, GUILayout.Height(32), GUILayout.Width(170))) DoPredict();
+                }
             }
+
+            DrawPrediction();
 
             using (new EditorGUILayout.HorizontalScope())
             {
@@ -371,9 +377,25 @@ namespace SpriteVariantCompressor.Editor
             {
                 // インデックスを詰める (ダイシング)
                 Separator();
-                var choices = new[] { 0, -1 }.Concat(SpriteVariantBuildSettings.DiceBlockChoices).ToArray();
-                var labels = choices.Select(c => new GUIContent(c == 0 ? SVCLoc.T("自動 (一番小さくなるもの)", "Auto (smallest)") : c < 0 ? SVCLoc.T("詰めない", "Don't pack") : $"{c} px")).ToArray();
-                using (Tint(Kind.PerImage)) s.diceBlockSize = EditorGUILayout.IntPopup(SVCTexts.DiceBlockSize, s.diceBlockSize, labels, choices);
+                // 自由に指定 (-2): 一覧にない大きさ
+                const int Custom = -2;
+                bool custom = s.diceBlockSize > 0 && Array.IndexOf(SpriteVariantBuildSettings.DiceBlockChoices, s.diceBlockSize) < 0;
+                var choices = new[] { 0, -1 }.Concat(SpriteVariantBuildSettings.DiceBlockChoices).Concat(new[] { Custom }).ToArray();
+                var labels = choices.Select(c => new GUIContent(c == 0 ? SVCLoc.T("自動 (一番小さくなるもの)", "Auto (smallest)") : c == Custom ? SVCLoc.T("自由に指定", "Custom") : c < 0 ? SVCLoc.T("詰めない", "Don't pack") : $"{c} px")).ToArray();
+                int sel;
+                using (Tint(Kind.PerImage)) sel = EditorGUILayout.IntPopup(SVCTexts.DiceBlockSize, custom ? Custom : s.diceBlockSize, labels, choices);
+                if (sel == Custom)
+                {
+                    if (!custom) s.diceBlockSize = 40;
+                    using (new EditorGUI.IndentLevelScope())
+                    {
+                        s.diceBlockSize = Mathf.Clamp(EditorGUILayout.DelayedIntField(SVCTexts.DiceBlockCustom, s.diceBlockSize), 8, 256);
+                        int fbk = SVCFormats.Block(s.indexBlock);
+                        int actual = SpriteVariantBuilder.DiceBlockActual(s.diceBlockSize, fbk);
+                        EditorGUILayout.LabelField(" ", SVCLoc.T($"実際は {actual} px (圧縮のブロック {fbk} px の倍数 − のりしろ 2)", $"actually {actual} px (multiple of the {fbk} px compression block − 2 px margin)"), EditorStyles.miniLabel);
+                    }
+                }
+                else s.diceBlockSize = sel;
                 using (new EditorGUI.DisabledScope(s.diceBlockSize < 0))
                     using (Tint(Kind.Quality)) s.gridSearch = EditorGUILayout.IntSlider(SVCTexts.GridSearch, s.gridSearch, 0, 100);
 
@@ -386,8 +408,8 @@ namespace SpriteVariantCompressor.Editor
                     using (Tint(Kind.PerImage)) s.reuseBlocks = EditorGUILayout.Toggle(SVCTexts.ReuseBlocks, s.reuseBlocks);
                     using (new EditorGUI.DisabledScope(!s.reuseBlocks))
                     {
-                        using (Tint(Kind.Tradeoff)) s.reuseTolerance = PercentSlider(SVCTexts.ReuseTolerance, s.reuseTolerance);
-                        using (Tint(Kind.Tradeoff)) s.reuseSevereRatio = PercentSlider(SVCTexts.SevereRatio, s.reuseSevereRatio);
+                        using (Tint(Kind.Tradeoff)) s.reuseTolerance = PercentSlider(SVCTexts.ReuseTolerance, s.reuseTolerance, 15f);
+                        using (Tint(Kind.Tradeoff)) s.noiseTolerance = PercentSlider(SVCTexts.NoiseTolerance, s.noiseTolerance, 100f);
                         using (new EditorGUI.DisabledScope(PlainActive))
                         {
                             using (Tint(Kind.PerImage)) s.mirrorPalette = EditorGUILayout.Toggle(SVCTexts.MirrorPalette, s.mirrorPalette);
@@ -417,6 +439,7 @@ namespace SpriteVariantCompressor.Editor
                         {
                             using (Tint(Kind.Tradeoff)) s.magnifyThreshold = PercentSlider(SVCTexts.MagnifyThreshold, s.magnifyThreshold, 50f);
                             using (Tint(Kind.Quality)) s.magnifySpread = PercentSlider(SVCTexts.MagnifySpread, s.magnifySpread, 100f);
+                            using (Tint(Kind.PerImage)) s.scale2x = EditorGUILayout.Toggle(SVCTexts.Scale2x, s.scale2x);
                         }
 
                         using (new EditorGUI.DisabledScope(!s.magnifyComplexAreas && !s.shrinkSimpleAreas))
@@ -672,6 +695,60 @@ namespace SpriteVariantCompressor.Editor
                 EditorGUI.LabelField(new Rect(rect.x + w + 4, rect.y, Mathf.Max(0, rect.width - w - 4), rect.height), summary, s_summaryStyle);
             if (now != open) EditorPrefs.SetBool(pref, now);
             return now;
+        }
+
+        SvcSetData _prediction;
+        string _predictionLog;
+        bool _predictionOpen = true;
+
+        /// <summary>並べ方だけを決めて、区画の地図を予測する (ファイルは書かない)。</summary>
+        void DoPredict()
+        {
+            try
+            {
+                string folder = AssetDatabase.GetAssetPath(outputFolder);
+                var req = SpriteVariantBuilder.BuildRequest.Create(sources, folder, string.IsNullOrWhiteSpace(setName) ? "preview" : setName.Trim(), settings.Clone());
+                var result = SpriteVariantBuilder.Build(req, new SpriteVariantBuilder.BuildOptions { skipIfUpToDate = false, layoutOnly = true, logResult = false });
+                _prediction = result.data;
+                _predictionLog = result.log;
+                _predictionOpen = true;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+                EditorUtility.DisplayDialog("Sprite Variant Compressor", SVCLoc.T("予測に失敗しました:\n", "Prediction failed:\n") + e.Message, "OK");
+            }
+
+            GUIUtility.ExitGUI();
+        }
+
+        void DrawPrediction()
+        {
+            if (_prediction == null) return;
+            EditorGUILayout.Space();
+            _predictionOpen = EditorGUILayout.Foldout(_predictionOpen, SVCTexts.PredictMap.Content, true, EditorStyles.foldoutHeader);
+            if (!_predictionOpen) return;
+            var d = _prediction;
+            int R = (d.diceRects?.Length ?? 0) / 7;
+            int shared = 0, shrunk = 0, mag = 0;
+            for (int i = 0; i < R; i++)
+            {
+                int t = d.diceRects[i * 7 + 6];
+                if ((t & 8) != 0) shared++;
+                double ar = SpriteVariantBuilder.DiceLayout.AreaRatio(d.diceRects, i);
+                if ((t & 8) == 0 && ar < 1) shrunk++;
+                if ((t & 8) == 0 && ar > 1) mag++;
+            }
+
+            EditorGUILayout.LabelField(R == 0
+                ? SVCLoc.T("インデックスを詰めない設定なので、縮小・拡大・共有はありません。", "Not packed, so nothing is shrunk, magnified or shared.")
+                : SVCLoc.T($"ビルドする前の予測です (設定を変えたら押し直してください)。四角形 {R} (共有 {shared}・縮小 {shrunk}・拡大 {mag})。画質はまだ測っていません。",
+                    $"Prediction before building (press again after changing settings). {R} quads ({shared} shared, {shrunk} shrunk, {mag} magnified). Quality isn't measured yet."),
+                EditorStyles.wordWrappedMiniLabel);
+            if (R > 0) SVCInspectorGUI.DrawAreaMap(d);
         }
 
         void DoBuild()
