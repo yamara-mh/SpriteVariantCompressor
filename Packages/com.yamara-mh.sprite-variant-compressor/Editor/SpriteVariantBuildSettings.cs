@@ -64,8 +64,8 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>ブロックの境目探索品質の内部の値 (0〜0.5。gridSearch / 200)。</summary>
         public float GridSearchQ => Mathf.Clamp(gridSearch, 0, 100) / 200f;
         public bool reuseBlocks;       // 同じブロックを共有する (同じ絵のブロックを、複製・反転・回転して使う。インデックスが小さくなる)
-        public float reuseTolerance = 0.01f; // 共有の許容誤差 (全色違いの乗算済み RGBA の RMS、0〜0.1)
-        public float reuseSevereRatio = 0.01f; // 色の差が激しい画素 (どれかのチャンネルの差が 10 % 超) の許容割合 (0〜0.1)
+        public float reuseTolerance = 0.05f; // 共有の許容誤差 (色違いごと。不透明の割合 × 不透明の乗算済み RGBA の RMS、0〜0.15)
+        public float noiseTolerance = 0.5f; // ノイズ許容度 (0〜1): 共有・反転の判定で、孤立した 1 画素の誤差を差し引く割合
         // 単純な所 (縮小して引き伸ばしても変わらない所) を、縮小して記録する (描くときにバイリニアで引き伸ばす)。ダイシングするときだけ
         public bool shrinkSimpleAreas;
         // 縮小記録の許容色変化量 (0〜0.2): その向きのとなりの画素との色の差がこれ以下で、引き伸ばしたときにどの画素もこれ以上
@@ -74,7 +74,8 @@ namespace SpriteVariantCompressor.Editor
         // 複雑な箇所を拡大記録: 情報量 (となりの画素との色の差の平均。横・縦それぞれ) が多い所を、多いほど高い解像度 (2 倍まで) で
         // インデックスに入れる (圧縮のノイズが目立たなくなる)
         public bool magnifyComplexAreas;
-        public float magnifyThreshold = 0.15f; // 拡大記録にする情報量 (0〜0.5)
+        public float magnifyThreshold = 0.1f; // 拡大記録にする情報量 (0〜0.5。16 px の升目で、透明な所は 0)
+        public bool scale2x; // 拡大した区間を Scale2x (EPX) で 2 倍にした絵から作る
         public float magnifySpread = 0.3f; // 複雑な箇所のまわりも複雑とみなす度合い (0〜1。1 = まわりと同じ解像度に)
         // 解像度が違うブロックの境目で、解像度が高い側をなめらかにぼかしてなじませる度合い (0〜1。ぼかす幅 = 度合い × ブロックの大きさ)
         public float seamBlend = 0.15f;

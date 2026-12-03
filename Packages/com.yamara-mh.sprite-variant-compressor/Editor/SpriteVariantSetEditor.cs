@@ -203,6 +203,9 @@ namespace SpriteVariantCompressor.Editor
         /// 色違いの元画像を並べ、縮小 (赤)・拡大 (青)・共有元 (緑)・共有先 (黄)・目安を下回る区画 (紫) を枠で示す。
         /// 共有元・共有先にカーソルを合わせると、対応するブロックへ線を引く。画像をクリックすると、枠に黒い点線を付ける・外す。
         /// </summary>
+        /// <summary>区画の地図だけを描く (ビルド前の予測用)。</summary>
+        public static void DrawAreaMap(SvcSetData data) => DrawBelowCells(data);
+
         static void DrawBelowCells(SvcSetData data)
         {
             var r = data.report;
@@ -250,10 +253,10 @@ namespace SpriteVariantCompressor.Editor
                     {
                         srcOf[i] = j;
                         kind[j] |= 4;
-                        // 共有先の大きさ (90° 回すなら縦横を入れ替え)。共有の元は大きさを変えないので、テクセル = 画素
+                        // 共有先の大きさ (90° 回すなら縦横を入れ替え)。元が拡大した区間なら、テクセルの位置を画素に戻す
                         int dw = rects[i * S + 2], dh = rects[i * S + 3];
                         if ((rects[i * S + 6] & 1) != 0) (dw, dh) = (dh, dw);
-                        srcArea[i] = new RectInt(rects[o] + ax - rects[o + 4], rects[o + 1] + ay - rects[o + 5], dw, dh);
+                        srcArea[i] = new RectInt(rects[o] + (ax - rects[o + 4]) * rects[o + 2] / tw, rects[o + 1] + (ay - rects[o + 5]) * rects[o + 3] / th, dw, dh);
                         break;
                     }
                 }
@@ -389,6 +392,20 @@ namespace SpriteVariantCompressor.Editor
                         Handles.EndGUI();
                     }
                 }
+            }
+
+            // 加工前・加工後を切り替えられないときは理由を書く
+            if (processed == null && !data.isPreview)
+            {
+                string why = data.IsAddOn
+                    ? SVCLoc.T("追加の色違いのセットは画像を加工しない (インデックスはベースのもの) ため、加工前の画像だけを出しています。",
+                        "Add-on variant sets don't process images (the index is the base's), so only the originals are shown.")
+                    : data.settings != null && data.settings.optimizeImage <= 0
+                        ? SVCLoc.T("「画像の最適加工度」(上級者向け) が 0 なので画像を加工していません。加工前・加工後の切り替えは、加工度を 1 以上にして作り直すとできます。",
+                            "\"Image optimization\" (advanced) is 0, so images weren't processed. Set it to 1 or more and rebuild to switch between original and optimized.")
+                        : SVCLoc.T("加工後の画像が保存されていません (0.28 より前に作ったセット)。作り直すと切り替えられます。",
+                            "No optimized images are stored (set made before 0.28). Rebuild to switch.");
+                EditorGUILayout.LabelField(why, EditorStyles.wordWrappedMiniLabel);
             }
 
             void Frame(Rect g, Color col, int inset)

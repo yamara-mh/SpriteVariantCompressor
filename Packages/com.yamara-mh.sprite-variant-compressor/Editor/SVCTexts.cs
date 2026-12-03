@@ -172,18 +172,34 @@ namespace SpriteVariantCompressor.Editor
             "The index takes more space in magnified areas (4× at 2× in each direction). Splitting spans adds quads. Not available with Point filtering, without packing, or with Full Rect.");
 
         public static readonly LocText MagnifyThreshold = S("拡大記録にする情報量 (%)", "Detail to magnify (%)",
-            "この値以上の情報量 (その向きのとなりの画素との色の差を足し合わせ、画素の数で割ったもの。255 に対する %) の向きを 2 倍の解像度で記録します。",
+            "この値以上の情報量の向きを 2 倍の解像度で記録します。情報量はブロックの大きさによらないよう 16 px の升目で求めます: 升目の全画素 (透明な画素は 0) の、その向きのとなりの画素との色の差の平均 (白黒の市松模様のような色のノイズで 100 %。3 割が透明なら 70 % が上限)。それをまわりの升目と均し、ブロックが 16 px より大きければ重なる升目の平均で判定します。",
             "小さくするほど多くの所が拡大され、細かい所の画質が上がります。",
             "小さくするほどインデックスが大きくなります (拡大した所は 2〜4 倍)。",
-            "Directions whose detail (sum of color differences to the neighboring pixel in that direction, divided by the pixel count; % of 255) is at least this are recorded at 2× resolution.",
+            "Directions whose detail is at least this are recorded at 2× resolution. Detail is measured on a 16 px grid so it doesn't depend on the block size: the mean color difference to the neighboring pixel in that direction over all pixels of the cell (transparent pixels count as 0; a black-and-white checkerboard of color noise is 100 %, and 30 % transparency caps it at 70 %). It is then evened out with neighboring cells, and blocks larger than 16 px use the average of the cells they cover.",
             "Lower values magnify more areas and improve fine detail.",
             "Lower values make the index larger (2–4× in magnified areas).");
 
+        public static readonly LocText PredictMap = S("区画の地図を予測", "Predict area map",
+            "ビルドする前に、並べ方 (縮小・拡大・共有・色違いごとのブロック) だけを決めて、区画の地図に出します。パレットの学習や圧縮はしないので、ビルドより速く終わります (ファイルは作りません)。設定を変えたら押し直してください。",
+            "どこが縮小・拡大・共有されるかを、ビルドの前に確かめられます。",
+            "画質はまだ分かりません (目安を下回る区画は出ません)。反転用のパレットの判定など、並べ方の計算には数秒かかることがあります。",
+            "Before building, decides only the layout (shrunk, magnified, shared and per-variant blocks) and shows it in the area map. It skips palette training and compression, so it's faster than a build (no file is written). Press again after changing settings.",
+            "See where blocks are shrunk, magnified or shared before building.",
+            "Quality isn't known yet (no below-reference cells). Layout calculation, such as the mirror palette check, can take a few seconds.");
+
+        public static readonly LocText Scale2x = S("Scale2x で拡大", "Magnify with Scale2x",
+            "拡大記録する所のテクセルを、Scale2x (EPX: となりの画素と同じ色かを見て、斜めの輪郭を 2 倍の解像度で埋める) で 2 倍にした絵から作ります。オフなら元の画素を引き伸ばした絵 (最小二乗) から作ります。色が同じかは全部の色違いで見ます。",
+            "ドット絵・ベタ塗りの斜めの輪郭が、拡大して表示したときになめらかになります。",
+            "アンチエイリアスのかかった絵ではほとんど変わりません。元の画像と少し違う形になるので、画質 (PSNR) はわずかに下がることがあります。",
+            "Magnified areas are built from the picture enlarged 2× by Scale2x (EPX: fills diagonal edges at double resolution by checking which neighbors share a color) instead of the stretched source pixels (least squares). Color equality is checked across all variants.",
+            "Diagonal edges of pixel art and flat colors look smoother when shown enlarged.",
+            "Little effect on anti-aliased pictures. The shape differs slightly from the source, so quality (PSNR) can drop slightly.");
+
         public static readonly LocText MagnifySpread = S("まわりも複雑とみなす度合い (%)", "Spread to neighbors (%)",
-            "左右・上下のとなりに拡大する所があれば、その情報量に寄せて複雑とみなします (100 % でとなりと同じ)。",
+            "情報量を 16 px の升目で均すときの度合いです。升目は情報量のうち (1 − この値²) をまわり 8 マスへ配り (小さいほど強く均し、1 マスだけの細かい所は拡大しにくい)、拡大する升目はまわりへ「8 × 拡大記録にする情報量 × この値」を配って足します (基準を超えたまわりのマスも拡大。連鎖はしない)。自分より透明なマスへは、その割合だけ少なく配ります。",
             "拡大する所が点々と島にならず、解像度の差の境目が目立ちにくくなります。四角形もまとまりやすくなります。",
             "大きくすると拡大する所が広がり、インデックスが大きくなります。",
-            "If a neighbor (left, right, above, below) is magnified, this area is treated as that much closer to the neighbor's detail (100 % = the same as the neighbor).",
+            "How detail is evened out on the 16 px grid. Each cell gives (1 − this²) of its detail to its 8 neighbors (smaller evens out more, so a single detailed cell is less likely to be magnified), and each magnified cell adds \"8 × detail to magnify × this\" spread over its neighbors (neighbors that reach the threshold are magnified too, without chaining). Cells more transparent than the giver receive less in proportion.",
             "Magnified areas form larger patches instead of scattered islands, so resolution changes are less visible and quads merge more easily.",
             "Larger values magnify more area, making the index larger.");
 
@@ -195,19 +211,19 @@ namespace SpriteVariantCompressor.Editor
             "Sudden switches between sharp and blurry areas become less visible.",
             "Near boundaries the picture becomes slightly blurrier than the original, so the reported quality drops a little.");
 
-        public static readonly LocText SevereRatio = S("色の差が激しい画素の許容割合 (%)", "Allowed share of strongly differing pixels (%)",
-            "共有の許容誤差 (平均) とは別に、色の差が激しい画素 (どれかの色違いのどれかのチャンネルで 255 の 10 % を超えて違う画素) の割合がこれ以下のときだけ共有します。",
-            "平均では目立たない、細い線や小さな模様の違いを見逃さず、共有で絵が崩れにくくなります。",
-            "小さくすると共有されるブロックが減り、インデックスが大きくなります。",
-            "Besides the (average) sharing tolerance, a block is shared only when the share of strongly differing pixels (any channel of any variant off by more than 10 % of 255) is at most this.",
-            "Catches thin lines and small marks an average would hide, so sharing breaks the picture less.",
-            "Smaller shares fewer blocks, making the index larger.");
+        public static readonly LocText NoiseTolerance = S("ノイズ許容度 (%)", "Noise tolerance (%)",
+            "共有・反転用のパレットの判定で、1 画素だけ極端に違う点をどれだけ無視するかです (0〜100 %)。拡大・縮小した絵などでは、左右対称でも色の変わり目に 1 画素の大きな誤差がぽつぽつ出ます。まわり 8 画素の誤差より大きい分 (孤立した点の誤差) を、この割合だけ差し引いてから許容誤差と比べます。2 画素以上つながった違いは差し引きません。",
+            "拡縮した絵の、目立たない点の違いで共有できなくなるのを防ぎ、共有が増えます。",
+            "大きくすると、点のような小さな模様の違い (ほくろ・ハイライトの点など) まで同じとみなすことがあります。",
+            "How much single extremely different pixels are ignored when judging sharing and the mirror palette (0–100 %). Scaled pictures get scattered single-pixel errors at color changes even when symmetric. The part of a pixel's error above the largest error of its 8 neighbors (an isolated point's error) is reduced by this ratio before comparing with the tolerance. Differences of two or more connected pixels are not reduced.",
+            "Stops unnoticeable dot differences in scaled pictures from preventing sharing, so more blocks are shared.",
+            "Larger may treat tiny dot-like details (moles, highlight dots) as the same.");
 
         public static readonly LocText ReuseTolerance = S("共有の許容誤差 (%)", "Sharing tolerance (%)",
-            "別の場所の同じ絵とみなす差の上限です。色違いを 1 枚ずつ比べ、どの色違いでも、全部の画素 (周り 1px も) の色の差 (乗算済み RGBA。透明な所の色は数えない) の 2 乗平均の平方根が、255 に対してこれ以内なら共有します (共有するとどの色違いも元のブロックの色で描かれるため)。0 なら完全に同じものだけ。インデックスを作る前の元画像で比べるので、パレットの誤差に左右されません。",
+            "別の場所の同じ絵とみなす差の上限です (0〜15 %)。色違いを 1 枚ずつ比べ、どの色違いでも、誤差が 255 に対してこれ以内なら共有します (共有するとどの色違いも元のブロックの色で描かれるため)。誤差は、透明な所も割合に含めて「不透明な画素の割合 × 不透明な画素の色の差 (乗算済み RGBA、周り 1px も) の 2 乗平均の平方根」です (9 割が透明で、残り 1 割に 30 % の差なら 3 %)。0 なら完全に同じものだけ。インデックスを作る前の元画像で比べるので、パレットの誤差に左右されません。",
             "大きくすると共有されるブロックが増え、インデックスが小さくなります。",
             "大きくすると、少し違う絵どうしが同じになり、細部が変わって見えることがあります。",
-            "The largest difference treated as the same picture elsewhere. Variants are compared one by one: a block is shared if, for every variant, the root mean square of the color difference (premultiplied RGBA, so colors of transparent pixels don't count) over every pixel (including the 1px around it) is at most this, relative to 255 (a shared block draws every variant with the source block's colors). 0 means identical only. It compares the source images before the index is made, so palette error doesn't affect it.",
+            "The largest difference treated as the same picture elsewhere (0–15 %). Variants are compared one by one: a block is shared if, for every variant, the error is at most this, relative to 255 (a shared block draws every variant with the source block's colors). The error counts transparent area as a share: (share of opaque pixels) × (root mean square of the color difference of opaque pixels, premultiplied RGBA, including the 1px around). 90 % transparent with a 30 % difference in the rest gives 3 %. 0 means identical only. It compares the source images before the index is made, so palette error doesn't affect it.",
             "Larger shares more blocks, making the index smaller.",
             "Larger can merge slightly different pictures, changing small details.");
         public static readonly LocText MirrorTolerance = S("反転の許容誤差 (%)", "Mirror tolerance (%)",
@@ -249,10 +265,10 @@ namespace SpriteVariantCompressor.Editor
             "Higher builds take longer. Lower it to around 50 only when building many sets for testing.");
 
         public static readonly LocText MirrorPalette = S("反転用のパレット", "Mirror palette",
-            "線対称に近い画像で、対称な位置のブロックを共有するとき、共有先を 2 つ目のパレット (反転用) で描きます。同じインデックスを、こちら側ではふつうのパレット、反対側では反転用のパレットで別の色にできるので、陰影や柄で左右が少し違っても共有できます。共有するかは「反転の許容誤差」で決めます。対称線は自動で探し、縦横両方あれば縦 (左右対称) に使います。色違いが 10 以下のときだけ使えます。",
+            "線対称に近い画像で、対称な位置のブロックを共有するとき、共有先を 2 つ目のパレット (反転用) で描きます。同じインデックスを、こちら側ではふつうのパレット、反対側では反転用のパレットで別の色にできるので、陰影や柄で左右が少し違っても共有できます。共有するかは「反転の許容誤差」で決めます。対称線は自動で探し、縦横両方あれば縦 (左右対称) に使います。色違いが 20 以下のときだけ使えます。",
             "左右がわずかに違うだけの画像で、ブロックの共有が大きく増え、インデックスが小さくなります。",
             "パレットが 2 倍になります。左右の違いが大きい所は共有されません。",
-            "For near-symmetric images, a block shared with its mirror position is drawn with a second (mirror) palette. The same index maps to different colors on each side (normal palette here, mirror palette over there), so blocks can be shared even when shading or patterns differ slightly between the sides. Whether a block is shared is decided by the mirror tolerance. The mirror line is found automatically; if both exist, the vertical one (left-right) is used. Available with up to 10 variants.",
+            "For near-symmetric images, a block shared with its mirror position is drawn with a second (mirror) palette. The same index maps to different colors on each side (normal palette here, mirror palette over there), so blocks can be shared even when shading or patterns differ slightly between the sides. Whether a block is shared is decided by the mirror tolerance. The mirror line is found automatically; if both exist, the vertical one (left-right) is used. Available with up to 20 variants.",
             "For images whose sides differ only slightly, much more is shared and the index gets smaller.",
             "The palette doubles in size. Areas where the sides differ a lot are not shared.");
 
