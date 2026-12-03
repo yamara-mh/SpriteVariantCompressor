@@ -320,7 +320,7 @@ namespace SpriteVariantCompressor.Editor
                     // カーソルが画像の上にある間は描き直し続ける (線をカーソルに追従させる)
                     if (rect.Contains(ev.mousePosition)) win?.Repaint();
                     var tex = _mapProcessed && processed != null && k < processed.Length ? processed[k]
-                        : k < data.sourcePaths.Length ? AssetDatabase.LoadAssetAtPath<Texture2D>(data.sourcePaths[k]) : null;
+                        : k < data.sourcePaths.Length ? RawSource(data.sourcePaths[k]) : null;
                     if (tex != null) GUI.DrawTexture(rect, tex, ScaleMode.StretchToFill);
                     else EditorGUI.DrawRect(rect, new Color(0, 0, 0, 0.2f));
                     GUI.Label(new Rect(rect.x, line.y + th, tw0, 16), (k < data.variantNames.Length ? data.variantNames[k] : $"#{k}") +
@@ -425,6 +425,37 @@ namespace SpriteVariantCompressor.Editor
                 Handles.DrawDottedLine(new Vector3(g.x - 1, g.y - 1), new Vector3(g.x - 1, g.yMax + 1), 2f);
                 Handles.DrawDottedLine(new Vector3(g.xMax + 1, g.y - 1), new Vector3(g.xMax + 1, g.yMax + 1), 2f);
                 Handles.EndGUI();
+            }
+        }
+
+        static readonly Dictionary<string, (DateTime time, Texture2D tex)> RawCache = new Dictionary<string, (DateTime, Texture2D)>();
+
+        /// <summary>
+        /// 区画の地図に出す元画像: インポート設定 (圧縮・縮小・フィルター) を通さず、ファイルの画素そのままを補間なし (Point) で。
+        /// 読めない形式 (PSD など) はインポートしたテクスチャ。
+        /// </summary>
+        static Texture2D RawSource(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            try
+            {
+                var t = File.GetLastWriteTimeUtc(path);
+                if (RawCache.TryGetValue(path, out var e) && e.time == t && e.tex != null) return e.tex;
+                var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+                if (!tex.LoadImage(File.ReadAllBytes(path), false))
+                {
+                    UnityEngine.Object.DestroyImmediate(tex);
+                    return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+                }
+
+                tex.filterMode = FilterMode.Point;
+                if (e.tex != null) UnityEngine.Object.DestroyImmediate(e.tex);
+                RawCache[path] = (t, tex);
+                return tex;
+            }
+            catch (Exception)
+            {
+                return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
             }
         }
 

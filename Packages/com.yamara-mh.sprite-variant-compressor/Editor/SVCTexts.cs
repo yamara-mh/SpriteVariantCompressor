@@ -179,6 +179,14 @@ namespace SpriteVariantCompressor.Editor
             "Lower values magnify more areas and improve fine detail.",
             "Lower values make the index larger (2–4× in magnified areas).");
 
+        public static readonly LocText DiceBlockCustom = S("ブロックの一辺 (px)", "Block size (px)",
+            "ダイシングのブロックの一辺を自由に指定します (8〜256)。実際の大きさは、インデックスの圧縮のブロック (ASTC 6x6 なら 6 px) の倍数からのりしろ 2 px を引いたものに切り上げます (圧縮のブロックをまたがないようにするため)。自動では、決まった候補を試したあと、一番良かった大きさのとなり (圧縮のブロック 1 つ分大きい・小さい) も試します。",
+            "絵の模様の繰り返しや対称な部分の大きさに合わせると、共有されやすくなることがあります。",
+            "合わない大きさだと、自動より大きくなることがあります。",
+            "Sets the dicing block size freely (8–256). The actual size is rounded up to a multiple of the index compression block (6 px for ASTC 6x6) minus the 2 px margin, so blocks don't straddle compression blocks. Auto tries the fixed candidates, then the neighbors (one compression block larger and smaller) of the best one.",
+            "Matching the size of repeating patterns or symmetric parts can share more blocks.",
+            "A poorly matching size can be larger than auto.");
+
         public static readonly LocText PredictMap = S("区画の地図を予測", "Predict area map",
             "ビルドする前に、並べ方 (縮小・拡大・共有・色違いごとのブロック) だけを決めて、区画の地図に出します。パレットの学習や圧縮はしないので、ビルドより速く終わります (ファイルは作りません)。設定を変えたら押し直してください。",
             "どこが縮小・拡大・共有されるかを、ビルドの前に確かめられます。",
@@ -212,12 +220,12 @@ namespace SpriteVariantCompressor.Editor
             "Near boundaries the picture becomes slightly blurrier than the original, so the reported quality drops a little.");
 
         public static readonly LocText NoiseTolerance = S("ノイズ許容度 (%)", "Noise tolerance (%)",
-            "共有・反転用のパレットの判定で、1 画素だけ極端に違う点をどれだけ無視するかです (0〜100 %)。拡大・縮小した絵などでは、左右対称でも色の変わり目に 1 画素の大きな誤差がぽつぽつ出ます。まわり 8 画素の誤差より大きい分 (孤立した点の誤差) を、この割合だけ差し引いてから許容誤差と比べます。2 画素以上つながった違いは差し引きません。",
-            "拡縮した絵の、目立たない点の違いで共有できなくなるのを防ぎ、共有が増えます。",
-            "大きくすると、点のような小さな模様の違い (ほくろ・ハイライトの点など) まで同じとみなすことがあります。",
-            "How much single extremely different pixels are ignored when judging sharing and the mirror palette (0–100 %). Scaled pictures get scattered single-pixel errors at color changes even when symmetric. The part of a pixel's error above the largest error of its 8 neighbors (an isolated point's error) is reduced by this ratio before comparing with the tolerance. Differences of two or more connected pixels are not reduced.",
-            "Stops unnoticeable dot differences in scaled pictures from preventing sharing, so more blocks are shared.",
-            "Larger may treat tiny dot-like details (moles, highlight dots) as the same.");
+            "共有・反転用のパレットの判定で、見た目に影響しにくい細かな違いをどれだけ無視するかです (0〜100 %)。手描きの左右や拡縮した絵では、線や色の変わり目が所々 1 画素ずれていて、見た目は同じでも画素ごとの差が大きくなります。画素ごとの差を、この割合だけ「3x3 でぼかした絵どうしの差」に寄せ、さらに孤立した 1 画素の誤差 (まわり 8 画素の最大を超える分) をこの割合だけ差し引いてから、許容誤差と比べます。ずれの平均 (陰影の違い) はぼかさずに比べます。",
+            "1 画素のずれや点のノイズで共有できなくなるのを防ぎ、共有が増えます。",
+            "大きくすると、細い線や点のような小さな違いまで同じとみなし、画質 (PSNR) が下がります (ジャケットで 0 % → 50 % で −1.3 dB 前後)。",
+            "How much fine differences that barely affect the look are ignored when judging sharing and the mirror palette (0–100 %). Hand-drawn left/right halves and scaled pictures have lines and color changes off by a pixel here and there, so per-pixel differences are large even when they look the same. Each pixel's difference is moved by this ratio toward the difference of the 3×3-blurred pictures, and isolated single-pixel errors (above the largest of the 8 neighbors) are reduced by this ratio, before comparing with the tolerance. The mean offset (shading differences) is compared without blurring.",
+            "Stops 1-pixel offsets and dot noise from preventing sharing, so more blocks are shared.",
+            "Larger treats small differences such as thin lines and dots as the same and lowers quality (PSNR).");
 
         public static readonly LocText ReuseTolerance = S("共有の許容誤差 (%)", "Sharing tolerance (%)",
             "別の場所の同じ絵とみなす差の上限です (0〜15 %)。色違いを 1 枚ずつ比べ、どの色違いでも、誤差が 255 に対してこれ以内なら共有します (共有するとどの色違いも元のブロックの色で描かれるため)。誤差は、透明な所も割合に含めて「不透明な画素の割合 × 不透明な画素の色の差 (乗算済み RGBA、周り 1px も) の 2 乗平均の平方根」です (9 割が透明で、残り 1 割に 30 % の差なら 3 %)。0 なら完全に同じものだけ。インデックスを作る前の元画像で比べるので、パレットの誤差に左右されません。",
