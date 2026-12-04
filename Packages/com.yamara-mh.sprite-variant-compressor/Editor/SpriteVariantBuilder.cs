@@ -27,7 +27,7 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     public static class SpriteVariantBuilder
     {
-        public const string BuilderVersion = "0.33.0";
+        public const string BuilderVersion = "0.34.0";
 
         /// <summary>
         /// RDO: ASTC のブロック (16 バイト) を、ラスタ順で前にある似たブロック (左・上・左上・右上・最近の別のブロック) のバイト列に置き換える。
@@ -1050,6 +1050,7 @@ namespace SpriteVariantCompressor.Editor
                 if (dice != null)
                 {
                     var workPre = src;
+                    if (settings.featherSeams && dice.Reused > 0) src = dice.FeatherShareSeams(src, cwW, chW);
                     src = dice.ToAtlas(src, cwW, chW, settings.seamBlend, settings.scale2x);
                     // 反転用のパレット: 2 つ目のパレットで描く共有するブロックの、共有先の色を、元のテクセルの「反転用の段」の色にする
                     // (ほかのテクセルの反転用の段はふつうの段と同じ色。パレットの学習では段が 2K あるものとして扱う)
@@ -2608,7 +2609,7 @@ namespace SpriteVariantCompressor.Editor
                 var p = new DiceLayout.Params
                 {
                     requestedBlock = b, formatBlock = fb, bitsPerPixel = bpp, share = settings.reuseBlocks, tolerance = settings.reuseTolerance,
-                    noiseTolerance = settings.noiseTolerance, shiftShare = settings.shiftShare, shadeTolerance = settings.shadeTolerance, shrinkMaxStep = settings.shrinkMaxStep, sameSpotTolerance = settings.sameSpotTolerance, variantSpread = settings.variantSpread,
+                    noiseTolerance = settings.noiseTolerance, shiftShare = settings.shiftShare, mirrorDiffTolerance = settings.mirrorDiffTolerance, featherSeams = settings.featherSeams, shrinkMaxStep = settings.shrinkMaxStep, sameSpotTolerance = settings.sameSpotTolerance, variantSpread = settings.variantSpread,
                     mirrorTolerance = settings.mirrorTolerance,
                     magnifyThreshold = settings.magnifyComplexAreas && settings.filterMode != FilterMode.Point ? settings.magnifyThreshold : -1f,
                     magnifySpread = settings.magnifySpread,
@@ -3087,8 +3088,10 @@ namespace SpriteVariantCompressor.Editor
                 public float noiseTolerance = 0.5f;
                 /// <summary>対称な相手と比べるとき、共有元を横に 1 画素ずらしたものも試す。</summary>
                 public bool shiftShare = true;
-                /// <summary>陰影の違いの許容 (0〜0.5): 領域ごとの左右の共有で、なだらかな明るさの違いをどこまで許すか。0 で使わない。</summary>
-                public float shadeTolerance = 0.08f;
+                /// <summary>左右の差の許容 (0〜0.5): 差の地図 (反転して重ねた差をぼかしたもの) がこれ未満の所を左右で共有する。0 で使わない。</summary>
+                public float mirrorDiffTolerance = 0.15f;
+                /// <summary>共有したブロックとのつなぎ目をなじませる (となりの共有しないブロックの色を、つなぎ目の近くだけ寄せる)。</summary>
+                public bool featherSeams = true;
                 /// <summary>単純な所を縮小して記録するときの許容誤差 (引き伸ばしたときの RMS)。負なら縮小しない。</summary>
                 public float shrinkTolerance = -1f;
                 /// <summary>縮小: 色の差が激しい画素の許容割合。</summary>
@@ -4104,164 +4107,82 @@ namespace SpriteVariantCompressor.Editor
                         return true;
                     }
 
-                    // ---- 領域ごとの左右の共有 (線対称に合わせた並びのとき)
-                    // ブロックを 1 つずつ厳しく比べると、陰影が左右で少し違うだけの所 (袖・フリルなど) が共有されない。
-                    // そこで「形 (細かい模様・輪郭) がそろっていて、陰影 (なだらかな明るさ) の違いが『陰影の違いの許容』以内」の
-                    // ブロックをまとめて候補にし、共有したときに継ぎ目が目立つ所 (候補でないとなりとの境) を外していく。
-                    // 共有した所は、反対側の陰影をそのまま写すので、左右対称な陰影になる (自然に見える範囲で元と違ってよい)
+                    // ---- 差の地図による左右の共有 (線対称に合わせた並びのとき)
+                    // 絵を左右反転して元と重ね、差の絶対値 (明るさ。透明は黒) をぼかして 2 値化すると、左右で本当に違う所
+                    // (模様・ボタン・非対称な飾りなど) だけが白く残る。白い所にかからないブロックは、反対側を反転して共有しても
+                    // 自然に見える (細かなノイズ・わずかな陰影の違いは、ぼかしで消える)。色違いは全部で見る (どれかで白なら白)。
+                    // 共有元を横に 1 画素ずらした重ね方も試す (対称線が所々 1 画素ずれている絵のため)
                     var regionShare = new Dictionary<(int x, int y), int>(); // ブロックの位置 → ずらす画素 (−1, 0, 1)
-                    if (p.mirrorStrict && p.mirrorX >= 0 && p.shadeTolerance > 0 && p.tolerance > 0)
+                    if (p.mirrorStrict && p.mirrorX >= 0 && p.mirrorDiffTolerance > 0)
                         regionShare = RegionMirrorShares();
 
                     Dictionary<(int x, int y), int> RegionMirrorShares()
                     {
                         var res = new Dictionary<(int x, int y), int>();
-                        // なだらかな成分 (9x9 の平均) と、形の成分 (3x3 の平均 − なだらかな成分。1 画素のずれ・点のノイズは小さくなる)
-                        var lp = new float[KK][];
-                        var b3 = new float[KK][];
-                        for (int k = 0; k < KK; k++)
+                        int half = (p.mirrorX + 1) / 2;
+                        float thr = p.mirrorDiffTolerance;
+                        var shifts = p.shiftShare ? new[] { 0, -1, 1 } : new[] { 0 };
+                        // ずらし方ごとの「白い」画素 (全色違いの最大)
+                        var white = new bool[shifts.Length][];
+                        for (int si = 0; si < shifts.Length; si++)
                         {
-                            lp[k] = BoxBlur(pm[k], w, h, 4);
-                            b3[k] = BoxBlur(pm[k], w, h, 1);
+                            int ox = shifts[si];
+                            var mx = new float[w * h * 4];
+                            for (int k = 0; k < KK; k++)
+                            {
+                                var d = new float[w * h * 4];
+                                System.Threading.Tasks.Parallel.For(0, h, y =>
+                                {
+                                    for (int x = 0; x < w; x++)
+                                    {
+                                        int sx = p.mirrorX - x + ox;
+                                        float dr = Pm(k, x, y, 0) - (sx >= 0 && sx < w ? Pm(k, sx, y, 0) : 0);
+                                        float dg = Pm(k, x, y, 1) - (sx >= 0 && sx < w ? Pm(k, sx, y, 1) : 0);
+                                        float db = Pm(k, x, y, 2) - (sx >= 0 && sx < w ? Pm(k, sx, y, 2) : 0);
+                                        float da = Pm(k, x, y, 3) - (sx >= 0 && sx < w ? Pm(k, sx, y, 3) : 0);
+                                        // 差の絶対値の一番大きいチャンネル (透明は黒として重ねたのと同じ。明るさが同じで色合いだけ違う所も拾う)
+                                        float v = Math.Max(Math.Max(Math.Abs(dr), Math.Abs(dg)), Math.Max(Math.Abs(db), Math.Abs(da)));
+                                        d[(y * w + x) * 4] = v;
+                                    }
+                                });
+                                // ぼかす (3x3... 7x7 の平均を 2 回 ≒ ガウスぼかし σ 3)
+                                d = BoxBlur(BoxBlur(d, w, h, 3), w, h, 3);
+                                for (int q = 0; q < w * h; q++) mx[q * 4] = Math.Max(mx[q * 4], d[q * 4]);
+                            }
+
+                            var wh = white[si] = new bool[w * h];
+                            for (int q = 0; q < w * h; q++) wh[q] = mx[q * 4] >= thr;
                         }
 
-                        float Lp(int k, int x, int y, int c) => x < 0 || y < 0 || x >= w || y >= h ? 0f : lp[k][(y * w + x) * 4 + c];
-                        float B3(int k, int x, int y, int c) => x < 0 || y < 0 || x >= w || y >= h ? 0f : b3[k][(y * w + x) * 4 + c];
-                        double tolS = p.tolerance, tolL = p.shadeTolerance, tolSeam = Math.Max(p.tolerance, p.shadeTolerance / 2);
-                        var blockSet = new HashSet<(int x, int y)>(); // ブロックのある位置 (ない所は透明なので継ぎ目にならない)
-                        int half = (p.mirrorX + 1) / 2;
-                        // 共有先のブロック (bx, by) の画素 (i, j) → 元 (相手のブロックを左右反転、ox ずらす)
-                        int SrcX(int bx, int i, int ox) => p.mirrorX - bx - i + ox;
-                        var cand = new Dictionary<(int x, int y), int>();
                         foreach (var sp in spans)
                         {
                             if (sp.h != B) continue;
                             foreach (int bx in BlockXs(sp.x0, sp.w, B, gx, p.mirrorX))
                             {
-                                blockSet.Add((bx, sp.y0));
                                 if (bx < half) continue; // 右側 (共有先になる側) だけ
-                                int mx = p.mirrorX - bx - B + 1;
-                                if (mx < 0 || mx + B > w || LeaveToShrink(bx, sp.y0) || LeaveToShrink(mx, sp.y0)) continue;
-                                int opq = 0;
-                                for (int j = 0; j < B; j++)
-                                    for (int i = 0; i < B; i++)
-                                        if (Opq(bx + i, sp.y0 + j) || Opq(SrcX(bx, i, 0), sp.y0 + j)) opq++;
-                                if (opq == 0) continue;
-                                double frac2 = (double)opq / (B * B) * opq / (B * B);
-                                int bestOx = int.MinValue;
-                                double bestS = double.MaxValue;
-                                foreach (int ox in p.shiftShare ? new[] { 0, -1, 1 } : new[] { 0 })
+                                int pmx = p.mirrorX - bx - B + 1;
+                                if (pmx < 0 || pmx + B > w || LeaveToShrink(bx, sp.y0) || LeaveToShrink(pmx, sp.y0)) continue;
+                                for (int si = 0; si < shifts.Length; si++)
                                 {
-                                    double worstS = 0, worstL = 0;
-                                    for (int k = 0; k < KK && worstS <= tolS && worstL <= tolL; k++)
-                                    {
-                                        double ss = 0, sl = 0;
-                                        for (int j = 0; j < B; j++)
-                                            for (int i = 0; i < B; i++)
+                                    // ブロックと周り 1px に白い所がない
+                                    bool okB = true;
+                                    for (int y = Math.Max(0, sp.y0 - 1); y < Math.Min(h, sp.y0 + B + 1) && okB; y++)
+                                        for (int x = Math.Max(0, bx - 1); x < Math.Min(w, bx + B + 1); x++)
+                                            if (white[si][y * w + x])
                                             {
-                                                int sx = SrcX(bx, i, ox), y = sp.y0 + j, x = bx + i;
-                                                for (int c = 0; c < 4; c++)
-                                                {
-                                                    float ld = Lp(k, x, y, c), ls = Lp(k, sx, y, c);
-                                                    float vs = B3(k, x, y, c) - ld - (B3(k, sx, y, c) - ls);
-                                                    float vl = ld - ls;
-                                                    ss += vs * vs;
-                                                    sl += vl * vl;
-                                                }
+                                                okB = false;
+                                                break;
                                             }
 
-                                        // 透明な所も割合に含める (不透明の割合 × 不透明の RMS)
-                                        worstS = Math.Max(worstS, Math.Sqrt(ss / (4.0 * opq) * frac2));
-                                        worstL = Math.Max(worstL, Math.Sqrt(sl / (4.0 * opq) * frac2));
-                                    }
-
-                                    if (worstS <= tolS && worstL <= tolL && worstS < bestS)
-                                    {
-                                        bestS = worstS;
-                                        bestOx = ox;
-                                    }
-                                }
-
-                                if (bestOx != int.MinValue) cand[(bx, sp.y0)] = bestOx;
-                                if (ShareDiag != null)
-                                {
-                                    // 診断: 各ブロックの形・陰影の差 (ずらさないとき)
-                                    double dS = 0, dL = 0;
-                                    for (int k = 0; k < KK; k++)
-                                    {
-                                        double ss = 0, sl = 0;
-                                        for (int j = 0; j < B; j++)
-                                            for (int i = 0; i < B; i++)
-                                                for (int c = 0; c < 4; c++)
-                                                {
-                                                    int sx = SrcX(bx, i, 0), y = sp.y0 + j, x = bx + i;
-                                                    float ld = Lp(k, x, y, c), ls = Lp(k, sx, y, c);
-                                                    float vs = B3(k, x, y, c) - ld - (B3(k, sx, y, c) - ls), vl = ld - ls;
-                                                    ss += vs * vs;
-                                                    sl += vl * vl;
-                                                }
-
-                                        dS = Math.Max(dS, Math.Sqrt(ss / (4.0 * opq) * frac2));
-                                        dL = Math.Max(dL, Math.Sqrt(sl / (4.0 * opq) * frac2));
-                                    }
-
-                                    ShareDiag.AppendLine($"    region {bx},{sp.y0} shape {dS * 100:F1} shade {dL * 100:F1} cand {bestOx != int.MinValue}");
-                                }
-                            }
-                        }
-
-                        // 継ぎ目: 候補でないとなりとの境で、共有したときの色 (元の 3x3 の平均) と本来の色の差が目立つものを外す。
-                        // 外すと、そのとなりの境が新しく出てくるので、変わらなくなるまで繰り返す
-                        bool SeamOk(int bx, int by, int ox, int side)
-                        {
-                            // side: 0 左, 1 右, 2 下, 3 上。境の内側 2 画素の帯
-                            double worst = 0;
-                            for (int k = 0; k < KK; k++)
-                            {
-                                double sum = 0;
-                                int n = 0, opq = 0;
-                                for (int a = 0; a < B; a++)
-                                    for (int d = 0; d < 2; d++)
-                                    {
-                                        int i = side == 0 ? d : side == 1 ? B - 1 - d : a, j = side == 2 ? d : side == 3 ? B - 1 - d : a;
-                                        int x = bx + i, y = by + j, sx = SrcX(bx, i, ox);
-                                        if (Opq(x, y) || Opq(sx, y)) opq++;
-                                        n++;
-                                        for (int c = 0; c < 4; c++)
-                                        {
-                                            float v = B3(k, x, y, c) - B3(k, sx, y, c);
-                                            sum += v * v;
-                                        }
-                                    }
-
-                                if (opq > 0) worst = Math.Max(worst, Math.Sqrt(sum / (4.0 * opq) * ((double)opq / n) * ((double)opq / n)));
-                            }
-
-                            return worst <= tolSeam;
-                        }
-
-                        bool changed = true;
-                        while (changed)
-                        {
-                            changed = false;
-                            foreach (var kv in cand.ToList())
-                            {
-                                var (bx, by) = kv.Key;
-                                for (int side = 0; side < 4; side++)
-                                {
-                                    var nb = side == 0 ? (bx - B, by) : side == 1 ? (bx + B, by) : side == 2 ? (bx, by - B) : (bx, by + B);
-                                    if (cand.ContainsKey(nb) || !blockSet.Contains(nb)) continue;
-                                    if (side == 0 && bx - B < half) continue; // 対称線の向こうは相手そのもの (左右対称につながる)
-                                    if (SeamOk(bx, by, kv.Value, side)) continue;
-                                    ShareDiag?.AppendLine($"    seamcut {bx},{by} side {side}");
-                                    cand.Remove(kv.Key);
-                                    changed = true;
+                                    if (!okB) continue;
+                                    res[(bx, sp.y0)] = shifts[si];
                                     break;
                                 }
+
+                                ShareDiag?.AppendLine($"    region {bx},{sp.y0} cand {res.ContainsKey((bx, sp.y0))}");
                             }
                         }
 
-                        foreach (var kv in cand) res[kv.Key] = kv.Value;
                         return res;
                     }
 
@@ -5225,6 +5146,65 @@ namespace SpriteVariantCompressor.Editor
             /// 画素の中心が元に近くなるテクセル (最小二乗) にする。seamBlend &gt; 0 なら、解像度が違う区間の境目で高い解像度の側を
             /// となりの解像度に合わせてなめらかにぼかす (0〜1。ぼかす幅 = seamBlend × ブロックの大きさ)。
             /// </summary>
+            /// <summary>
+            /// 共有したブロックとのつなぎ目をなじませる: 共有したブロックは元の絵の代わりに共有元の絵で描かれるので、
+            /// となりの共有しないブロックとの境で色がずれることがある。共有したブロックの「描かれる色 − 元の色」を
+            /// ぼかして (幅 約 8 画素)、共有しないブロックの色に足す (境で約半分、離れるほど 0)。不透明度は変えない。
+            /// </summary>
+            public Color32[][] FeatherShareSeams(Color32[][] work, int w, int h)
+            {
+                var res = new Color32[work.Length][];
+                for (int k = 0; k < work.Length; k++)
+                {
+                    var src = work[k];
+                    var delta = new float[w * h * 4];
+                    var isDup = new bool[w * h];
+                    bool any = false;
+                    for (int y = 0; y < h; y++)
+                        for (int x = 0; x < w; x++)
+                        {
+                            int r = RectOf(x, y, k);
+                            if (r < 0 || (rects[r * Stride + 6] & ReuseFlag) == 0) continue;
+                            int q = y * w + x;
+                            isDup[q] = true;
+                            if ((rects[r * Stride + 6] & AltPaletteFlag) != 0) continue; // 反転用のパレットで描くものは色が変わるので数えない
+                            int t = WorkToAtlas(x, y, k);
+                            if (t < 0) continue;
+                            AtlasToWork(t % atlasWidth, t / atlasWidth, out int sx, out int sy);
+                            if (sx < 0 || sy < 0 || sx >= w || sy >= h) continue;
+                            var o = src[q];
+                            var d = src[sy * w + sx];
+                            if (o.a == 0 || d.a == 0) continue;
+                            delta[q * 4] = d.r - o.r;
+                            delta[q * 4 + 1] = d.g - o.g;
+                            delta[q * 4 + 2] = d.b - o.b;
+                            any = true;
+                        }
+
+                    if (!any)
+                    {
+                        res[k] = src;
+                        continue;
+                    }
+
+                    var blur = BoxBlur(BoxBlur(delta, w, h, 4), w, h, 4);
+                    var outK = (Color32[])src.Clone();
+                    for (int q = 0; q < w * h; q++)
+                    {
+                        if (isDup[q] || outK[q].a == 0) continue;
+                        float dr = blur[q * 4], dg = blur[q * 4 + 1], db = blur[q * 4 + 2];
+                        if (Math.Abs(dr) + Math.Abs(dg) + Math.Abs(db) < 0.5f) continue;
+                        var c = outK[q];
+                        outK[q] = new Color32((byte)Mathf.Clamp(Mathf.RoundToInt(c.r + dr), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(c.g + dg), 0, 255),
+                            (byte)Mathf.Clamp(Mathf.RoundToInt(c.b + db), 0, 255), c.a);
+                    }
+
+                    res[k] = outK;
+                }
+
+                return res;
+            }
+
             public Color32[][] ToAtlas(Color32[][] work, int w, int h, float seamBlend = 0, bool scale2x = false)
             {
                 float[][] pm = null;

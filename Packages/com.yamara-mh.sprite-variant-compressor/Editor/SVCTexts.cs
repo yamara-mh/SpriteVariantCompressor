@@ -227,13 +227,21 @@ namespace SpriteVariantCompressor.Editor
             "Stops 1-pixel offsets and dot noise from preventing sharing, so more blocks are shared.",
             "Larger treats small differences such as thin lines and dots as the same and lowers quality (PSNR).");
 
-        public static readonly LocText ShadeTolerance = S("陰影の違いの許容 (%)", "Shading tolerance (%)",
-            "線対称の絵で、左右の対になる所を領域ごとに共有するときの基準です (0〜50 %。0 で使わない)。ブロックを 1 つずつ厳しく比べる代わりに、形 (細かい模様・輪郭。1 画素のずれは許す) の差が「共有の許容誤差」以内で、陰影 (9x9 でならした明るさ) の差がこの値以内のブロックをまとめて候補にします。そのあと、候補でないとなりとの境で継ぎ目が目立つもの (境の 2 画素の差が共有の許容誤差か、この値の 1/2 の大きい方を超える) を外していきます。共有した所は反対側の陰影がそのまま写るので、左右対称の陰影になります。",
-            "陰影が左右で少し違うだけの袖・フリルなども共有され、インデックスが小さくなります。",
-            "共有した所は元の陰影と違う見た目になります (左右対称になる)。左右で陰影をはっきり変えている絵では、値を下げてください。",
-            "Criterion for sharing paired left/right areas region by region in symmetric pictures (0–50 %, 0 = off). Instead of strictly comparing block by block, blocks whose shape (fine detail and outlines, allowing 1-pixel offsets) differs within the share tolerance and whose shading (brightness smoothed over 9×9) differs within this value become candidates together. Candidates whose seam with a non-candidate neighbor would stand out (the 2-pixel border differs by more than the larger of the share tolerance and half of this) are then removed. Shared areas copy the other side's shading, so the shading becomes symmetric.",
-            "Sleeves, frills and other areas whose shading differs slightly between sides get shared, making the index smaller.",
-            "Shared areas look different from the original shading (it becomes symmetric). Lower this for pictures whose left and right shading clearly differ.");
+        public static readonly LocText MirrorDiffTolerance = S("左右の差の許容 (%)", "Left/right difference tolerance (%)",
+            "線対称の絵で、左右の対になる所を「差の地図」で共有します (0〜50 %。0 で使わない)。絵を左右反転して元と重ね、差の絶対値 (一番大きいチャンネル。透明は黒) を σ 約 3 px でぼかし、この値以上の所を「左右で違う所」とします (色違いは全部で見て、どれかで違えば違う)。違う所にかからないブロック (周り 1px も) は、ブロックごとの判定をせずに反対側を反転して共有します。細かなノイズや、わずかな陰影の違いはぼかしで消えるので無視されます。共有元を横に 1 画素ずらした重ね方も試します。",
+            "左右の陰影や描き込みが少し違うだけの所 (袖・フリルなど) も共有され、インデックスが小さくなります。",
+            "共有した所は反対側の絵がそのまま写るので、元の絵と少し違う見た目 (左右対称) になります。左右で描き分けている所が大きいなら、値を下げてください。",
+            "Shares paired left/right areas of symmetric pictures using a difference map (0–50 %, 0 = off). The picture is flipped and overlaid on itself, the absolute difference (largest channel, transparent as black) is blurred (σ ≈ 3 px), and places at or above this value count as different (checked across all variants). Blocks not touching a different place (including the 1px around them) are shared from the other side without the per-block check. Fine noise and slight shading differences disappear in the blur and are ignored. The overlay shifted horizontally by one pixel is also tried.",
+            "Areas whose left and right shading or detail differ only slightly (sleeves, frills, etc.) get shared, making the index smaller.",
+            "Shared areas show the other side's picture as is, so they look slightly different (symmetric). Lower this if left and right are drawn differently in large areas.");
+
+        public static readonly LocText FeatherSeams = S("つなぎ目をなじませる", "Feather seams",
+            "共有したブロックは共有元の絵で描かれるので、となりの共有しないブロックとの境で色がずれることがあります。そのずれ (描かれる色 − 元の色) をぼかして、共有しないブロックの境の近く (約 8 画素) に足し、つながって見えるようにします。不透明度は変えません。",
+            "共有した所と、しない所のつなぎ目が目立たなくなります。",
+            "共有しないブロックの、つなぎ目の近くの色が少し変わります。",
+            "Shared blocks are drawn with the source's picture, so colors can jump at the border with neighboring unshared blocks. That offset (drawn color − original color) is blurred and added near the border (about 8 pixels) of the unshared blocks so they connect. Opacity is unchanged.",
+            "Seams between shared and unshared areas stand out less.",
+            "Colors of unshared blocks near the seams change slightly.");
 
         public static readonly LocText ShiftShare = S("1 画素ずらした共有", "Shifted sharing",
             "線対称な絵で、対称な位置のブロックと比べるとき、共有元を横に 1 画素ずらしたものも試します。手描きの左右では、対称線が所々 1 画素ずれていることが多く、ずらすと許容誤差に収まることがあります。ずらした分の 1 列は、となりのアトラスに入るブロックから読みます (そのブロックも同じ区間・同じ倍率に保ちます)。90° 回転する共有や、反転用のパレットで描く共有ではずらしません。",
