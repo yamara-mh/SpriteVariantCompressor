@@ -227,6 +227,14 @@ namespace SpriteVariantCompressor.Editor
             "Stops 1-pixel offsets and dot noise from preventing sharing, so more blocks are shared.",
             "Larger treats small differences such as thin lines and dots as the same and lowers quality (PSNR).");
 
+        public static readonly LocText ShadeTolerance = S("陰影の違いの許容 (%)", "Shading tolerance (%)",
+            "線対称の絵で、左右の対になる所を領域ごとに共有するときの基準です (0〜50 %。0 で使わない)。ブロックを 1 つずつ厳しく比べる代わりに、形 (細かい模様・輪郭。1 画素のずれは許す) の差が「共有の許容誤差」以内で、陰影 (9x9 でならした明るさ) の差がこの値以内のブロックをまとめて候補にします。そのあと、候補でないとなりとの境で継ぎ目が目立つもの (境の 2 画素の差が共有の許容誤差か、この値の 1/2 の大きい方を超える) を外していきます。共有した所は反対側の陰影がそのまま写るので、左右対称の陰影になります。",
+            "陰影が左右で少し違うだけの袖・フリルなども共有され、インデックスが小さくなります。",
+            "共有した所は元の陰影と違う見た目になります (左右対称になる)。左右で陰影をはっきり変えている絵では、値を下げてください。",
+            "Criterion for sharing paired left/right areas region by region in symmetric pictures (0–50 %, 0 = off). Instead of strictly comparing block by block, blocks whose shape (fine detail and outlines, allowing 1-pixel offsets) differs within the share tolerance and whose shading (brightness smoothed over 9×9) differs within this value become candidates together. Candidates whose seam with a non-candidate neighbor would stand out (the 2-pixel border differs by more than the larger of the share tolerance and half of this) are then removed. Shared areas copy the other side's shading, so the shading becomes symmetric.",
+            "Sleeves, frills and other areas whose shading differs slightly between sides get shared, making the index smaller.",
+            "Shared areas look different from the original shading (it becomes symmetric). Lower this for pictures whose left and right shading clearly differ.");
+
         public static readonly LocText ShiftShare = S("1 画素ずらした共有", "Shifted sharing",
             "線対称な絵で、対称な位置のブロックと比べるとき、共有元を横に 1 画素ずらしたものも試します。手描きの左右では、対称線が所々 1 画素ずれていることが多く、ずらすと許容誤差に収まることがあります。ずらした分の 1 列は、となりのアトラスに入るブロックから読みます (そのブロックも同じ区間・同じ倍率に保ちます)。90° 回転する共有や、反転用のパレットで描く共有ではずらしません。",
             "対称線が少しずれた絵でも、左右の共有が増えます。",
