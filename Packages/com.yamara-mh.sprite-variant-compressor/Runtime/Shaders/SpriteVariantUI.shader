@@ -77,7 +77,7 @@ Shader "SpriteVariantCompressor/UI"
                 half4 color : COLOR;
                 float2 uv : TEXCOORD0;
                 float4 positionOS : TEXCOORD1;
-                nointerpolation float variant : TEXCOORD2; // パレットの段 (反転用のパレットなら + K)
+                nointerpolation float variant : TEXCOORD2;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -92,9 +92,7 @@ Shader "SpriteVariantCompressor/UI"
                 o.color = v.color * _Color;
                 o.variant = _Variant + floor(v.uv1.x + 0.5);
                 // 色違いごとのブロック: 描かない色違いの四角形は潰す (線対称では使わないので、段 = 色違い)
-                float alt;
-                if (!SVC_VariantVisible(o.uv, o.variant, alt)) o.positionCS = float4(0, 0, 0, 0);
-                o.variant += alt * _PaletteParams.y;
+                if (!SVC_VariantVisible(o.uv, o.variant)) o.positionCS = float4(0, 0, 0, 0);
                 return o;
             }
 

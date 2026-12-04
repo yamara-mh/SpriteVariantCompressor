@@ -156,10 +156,10 @@ namespace SpriteVariantCompressor.Editor
             "Shrunk areas blur a little (within the tolerance). Splitting spans adds quads (only when it pays off). Not available with Point filtering, without packing, or with Full Rect.");
 
         public static readonly LocText ShrinkMaxStep = S("許容色変化量 (%)", "Allowed color step (%)",
-            "縮小記録の唯一の基準です。横・縦それぞれ、その向きのとなりの画素との色の差 (全部の色違い・乗算済み RGBA のどれかのチャンネル) がこれ以下の所だけを縮小し、引き伸ばしたときにどの画素もこれ以上変わらない一番低い解像度にします (解像度の候補を二分探索。誤差がこれを超えた時点で打ち切る)。",
+            "縮小記録の唯一の基準です。横・縦それぞれ、その向きのとなりの画素との色の差 (全部の色違い・乗算済み RGBA のどれかのチャンネル) がこれ以下の所だけを縮小し、引き伸ばしたときにどの画素もこれ以上変わらない一番低い解像度にします (解像度の候補を二分探索。誤差がこれを超えた時点で打ち切る)。線対称に合わせた並びでは、対称な位置にある同じ範囲の縮小した区間どうしで、片方のテクセルを反転して描いてももう片方がこれ以上変わらなければ、共有します。",
             "大きくすると、より多くの所をより低い解像度にでき、インデックスが小さくなります。",
             "大きくすると、なだらかな所の色の段差やぼやけが見えやすくなります。小さくすると縮小される所が減ります。",
-            "The only criterion for shrinking. Horizontally and vertically separately, only areas where the color difference to the neighboring pixel in that direction (any channel of premultiplied RGBA in any variant) is at most this are shrunk, to the lowest resolution at which no pixel changes by more than this after stretching back (binary search over resolutions; stops as soon as the error exceeds it).",
+            "The only criterion for shrinking. Horizontally and vertically separately, only areas where the color difference to the neighboring pixel in that direction (any channel of premultiplied RGBA in any variant) is at most this are shrunk, to the lowest resolution at which no pixel changes by more than this after stretching back (binary search over resolutions; stops as soon as the error exceeds it). In symmetry-aligned layouts, a shrunk area is shared with the same-sized shrunk area at the mirrored position when drawing one's texels flipped changes no pixel of the other by more than this.",
             "Larger lets more areas use lower resolutions, so the index gets smaller.",
             "Larger makes steps and blur in smooth areas easier to see. Smaller shrinks fewer areas.");
 
@@ -190,10 +190,10 @@ namespace SpriteVariantCompressor.Editor
         public static readonly LocText PredictMap = S("区画の地図を予測", "Predict area map",
             "ビルドする前に、並べ方 (縮小・拡大・共有・色違いごとのブロック) だけを決めて、区画の地図に出します。パレットの学習や圧縮はしないので、ビルドより速く終わります (ファイルは作りません)。設定を変えたら押し直してください。",
             "どこが縮小・拡大・共有されるかを、ビルドの前に確かめられます。",
-            "画質はまだ分かりません (目安を下回る区画は出ません)。反転用のパレットの判定など、並べ方の計算には数秒かかることがあります。",
+            "画質はまだ分かりません (目安を下回る区画は出ません)。線対称の判定など、並べ方の計算には数秒かかることがあります。",
             "Before building, decides only the layout (shrunk, magnified, shared and per-variant blocks) and shows it in the area map. It skips palette training and compression, so it's faster than a build (no file is written). Press again after changing settings.",
             "See where blocks are shrunk, magnified or shared before building.",
-            "Quality isn't known yet (no below-reference cells). Layout calculation, such as the mirror palette check, can take a few seconds.");
+            "Quality isn't known yet (no below-reference cells). Layout calculation, such as the symmetry check, can take a few seconds.");
 
         public static readonly LocText Scale2x = S("Scale2x で拡大", "Magnify with Scale2x",
             "拡大記録する所のテクセルを、Scale2x (EPX: となりの画素と同じ色かを見て、斜めの輪郭を 2 倍の解像度で埋める) で 2 倍にした絵から作ります。オフなら元の画素を引き伸ばした絵 (最小二乗) から作ります。色が同じかは全部の色違いで見ます。",
@@ -220,51 +220,20 @@ namespace SpriteVariantCompressor.Editor
             "Near boundaries the picture becomes slightly blurrier than the original, so the reported quality drops a little.");
 
         public static readonly LocText NoiseTolerance = S("ノイズ許容度 (%)", "Noise tolerance (%)",
-            "共有・反転用のパレットの判定で、見た目に影響しにくい細かな違いをどれだけ無視するかです (0〜100 %)。手描きの左右や拡縮した絵では、線や色の変わり目が所々 1 画素ずれていて、見た目は同じでも画素ごとの差が大きくなります。画素ごとの差を、この割合だけ「3x3 でぼかした絵どうしの差」に寄せ、さらに孤立した 1 画素の誤差 (まわり 8 画素の最大を超える分) をこの割合だけ差し引いてから、許容誤差と比べます。ずれの平均 (陰影の違い) はぼかさずに比べます。",
+            "共有の判定で、見た目に影響しにくい細かな違いをどれだけ無視するかです (0〜100 %)。手描きの左右や拡縮した絵では、線や色の変わり目が所々 1 画素ずれていて、見た目は同じでも画素ごとの差が大きくなります。画素ごとの差を、この割合だけ「3x3 でぼかした絵どうしの差」に寄せ、さらに孤立した 1 画素の誤差 (まわり 8 画素の最大を超える分) をこの割合だけ差し引いてから、許容誤差と比べます。ずれの平均 (陰影の違い) はぼかさずに比べます。",
             "1 画素のずれや点のノイズで共有できなくなるのを防ぎ、共有が増えます。",
             "大きくすると、細い線や点のような小さな違いまで同じとみなし、画質 (PSNR) が下がります (ジャケットで 0 % → 50 % で −1.3 dB 前後)。",
-            "How much fine differences that barely affect the look are ignored when judging sharing and the mirror palette (0–100 %). Hand-drawn left/right halves and scaled pictures have lines and color changes off by a pixel here and there, so per-pixel differences are large even when they look the same. Each pixel's difference is moved by this ratio toward the difference of the 3×3-blurred pictures, and isolated single-pixel errors (above the largest of the 8 neighbors) are reduced by this ratio, before comparing with the tolerance. The mean offset (shading differences) is compared without blurring.",
+            "How much fine differences that barely affect the look are ignored when judging sharing (0–100 %). Hand-drawn left/right halves and scaled pictures have lines and color changes off by a pixel here and there, so per-pixel differences are large even when they look the same. Each pixel's difference is moved by this ratio toward the difference of the 3×3-blurred pictures, and isolated single-pixel errors (above the largest of the 8 neighbors) are reduced by this ratio, before comparing with the tolerance. The mean offset (shading differences) is compared without blurring.",
             "Stops 1-pixel offsets and dot noise from preventing sharing, so more blocks are shared.",
             "Larger treats small differences such as thin lines and dots as the same and lowers quality (PSNR).");
 
-        public static readonly LocText MirrorDiffTolerance = S("左右の差の許容 (%)", "Left/right difference tolerance (%)",
-            "線対称の絵で、左右の対になる所を「差の地図」で共有します (0〜50 %。0 で使わない)。絵を左右反転して元と重ね、差の絶対値 (一番大きいチャンネル。透明は黒) を σ 約 3 px でぼかし、この値以上の所を「左右で違う所」とします (色違いは全部で見て、どれかで違えば違う)。違う所にかからないブロック (周り 1px も) は、ブロックごとの判定をせずに反対側を反転して共有します。細かなノイズや、わずかな陰影の違いはぼかしで消えるので無視されます。共有元を横に 1 画素ずらした重ね方も試します。",
-            "左右の陰影や描き込みが少し違うだけの所 (袖・フリルなど) も共有され、インデックスが小さくなります。",
-            "共有した所は反対側の絵がそのまま写るので、元の絵と少し違う見た目 (左右対称) になります。左右で描き分けている所が大きいなら、値を下げてください。",
-            "Shares paired left/right areas of symmetric pictures using a difference map (0–50 %, 0 = off). The picture is flipped and overlaid on itself, the absolute difference (largest channel, transparent as black) is blurred (σ ≈ 3 px), and places at or above this value count as different (checked across all variants). Blocks not touching a different place (including the 1px around them) are shared from the other side without the per-block check. Fine noise and slight shading differences disappear in the blur and are ignored. The overlay shifted horizontally by one pixel is also tried.",
-            "Areas whose left and right shading or detail differ only slightly (sleeves, frills, etc.) get shared, making the index smaller.",
-            "Shared areas show the other side's picture as is, so they look slightly different (symmetric). Lower this if left and right are drawn differently in large areas.");
-
-        public static readonly LocText FeatherSeams = S("つなぎ目をなじませる", "Feather seams",
-            "共有したブロックは共有元の絵で描かれるので、となりの共有しないブロックとの境で色がずれることがあります。そのずれ (描かれる色 − 元の色) をぼかして、共有しないブロックの境の近く (約 8 画素) に足し、つながって見えるようにします。不透明度は変えません。",
-            "共有した所と、しない所のつなぎ目が目立たなくなります。",
-            "共有しないブロックの、つなぎ目の近くの色が少し変わります。",
-            "Shared blocks are drawn with the source's picture, so colors can jump at the border with neighboring unshared blocks. That offset (drawn color − original color) is blurred and added near the border (about 8 pixels) of the unshared blocks so they connect. Opacity is unchanged.",
-            "Seams between shared and unshared areas stand out less.",
-            "Colors of unshared blocks near the seams change slightly.");
-
-        public static readonly LocText ShiftShare = S("1 画素ずらした共有", "Shifted sharing",
-            "線対称な絵で、対称な位置のブロックと比べるとき、共有元を横に 1 画素ずらしたものも試します。手描きの左右では、対称線が所々 1 画素ずれていることが多く、ずらすと許容誤差に収まることがあります。ずらした分の 1 列は、となりのアトラスに入るブロックから読みます (そのブロックも同じ区間・同じ倍率に保ちます)。90° 回転する共有や、反転用のパレットで描く共有ではずらしません。",
-            "対称線が少しずれた絵でも、左右の共有が増えます。",
-            "共有元のとなりのブロックが縮小・拡大・色違いごとのブロックにしにくくなります。",
-            "When comparing a block with its mirrored counterpart in a symmetric picture, also tries the source shifted horizontally by one pixel. Hand-drawn left/right halves often have the symmetry line off by a pixel in places, and shifting can bring them within the tolerance. The extra column is read from the neighboring atlas block (which is kept in the same piece and scale). Not used for 90° rotations or for blocks drawn with the mirror palette.",
-            "More left/right sharing even when the symmetry line is slightly off.",
-            "The neighbor block of the source becomes less likely to be shrunk, magnified or turned into a per-variant block.");
-
-        public static readonly LocText ReuseTolerance = S("共有の許容誤差 (%)", "Sharing tolerance (%)",
-            "別の場所の同じ絵とみなす差の上限です (0〜15 %)。色違いを 1 枚ずつ比べ、どの色違いでも、誤差が 255 に対してこれ以内なら共有します (共有するとどの色違いも元のブロックの色で描かれるため)。誤差は、透明な所も割合に含めて「不透明な画素の割合 × 不透明な画素の色の差 (乗算済み RGBA、周り 1px も) の 2 乗平均の平方根」です (9 割が透明で、残り 1 割に 30 % の差なら 3 %)。0 なら完全に同じものだけ。インデックスを作る前の元画像で比べるので、パレットの誤差に左右されません。",
-            "大きくすると共有されるブロックが増え、インデックスが小さくなります。",
-            "大きくすると、少し違う絵どうしが同じになり、細部が変わって見えることがあります。",
-            "The largest difference treated as the same picture elsewhere (0–15 %). Variants are compared one by one: a block is shared if, for every variant, the error is at most this, relative to 255 (a shared block draws every variant with the source block's colors). The error counts transparent area as a share: (share of opaque pixels) × (root mean square of the color difference of opaque pixels, premultiplied RGBA, including the 1px around). 90 % transparent with a 30 % difference in the rest gives 3 %. 0 means identical only. It compares the source images before the index is made, so palette error doesn't affect it.",
-            "Larger shares more blocks, making the index smaller.",
-            "Larger can merge slightly different pictures, changing small details.");
-        public static readonly LocText MirrorTolerance = S("反転の許容誤差 (%)", "Mirror tolerance (%)",
-            "反転用のパレットで描くかの基準です (0〜30 %)。反対側の色の切り替わる所 (となりとの色の差が大きい所) が、こちら側の対称な位置 (±1 px) の切り替わりとそろっているかを見ます。こちら側に無い切り替わりの強さ (2 乗平均の平方根) と、こちら側の色から予測した色との差が、どの色違いでもこれ以内なら描きます。切り替わる所がそろっていれば、左右で色合いが多少違っても、反転用のパレットが同じインデックスを反対側の色にします。",
-            "大きくすると反転用のパレットで描くブロックが増え、インデックスが小さくなります。",
-            "大きくすると、左右で形が少し違う所 (非対称な手など) がにじんだり、ノイズが出たりします。",
-            "The criterion for drawing with the mirror palette (0–30 %). It checks whether the places where colors change on the far side (large differences to neighbors) line up with those at the mirrored position (±1 px) on this side. A block is drawn when, for every variant, the strength of changes not found on this side (root mean square) and the difference from colors predicted from this side are both within this. When the changes line up, the mirror palette maps the same index to the far side's colors even if the hues differ somewhat.",
-            "Larger draws more blocks with the mirror palette, making the index smaller.",
-            "Larger can blur or add noise where the sides differ slightly in shape (such as asymmetric hands).");
+        public static readonly LocText MirrorDiffTolerance = S("線対称の許容度 (%)", "Symmetry tolerance (%)",
+            "線対称の絵で、対になる所を「差の地図」で共有します (左右・上下。0〜50 %。0 で使わない)。絵を反転して元と重ね、差の絶対値 (一番大きいチャンネル。透明な画素の色はまわりの色で埋めて比べる) を σ 約 3 px でぼかし、この値以上の所を「対称でない所」とします (色違いは全部で見て、どれかで違えば違う)。対称でない所にかからないブロック (周り 1px も) は、ブロックごとの判定をせずに反対側を反転して共有します。細かなノイズや、わずかな陰影の違いはぼかしで消えるので無視されます。左右は共有元を横に 1 画素ずらした重ね方も試します。こうして共有したブロックの画質は、共有元の画質を流用して測ります。",
+            "陰影や描き込みが少し違うだけの所 (袖・フリルなど) も共有され、インデックスが小さくなります。",
+            "共有した所は反対側の絵がそのまま写るので、元の絵と少し違う見た目 (対称) になります。描き分けている所が大きいなら、値を下げてください。",
+            "Shares paired areas of symmetric pictures (left/right and up/down) using a difference map (0–50 %, 0 = off). The picture is flipped and overlaid on itself, the absolute difference (largest channel; fully transparent pixels take the color of nearby opaque pixels) is blurred (σ ≈ 3 px), and places at or above this value count as asymmetric (checked across all variants). Blocks not touching an asymmetric place (including the 1px around them) are shared from the other side without the per-block check. Fine noise and slight shading differences disappear in the blur and are ignored. For left/right, the overlay shifted horizontally by one pixel is also tried. The quality of blocks shared this way is measured using their source's quality.",
+            "Areas whose shading or detail differ only slightly (sleeves, frills, etc.) get shared, making the index smaller.",
+            "Shared areas show the other side's picture as is, so they look slightly different (symmetric). Lower this if large areas are drawn differently.");
         public static readonly LocText SameSpotTolerance = S("同一箇所の許容誤差 (%)", "Same-spot tolerance (%)",
             "色違いの同じ箇所のブロックを、共通のインデックスで描くかの基準です (0〜15 %)。違う画素が多いブロックでも、その色違いの絵が、ほかの色違いから予測した色と (2 乗平均の平方根で) これ以内なら、色違いごとのブロックにせず共通のブロックを使います。大きくするほど判定が緩くなります。",
             "同じ箇所なのに僅かな違い (アンチエイリアスのにじみなど) で色違いごとのブロックになるのを防ぎ、インデックスと四角形が減ります。",
@@ -280,6 +249,29 @@ namespace SpriteVariantCompressor.Editor
             "The edges of truly different parts (such as expressions) also get per-variant blocks, so the boundary looks natural.",
             "Larger adds per-variant blocks, making the index larger.");
 
+        public static readonly LocText FeatherSeams = S("つなぎ目をなじませる", "Feather seams",
+            "共有したブロックは共有元の絵で描かれるので、となりの共有しないブロックとの境で色がずれることがあります。そのずれ (描かれる色 − 元の色) をぼかして、共有しないブロックの境の近く (約 8 画素) に足し、つながって見えるようにします。不透明度は変えません。",
+            "共有した所と、しない所のつなぎ目が目立たなくなります。",
+            "共有しないブロックの、つなぎ目の近くの色が少し変わります。",
+            "Shared blocks are drawn with the source's picture, so colors can jump at the border with neighboring unshared blocks. That offset (drawn color − original color) is blurred and added near the border (about 8 pixels) of the unshared blocks so they connect. Opacity is unchanged.",
+            "Seams between shared and unshared areas stand out less.",
+            "Colors of unshared blocks near the seams change slightly.");
+
+        public static readonly LocText ShiftShare = S("1 画素ずらした共有", "Shifted sharing",
+            "線対称な絵で、対称な位置のブロックと比べるとき、共有元を横に 1 画素ずらしたものも試します。手描きの左右では、対称線が所々 1 画素ずれていることが多く、ずらすと許容誤差に収まることがあります。ずらした分の 1 列は、となりのアトラスに入るブロックから読みます (そのブロックも同じ区間・同じ倍率に保ちます)。90° 回転する共有ではずらしません。",
+            "対称線が少しずれた絵でも、左右の共有が増えます。",
+            "共有元のとなりのブロックが縮小・拡大・色違いごとのブロックにしにくくなります。",
+            "When comparing a block with its mirrored counterpart in a symmetric picture, also tries the source shifted horizontally by one pixel. Hand-drawn left/right halves often have the symmetry line off by a pixel in places, and shifting can bring them within the tolerance. The extra column is read from the neighboring atlas block (which is kept in the same piece and scale). Not used for 90° rotations.",
+            "More left/right sharing even when the symmetry line is slightly off.",
+            "The neighbor block of the source becomes less likely to be shrunk, magnified or turned into a per-variant block.");
+
+        public static readonly LocText ReuseTolerance = S("共有の許容誤差 (%)", "Sharing tolerance (%)",
+            "別の場所の同じ絵とみなす差の上限です (0〜15 %)。色違いを 1 枚ずつ比べ、どの色違いでも、誤差が 255 に対してこれ以内なら共有します (共有するとどの色違いも元のブロックの色で描かれるため)。誤差は、透明な所も割合に含めて「不透明な画素の割合 × 不透明な画素の色の差 (乗算済み RGBA、周り 1px も) の 2 乗平均の平方根」です (9 割が透明で、残り 1 割に 30 % の差なら 3 %)。0 なら完全に同じものだけ。インデックスを作る前の元画像で比べるので、パレットの誤差に左右されません。",
+            "大きくすると共有されるブロックが増え、インデックスが小さくなります。",
+            "大きくすると、少し違う絵どうしが同じになり、細部が変わって見えることがあります。",
+            "The largest difference treated as the same picture elsewhere (0–15 %). Variants are compared one by one: a block is shared if, for every variant, the error is at most this, relative to 255 (a shared block draws every variant with the source block's colors). The error counts transparent area as a share: (share of opaque pixels) × (root mean square of the color difference of opaque pixels, premultiplied RGBA, including the 1px around). 90 % transparent with a 30 % difference in the rest gives 3 %. 0 means identical only. It compares the source images before the index is made, so palette error doesn't affect it.",
+            "Larger shares more blocks, making the index smaller.",
+            "Larger can merge slightly different pictures, changing small details.");
         public static readonly LocText NoVariants = S("単純描画 (パレット不使用)", "Simple drawing (no palette)",
             "色違い画像が 1 枚だけで、今後も色違いを作る予定がないときに使います。パレットを使わず、元画像の色をそのまま (インデックスの形式で) 圧縮して素直に描きます。ダイシング・共有・縮小記録と一緒に使えます。",
             "パレットの分だけ小さくなり、色の再現も元画像を直接圧縮したのと同じになります。ダイシング・共有・透明な外側の切り取りで、普通の Sprite より小さくできます。",
@@ -295,14 +287,6 @@ namespace SpriteVariantCompressor.Editor
             "How much time the encoder spends to get a good result (0–100). The data size does not change.",
             "Higher gives better quality at the same size.",
             "Higher builds take longer. Lower it to around 50 only when building many sets for testing.");
-
-        public static readonly LocText MirrorPalette = S("反転用のパレット", "Mirror palette",
-            "線対称に近い画像で、対称な位置のブロックを共有するとき、共有先を 2 つ目のパレット (反転用) で描きます。同じインデックスを、こちら側ではふつうのパレット、反対側では反転用のパレットで別の色にできるので、陰影や柄で左右が少し違っても共有できます。共有するかは「反転の許容誤差」で決めます。対称線は自動で探し、縦横両方あれば縦 (左右対称) に使います。色違いが 20 以下のときだけ使えます。",
-            "左右がわずかに違うだけの画像で、ブロックの共有が大きく増え、インデックスが小さくなります。",
-            "パレットが 2 倍になります。左右の違いが大きい所は共有されません。",
-            "For near-symmetric images, a block shared with its mirror position is drawn with a second (mirror) palette. The same index maps to different colors on each side (normal palette here, mirror palette over there), so blocks can be shared even when shading or patterns differ slightly between the sides. Whether a block is shared is decided by the mirror tolerance. The mirror line is found automatically; if both exist, the vertical one (left-right) is used. Available with up to 20 variants.",
-            "For images whose sides differ only slightly, much more is shared and the index gets smaller.",
-            "The palette doubles in size. Areas where the sides differ a lot are not shared.");
 
         public static readonly LocText OptimizeImage = S("画像の最適加工度", "Image optimization",
             "最初に、全部の色違いをまとめて加工し、ASTC やブロックの共有で扱いやすい画像にします (0〜100)。輪郭を残すぼかし (となりとの色の差が小さい画素だけを混ぜる) でノイズ・ディザの細かい揺れを均し、まわりがほぼ同じ色の所はその平均にそろえます (色の数が減る)。不透明度は変えません。品質レポートの画質は加工前の元画像と比べます。区画の地図で画像をクリックすると、加工前と後を見比べられます。",
