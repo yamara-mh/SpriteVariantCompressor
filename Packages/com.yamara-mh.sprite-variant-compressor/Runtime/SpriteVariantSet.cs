@@ -29,9 +29,6 @@ namespace SpriteVariantCompressor
 
         /// <summary>単純描画 (パレット不使用)。インデックス画像に色がそのまま入っている。</summary>
         public bool plain;
-
-        /// <summary>反転用のパレットがある (パレットの段が色違いの 2 倍。UV の v が負の頂点は、あとの段で描く)。</summary>
-        public bool mirrorPalette;
         /// <summary>インデックスをダイシングしている (sprite はブロックごとの四角形でアトラスを指す)。uGUI では Use Sprite Mesh が必要。</summary>
         public bool diced;
         /// <summary>Sprite が複数の四角形でできている (透明な所を描かない)。uGUI では Use Sprite Mesh で描くと負荷が下がる。</summary>
@@ -65,8 +62,7 @@ namespace SpriteVariantCompressor
                 if (plain) return Vector4.zero; // x = 0: パレットを使わない
                 float g = Mathf.Max(2, gridSize);
                 float k = Mathf.Max(1, VariantCount);
-                float rows = mirrorPalette ? 2 * k : k;
-                return new Vector4(g, k, 1f / g, 1f / (g * rows));
+                return new Vector4(g, k, 1f / g, 1f / (g * k));
             }
         }
 

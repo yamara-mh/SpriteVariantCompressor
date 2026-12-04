@@ -57,7 +57,6 @@ Shader "SpriteVariantCompressor/Sprite"
                 float4 positionCS : SV_POSITION;
                 half4 color : COLOR;
                 float2 uv : TEXCOORD0;
-                nointerpolation float alt : TEXCOORD1; // 1 = 反転用のパレットの段で描く
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -72,14 +71,14 @@ Shader "SpriteVariantCompressor/Sprite"
                 o.positionCS = TransformObjectToHClip(v.positionOS);
                 o.uv = v.uv;
                 // 色違いごとのブロック: 描かない色違いの四角形は潰す
-                if (!SVC_VariantVisible(o.uv, _Variant + (float)(unity_RendererUserValue & 0xFFFFu), o.alt)) o.positionCS = float4(0, 0, 0, 0);
+                if (!SVC_VariantVisible(o.uv, _Variant + (float)(unity_RendererUserValue & 0xFFFFu))) o.positionCS = float4(0, 0, 0, 0);
                 o.color = v.color * _Color * unity_SpriteColor;
                 return o;
             }
 
             half4 frag(Varyings i) : SV_Target
             {
-                half4 c = SVC_Sample(i.uv, _Variant + (float)(unity_RendererUserValue & 0xFFFFu) + i.alt * _PaletteParams.y);
+                half4 c = SVC_Sample(i.uv, _Variant + (float)(unity_RendererUserValue & 0xFFFFu));
                 return SVC_Tint(c, i.color);
             }
             ENDHLSL

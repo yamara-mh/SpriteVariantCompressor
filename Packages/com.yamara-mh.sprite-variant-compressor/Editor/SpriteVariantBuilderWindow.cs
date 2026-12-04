@@ -410,12 +410,9 @@ namespace SpriteVariantCompressor.Editor
                     {
                         using (Tint(Kind.Tradeoff)) s.reuseTolerance = PercentSlider(SVCTexts.ReuseTolerance, s.reuseTolerance, 15f);
                         using (Tint(Kind.Tradeoff)) s.noiseTolerance = PercentSlider(SVCTexts.NoiseTolerance, s.noiseTolerance, 100f);
-                        using (new EditorGUI.DisabledScope(PlainActive))
-                        {
-                            using (Tint(Kind.PerImage)) s.mirrorPalette = EditorGUILayout.Toggle(SVCTexts.MirrorPalette, s.mirrorPalette);
-                            using (new EditorGUI.DisabledScope(!s.mirrorPalette))
-                                using (Tint(Kind.Tradeoff)) s.mirrorTolerance = PercentSlider(SVCTexts.MirrorTolerance, s.mirrorTolerance, 30f);
-                        }
+                        using (Tint(Kind.PerImage)) s.shiftShare = EditorGUILayout.Toggle(SVCTexts.ShiftShare, s.shiftShare);
+                        using (Tint(Kind.Tradeoff)) s.mirrorDiffTolerance = PercentSlider(SVCTexts.MirrorDiffTolerance, s.mirrorDiffTolerance, 50f);
+                        using (Tint(Kind.Quality)) s.featherSeams = EditorGUILayout.Toggle(SVCTexts.FeatherSeams, s.featherSeams);
                     }
                 }
 

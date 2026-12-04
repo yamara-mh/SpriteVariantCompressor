@@ -65,7 +65,10 @@ namespace SpriteVariantCompressor.Editor
         public float GridSearchQ => Mathf.Clamp(gridSearch, 0, 100) / 200f;
         public bool reuseBlocks;       // 同じブロックを共有する (同じ絵のブロックを、複製・反転・回転して使う。インデックスが小さくなる)
         public float reuseTolerance = 0.05f; // 共有の許容誤差 (色違いごと。不透明の割合 × 不透明の乗算済み RGBA の RMS、0〜0.15)
-        public float noiseTolerance = 0.5f; // ノイズ許容度 (0〜1): 共有・反転の判定で、孤立した 1 画素の誤差を差し引く割合
+        public float noiseTolerance = 0.5f; // ノイズ許容度 (0〜1): 共有・反転の判定で、1 画素のずれ・孤立した点の誤差を無視する度合い
+        public bool shiftShare = true; // 対称な相手と比べるとき、共有元を横に 1 画素ずらしたものも試す
+        public float mirrorDiffTolerance = 0.15f; // 線対称の許容度 (0〜0.5): 反転して重ねた差をぼかした「差の地図」がこれ未満の所を対称な位置で共有する (左右・上下。0 で使わない)
+        public bool featherSeams = true; // 共有したブロックとのつなぎ目をなじませる
         // 単純な所 (縮小して引き伸ばしても変わらない所) を、縮小して記録する (描くときにバイリニアで引き伸ばす)。ダイシングするときだけ
         public bool shrinkSimpleAreas;
         // 縮小記録の許容色変化量 (0〜0.2): その向きのとなりの画素との色の差がこれ以下で、引き伸ばしたときにどの画素もこれ以上
@@ -79,11 +82,6 @@ namespace SpriteVariantCompressor.Editor
         public float magnifySpread = 0.3f; // 複雑な箇所のまわりも複雑とみなす度合い (0〜1。1 = まわりと同じ解像度に)
         // 解像度が違うブロックの境目で、解像度が高い側をなめらかにぼかしてなじませる度合い (0〜1。ぼかす幅 = 度合い × ブロックの大きさ)
         public float seamBlend = 0.15f;
-        // 反転用のパレット: 線対称に近い画像で、対称な位置のブロックを共有するとき、共有先は 2 つ目のパレット (反転用) で描く。
-        // 同じインデックスを左右で別の色に対応させられるので、陰影などで左右が少し違っても共有できる (パレットは 2 倍)
-        public bool mirrorPalette;
-        // 反転の許容誤差 (0〜0.3): 色の切り替わる所の食い違い・予測との差の RMS がこれ以内なら反転用のパレットで描く
-        public float mirrorTolerance = 0.15f;
         // 画像の最適加工度 (0〜100): ASTC・ブロックの共有で扱いやすいよう、ノイズ・ディザを均し、ほぼ同じ色をそろえる (最初に行う)
         public int optimizeImage = 0;
         // RDO (レート歪み最適化) の度合い (0〜100): わずかに画質を犠牲にして、インデックスの ASTC のブロック列を LZ4 で縮みやすくする
