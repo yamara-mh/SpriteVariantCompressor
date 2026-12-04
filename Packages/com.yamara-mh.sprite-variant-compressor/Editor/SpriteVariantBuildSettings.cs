@@ -65,7 +65,8 @@ namespace SpriteVariantCompressor.Editor
         public float GridSearchQ => Mathf.Clamp(gridSearch, 0, 100) / 200f;
         public bool reuseBlocks;       // 同じブロックを共有する (同じ絵のブロックを、複製・反転・回転して使う。インデックスが小さくなる)
         public float reuseTolerance = 0.05f; // 共有の許容誤差 (色違いごと。不透明の割合 × 不透明の乗算済み RGBA の RMS、0〜0.15)
-        public float noiseTolerance = 0.5f; // ノイズ許容度 (0〜1): 共有・反転の判定で、孤立した 1 画素の誤差を差し引く割合
+        public float noiseTolerance = 0.5f;
+        public bool shiftShare = true; // 対称な相手と比べるとき、共有元を横に 1 画素ずらしたものも試す // ノイズ許容度 (0〜1): 共有・反転の判定で、孤立した 1 画素の誤差を差し引く割合
         // 単純な所 (縮小して引き伸ばしても変わらない所) を、縮小して記録する (描くときにバイリニアで引き伸ばす)。ダイシングするときだけ
         public bool shrinkSimpleAreas;
         // 縮小記録の許容色変化量 (0〜0.2): その向きのとなりの画素との色の差がこれ以下で、引き伸ばしたときにどの画素もこれ以上

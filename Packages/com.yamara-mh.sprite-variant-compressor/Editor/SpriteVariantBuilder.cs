@@ -27,7 +27,7 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     public static class SpriteVariantBuilder
     {
-        public const string BuilderVersion = "0.31.0";
+        public const string BuilderVersion = "0.32.0";
 
         /// <summary>
         /// RDO: ASTC のブロック (16 バイト) を、ラスタ順で前にある似たブロック (左・上・左上・右上・最近の別のブロック) のバイト列に置き換える。
@@ -2608,7 +2608,7 @@ namespace SpriteVariantCompressor.Editor
                 var p = new DiceLayout.Params
                 {
                     requestedBlock = b, formatBlock = fb, bitsPerPixel = bpp, share = settings.reuseBlocks, tolerance = settings.reuseTolerance,
-                    noiseTolerance = settings.noiseTolerance, shrinkMaxStep = settings.shrinkMaxStep, sameSpotTolerance = settings.sameSpotTolerance, variantSpread = settings.variantSpread,
+                    noiseTolerance = settings.noiseTolerance, shiftShare = settings.shiftShare, shrinkMaxStep = settings.shrinkMaxStep, sameSpotTolerance = settings.sameSpotTolerance, variantSpread = settings.variantSpread,
                     mirrorTolerance = settings.mirrorTolerance,
                     magnifyThreshold = settings.magnifyComplexAreas && settings.filterMode != FilterMode.Point ? settings.magnifyThreshold : -1f,
                     magnifySpread = settings.magnifySpread,
@@ -2688,7 +2688,7 @@ namespace SpriteVariantCompressor.Editor
                         : SVCLoc.T("、対称線に合わせても得にならないため総当たりの位置", ", the searched position (aligning to the mirror line didn't pay off)");
             }
 
-            log.AppendLine($"  layout: {(dice != null ? $"diced {dice.block}px grid {dice.gridX},{dice.gridY}, {dice.Count} quads ({dice.Reused} shared, {dice.Shrunk} shrunk, {dice.Magnified} magnified, {dice.MagnifiedShared} magnified shared, {dice.VariantBlockCount} variant blocks) -> {dice.atlasWidth}x{dice.atlasHeight} fill {dice.PackFill:P0}" : "not packed")} (cost {string.Join(", ", notes)})");
+            log.AppendLine($"  layout: {(dice != null ? $"diced {dice.block}px grid {dice.gridX},{dice.gridY}, {dice.Count} quads ({dice.Reused} shared, {dice.Shrunk} shrunk, {dice.Magnified} magnified, {dice.MagnifiedShared} magnified shared, {dice.ShiftedShared} shifted, {dice.VariantBlockCount} variant blocks) -> {dice.atlasWidth}x{dice.atlasHeight} fill {dice.PackFill:P0}" : "not packed")} (cost {string.Join(", ", notes)})");
             diceOut = dice;
             meshRectsOut = meshRects;
             gridNoteOut = gridNote;
@@ -2714,6 +2714,9 @@ namespace SpriteVariantCompressor.Editor
             public const int AltPaletteFlag = 1 << 28;
             /// <summary>共有の作業中の向きに付ける、反転用のパレットで描く印。</summary>
             const int AltShare = 16;
+            // 共有元を横に 1 画素ずらして指す (並べ方を決める間だけの印): 手描きの左右で、対称線が所々 1 画素ずれている所を共有する
+            const int ShiftLeft = 1 << 24, ShiftRight = 1 << 25, ShiftMask = ShiftLeft | ShiftRight;
+            static int ShiftOf(int t) => (t & ShiftLeft) != 0 ? -1 : (t & ShiftRight) != 0 ? 1 : 0;
             public bool HasAltPalette => Enumerable.Range(0, Count).Any(IsAlt);
             public bool IsAlt(int r) => (rects[r * Stride + 6] & AltPaletteFlag) != 0;
 
@@ -2723,6 +2726,8 @@ namespace SpriteVariantCompressor.Editor
             public static System.Text.StringBuilder ShareDiag;
             /// <summary>拡大した元を指す共有するブロック (四角形) の数。</summary>
             public int MagnifiedShared;
+            /// <summary>共有元を 1 画素ずらして指す共有のブロックの数。</summary>
+            public int ShiftedShared;
             /// <summary>
             /// 区間ごとの描く色違い (ビット。0 = 全部)。null なら全部の区間が全部の色違い。色違いごとのブロックを作ったときだけ。
             /// </summary>
@@ -3078,6 +3083,8 @@ namespace SpriteVariantCompressor.Editor
                 /// <summary>共有: 色の差が激しい画素の許容割合。</summary>
                 /// <summary>ノイズ許容度 (0〜1): 孤立した 1 画素の誤差を差し引く割合。</summary>
                 public float noiseTolerance = 0.5f;
+                /// <summary>対称な相手と比べるとき、共有元を横に 1 画素ずらしたものも試す。</summary>
+                public bool shiftShare = true;
                 /// <summary>単純な所を縮小して記録するときの許容誤差 (引き伸ばしたときの RMS)。負なら縮小しない。</summary>
                 public float shrinkTolerance = -1f;
                 /// <summary>縮小: 色の差が激しい画素の許容割合。</summary>
@@ -3732,6 +3739,7 @@ namespace SpriteVariantCompressor.Editor
                 // ---- 共有するブロックを探す
                 // 共有の列 (x0, y0, ブロック数, 元の列の左端 (sx, sy), 向き)。元はアトラスに入るブロックが横に続いたもの
                 var shares = new List<(int x0, int y0, int m, int sx, int sy, int t)>();
+                int shiftedShares = 0;
                 var isDup = new HashSet<(int, int)>();
                 var guard = new List<(int y0, int x0)>(); // 共有の元のブロック (縮小・色違いごとのブロックで分けない)
                 if (p.share)
@@ -4142,10 +4150,11 @@ namespace SpriteVariantCompressor.Editor
                                 var pv = blocks[blocks.Count - 1];
                                 var u = uniq[pv.src];
                                 int nx = u.x0 + ((pv.t & 7) == 0 || (pv.t & 7) == 6 ? B : -B);
-                                if (uniqAt.TryGetValue((nx, u.y0), out int ci))
+                                int sh = ShiftOf(pv.t);
+                                if (uniqAt.TryGetValue((nx, u.y0), out int ci) && (sh == 0 || uniqAt.ContainsKey((nx + sh * B, u.y0))))
                                 {
                                     order = FarFirst(bx, sp.y0, desc.mean);
-                                    if (Close(bx, sp.y0, order, nx, u.y0, pv.t))
+                                    if (Close(bx, sp.y0, order, nx + sh, u.y0, pv.t & 7))
                                     {
                                         found = ci;
                                         ft = pv.t;
@@ -4165,7 +4174,7 @@ namespace SpriteVariantCompressor.Editor
                                 foreach (var (px, py, pt) in partners)
                                 {
                                     // 対称な位置のブロックが共有なら、その元を向きを重ねて指す
-                                    if (!placed.TryGetValue((px, py), out var pl)) continue;
+                                    if (!placed.TryGetValue((px, py), out var pl) || (pl.t & ShiftMask) != 0) continue;
                                     int tc = Compose(pt, pl.t & 7);
                                     var u = uniq[pl.ci];
                                     order ??= FarFirst(bx, sp.y0, desc.mean);
@@ -4178,6 +4187,24 @@ namespace SpriteVariantCompressor.Editor
 
                                     if (!Close(bx, sp.y0, order, u.x0, u.y0, tc))
                                     {
+                                        // 共有元を横に 1 画素ずらして試す (手描きの左右で対称線が所々 1 画素ずれている所)。
+                                        // ずらした分の列は、となりのアトラスに入るブロックにあること (区間の中なので、のりしろも本物の画素)
+                                        int shifted = 0;
+                                        if (p.shiftShare && (tc & 1) == 0)
+                                            foreach (int ox in new[] { -1, 1 })
+                                                if (uniqAt.ContainsKey((u.x0 + ox * B, u.y0)) && Close(bx, sp.y0, order, u.x0 + ox, u.y0, tc))
+                                                {
+                                                    shifted = ox;
+                                                    break;
+                                                }
+
+                                        if (shifted != 0)
+                                        {
+                                            found = pl.ci;
+                                            ft = tc | (shifted < 0 ? ShiftLeft : ShiftRight);
+                                            break;
+                                        }
+
                                         // 反転用のパレット: 対称な相手がアトラスに入るブロックそのものなら、反転用のパレットで描けば
                                         // 同じインデックスで反対側の色にできる (対称な位置の色から予測した色との差が同一箇所の許容誤差以内)
                                         if (pt != p.mirrorAltT || pl.t != 0 || !MirrorPaletteFits(bx, sp.y0)) continue;
@@ -4301,11 +4328,14 @@ namespace SpriteVariantCompressor.Editor
                             var (first, last, t) = runSrc[r];
                             // 元の列の左端: そのままの並び (0, 6) なら最初のブロックの元、逆の並び (4, 2) なら最後のブロックの元
                             var o = (t & 7) == 0 || (t & 7) == 6 || (t & 1) != 0 ? uniq[first] : uniq[last];
-                            shares.Add((runs[r].x0, sp.y0, runs[r].m, o.x0, o.y0, t));
+                            int shx = ShiftOf(t);
+                            if (shx != 0) shiftedShares += runs[r].m;
+                            shares.Add((runs[r].x0, sp.y0, runs[r].m, o.x0 + shx, o.y0, t & ~ShiftMask));
                             for (int k = 0; k < runs[r].m; k++)
                             {
                                 isDup.Add((runs[r].x0 + k * B, sp.y0));
-                                guard.Add((o.y0, o.x0 + k * B));
+                                // ずらしたときは、ずらした範囲を元として守る (となりのブロックの 1 列も同じ区間・同じ倍率にする)
+                                guard.Add((o.y0, o.x0 + shx + k * B));
                             }
                         }
                     }
@@ -4880,6 +4910,7 @@ namespace SpriteVariantCompressor.Editor
                 {
                     block = block, atlasWidth = aw, atlasHeight = Math.Max(1, atlasH), workWidth = w, workHeight = h, rects = rects, Reused = dupRects.Count,
                     MagnifiedShared = dupRects.Count(dr => tex[dr.pi].ax > pieces[dr.pi].w || tex[dr.pi].ay > pieces[dr.pi].h),
+                    ShiftedShared = shiftedShares,
                     Shrunk = Enumerable.Range(0, pieces.Count).Count(i => (long)tex[i].ax * tex[i].ay < (long)pieces[i].w * pieces[i].h),
                     Magnified = Enumerable.Range(0, pieces.Count).Count(i => (long)tex[i].ax * tex[i].ay > (long)pieces[i].w * pieces[i].h),
                     masks = masks.Any(m => m != 0) ? rectMasks : null,
