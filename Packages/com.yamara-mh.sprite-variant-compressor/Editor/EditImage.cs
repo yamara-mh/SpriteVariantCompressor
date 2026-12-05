@@ -144,15 +144,7 @@ namespace SpriteVariantCompressor.Editor
             var ir = d.report.indexRect;
             float scale = e.width / Mathf.Max(1f, sprite.rect.width); // 編集用の画像が縮小インポートされていても合わせる
             var origin = sprite.pivot; // Sprite の範囲の左下からのピボット (画素)
-            var shapes = new List<Vector2[]>();
-            var pts = new List<Vector2>();
-            for (int i = 0; i < sprite.GetPhysicsShapeCount(); i++)
-            {
-                pts.Clear();
-                sprite.GetPhysicsShape(i, pts);
-                if (pts.Count < 3) continue;
-                shapes.Add(pts.Select(v => (v * sprite.pixelsPerUnit + origin) * scale + new Vector2(e.x - ir.x, e.y - ir.y)).ToArray());
-            }
+            var shapes = SpriteVariantBuilder.SpritePhysicsShapes(sprite, v => (v * sprite.pixelsPerUnit + origin) * scale + new Vector2(e.x - ir.x, e.y - ir.y));
 
             SpriteVariantBuilder.SetPhysicsShape(d, shapes, "edit");
             var pivotOrig = sprite.pivot * scale + new Vector2(e.x, e.y);

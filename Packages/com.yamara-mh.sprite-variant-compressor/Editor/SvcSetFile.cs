@@ -35,7 +35,6 @@ namespace SpriteVariantCompressor.Editor
         public int indexQuads;
         public float shrunkAreaRatio, reusedAreaRatio, variantBlockAreaRatio, magnifiedAreaRatio;
         public int variantBlocks;
-        public bool decodedIndexUsed;
         public float buildSeconds;
         public string notes;
         public string[] autoTune = Array.Empty<string>(); // 自動調整で試した設定と結果 (★ = 採用)

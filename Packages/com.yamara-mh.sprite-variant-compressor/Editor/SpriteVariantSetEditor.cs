@@ -400,11 +400,8 @@ namespace SpriteVariantCompressor.Editor
                 string why = data.IsAddOn
                     ? SVCLoc.T("追加の色違いのセットは画像を加工しない (インデックスはベースのもの) ため、加工前の画像だけを出しています。",
                         "Add-on variant sets don't process images (the index is the base's), so only the originals are shown.")
-                    : data.settings != null && data.settings.optimizeImage <= 0
-                        ? SVCLoc.T("「画像の最適加工度」(上級者向け) が 0 なので画像を加工していません。加工前・加工後の切り替えは、加工度を 1 以上にして作り直すとできます。",
-                            "\"Image optimization\" (advanced) is 0, so images weren't processed. Set it to 1 or more and rebuild to switch between original and optimized.")
-                        : SVCLoc.T("加工後の画像が保存されていません (0.28 より前に作ったセット)。作り直すと切り替えられます。",
-                            "No optimized images are stored (set made before 0.28). Rebuild to switch.");
+                    : SVCLoc.T("「画像の最適加工度」(上級者向け) が 0 なので画像を加工していません。加工前・加工後の切り替えは、加工度を 1 以上にして作り直すとできます。",
+                        "\"Image optimization\" (advanced) is 0, so images weren't processed. Set it to 1 or more and rebuild to switch between original and optimized.");
                 EditorGUILayout.LabelField(why, EditorStyles.wordWrappedMiniLabel);
             }
 
@@ -784,7 +781,6 @@ namespace SpriteVariantCompressor.Editor
             if (set == null || set.sprite == null) return;
             var root = new GameObject(set.name + " Preview");
             Undo.RegisterCreatedObjectUndo(root, "Create Sprite Variant Preview");
-            // 線対称のセットは反転側も合わせて約 2 倍の幅になるので、間隔も 2 倍にする
             float width = set.sprite.bounds.size.x * 1.05f;
             for (int k = 0; k < set.VariantCount; k++)
             {

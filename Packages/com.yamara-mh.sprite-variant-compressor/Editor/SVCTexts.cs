@@ -586,9 +586,6 @@ namespace SpriteVariantCompressor.Editor
             "この情報は .svcset ファイルの中に圧縮して保存され、ゲームのデータには入りません。",
             "This info is stored compressed inside the .svcset file and is not included in the game data.");
 
-        public static readonly LocText IndexImage = new LocText("インデックス画像", "Index image",
-            "クリックで選ぶと、インポート設定 (Physics Shape・Skinning・Pivot など) を変更できます。",
-            "Select it to change its import settings (Physics Shape, Skinning, Pivot, ...).");
 
         public static readonly LocText SourceImages = new LocText("元画像", "Source images",
             "このセットを作るのに使った元画像です。クリックすると Project ウィンドウで場所を示し、ダブルクリックで選択します。\n元画像への参照は持っていない (名前と ID だけ) ので、元画像がゲームに入ることはありません。",

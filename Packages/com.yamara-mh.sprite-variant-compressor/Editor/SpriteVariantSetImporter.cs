@@ -105,11 +105,11 @@ namespace SpriteVariantCompressor.Editor
             set.ApplyTo(set.spriteMaterial, 0);
             ctx.AddObjectToAsset("mat_sprite", set.spriteMaterial);
             // 色違いごとのマテリアルを作っておく (段 0 は共通のマテリアル)
-            if (data.settings != null && data.settings.variantMaterials && set.ViewCount > 1)
+            if (data.settings != null && data.settings.variantMaterials && set.VariantCount > 1)
             {
-                set.variantMaterials = new Material[set.ViewCount];
+                set.variantMaterials = new Material[set.VariantCount];
                 set.variantMaterials[0] = set.spriteMaterial;
-                for (int v = 1; v < set.ViewCount; v++)
+                for (int v = 1; v < set.VariantCount; v++)
                 {
                     var m = new Material(spriteShader) { name = baseName + "_Sprite_" + v };
                     set.ApplyTo(m, v);
