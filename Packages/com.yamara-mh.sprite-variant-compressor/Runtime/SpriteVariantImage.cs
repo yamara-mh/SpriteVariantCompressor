@@ -5,9 +5,8 @@ namespace SpriteVariantCompressor
 {
     /// <summary>
     /// uGUI Image に SpriteVariantSet を表示する。
-    /// セットに UI 用マテリアルがあれば、バリアント番号を頂点の UV1 に書き込むので、同じセットなら色違いが混在していても
-    /// 1 つのマテリアルでバッチングされ、Mask / RectMask2D も使える。
-    /// UI 用マテリアルが無ければ (既定)、色違いごとの Sprite 用マテリアルで描く (Mask / RectMask2D は効かない)。
+    /// セットの UI 用マテリアル (ビルダーの「uGUI 用マテリアルも作る」) で描き、バリアント番号を頂点の UV1 に書き込むので、
+    /// 同じセットなら色違いが混在していても 1 つのマテリアルでバッチングされ、Mask / RectMask2D も使える。
     /// ダイシングしたセットでは Use Sprite Mesh を自動でオンにする。
     /// </summary>
     [ExecuteAlways]
@@ -97,8 +96,7 @@ namespace SpriteVariantCompressor
         public override void ModifyMesh(VertexHelper vh)
         {
             if (!IsActive()) return;
-            int count = variantSet != null ? Mathf.Max(1, variantSet.VariantCount) : 1;
-            int k = Mathf.Clamp(variant, 0, count - 1);
+            int k = variantSet != null ? variantSet.ClampVariant(variant) : 0;
             var vert = new UIVertex();
             for (int i = 0; i < vh.currentVertCount; i++)
             {

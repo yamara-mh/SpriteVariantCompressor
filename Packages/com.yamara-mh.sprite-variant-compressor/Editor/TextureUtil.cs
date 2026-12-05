@@ -76,8 +76,6 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
-        public static TextureFormat ToTextureFormat(SVCFormat f) => SVCFormats.ToTextureFormat(f);
-
         /// <summary>
         /// アルファから輪郭 (Sprite の外形・Physics Shape 用) を作る。座標は Sprite の矩形の中心を原点としたピクセル単位。
         /// Sprite Editor と同じ Unity 内部の輪郭生成を使う。使えなければ null。
@@ -152,12 +150,8 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>
         /// 画素を指定形式で圧縮し、展開した結果を返す (Unity 標準の ASTC エンコーダを使用)。
-        /// 失敗した場合は null。
+        /// 失敗した場合は null。compressed = 圧縮後の生データ (GPU にそのまま渡せるバイト列)。
         /// </summary>
-        public static Color32[] CompressAndDecode(Color32[] pixels, int width, int height, TextureFormat format,
-            int quality, out string error) => CompressAndDecode(pixels, width, height, format, quality, out error, out _);
-
-        /// <summary>同上。圧縮後の生データ (GPU にそのまま渡せるバイト列) も返す。</summary>
         public static Color32[] CompressAndDecode(Color32[] pixels, int width, int height, TextureFormat format,
             int quality, out string error, out byte[] compressed)
         {

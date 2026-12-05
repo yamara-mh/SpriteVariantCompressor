@@ -31,7 +31,6 @@ namespace SpriteVariantCompressor.Editor
     {
         public const int MinTrials = 1;
         public const int MaxTrials = 10;
-        public const int DefaultTrials = 3;
 
         public sealed class Trial
         {

@@ -15,9 +15,6 @@ namespace SpriteVariantCompressor.Editor.Core
     {
         /// <param name="x">画素ごとの特徴 (n * groups * 4)。グループ = バリアント。</param>
         /// <returns>色違いごとの差分マスク (w*h)</returns>
-        public static bool[][] Detect(float[] x, int w, int h, int groups, IList<int> opaque, float threshold,
-            int minSize, int dilate, int seed, bool useGpu = false) => Detect(x, w, h, groups, opaque, threshold, minSize, dilate, seed, out _, useGpu);
-
         /// <param name="residual">色違いごとの、予測した色との差 (画素ごと。どれかのチャンネルの差の最大、0〜1)。</param>
         public static bool[][] Detect(float[] x, int w, int h, int groups, IList<int> opaque, float threshold,
             int minSize, int dilate, int seed, out float[][] residual, bool useGpu = false, int grid = 16, int onlyFrom = -1)
