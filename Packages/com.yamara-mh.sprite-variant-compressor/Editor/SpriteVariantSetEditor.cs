@@ -198,8 +198,8 @@ namespace SpriteVariantCompressor.Editor
             new LocText("共有元", "Source", "ブロックの共有元 (緑)。カーソルを合わせると共有先に線を引きます", "Shared-block sources (green). Hover to draw lines to where they are reused"),
             new LocText("共有先", "Reuse", "ブロックの共有先 (黄)。カーソルを合わせると共有元に線を引きます", "Reused blocks (yellow). Hover to draw a line to the source"),
             new LocText("目安未満", "Below ref.", "目安の画質を下回っている区画 (6 × 6。紫 #FF00FF)", "6 × 6 areas below the reference quality (purple #FF00FF)"),
-            new LocText("色違い特有", "Per-variant", "その色違いだけのブロック (白)。ほかの色違いは同じ所に共通のブロックを使います。色違い特有のブロックと共通のブロックは、共有・縮小・拡大をしません",
-                "Blocks used only by that variant (white). The other variants use a common block at the same place. Per-variant blocks and their common blocks aren't shared, shrunk or magnified"),
+            new LocText("色違い特有", "Per-variant", "その色違いだけのブロック (白)。ほかの色違いは同じ所に共通のブロックを使うか、共通のブロックの代わりに共有します。色違い特有のブロックは共有・縮小・拡大をしません",
+                "Blocks used only by that variant (white). The other variants use a common block at the same place, or share another block instead. Per-variant blocks aren't shared, shrunk or magnified"),
         };
 
         /// <summary>
