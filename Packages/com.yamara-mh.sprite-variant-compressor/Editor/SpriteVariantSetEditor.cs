@@ -345,6 +345,7 @@ namespace SpriteVariantCompressor.Editor
                     int mask = 1 << k;
                     bool Visible(int i) => data.diceMasks == null || i >= data.diceMasks.Length || data.diceMasks[i] == 0 || (data.diceMasks[i] & mask) != 0;
                     int hover = -1;
+                    (string text, Vector2 pos)? belowTip = null;
                     for (int c = 0; c < 4; c++)
                     {
                         if (!MapShow[c]) continue;
@@ -387,7 +388,19 @@ namespace SpriteVariantCompressor.Editor
                             var col = MapColors[4];
                             col.a = (255f - 256f / (1 << steps)) / 255f;
                             Frame(g, col, 2);
+                            if (g.Contains(ev.mousePosition)) belowTip = (SVCLoc.T($"目安の画質より {-d:0.00} dB 低い", $"{-d:0.00} dB below the reference"), ev.mousePosition);
                         }
+
+                    // 目安未満の枠にカーソル: どれだけ下回るか
+                    if (belowTip.HasValue)
+                    {
+                        var tip = new GUIContent(belowTip.Value.text);
+                        var size = EditorStyles.helpBox.CalcSize(tip);
+                        var tr = new Rect(belowTip.Value.pos.x + 12, belowTip.Value.pos.y + 12, size.x + 4, size.y);
+                        EditorGUI.DrawRect(tr, new Color(0, 0, 0, 0.8f));
+                        GUI.Label(tr, tip, new GUIStyle(EditorStyles.miniLabel) { normal = { textColor = Color.white } });
+                        if (win != null) win.Repaint();
+                    }
 
                     // 共有の対応に線を引く
                     if (hover != -1)
@@ -524,7 +537,7 @@ namespace SpriteVariantCompressor.Editor
                             SVCLoc.T("「複雑な箇所を拡大記録」で縦横 2 倍に拡大した区間の面積の割合 (共通の区間の面積に対して)", "Share of the area stored magnified 2× by \"Magnify complex areas\" (of the shared spans' area)")),
                         new GUIContent(Pct(r.magnifiedAreaRatio)));
                 EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("共有した箇所", "Shared area"),
-                        SVCLoc.T("「同じブロックを共有する」で共有したブロックの面積の割合 (共通の区間の面積に対して)", "Share of the area covered by shared blocks (of the shared spans' area)")),
+                        SVCLoc.T("「類似ブロックを共有する」で共有したブロックの面積の割合 (共通の区間の面積に対して)", "Share of the area covered by shared blocks (of the shared spans' area)")),
                     new GUIContent(Pct(r.reusedAreaRatio)));
                 if (r.lz4BeforeRdo > 0)
                     EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("RDO (LZ4 向け)", "RDO (for LZ4)"),
@@ -738,11 +751,11 @@ namespace SpriteVariantCompressor.Editor
             // メモリ (テクスチャ + マテリアルなど)。セットは色違いを全部まとめて読み込む
             // 1 画素あたりのテクスチャ読み込み: 標準 = バイリニア 1 回。
             // こちら = インデックス 4 (Load) + パレット 4
-            int taps = data.settings != null && data.settings.filterMode == FilterMode.Point ? 1 : 4; // Point なら 1 テクセルだけ
+            int taps = data.settings == null ? 4 : data.settings.filterMode == SVCFilter.Point ? 1 : data.settings.filterMode == SVCFilter.Triangle ? 3 : 4;
             float reads = taps * (1 + (data.plain ? 0 : 1));
             Row("1 画素の読み込み", "Reads per pixel",
-                "1 画素を描くのに読むテクスチャの回数 (標準はバイリニア 1 回)。インデックス 4 回 + パレット 4 回 (フィルターモード Point ならそれぞれ 1 回)。計算 (補間) もそのぶん増えます。",
-                "Texture reads to draw one pixel (standard: one bilinear sample). Index 4 + palette 4 (1 each with Point filtering). Arithmetic grows similarly.",
+                "1 画素を描くのに読むテクスチャの回数 (標準はバイリニア 1 回。GPU が 4 画素をまとめて読む)。こちらはインデックスを色にしてから混ぜるので、インデックス 4 回 + パレット 4 回 (フィルターモードが三角形ならそれぞれ 3 回、ポイントなら 1 回)。計算 (補間) もそのぶん増えます。",
+                "Texture reads to draw one pixel (standard: one bilinear sample; the GPU reads the 4 pixels at once). Here indices are turned into colors before blending: index 4 + palette 4 (3 each with Triangle, 1 each with Point). Arithmetic grows similarly.",
                 $"×{reads:0.#}");
 
             // 描く画素数: 標準は元画像の Sprite を Unity の Tight メッシュで描いたときの画素数 (1 枚の平均)

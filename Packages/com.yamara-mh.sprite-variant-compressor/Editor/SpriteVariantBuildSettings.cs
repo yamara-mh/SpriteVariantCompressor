@@ -29,6 +29,14 @@ namespace SpriteVariantCompressor.Editor
         Source, Center, TopLeft, Top, TopRight, Left, Right, BottomLeft, Bottom, BottomRight, Custom,
     }
 
+    /// <summary>描くときの補間 (インデックスを色にしてから混ぜる)。</summary>
+    public enum SVCFilter
+    {
+        Point = 0,     // 一番近い 1 画素 (読み込み: インデックス 1 + パレット 1)
+        Bilinear = 1,  // 近い 4 画素を混ぜる (4 + 4)
+        Triangle = 2,  // 近い 3 画素を混ぜる (3 + 3。4 画素の正方形を対角線で 2 つの三角形に分け、点を含む方の 3 頂点で混ぜる)
+    }
+
     /// <summary>描画用の Sprite のメッシュ。</summary>
     public enum SVCMeshType
     {
@@ -63,7 +71,7 @@ namespace SpriteVariantCompressor.Editor
         public int gridSearch = 10; // ブロックの境目探索品質 (0 = 調べない〜100 = 丁寧に)。期待できる候補から効率よく調べる
         /// <summary>ブロックの境目探索品質の内部の値 (0〜0.5。gridSearch / 200)。</summary>
         public float GridSearchQ => Mathf.Clamp(gridSearch, 0, 100) / 200f;
-        public bool reuseBlocks;       // 同じブロックを共有する (同じ絵のブロックを、複製・反転・回転して使う。インデックスが小さくなる)
+        public bool reuseBlocks;       // 類似ブロックを共有する (同じ絵のブロックを、複製・反転・回転して使う。インデックスが小さくなる)
         public float reuseTolerance = 0.05f; // 共有の許容誤差 (色違いごと。不透明の割合 × 不透明の乗算済み RGBA の RMS、0〜0.15)
         public float noiseTolerance = 0.5f; // ノイズ許容度 (0〜1): 共有・反転の判定で、1 画素のずれ・孤立した点の誤差を無視する度合い
         public bool shiftShare = true; // 対称な相手と比べるとき、共有元を横に 1 画素ずらしたものも試す
@@ -78,7 +86,7 @@ namespace SpriteVariantCompressor.Editor
         // インデックスに入れる (圧縮のノイズが目立たなくなる)
         public bool magnifyComplexAreas;
         public float magnifyThreshold = 0.1f; // 拡大記録にする情報量 (0〜0.5。16 px の升目で、透明な所は 0)
-        public float belowRefMagnify = 0.5f; // 見直しの際に目安未満の区画を拡大記録されやすくする割合 (0〜1。拡大記録にする情報量のこの割合を足す)
+        public float degradeMagnify = 0.5f; // 劣化しそうな区画を拡大記録 (0〜1。ASTC で崩れそうな所の情報量に、拡大記録にする情報量のこの割合まで足す)
         public float magnifySpread = 0.3f; // 複雑な箇所のまわりも複雑とみなす度合い (0〜1。1 = まわりと同じ解像度に)
         // 解像度が違うブロックの境目で、解像度が高い側をなめらかにぼかしてなじませる度合い (0〜1。ぼかす幅 = 度合い × ブロックの大きさ)
         public float seamBlend = 0.15f;
@@ -90,7 +98,7 @@ namespace SpriteVariantCompressor.Editor
         public int compressionQuality = 100;
 
         // ---- 描画用の Sprite・テクスチャ (画像のインポート設定に相当)
-        public FilterMode filterMode = FilterMode.Bilinear; // Point なら補間せずに画素をそのまま描く (ドット絵向け)
+        public SVCFilter filterMode = SVCFilter.Bilinear; // Point なら補間せずに画素をそのまま描く (ドット絵向け)
         public float pixelsPerUnit;    // 0 = 先頭の元画像の Sprite と同じ
         public SVCPivot pivot = SVCPivot.Source;
         public Vector2 customPivot = new Vector2(0.5f, 0.5f); // 元画像の範囲での位置 (0〜1)

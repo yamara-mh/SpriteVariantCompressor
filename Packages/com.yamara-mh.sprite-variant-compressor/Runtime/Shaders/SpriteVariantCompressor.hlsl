@@ -26,7 +26,7 @@ SAMPLER(sampler_PaletteTex);
 
 // レイアウトは全シェーダー・全パスで同一にすること (SRP Batcher の条件)
 CBUFFER_START(UnityPerMaterial)
-    float4 _IndexParams;    // (幅, 高さ, 1 = 補間しない (Point), 0)
+    float4 _IndexParams;    // (幅, 高さ, 補間: 0 = バイリニア、1 = ポイント、2 = 三角形, 0)
     float4 _PaletteParams;  // (G, K, 1/G, 1/(G*K))
     half4 _Color;
     float _Variant;         // バリアント番号 (SpriteRenderer はバリアント別マテリアル、uGUI は UV1 で加算)
@@ -65,6 +65,27 @@ inline half4 SVC_Sample(float2 uv, float variant)
     {
         // Point: いちばん近いテクセル 1 つだけ (ドット絵向け。読み込みも 1/4)
         c = SVC_Texel((int2)floor(uv * _IndexParams.xy), variant);
+    }
+    else if (_IndexParams.z > 1.5)
+    {
+        // 三角形: 4 テクセルの正方形を対角線 (左下-右上) で 2 つに分け、点を含む三角形の 3 頂点だけで混ぜる (読み込みは 3/4)
+        float2 p = uv * _IndexParams.xy - 0.5;
+        float2 fl = floor(p);
+        float2 f = p - fl;
+        int2 i0 = (int2)fl;
+        half4 c00 = SVC_Texel(i0, variant);
+        half4 c11 = SVC_Texel(i0 + int2(1, 1), variant);
+        UNITY_BRANCH
+        if (f.x >= f.y)
+        {
+            half4 c10 = SVC_Texel(i0 + int2(1, 0), variant);
+            c = c00 * (1 - f.x) + c10 * (f.x - f.y) + c11 * f.y;
+        }
+        else
+        {
+            half4 c01 = SVC_Texel(i0 + int2(0, 1), variant);
+            c = c00 * (1 - f.y) + c01 * (f.y - f.x) + c11 * f.x;
+        }
     }
     else
     {

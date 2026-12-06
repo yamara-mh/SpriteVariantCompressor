@@ -139,7 +139,7 @@ namespace SpriteVariantCompressor.Editor
             "Higher values tend to find positions where sharing and shrinking work better, making the index smaller.",
             "Higher values make building slower (about 2B positions at 100, for block size B).");
 
-        public static readonly LocText ReuseBlocks = S("同じブロックを共有する", "Share identical blocks",
+        public static readonly LocText ReuseBlocks = S("類似ブロックを共有する", "Share similar blocks",
             "詰めるときに、帯の高さと同じ大きさの正方形のブロックごとに、全部の色違いで同じ絵 (下の許容誤差以内) のブロック (左右・上下の反転、90° 回転したものを含む。周り 1px も同じもの) が前にあれば、インデックスに入れずに前のブロックを向きを変えて共有します。候補が複数あれば、周り 1px の色がこちらの周りと一番つながる (地続きになる) ものを選びます。横に続けて共有するブロックの元も横に続いていれば、1 つの四角形にまとめます。ブロックの境目の位置は、共有が効くように探して決めます。縦・横の対称線を自動で探し、見つかれば対称線の向こう側のブロックを、こちら側のブロックの反転として共有します (左右・上下とも対称なら 4 か所で同じブロックを使います)。ベタ塗り・繰り返し模様・対称な部分の多い画像ほど小さくなります。",
             "インデックス (容量・メモリ) が小さくなります。描く負荷は変わりません。",
             "許容誤差の分だけ色が変わることがあります。共有する四角形 1 つにつき約 172 B 増えます。得にならないときは共有しません。",
@@ -170,6 +170,14 @@ namespace SpriteVariantCompressor.Editor
             "When packing, each span of a band is checked in chunks (width a multiple of 4) for its amount of detail horizontally and vertically (average color difference to the neighboring pixel in that direction, the largest over all variants); chunks at or above the value below are stored at a higher resolution the more detail they have (about 1.1× at the threshold up to 2× at twice the threshold; sizes in 1-texel steps). Drawing then averages several texels, so index compression noise is less visible.",
             "Improves quality where there are fine patterns, text or many outlines.",
             "The index takes more space in magnified areas (4× at 2× in each direction). Splitting spans adds quads. Not available with Point filtering, without packing, or with Full Rect.");
+
+        public static readonly LocText DegradeMagnify = S("劣化しそうな区画を拡大記録 (%)", "Magnify areas likely to degrade (%)",
+            "作る前に、出来上がりが目安の画質を下回りそうな所を見積もり、その所の情報量に「拡大記録にする情報量」のこの割合まで足します。目安より悪くなりやすいのは、限られたパレットで表しにくい珍しい色の所 (バッジ・小さな飾りなど) なので、珍しい色の画素がまわりに多い所ほど多く足します。インデックスのブロックが大きいほど (8x8・12x12 など) 多めに足します。",
+            "目安の画質を下回る所が減ります。ビルドの時間はほとんど変わりません。",
+            "拡大した所の分だけインデックスが大きくなります。",
+            "Before building, estimates where the result would fall below the reference quality and adds up to this fraction of \"Detail to magnify\" to the detail there. Results tend to fall below the reference where rare colors are hard to express with the limited palette (badges, small ornaments), so more is added where rare-colored pixels are dense. Larger index blocks (8x8, 12x12…) add more.",
+            "Fewer areas fall below the reference. Build time barely changes.",
+            "The index grows by the magnified areas.");
 
         public static readonly LocText MagnifyThreshold = S("拡大記録にする情報量 (%)", "Detail to magnify (%)",
             "この値以上の情報量の向きを 2 倍の解像度で記録します。情報量はブロックの大きさによらないよう 16 px の升目で求めます: 升目の全画素 (透明な画素は 0) の、その向きのとなりの画素との色の差の平均 (白黒の市松模様のような色のノイズで 100 %。3 割が透明なら 70 % が上限)。それをまわりの升目と均し、ブロックが 16 px より大きければ重なる升目の平均で判定します。",
@@ -252,7 +260,7 @@ namespace SpriteVariantCompressor.Editor
         public static readonly LocText ShiftShare = S("1 画素ずらした共有", "Shifted sharing",
             "線対称な絵で、対称な位置のブロックと比べるとき、共有元を横に 1 画素ずらしたものも試します。手描きの左右では、対称線が所々 1 画素ずれていることが多く、ずらすと許容誤差に収まることがあります。ずらした分の 1 列は、となりのアトラスに入るブロックから読みます (そのブロックも同じ区間・同じ倍率に保ちます)。90° 回転する共有ではずらしません。共有元を上下左右に 1 画素ずらした方がずっと合うブロックは、線が 1 画素ずれて見えるので共有しません。オンなら、横にずらして合うものはずらして共有します。",
             "対称線が少しずれた絵でも、左右の共有が増えます。",
-            "共有元のとなりのブロックが縮小・拡大・色違いごとのブロックにしにくくなります。 Blocks that match much better when the source is moved by one pixel in any direction are not shared, because their lines would look one pixel off; with this on, the ones that match when moved sideways are shared with the shift.",
+            "共有元のとなりのブロックが縮小・拡大・色違いごとのブロックにしにくくなります。",
             "When comparing a block with its mirrored counterpart in a symmetric picture, also tries the source shifted horizontally by one pixel. Hand-drawn left/right halves often have the symmetry line off by a pixel in places, and shifting can bring them within the tolerance. The extra column is read from the neighboring atlas block (which is kept in the same piece and scale). Not used for 90° rotations.",
             "More left/right sharing even when the symmetry line is slightly off.",
             "The neighbor block of the source becomes less likely to be shrunk, magnified or turned into a per-variant block.");
@@ -281,10 +289,10 @@ namespace SpriteVariantCompressor.Editor
             "Higher builds take longer. Lower it to around 50 only when building many sets for testing.");
 
         public static readonly LocText OptimizeImage = S("画像の最適加工度", "Image optimization",
-            "最初に、全部の色違いをまとめて加工し、ASTC やブロックの共有で扱いやすい画像にします (0〜100)。輪郭を残すぼかし (となりとの色の差が小さい画素だけを混ぜる) でノイズ・ディザの細かい揺れを均し、まわりがほぼ同じ色の所はその平均にそろえます (色の数が減る)。共有するときは、線対称なら対称な位置の画素の差が小さいものを平均の色にそろえます (反転した共有に通りやすくなる)。不透明度は変えません。品質レポートの画質は加工前の元画像と比べます。区画のマップで画像をクリックすると、加工前と後を見比べられます。",
+            "最初に、全部の色違いをまとめて加工し、ASTC やブロックの共有で扱いやすい画像にします (0〜100)。輪郭を残すぼかし (となりとの色の差が小さい画素だけを混ぜる) でノイズ・ディザの細かい揺れを均し、まわりがほぼ同じ色の所はその平均にそろえます (色の数が減る)。共有するときは、線対称なら対称な位置の画素の差が小さいものを平均の色にそろえます (反転した共有に通りやすくなる)。最後に、一度並べ方を決めて、数画素だけ外れて縮小記録・共有できないブロックを描き直し (外側 2 画素へなじませる)、並べ方を決め直します。不透明度は変えません。品質レポートの画質は加工前の元画像と比べます。区画のマップで画像をクリックすると、加工前と後を見比べられます。",
             "ノイズやディザが消えて圧縮のノイズが減り、ブロックの共有・縮小記録もされやすくなります。",
             "元の画像と少し違う見た目になります (細かい質感・意図したディザも均されます)。上げすぎるとのっぺりします。",
-            "First, all variants are processed together into an image that is easier for ASTC and block sharing (0–100). An edge-preserving blur (mixing only neighbors with a small color difference) smooths noise and dithering, and areas whose surroundings are nearly the same color are set to their average (fewer colors). When sharing, mirrored pixel pairs with a small difference are set to their average if a mirror line is found (mirrored sharing passes more easily). Opacity is unchanged. The quality report still compares with the original. Click an image in the area map to compare before and after.",
+            "First, all variants are processed together into an image that is easier for ASTC and block sharing (0–100). An edge-preserving blur (mixing only neighbors with a small color difference) smooths noise and dithering, and areas whose surroundings are nearly the same color are set to their average (fewer colors). When sharing, mirrored pixel pairs with a small difference are set to their average if a mirror line is found (mirrored sharing passes more easily). Finally, after a first layout, blocks that miss shrinking or sharing by only a few pixels are redrawn (blended into the 2 pixels around them) and the layout is chosen again. Opacity is unchanged. The quality report still compares with the original. Click an image in the area map to compare before and after.",
             "Removes noise and dithering, reducing compression noise and making block sharing and shrinking more likely.",
             "The look differs slightly from the original (fine texture and intended dithering are smoothed too). Too high looks flat.");
 
@@ -303,12 +311,12 @@ namespace SpriteVariantCompressor.Editor
         public static readonly LocText SectionSprite = new LocText("描画用の Sprite (インポート設定)", "Drawing sprite (import settings)");
 
         public static readonly LocText FilterMode = S("フィルターモード", "Filter mode",
-            "バイリニア … 近くの 4 画素を混ぜてなめらかに描く (普通の画像と同じ) / ポイント … 一番近い 1 画素をそのまま描く (ドット絵向け)。作り直すとすぐに反映されます。",
-            "ポイントはドット絵がくっきりし、読み込みも 4 分の 1 です。バイリニアは拡大縮小してもなめらかです。",
-            "ポイントでは縮小記録・拡大記録が使えず、拡大縮小で画素の形が目立ちます。",
-            "Bilinear … blends the 4 nearest pixels (like a normal image) / Point … draws the nearest pixel as is (for pixel art). Applied on rebuild.",
-            "Point keeps pixel art crisp with a quarter of the reads. Bilinear stays smooth when scaled.",
-            "Point can't use shrinking or magnifying, and pixels show when scaled.");
+            "このパッケージはインデックスを色にしてから混ぜるので、混ぜる画素の数だけインデックスとパレットを読みます (普通の画像のバイリニアは GPU が 4 画素をまとめて読むので 1 回)。バイリニア … 近くの 4 画素を混ぜる (読み込み 4 + 4) / 三角形 … 4 画素の正方形を対角線で 2 つの三角形に分け、点を含む方の 3 画素を混ぜる (3 + 3) / ポイント … 一番近い 1 画素をそのまま描く (1 + 1。ドット絵向け)。等倍で描くときはどれも同じ見た目です。",
+            "三角形は読み込みが 4 分の 3 で、拡大縮小してもほぼなめらかです。ポイントはドット絵がくっきりし、読み込みも 4 分の 1 です。",
+            "三角形とポイントでは縮小記録・拡大記録が使えません。三角形は拡大したとき斜めの筋がわずかに見えることがあり、ポイントは画素の形が目立ちます。",
+            "Indices are turned into colors before blending, so the index and palette are read once per blended pixel (a normal bilinear image is one read, since the GPU reads the 4 pixels at once). Bilinear … blends the 4 nearest pixels (4 + 4 reads) / Triangle … splits the square of 4 pixels into two triangles along a diagonal and blends the 3 pixels of the one containing the point (3 + 3) / Point … draws the nearest pixel as is (1 + 1, for pixel art). All look the same at 1:1.",
+            "Triangle reads 3/4 as much and stays mostly smooth when scaled. Point keeps pixel art crisp with a quarter of the reads.",
+            "Triangle and Point can't use shrinking or magnifying. Triangle can show faint diagonal streaks when enlarged; Point shows pixels.");
 
         public static readonly LocText PixelsPerUnit = S("Pixels Per Unit を指定", "Set Pixels Per Unit",
             "オフなら先頭の元画像の Sprite と同じ値を使います。編集用の画像で取り込んだ値があればそちらが優先です。",
@@ -446,14 +454,6 @@ namespace SpriteVariantCompressor.Editor
             "多いほど、なめらかさがしっかり行き渡ります。",
             "多いほど時間がかかります。", "How many times the smoothing step is repeated.",
             "More spreads the smoothing more thoroughly.", "More takes longer.", true);
-
-        public static readonly LocText BelowRefMagnify = S("見直しの際に目安未満のブロックを拡大記録されやすくする割合 (%)", "Magnify below-reference areas on review (%)",
-            "一度ビルドしたあと、区画のマップで目安未満の区画 (6 × 6) の情報量に「拡大記録にする情報量」のこの割合を足して、並べ方から作り直します (情報量 7 %・拡大記録にする情報量 10 %・50 % なら 7 + 10 × 50 % = 12 % で拡大記録になる)。区画に一部だけかかるブロックは、かかる割合だけ足します。「複雑な箇所を拡大記録」が有効で、「パレットとインデックスの見直し回数」が 1 以上で、目安の画質を測るときに働きます。",
-            "目安を下回る所の画質が上がります。",
-            "ビルドの時間が約 2 倍になります。拡大した所の分だけインデックスが大きくなります。",
-            "After one build, the detail of areas (6 × 6) below the reference in the area map is increased by this fraction of \"Detail to magnify\" and the layout is rebuilt (detail 7 %, detail to magnify 10 %, 50 % → 7 + 10 × 50 % = 12 %, so it is magnified). Blocks partly covering an area get the covered fraction. Works when magnifying complex areas is on, palette / index refinement passes is 1 or more, and the reference quality is measured.",
-            "Improves quality where it is below the reference.",
-            "Builds take about twice as long. The index grows by the magnified areas.", true);
 
         public static readonly LocText PaletteRefinePasses = S("パレットとインデックスの見直し回数", "Palette / index refinement passes",
             "パレットを作ったあと、そのパレットで画素を置き直し、圧縮後の色で誤差を測り直してインデックスとパレットを作り直す回数です。",
