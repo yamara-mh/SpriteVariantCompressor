@@ -63,16 +63,16 @@ namespace SpriteVariantCompressor
             }
         }
 
-        /// <summary>補間せずに画素をそのまま描く (フィルターモード Point)。</summary>
-        public bool pointFilter;
+        /// <summary>描くときの補間 (0 = ポイント、1 = バイリニア、2 = 三角形)。</summary>
+        public int filter = 1;
 
-        /// <summary>インデックス画像のサイズ (幅, 高さ)、Point なら z = 1。</summary>
+        /// <summary>インデックス画像のサイズ (幅, 高さ) と補間 (z: 0 = バイリニア、1 = ポイント、2 = 三角形)。</summary>
         public Vector4 IndexParams
         {
             get
             {
                 var tex = sprite != null ? sprite.texture : null;
-                return new Vector4(tex != null ? tex.width : 1, tex != null ? tex.height : 1, pointFilter ? 1 : 0, 0);
+                return new Vector4(tex != null ? tex.width : 1, tex != null ? tex.height : 1, filter == 0 ? 1 : filter == 2 ? 2 : 0, 0);
             }
         }
 

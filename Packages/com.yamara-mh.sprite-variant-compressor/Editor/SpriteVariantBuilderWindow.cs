@@ -420,7 +420,7 @@ namespace SpriteVariantCompressor.Editor
                 Separator();
                 using (new EditorGUI.DisabledScope(s.diceBlockSize < 0))
                 {
-                    using (new EditorGUI.DisabledScope(s.filterMode == FilterMode.Point || s.meshType == SVCMeshType.FullRect))
+                    using (new EditorGUI.DisabledScope(s.filterMode != SVCFilter.Bilinear || s.meshType == SVCMeshType.FullRect))
                     {
                         using (Tint(Kind.PerImage)) s.shrinkSimpleAreas = EditorGUILayout.Toggle(SVCTexts.ShrinkSimpleAreas, s.shrinkSimpleAreas);
                         using (new EditorGUI.DisabledScope(!s.shrinkSimpleAreas))
@@ -429,12 +429,13 @@ namespace SpriteVariantCompressor.Editor
                         }
                     }
 
-                    using (new EditorGUI.DisabledScope(s.filterMode == FilterMode.Point || s.meshType == SVCMeshType.FullRect))
+                    using (new EditorGUI.DisabledScope(s.filterMode != SVCFilter.Bilinear || s.meshType == SVCMeshType.FullRect))
                     {
                         using (Tint(Kind.Quality)) s.magnifyComplexAreas = EditorGUILayout.Toggle(SVCTexts.MagnifyComplexAreas, s.magnifyComplexAreas);
                         using (new EditorGUI.DisabledScope(!s.magnifyComplexAreas))
                         {
                             using (Tint(Kind.Tradeoff)) s.magnifyThreshold = PercentSlider(SVCTexts.MagnifyThreshold, s.magnifyThreshold, 50f);
+                            using (Tint(Kind.Tradeoff)) s.degradeMagnify = PercentSlider(SVCTexts.DegradeMagnify, s.degradeMagnify, 100f);
                             using (Tint(Kind.Quality)) s.magnifySpread = PercentSlider(SVCTexts.MagnifySpread, s.magnifySpread, 100f);
                         }
 
@@ -454,15 +455,19 @@ namespace SpriteVariantCompressor.Editor
             // ---- 描画用の Sprite・テクスチャ (画像のインポート設定に相当)
             EditorGUILayout.Space();
             if (Section("sprite", SVCTexts.SectionSprite, true,
-                    (s.filterMode == FilterMode.Point ? SVCLoc.T("ポイント", "Point") : SVCLoc.T("バイリニア", "Bilinear")) +
+                    (s.filterMode == SVCFilter.Point ? SVCLoc.T("ポイント", "Point") : s.filterMode == SVCFilter.Triangle ? SVCLoc.T("三角形", "Triangle") : SVCLoc.T("バイリニア", "Bilinear")) +
                     $"・{(s.meshType == SVCMeshType.FullRect ? "Full Rect" : "Tight")}" +
                     (s.pixelsPerUnit > 0 ? $"・PPU {s.pixelsPerUnit:0.##}" : "") +
                     (s.pivot != SVCPivot.Source ? SVCLoc.T($"・ピボット {s.pivot}", $", pivot {s.pivot}") : "") +
                     SVCLoc.T($"・Physics Shape {On(s.generatePhysicsShape)}", $", physics shape {On(s.generatePhysicsShape)}")))
             {
-            s.filterMode = (FilterMode)EditorGUILayout.IntPopup(SVCTexts.FilterMode, (int)s.filterMode,
-                new[] { new GUIContent(SVCLoc.T("バイリニア", "Bilinear")), new GUIContent(SVCLoc.T("ポイント (補間なし)", "Point (no filter)")) },
-                new[] { (int)FilterMode.Bilinear, (int)FilterMode.Point });
+            s.filterMode = (SVCFilter)EditorGUILayout.IntPopup(SVCTexts.FilterMode, (int)s.filterMode,
+                new[]
+                {
+                    new GUIContent(SVCLoc.T("バイリニア (4 画素を混ぜる)", "Bilinear (blend 4 pixels)")), new GUIContent(SVCLoc.T("三角形 (3 画素を混ぜる)", "Triangle (blend 3 pixels)")),
+                    new GUIContent(SVCLoc.T("ポイント (補間なし)", "Point (no filter)")),
+                },
+                new[] { (int)SVCFilter.Bilinear, (int)SVCFilter.Triangle, (int)SVCFilter.Point });
             using (new EditorGUI.DisabledScope(baseLocked))
             {
                 using (new EditorGUILayout.HorizontalScope())
@@ -525,8 +530,6 @@ namespace SpriteVariantCompressor.Editor
                     using (Tint(Kind.PerImage)) s.smoothness = EditorGUILayout.FloatField(SVCTexts.Smoothness, s.smoothness);
                     using (Tint(Kind.Quality)) s.smoothIterations = EditorGUILayout.IntSlider(SVCTexts.SmoothIterations, s.smoothIterations, 0, 100);
                     using (Tint(Kind.Quality)) s.paletteRefinePasses = EditorGUILayout.IntSlider(SVCTexts.PaletteRefinePasses, s.paletteRefinePasses, 0, 3);
-                    using (new EditorGUI.DisabledScope(!s.magnifyComplexAreas || s.paletteRefinePasses < 1 || s.filterMode == FilterMode.Point || s.meshType == SVCMeshType.FullRect))
-                        using (Tint(Kind.Tradeoff)) s.belowRefMagnify = PercentSlider(SVCTexts.BelowRefMagnify, s.belowRefMagnify, 100f);
                     using (Tint(Kind.Quality)) s.somBlendSamples = EditorGUILayout.Slider(SVCTexts.SomBlendSamples, s.somBlendSamples, 0f, 1f);
                     using (Tint(Kind.PerImage)) s.somContrastWeight = EditorGUILayout.Slider(SVCTexts.SomContrastWeight, s.somContrastWeight, 0f, 64f);
                     using (Tint(Kind.Quality)) s.somIterations = EditorGUILayout.IntSlider(SVCTexts.SomIterations, s.somIterations, 10, 100);

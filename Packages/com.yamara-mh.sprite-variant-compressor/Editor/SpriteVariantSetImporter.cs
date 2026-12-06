@@ -86,7 +86,7 @@ namespace SpriteVariantCompressor.Editor
             set.gridSize = data.gridSize;
             set.variantNames = data.variantNames;
             set.plain = data.plain;
-            set.pointFilter = data.settings != null && data.settings.filterMode == FilterMode.Point;
+            set.filter = data.settings == null ? 1 : (int)data.settings.filterMode;
             set.diced = data.IsDiced;
             set.spriteMesh = data.QuadRects.Length > 6;
 
