@@ -258,9 +258,9 @@ namespace SpriteVariantCompressor.Editor
             "Colors of unshared blocks near the seams change slightly.");
 
         public static readonly LocText ShiftShare = S("1 画素ずらした共有", "Shifted sharing",
-            "線対称な絵で、対称な位置のブロックと比べるとき、共有元を横に 1 画素ずらしたものも試します。手描きの左右では、対称線が所々 1 画素ずれていることが多く、ずらすと許容誤差に収まることがあります。ずらした分の 1 列は、となりのアトラスに入るブロックから読みます (そのブロックも同じ区間・同じ倍率に保ちます)。90° 回転する共有ではずらしません。",
+            "線対称な絵で、対称な位置のブロックと比べるとき、共有元を横に 1 画素ずらしたものも試します。手描きの左右では、対称線が所々 1 画素ずれていることが多く、ずらすと許容誤差に収まることがあります。ずらした分の 1 列は、となりのアトラスに入るブロックから読みます (そのブロックも同じ区間・同じ倍率に保ちます)。90° 回転する共有ではずらしません。共有元を上下左右に 1 画素ずらした方がずっと合うブロックは、線が 1 画素ずれて見えるので共有しません。オンなら、横にずらして合うものはずらして共有します。",
             "対称線が少しずれた絵でも、左右の共有が増えます。",
-            "共有元のとなりのブロックが縮小・拡大・色違いごとのブロックにしにくくなります。",
+            "共有元のとなりのブロックが縮小・拡大・色違いごとのブロックにしにくくなります。 Blocks that match much better when the source is moved by one pixel in any direction are not shared, because their lines would look one pixel off; with this on, the ones that match when moved sideways are shared with the shift.",
             "When comparing a block with its mirrored counterpart in a symmetric picture, also tries the source shifted horizontally by one pixel. Hand-drawn left/right halves often have the symmetry line off by a pixel in places, and shifting can bring them within the tolerance. The extra column is read from the neighboring atlas block (which is kept in the same piece and scale). Not used for 90° rotations.",
             "More left/right sharing even when the symmetry line is slightly off.",
             "The neighbor block of the source becomes less likely to be shrunk, magnified or turned into a per-variant block.");
