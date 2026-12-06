@@ -174,8 +174,8 @@ namespace SpriteVariantCompressor.Editor
             EditorGUI.indentLevel--;
         }
 
-        // 区画の地図: 表示する種類 (縮小・拡大・共有元・共有先・目安を下回る) と、黒い点線
-        static readonly bool[] MapShow = { true, true, true, true, true };
+        // 区画の地図: 表示する種類 (縮小・拡大・共有元・共有先・目安を下回る・色違い特有) と、黒い点線
+        static readonly bool[] MapShow = { true, true, true, true, true, true };
         static bool _mapDots;
         static float _mapZoom = 1f;
         static bool _mapProcessed; // 最適加工後の画像を出す
@@ -188,6 +188,7 @@ namespace SpriteVariantCompressor.Editor
             new Color(0.1f, 0.85f, 0.2f), // 共有元
             new Color(1f, 0.9f, 0.1f), // 共有先
             new Color(1f, 0f, 1f), // 目安を下回っている箇所 (#FF00FF)
+            Color.white, // 色違い特有のブロック
         };
 
         static readonly LocText[] MapNames =
@@ -197,6 +198,8 @@ namespace SpriteVariantCompressor.Editor
             new LocText("共有元", "Source", "ブロックの共有元 (緑)。カーソルを合わせると共有先に線を引きます", "Shared-block sources (green). Hover to draw lines to where they are reused"),
             new LocText("共有先", "Reuse", "ブロックの共有先 (黄)。カーソルを合わせると共有元に線を引きます", "Reused blocks (yellow). Hover to draw a line to the source"),
             new LocText("目安未満", "Below ref.", "目安の画質を下回っている区画 (6 × 6。紫 #FF00FF)", "6 × 6 areas below the reference quality (purple #FF00FF)"),
+            new LocText("色違い特有", "Per-variant", "その色違いだけのブロック (白)。ほかの色違いは同じ所に共通のブロックを使います。色違い特有のブロックと共通のブロックは、共有・縮小・拡大をしません",
+                "Blocks used only by that variant (white). The other variants use a common block at the same place. Per-variant blocks and their common blocks aren't shared, shrunk or magnified"),
         };
 
         /// <summary>
@@ -282,6 +285,7 @@ namespace SpriteVariantCompressor.Editor
                 for (int c = 0; c < MapShow.Length; c++)
                 {
                     if (c == 4 && !cells) continue;
+                    if (c == 5 && (data.diceMasks == null || !data.diceMasks.Any(m => m != 0))) continue;
                     var st = new GUIStyle(EditorStyles.miniLabel) { normal = { textColor = MapColors[c] } };
                     MapShow[c] = GUILayout.Toggle(MapShow[c], GUIContent.none, GUILayout.Width(14));
                     GUILayout.Label(MapNames[c], st, GUILayout.ExpandWidth(false));
@@ -356,6 +360,12 @@ namespace SpriteVariantCompressor.Editor
                             if (c == 3 && g.Contains(ev.mousePosition)) hover = i;
                         }
                     }
+
+                    // 色違い特有のブロック (この色違いだけが描く)
+                    if (MapShow[5] && data.diceMasks != null)
+                        for (int i = 0; i < R && i < data.diceMasks.Length; i++)
+                            if (data.diceMasks[i] == mask)
+                                Frame(ToGui(rects[i * S], rects[i * S + 1], rects[i * S + 2], rects[i * S + 3]), MapColors[5], 1);
 
                     if (cells && MapShow[4])
                         for (int c = 0; c < N * N; c++)

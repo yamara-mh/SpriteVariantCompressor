@@ -27,7 +27,7 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     public static class SpriteVariantBuilder
     {
-        public const string BuilderVersion = "0.36.0";
+        public const string BuilderVersion = "0.37.0";
 
         /// <summary>
         /// RDO: ASTC のブロック (16 バイト) を、ラスタ順で前にある似たブロック (左・上・左上・右上・最近の別のブロック) のバイト列に置き換える。
@@ -2871,7 +2871,7 @@ namespace SpriteVariantCompressor.Editor
             /// </summary>
             public sealed class ShareCache
             {
-                public float[][] cmp, cmpB;
+                public float[][] cmp, cmpB, lab;
                 public bool[] opqMask;
                 public readonly Dictionary<(bool vertical, int A, int shift), bool[]> white = new Dictionary<(bool, int, int), bool[]>();
                 public readonly System.Collections.Concurrent.ConcurrentDictionary<(int B, int dx, int dy, int sx, int sy, int t), bool> close =
@@ -3709,6 +3709,34 @@ namespace SpriteVariantCompressor.Editor
                         }
                     }
 
+                    // 比べるための絵の CIE L*a*b* (色違いごと。L, a, b, 不透明度)
+                    float[][] lab;
+                    lock (p.cache ?? new object())
+                    {
+                        lab = p.cache?.lab;
+                        if (lab == null)
+                        {
+                            var l0 = new float[KK][];
+                            System.Threading.Tasks.Parallel.For(0, KK, k => l0[k] = LabImage(cmp[k]));
+                            lab = l0;
+                            if (p.cache != null) p.cache.lab = lab;
+                        }
+                    }
+
+                    // 色の差 ΔE (不透明度で重み付け) の 2 乗。画像の外は透明
+                    float De2(int k, int q1, int q2)
+                    {
+                        var f = lab[k];
+                        float a1 = q1 >= 0 ? f[q1 * 4 + 3] : 0, a2 = q2 >= 0 ? f[q2 * 4 + 3] : 0;
+                        if (a1 <= 0 && a2 <= 0) return 0;
+                        return LabDiff2(q1 >= 0 ? f : null, q1 * 4, a1, q2 >= 0 ? f : null, q2 * 4, a2);
+                    }
+
+                    float diffDe2 = DiffColorDeltaE * DiffColorDeltaE, oppDe2 = OppositeColorDeltaE * OppositeColorDeltaE;
+                    // 違う色 (ΔE が DiffColorDeltaE を超える) と数えてよい画素の数 (ブロックの画素の 共有の許容誤差 %)
+                    int diffAllow = (int)Math.Floor(tol * B * B);
+                    var diffCnt = new int[KK];
+
                     // どれかの色違いで不透明な画素
                     var opqMask = p.cache?.opqMask;
                     if (opqMask == null)
@@ -3804,6 +3832,7 @@ namespace SpriteVariantCompressor.Editor
                         bool fail = false;
                         if (dg != null) Array.Clear(dg, 0, dg.Length);
                         Array.Clear(sumK, 0, KK);
+                        Array.Clear(diffCnt, 0, KK);
                         int opq = 0;
                         var bias = new double[KK * 4];
                         foreach (var (i, j) in order)
@@ -3861,6 +3890,37 @@ namespace SpriteVariantCompressor.Editor
                                 errBuf[q + k] = e;
                                 sumK[k] += e;
                                 if (sumK[k] > boundK) return false;
+
+                                // 見た目の色の差 (ブロックの中だけ): 違う色 (ΔE > DiffColorDeltaE) の画素が許容誤差 % を超える、
+                                // または全く違う色 (ΔE > OppositeColorDeltaE) で、元のまわり 8 画素にも似た色 (ΔE ≤ DiffColorDeltaE) が無い画素があれば共有しない
+                                if (i < 0 || j < 0 || i >= B || j >= B) continue;
+                                float d2 = De2(k, p1, p2);
+                                if (d2 <= diffDe2) continue;
+                                bool near = false;
+                                if (d2 > oppDe2)
+                                    for (int oy = -1; oy <= 1 && !near; oy++)
+                                        for (int ox = -1; ox <= 1 && !near; ox++)
+                                        {
+                                            if (ox == 0 && oy == 0) continue;
+                                            int nx = x2 + ox, ny = y2 + oy;
+                                            int pn = nx >= 0 && ny >= 0 && nx < w && ny < h ? ny * w + nx : -1;
+                                            near = De2(k, p1, pn) <= diffDe2;
+                                        }
+
+                                if (d2 > oppDe2 && !near)
+                                {
+                                    if (dg == null) return false;
+                                    dg[5] = 1;
+                                    fail = true;
+                                }
+
+                                diffCnt[k]++;
+                                if (dg != null) dg[4] = Math.Max(dg[4], (double)diffCnt[k] / (B * B));
+                                if (diffCnt[k] > diffAllow)
+                                {
+                                    if (dg == null) return false;
+                                    fail = true;
+                                }
                             }
                         }
 
@@ -4193,9 +4253,9 @@ namespace SpriteVariantCompressor.Editor
                                     var u = uniq[pl.ci];
                                     if (ShareDiag != null && p.mirrorStrict && pt == 4)
                                     {
-                                        var dg = new double[4];
+                                        var dg = new double[6];
                                         Close(bx, sp.y0, order, u.x0, u.y0, tc, dg);
-                                        ShareDiag.AppendLine($"    pair {bx},{sp.y0} opq {desc.opq}: all {dg[0] * 100:F1} edge {dg[1] * 100:F1} bias {dg[2] * 100:F1} sub {dg[3] * 100:F1}");
+                                        ShareDiag.AppendLine($"    pair {bx},{sp.y0} opq {desc.opq}: all {dg[0] * 100:F1} edge {dg[1] * 100:F1} bias {dg[2] * 100:F1} sub {dg[3] * 100:F1} diffColor {dg[4] * 100:F1} opposite {dg[5]}");
                                     }
 
                                     // 線対称の許容度 (差の地図) の候補なら、ブロックごとの厳しい判定をせずに共有する。
@@ -5936,6 +5996,66 @@ namespace SpriteVariantCompressor.Editor
                 return tex;
             }
 
+            // 見た目の色の差の基準 (CIE76 の ΔE*ab。不透明度で重み付けし、不透明度の差は 1 を ΔE 100 として足す)。
+            // よく使われる目安: ≤ 1 見分けられない、1–2 よく見ると分かる、2–10 ひと目で分かる、11–49 反対より似ている、100 正反対。
+            // 「誤差とは呼べない色の違い」= ひと目で分かる範囲を超える差、「全く違う色」= 似ているより反対に近い差
+            internal const float DiffColorDeltaE = 10f;
+            internal const float OppositeColorDeltaE = 50f;
+
+            static float SrgbToLinear(float c) => c <= 0.04045f ? c / 12.92f : (float)Math.Pow((c + 0.055) / 1.055, 2.4);
+            static float LabF(float t) => t > 216f / 24389f ? (float)Math.Pow(t, 1.0 / 3) : (24389f / 27f * t + 16f) / 116f;
+
+            /// <summary>乗算しない sRGB (0..1) → CIE L*a*b* (D65)。</summary>
+            internal static void ToLab(float r, float g, float b, out float L, out float A, out float Bv)
+            {
+                r = SrgbToLinear(Mathf.Clamp01(r));
+                g = SrgbToLinear(Mathf.Clamp01(g));
+                b = SrgbToLinear(Mathf.Clamp01(b));
+                float x = (0.4124f * r + 0.3576f * g + 0.1805f * b) / 0.95047f;
+                float y = 0.2126f * r + 0.7152f * g + 0.0722f * b;
+                float z = (0.0193f * r + 0.1192f * g + 0.9505f * b) / 1.08883f;
+                float fx = LabF(x), fy = LabF(y), fz = LabF(z);
+                L = 116 * fy - 16;
+                A = 500 * (fx - fy);
+                Bv = 200 * (fy - fz);
+            }
+
+            /// <summary>乗算しない RGBA の絵 → (L, a, b, 不透明度)。</summary>
+            static float[] LabImage(float[] straight)
+            {
+                var dst = new float[straight.Length];
+                for (int o = 0; o < straight.Length; o += 4)
+                {
+                    ToLab(straight[o], straight[o + 1], straight[o + 2], out dst[o], out dst[o + 1], out dst[o + 2]);
+                    dst[o + 3] = straight[o + 3];
+                }
+
+                return dst;
+            }
+
+            /// <summary>2 つの画素の ΔE (不透明度の平均で重み付け) と、不透明度の差 × 100 の 2 乗和。f が null なら透明。</summary>
+            static float LabDiff2(float[] f1, int o1, float a1, float[] f2, int o2, float a2)
+            {
+                float am = (a1 + a2) * 0.5f, da = (a1 - a2) * 100f;
+                if (f1 == null || f2 == null) return da * da;
+                float dl = f1[o1] - f2[o2], d1 = f1[o1 + 1] - f2[o2 + 1], d2 = f1[o1 + 2] - f2[o2 + 2];
+                return (dl * dl + d1 * d1 + d2 * d2) * am * am + da * da;
+            }
+
+            /// <summary>テクセルから補間した乗算済みの色と、元の画素 (乗算済み) が全く違う色か (ΔE > OppositeColorDeltaE)。</summary>
+            static bool OppositePremul(float[] r0, int a00, int a10, int a01, int a11, float fx, float fy, float[] f, int q)
+            {
+                var c = new float[4];
+                for (int i = 0; i < 4; i++)
+                    c[i] = Mathf.Clamp01((r0[a00 + i] * (1 - fx) + r0[a10 + i] * fx) * (1 - fy) + (r0[a01 + i] * (1 - fx) + r0[a11 + i] * fx) * fy);
+                float a1 = c[3], a2 = f[q + 3];
+                var l1 = new float[4];
+                var l2 = new float[4];
+                if (a1 > 0) ToLab(c[0] / a1, c[1] / a1, c[2] / a1, out l1[0], out l1[1], out l1[2]);
+                if (a2 > 0) ToLab(f[q] / a2, f[q + 1] / a2, f[q + 2] / a2, out l2[0], out l2[1], out l2[2]);
+                return LabDiff2(a1 > 0 ? l1 : null, 0, a1, a2 > 0 ? l2 : null, 0, a2) > OppositeColorDeltaE * OppositeColorDeltaE;
+            }
+
             /// <summary>
             /// 範囲 (sx, sy, cw, ch) をテクセル nx × ny で記録し (FitTexels)、向き t で範囲 (dx, dy) に描いたとき (共有するブロックと同じ:
             /// 共有先の画素 (i, j) は元の Xf(t) の位置) の、共有先の元の画素との差の最大 (どの色違い・チャンネルでも。乗算済み RGBA。
@@ -5968,6 +6088,9 @@ namespace SpriteVariantCompressor.Editor
                             }
 
                             if (f[q + 3] <= 0 && ra < 0.75f / 255f) continue;
+                            // 全く違う色 (ΔE > OppositeColorDeltaE) になる画素が 1 つでもあれば採用しない
+                            // (乗算済みの差が 0.1 以下なら ΔE は 50 に届かないので見ない)
+                            if (dmax > 0.1f && OppositePremul(tx, a00, a10, a01, a11, fx, fy, f, q)) return float.MaxValue;
                             if (dmax > maxErr)
                             {
                                 maxErr = dmax;
