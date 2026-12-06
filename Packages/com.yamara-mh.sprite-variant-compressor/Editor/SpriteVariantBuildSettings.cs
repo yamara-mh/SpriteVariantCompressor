@@ -67,7 +67,7 @@ namespace SpriteVariantCompressor.Editor
         public float reuseTolerance = 0.05f; // 共有の許容誤差 (色違いごと。不透明の割合 × 不透明の乗算済み RGBA の RMS、0〜0.15)
         public float noiseTolerance = 0.5f; // ノイズ許容度 (0〜1): 共有・反転の判定で、1 画素のずれ・孤立した点の誤差を無視する度合い
         public bool shiftShare = true; // 対称な相手と比べるとき、共有元を横に 1 画素ずらしたものも試す
-        public float mirrorDiffTolerance = 0.15f; // 線対称の許容度 (0〜0.5): 反転して重ねた差をぼかした「差の地図」がこれ未満の所を対称な位置で共有する (左右・上下。0 で使わない)
+        public float mirrorDiffTolerance = 0.15f; // 線対称の許容度 (0〜0.5): 反転して重ねた差をぼかした「差のマップ」がこれ未満の所を対称な位置で共有する (左右・上下。0 で使わない)
         public bool featherSeams = true; // 共有したブロックとのつなぎ目をなじませる
         // 単純な所 (縮小して引き伸ばしても変わらない所) を、縮小して記録する (描くときにバイリニアで引き伸ばす)。ダイシングするときだけ
         public bool shrinkSimpleAreas;
@@ -78,7 +78,7 @@ namespace SpriteVariantCompressor.Editor
         // インデックスに入れる (圧縮のノイズが目立たなくなる)
         public bool magnifyComplexAreas;
         public float magnifyThreshold = 0.1f; // 拡大記録にする情報量 (0〜0.5。16 px の升目で、透明な所は 0)
-        public bool scale2x; // 拡大した区間を Scale2x (EPX) で 2 倍にした絵から作る
+        public float belowRefMagnify = 0.5f; // 見直しの際に目安未満の区画を拡大記録されやすくする割合 (0〜1。拡大記録にする情報量のこの割合を足す)
         public float magnifySpread = 0.3f; // 複雑な箇所のまわりも複雑とみなす度合い (0〜1。1 = まわりと同じ解像度に)
         // 解像度が違うブロックの境目で、解像度が高い側をなめらかにぼかしてなじませる度合い (0〜1。ぼかす幅 = 度合い × ブロックの大きさ)
         public float seamBlend = 0.15f;
@@ -124,8 +124,6 @@ namespace SpriteVariantCompressor.Editor
         // ---- 上級者向け (通常は変更不要)
         public float smoothness = 1e-4f;
         public int smoothIterations = 30;
-        public bool indexBlockSearch = true;
-        public bool indexSnap = true;
         public int paletteRefinePasses = 1;
         public float somContrastWeight = 32f;
         public float somBlendSamples = 0.5f;

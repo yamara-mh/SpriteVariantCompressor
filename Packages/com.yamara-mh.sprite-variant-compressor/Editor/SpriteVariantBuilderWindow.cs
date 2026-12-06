@@ -436,7 +436,6 @@ namespace SpriteVariantCompressor.Editor
                         {
                             using (Tint(Kind.Tradeoff)) s.magnifyThreshold = PercentSlider(SVCTexts.MagnifyThreshold, s.magnifyThreshold, 50f);
                             using (Tint(Kind.Quality)) s.magnifySpread = PercentSlider(SVCTexts.MagnifySpread, s.magnifySpread, 100f);
-                            using (Tint(Kind.PerImage)) s.scale2x = EditorGUILayout.Toggle(SVCTexts.Scale2x, s.scale2x);
                         }
 
                         using (new EditorGUI.DisabledScope(!s.magnifyComplexAreas && !s.shrinkSimpleAreas))
@@ -525,10 +524,9 @@ namespace SpriteVariantCompressor.Editor
                 {
                     using (Tint(Kind.PerImage)) s.smoothness = EditorGUILayout.FloatField(SVCTexts.Smoothness, s.smoothness);
                     using (Tint(Kind.Quality)) s.smoothIterations = EditorGUILayout.IntSlider(SVCTexts.SmoothIterations, s.smoothIterations, 0, 100);
-                    using (Tint(Kind.Quality)) s.indexBlockSearch = EditorGUILayout.Toggle(SVCTexts.IndexBlockSearch, s.indexBlockSearch);
-                    using (new EditorGUI.DisabledScope(!s.indexBlockSearch))
-                        using (Tint(Kind.Quality)) s.indexSnap = EditorGUILayout.Toggle(SVCTexts.IndexSnap, s.indexSnap);
                     using (Tint(Kind.Quality)) s.paletteRefinePasses = EditorGUILayout.IntSlider(SVCTexts.PaletteRefinePasses, s.paletteRefinePasses, 0, 3);
+                    using (new EditorGUI.DisabledScope(!s.magnifyComplexAreas || s.paletteRefinePasses < 1 || s.filterMode == FilterMode.Point || s.meshType == SVCMeshType.FullRect))
+                        using (Tint(Kind.Tradeoff)) s.belowRefMagnify = PercentSlider(SVCTexts.BelowRefMagnify, s.belowRefMagnify, 100f);
                     using (Tint(Kind.Quality)) s.somBlendSamples = EditorGUILayout.Slider(SVCTexts.SomBlendSamples, s.somBlendSamples, 0f, 1f);
                     using (Tint(Kind.PerImage)) s.somContrastWeight = EditorGUILayout.Slider(SVCTexts.SomContrastWeight, s.somContrastWeight, 0f, 64f);
                     using (Tint(Kind.Quality)) s.somIterations = EditorGUILayout.IntSlider(SVCTexts.SomIterations, s.somIterations, 10, 100);
@@ -698,7 +696,7 @@ namespace SpriteVariantCompressor.Editor
         string _predictionLog;
         bool _predictionOpen = true;
 
-        /// <summary>並べ方だけを決めて、区画の地図を予測する (ファイルは書かない)。</summary>
+        /// <summary>並べ方だけを決めて、区画のマップを予測する (ファイルは書かない)。</summary>
         void DoPredict()
         {
             try
