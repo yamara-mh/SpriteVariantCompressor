@@ -6,7 +6,7 @@ using UnityEngine;
 namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
-    /// .svcset を SpriteVariantSet (メイン) と、パレット / 差分タイル / 差分タイルの地図 / マテリアル (サブアセット) に展開する。
+    /// .svcset を SpriteVariantSet (メイン) と、パレット / 差分タイル / 差分タイルのマップ / マテリアル (サブアセット) に展開する。
     /// インデックス・パレット・差分タイル・描画用の Sprite・マテリアルをすべてサブアセットとして作る。
     /// 差分タイルの形式はビルド先に合わせて選ぶ (モバイル = ASTC、PC = BC7)。ビルド先を切り替えると自動で作り直される。
     /// ASTC はビルダーが作った圧縮済みデータをそのまま使うので、インポートは速い。

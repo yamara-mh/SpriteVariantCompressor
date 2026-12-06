@@ -115,8 +115,6 @@ namespace SpriteVariantCompressor.Editor
             to.differenceDilate = from.differenceDilate;
             to.smoothness = from.smoothness;
             to.smoothIterations = from.smoothIterations;
-            to.indexBlockSearch = from.indexBlockSearch;
-            to.indexSnap = from.indexSnap;
             to.paletteRefinePasses = from.paletteRefinePasses;
             to.somContrastWeight = from.somContrastWeight;
             to.somBlendSamples = from.somBlendSamples;
@@ -239,7 +237,7 @@ namespace SpriteVariantCompressor.Editor
             s.gridSize = IsRich(f) ? 48 : 32;
             // 見直しを 2 回にすると、ほぼすべての画像で良くなる (ビルドは約 2 秒延びる)
             s.paletteRefinePasses = 2;
-            // ベタ塗り・模様の多い画像は、地図をよくなめらかにすると少し良くなる
+            // ベタ塗り・模様の多い画像は、マップをよくなめらかにすると少し良くなる
             s.smoothIterations = IsGradient(f) ? 30 : 60;
             return s;
         }
@@ -361,7 +359,7 @@ namespace SpriteVariantCompressor.Editor
             }
             else
             {
-                // 明暗差の大きい色違い・模様のある画像: 地図のなめらかさを弱める / 学習の仕上げを粗くすると良くなりやすい
+                // 明暗差の大きい色違い・模様のある画像: マップのなめらかさを弱める / 学習の仕上げを粗くすると良くなりやすい
                 list.Add(sharper);
                 list.Add(sigmaCoarse);
                 list.Add(seed);

@@ -92,7 +92,7 @@ namespace SpriteVariantCompressor.Editor
         public static readonly LocText SectionBasic = new LocText("基本設定", "Basic settings");
 
         public static readonly LocText IndexBlock = S("インデックスの圧縮", "Index compression",
-            "全部の色違いで共通に使う「どこに何色を塗るかの地図」(インデックス画像) を、スマホ向けの ASTC 形式でどれくらい強く圧縮するかです。数字は「何ピクセル四方を 16 バイトにまとめるか」です。\n4x4 … 一番きれい / 6x6 … バランス型 / 8x8 … かなり小さい / 10x10・12x12 … とても小さい\n右の HDR をオンにすると ASTC HDR で圧縮します。",
+            "全部の色違いで共通に使う「どこに何色を塗るかのマップ」(インデックス画像) を、スマホ向けの ASTC 形式でどれくらい強く圧縮するかです。数字は「何ピクセル四方を 16 バイトにまとめるか」です。\n4x4 … 一番きれい / 6x6 … バランス型 / 8x8 … かなり小さい / 10x10・12x12 … とても小さい\n右の HDR をオンにすると ASTC HDR で圧縮します。",
             "数字を大きくするほどデータが小さくなります (4x4 に比べて 6x6 は約 45%、8x8 は約 4 分の 1)。",
             "数字を大きくするほど、色の境目のノイズやグラデーションの縞、ぼやけが出やすくなります。HDR は普通の画像では少し粗くなります (Unity のエンコーダ)。",
             "How strongly the index image (the shared 'map' of which color goes where) is compressed with ASTC for mobile. The number is the size of the pixel square packed into 16 bytes.\n4x4 … best quality / 6x6 … balanced / 8x8 … much smaller / 10x10, 12x12 … very small\nTurn on HDR on the right to use ASTC HDR.",
@@ -102,7 +102,7 @@ namespace SpriteVariantCompressor.Editor
         public static readonly LocText GridSize = S("パレットの大きさ", "Palette size",
             "色違いごとに作る「色見本 (パレット)」の 1 辺のマス数です。1 色違いあたり 16 x 16 で 1 KB、32 x 32 で 4 KB、64 x 64 で 16 KB です。",
             "マスが多いほど、細かい色の違いやたくさんの色を正確に表せます。",
-            "マスが多いほどデータが増え、地図の座標が細かくなるぶん圧縮のずれの影響も受けやすくなります。色の少ない画像では無駄になります。",
+            "マスが多いほどデータが増え、マップの座標が細かくなるぶん圧縮のずれの影響も受けやすくなります。色の少ない画像では無駄になります。",
             "Number of cells along one side of each variant's color sample sheet (palette): 1 KB per variant at 16 x 16, 4 KB at 32 x 32, 16 KB at 64 x 64.",
             "More cells represent fine color differences and many colors more accurately.",
             "More cells use more data and make the map more sensitive to compression errors. Wasted on images with few colors.");
@@ -187,21 +187,13 @@ namespace SpriteVariantCompressor.Editor
             "Matching the size of repeating patterns or symmetric parts can share more blocks.",
             "A poorly matching size can be larger than auto.");
 
-        public static readonly LocText PredictMap = S("区画の地図を予測", "Predict area map",
-            "ビルドする前に、並べ方 (縮小・拡大・共有・色違いごとのブロック) だけを決めて、区画の地図に出します。パレットの学習や圧縮はしないので、ビルドより速く終わります (ファイルは作りません)。設定を変えたら押し直してください。",
+        public static readonly LocText PredictMap = S("区画のマップを予測", "Predict area map",
+            "ビルドする前に、並べ方 (縮小・拡大・共有・色違いごとのブロック) だけを決めて、区画のマップに出します。パレットの学習や圧縮はしないので、ビルドより速く終わります (ファイルは作りません)。設定を変えたら押し直してください。",
             "どこが縮小・拡大・共有されるかを、ビルドの前に確かめられます。",
             "画質はまだ分かりません (目安を下回る区画は出ません)。線対称の判定など、並べ方の計算には数秒かかることがあります。",
             "Before building, decides only the layout (shrunk, magnified, shared and per-variant blocks) and shows it in the area map. It skips palette training and compression, so it's faster than a build (no file is written). Press again after changing settings.",
             "See where blocks are shrunk, magnified or shared before building.",
             "Quality isn't known yet (no below-reference cells). Layout calculation, such as the symmetry check, can take a few seconds.");
-
-        public static readonly LocText Scale2x = S("Scale2x で拡大", "Magnify with Scale2x",
-            "拡大記録する所のテクセルを、Scale2x (EPX: となりの画素と同じ色かを見て、斜めの輪郭を 2 倍の解像度で埋める) で 2 倍にした絵から作ります。オフなら元の画素を引き伸ばした絵 (最小二乗) から作ります。色が同じかは全部の色違いで見ます。",
-            "ドット絵・ベタ塗りの斜めの輪郭が、拡大して表示したときになめらかになります。",
-            "アンチエイリアスのかかった絵ではほとんど変わりません。元の画像と少し違う形になるので、画質 (PSNR) はわずかに下がることがあります。",
-            "Magnified areas are built from the picture enlarged 2× by Scale2x (EPX: fills diagonal edges at double resolution by checking which neighbors share a color) instead of the stretched source pixels (least squares). Color equality is checked across all variants.",
-            "Diagonal edges of pixel art and flat colors look smoother when shown enlarged.",
-            "Little effect on anti-aliased pictures. The shape differs slightly from the source, so quality (PSNR) can drop slightly.");
 
         public static readonly LocText MagnifySpread = S("まわりも複雑とみなす度合い (%)", "Spread to neighbors (%)",
             "情報量を 16 px の升目で均すときの度合いです。升目は情報量のうち (1 − この値²) をまわり 8 マスへ配り (小さいほど強く均し、1 マスだけの細かい所は拡大しにくい)、拡大する升目はまわりへ「8 × 拡大記録にする情報量 × この値」を配って足します (基準を超えたまわりのマスも拡大。連鎖はしない)。自分より透明なマスへは、その割合だけ少なく配ります。",
@@ -228,7 +220,7 @@ namespace SpriteVariantCompressor.Editor
             "Larger treats small differences such as thin lines and dots as the same and lowers quality (PSNR).");
 
         public static readonly LocText MirrorDiffTolerance = S("線対称の許容度 (%)", "Symmetry tolerance (%)",
-            "線対称の絵で、対になる所を「差の地図」で共有します (左右・上下。0〜50 %。0 で使わない)。絵を反転して元と重ね、差の絶対値 (一番大きいチャンネル。透明な画素の色はまわりの色で埋めて比べる) を σ 約 3 px でぼかし、この値以上の所を「対称でない所」とします (色違いは全部で見て、どれかで違えば違う)。対称でない所にかからないブロック (周り 1px も) は、ブロックごとの判定をせずに反対側を反転して共有します。細かなノイズや、わずかな陰影の違いはぼかしで消えるので無視されます。左右は共有元を横に 1 画素ずらした重ね方も試します。こうして共有したブロックの画質は、共有元の画質を流用して測ります。",
+            "線対称の絵で、対になる所を「差のマップ」で共有します (左右・上下。0〜50 %。0 で使わない)。絵を反転して元と重ね、差の絶対値 (一番大きいチャンネル。透明な画素の色はまわりの色で埋めて比べる) を σ 約 3 px でぼかし、この値以上の所を「対称でない所」とします (色違いは全部で見て、どれかで違えば違う)。対称でない所にかからないブロック (周り 1px も) は、ブロックごとの判定をせずに反対側を反転して共有します。細かなノイズや、わずかな陰影の違いはぼかしで消えるので無視されます。左右は共有元を横に 1 画素ずらした重ね方も試します。こうして共有したブロックの画質は、共有元の画質を流用して測ります。",
             "陰影や描き込みが少し違うだけの所 (袖・フリルなど) も共有され、インデックスが小さくなります。",
             "共有した所は反対側の絵がそのまま写るので、元の絵と少し違う見た目 (対称) になります。描き分けている所が大きいなら、値を下げてください。",
             "Shares paired areas of symmetric pictures (left/right and up/down) using a difference map (0–50 %, 0 = off). The picture is flipped and overlaid on itself, the absolute difference (largest channel; fully transparent pixels take the color of nearby opaque pixels) is blurred (σ ≈ 3 px), and places at or above this value count as asymmetric (checked across all variants). Blocks not touching an asymmetric place (including the 1px around them) are shared from the other side without the per-block check. Fine noise and slight shading differences disappear in the blur and are ignored. For left/right, the overlay shifted horizontally by one pixel is also tried. The quality of blocks shared this way is measured using their source's quality.",
@@ -266,10 +258,10 @@ namespace SpriteVariantCompressor.Editor
             "The neighbor block of the source becomes less likely to be shrunk, magnified or turned into a per-variant block.");
 
         public static readonly LocText ReuseTolerance = S("共有の許容誤差 (%)", "Sharing tolerance (%)",
-            "別の場所の同じ絵とみなす差の上限です (0〜15 %)。色違いを 1 枚ずつ比べ、どの色違いでも、誤差が 255 に対してこれ以内なら共有します (共有するとどの色違いも元のブロックの色で描かれるため)。誤差は、透明な所も割合に含めて「不透明な画素の割合 × 不透明な画素の色の差 (乗算済み RGBA、周り 1px も) の 2 乗平均の平方根」です (9 割が透明で、残り 1 割に 30 % の差なら 3 %)。0 なら完全に同じものだけ。インデックスを作る前の元画像で比べるので、パレットの誤差に左右されません。",
+            "別の場所の同じ絵とみなす差の上限です (0〜15 %)。色違いを 1 枚ずつ比べ、どの色違いでも、誤差が 255 に対してこれ以内なら共有します (共有するとどの色違いも元のブロックの色で描かれるため)。誤差は、透明な所も割合に含めて「不透明な画素の割合 × 不透明な画素の色の差 (乗算済み RGBA、周り 1px も) の 2 乗平均の平方根」です (9 割が透明で、残り 1 割に 30 % の差なら 3 %)。0 なら完全に同じものだけ。見た目の色の差 (CIE76 の ΔE) でも判定し、ΔE 10 を超える画素がブロックの画素のこの % を超えるもの、ΔE 50 を超える画素 (元のまわり 8 画素にも似た色が無いもの) があるものは共有しません。インデックスを作る前の元画像で比べるので、パレットの誤差に左右されません。",
             "大きくすると共有されるブロックが増え、インデックスが小さくなります。",
             "大きくすると、少し違う絵どうしが同じになり、細部が変わって見えることがあります。",
-            "The largest difference treated as the same picture elsewhere (0–15 %). Variants are compared one by one: a block is shared if, for every variant, the error is at most this, relative to 255 (a shared block draws every variant with the source block's colors). The error counts transparent area as a share: (share of opaque pixels) × (root mean square of the color difference of opaque pixels, premultiplied RGBA, including the 1px around). 90 % transparent with a 30 % difference in the rest gives 3 %. 0 means identical only. It compares the source images before the index is made, so palette error doesn't affect it.",
+            "The largest difference treated as the same picture elsewhere (0–15 %). Variants are compared one by one: a block is shared if, for every variant, the error is at most this, relative to 255 (a shared block draws every variant with the source block's colors). The error counts transparent area as a share: (share of opaque pixels) × (root mean square of the color difference of opaque pixels, premultiplied RGBA, including the 1px around). 90 % transparent with a 30 % difference in the rest gives 3 %. 0 means identical only. It also uses the perceptual color difference (CIE76 ΔE): blocks where pixels above ΔE 10 exceed this % of the block, or with a pixel above ΔE 50 that has no similar color among the 8 pixels around its source, aren't shared. It compares the source images before the index is made, so palette error doesn't affect it.",
             "Larger shares more blocks, making the index smaller.",
             "Larger can merge slightly different pictures, changing small details.");
         public static readonly LocText NoVariants = S("単純描画 (パレット不使用)", "Simple drawing (no palette)",
@@ -289,10 +281,10 @@ namespace SpriteVariantCompressor.Editor
             "Higher builds take longer. Lower it to around 50 only when building many sets for testing.");
 
         public static readonly LocText OptimizeImage = S("画像の最適加工度", "Image optimization",
-            "最初に、全部の色違いをまとめて加工し、ASTC やブロックの共有で扱いやすい画像にします (0〜100)。輪郭を残すぼかし (となりとの色の差が小さい画素だけを混ぜる) でノイズ・ディザの細かい揺れを均し、まわりがほぼ同じ色の所はその平均にそろえます (色の数が減る)。不透明度は変えません。品質レポートの画質は加工前の元画像と比べます。区画の地図で画像をクリックすると、加工前と後を見比べられます。",
+            "最初に、全部の色違いをまとめて加工し、ASTC やブロックの共有で扱いやすい画像にします (0〜100)。輪郭を残すぼかし (となりとの色の差が小さい画素だけを混ぜる) でノイズ・ディザの細かい揺れを均し、まわりがほぼ同じ色の所はその平均にそろえます (色の数が減る)。共有するときは、線対称なら対称な位置の画素の差が小さいものを平均の色にそろえます (反転した共有に通りやすくなる)。不透明度は変えません。品質レポートの画質は加工前の元画像と比べます。区画のマップで画像をクリックすると、加工前と後を見比べられます。",
             "ノイズやディザが消えて圧縮のノイズが減り、ブロックの共有・縮小記録もされやすくなります。",
             "元の画像と少し違う見た目になります (細かい質感・意図したディザも均されます)。上げすぎるとのっぺりします。",
-            "First, all variants are processed together into an image that is easier for ASTC and block sharing (0–100). An edge-preserving blur (mixing only neighbors with a small color difference) smooths noise and dithering, and areas whose surroundings are nearly the same color are set to their average (fewer colors). Opacity is unchanged. The quality report still compares with the original. Click an image in the area map to compare before and after.",
+            "First, all variants are processed together into an image that is easier for ASTC and block sharing (0–100). An edge-preserving blur (mixing only neighbors with a small color difference) smooths noise and dithering, and areas whose surroundings are nearly the same color are set to their average (fewer colors). When sharing, mirrored pixel pairs with a small difference are set to their average if a mirror line is found (mirrored sharing passes more easily). Opacity is unchanged. The quality report still compares with the original. Click an image in the area map to compare before and after.",
             "Removes noise and dithering, reducing compression noise and making block sharing and shrinking more likely.",
             "The look differs slightly from the original (fine texture and intended dithering are smoothed too). Too high looks flat.");
 
@@ -443,9 +435,9 @@ namespace SpriteVariantCompressor.Editor
         // ------------------------------------------------------------------ 設定: 上級者向け
         public static readonly LocText SectionAdvanced = new LocText("上級者向け (通常は変更不要)", "Advanced (normally leave as is)");
 
-        public static readonly LocText Smoothness = S("地図のなめらかさ", "Map smoothness",
-            "インデックス (地図) の隣どうしの座標を、どれくらいそろえるかです。",
-            "大きくすると、ASTC 圧縮で地図が崩れにくくなります。",
+        public static readonly LocText Smoothness = S("マップのなめらかさ", "Map smoothness",
+            "インデックス (マップ) の隣どうしの座標を、どれくらいそろえるかです。",
+            "大きくすると、ASTC 圧縮でマップが崩れにくくなります。",
             "大きくしすぎると、細かい色の違いがぼやけます。", "How strongly neighboring coordinates in the index (map) are pulled together.",
             "Larger makes the map more resistant to ASTC damage.", "Too large blurs fine color differences.", true);
 
@@ -455,21 +447,13 @@ namespace SpriteVariantCompressor.Editor
             "多いほど時間がかかります。", "How many times the smoothing step is repeated.",
             "More spreads the smoothing more thoroughly.", "More takes longer.", true);
 
-        public static readonly LocText IndexBlockSearch = S("インデックスを丁寧に圧縮", "Careful index compression",
-            "インデックスを少しずつ変えて何通りか圧縮し、ASTC のブロックごとに元の色に一番近くなるものを選んで組み合わせます。",
-            "グラデーションの縞や色の境目のノイズが減ります。データの大きさは変わりません。",
-            "ビルドが約 2 秒延びます。",
-            "Compresses the index several times with slight variations and, for each ASTC block, keeps the one whose colors are closest to the original.",
-            "Reduces banding in gradients and noise at color edges. Data size is unchanged.",
-            "Adds about 2 s to the build.", true);
-
-        public static readonly LocText IndexSnap = S("境目の座標をそろえる", "Snap coordinates at edges",
-            "「インデックスを丁寧に圧縮」の候補に、各画素の座標を「同じブロック内で ASTC が実際に出せる座標」のうち色が一番近いものへ寄せた入力を加えます。",
-            "色違いで明暗が大きく違う境目で、中途半端な座標が別の色を拾うノイズが減ります。",
-            "ビルドが少し延びます。",
-            "Adds a candidate to careful index compression where each pixel is moved to the coordinate, among those ASTC actually produces in the same block, whose colors are closest.",
-            "Reduces noise where a half-way coordinate picks up an unrelated color at edges whose brightness differs a lot between variants.",
-            "Builds take slightly longer.", true);
+        public static readonly LocText BelowRefMagnify = S("見直しの際に目安未満のブロックを拡大記録されやすくする割合 (%)", "Magnify below-reference areas on review (%)",
+            "一度ビルドしたあと、区画のマップで目安未満の区画 (6 × 6) の情報量に「拡大記録にする情報量」のこの割合を足して、並べ方から作り直します (情報量 7 %・拡大記録にする情報量 10 %・50 % なら 7 + 10 × 50 % = 12 % で拡大記録になる)。区画に一部だけかかるブロックは、かかる割合だけ足します。「複雑な箇所を拡大記録」が有効で、「パレットとインデックスの見直し回数」が 1 以上で、目安の画質を測るときに働きます。",
+            "目安を下回る所の画質が上がります。",
+            "ビルドの時間が約 2 倍になります。拡大した所の分だけインデックスが大きくなります。",
+            "After one build, the detail of areas (6 × 6) below the reference in the area map is increased by this fraction of \"Detail to magnify\" and the layout is rebuilt (detail 7 %, detail to magnify 10 %, 50 % → 7 + 10 × 50 % = 12 %, so it is magnified). Blocks partly covering an area get the covered fraction. Works when magnifying complex areas is on, palette / index refinement passes is 1 or more, and the reference quality is measured.",
+            "Improves quality where it is below the reference.",
+            "Builds take about twice as long. The index grows by the magnified areas.", true);
 
         public static readonly LocText PaletteRefinePasses = S("パレットとインデックスの見直し回数", "Palette / index refinement passes",
             "パレットを作ったあと、そのパレットで画素を置き直し、圧縮後の色で誤差を測り直してインデックスとパレットを作り直す回数です。",
@@ -536,7 +520,7 @@ namespace SpriteVariantCompressor.Editor
             "ここにある情報だけがゲームに入ります。", "Only the data here goes into the game.");
 
         public static readonly LocText SetSprite = new LocText("インデックス (Sprite)", "Index (Sprite)",
-            "全部の色違いで共通に使う「どこにパレットのどの色を塗るか」の地図を、元の大きさで描く Sprite です (.svcset のサブアセット)。\n" +
+            "全部の色違いで共通に使う「どこにパレットのどの色を塗るか」のマップを、元の大きさで描く Sprite です (.svcset のサブアセット)。\n" +
             "Physics Shape は先頭の元画像の Sprite のものを使います。直したいときは、.svcset のインスペクタで編集用の画像を書き出して Sprite Editor で直し、取り込んでください。",
             "A sprite that draws the shared 'map' (which palette color goes where) at the original size (a sub-asset of the .svcset).\n" +
             "Its Physics Shape comes from the first source sprite. To change it, export the edit image from the .svcset inspector, fix it in the Sprite Editor, and import it.");

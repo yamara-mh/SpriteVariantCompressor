@@ -136,7 +136,7 @@ namespace SpriteVariantCompressor.Editor
         // ---- 単純描画 (パレット不使用)。インデックスに色をそのまま入れる
         public bool plain;
         [NonSerialized] public bool isPreview; // ビルド前の予測 (並べ方だけ)
-        [NonSerialized] public byte[][] processedPng; // 画像の最適加工をしたとき、加工後の元画像 (区画の地図で見比べる用。色違いごと)
+        [NonSerialized] public byte[][] processedPng; // 画像の最適加工をしたとき、加工後の元画像 (区画のマップで見比べる用。色違いごと)
         public string[] processedPngBase64;
 
         // ---- インデックスのダイシング。diceRects = 区間ごとの (x0, y0, w, h, ax, ay, t): 切り取った範囲での位置と大きさ、

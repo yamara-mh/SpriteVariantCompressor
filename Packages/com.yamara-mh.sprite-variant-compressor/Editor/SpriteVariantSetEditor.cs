@@ -174,8 +174,8 @@ namespace SpriteVariantCompressor.Editor
             EditorGUI.indentLevel--;
         }
 
-        // 区画の地図: 表示する種類 (縮小・拡大・共有元・共有先・目安を下回る) と、黒い点線
-        static readonly bool[] MapShow = { true, true, true, true, true };
+        // 区画のマップ: 表示する種類 (縮小・拡大・共有元・共有先・目安を下回る・色違い特有) と、黒い点線
+        static readonly bool[] MapShow = { true, true, true, true, true, true };
         static bool _mapDots;
         static float _mapZoom = 1f;
         static bool _mapProcessed; // 最適加工後の画像を出す
@@ -188,6 +188,7 @@ namespace SpriteVariantCompressor.Editor
             new Color(0.1f, 0.85f, 0.2f), // 共有元
             new Color(1f, 0.9f, 0.1f), // 共有先
             new Color(1f, 0f, 1f), // 目安を下回っている箇所 (#FF00FF)
+            Color.white, // 色違い特有のブロック
         };
 
         static readonly LocText[] MapNames =
@@ -197,13 +198,15 @@ namespace SpriteVariantCompressor.Editor
             new LocText("共有元", "Source", "ブロックの共有元 (緑)。カーソルを合わせると共有先に線を引きます", "Shared-block sources (green). Hover to draw lines to where they are reused"),
             new LocText("共有先", "Reuse", "ブロックの共有先 (黄)。カーソルを合わせると共有元に線を引きます", "Reused blocks (yellow). Hover to draw a line to the source"),
             new LocText("目安未満", "Below ref.", "目安の画質を下回っている区画 (6 × 6。紫 #FF00FF)", "6 × 6 areas below the reference quality (purple #FF00FF)"),
+            new LocText("色違い特有", "Per-variant", "その色違いだけのブロック (白)。ほかの色違いは同じ所に共通のブロックを使うか、共通のブロックの代わりに共有します。色違い特有のブロックは共有・縮小・拡大をしません",
+                "Blocks used only by that variant (white). The other variants use a common block at the same place, or share another block instead. Per-variant blocks aren't shared, shrunk or magnified"),
         };
 
         /// <summary>
         /// 色違いの元画像を並べ、縮小 (赤)・拡大 (青)・共有元 (緑)・共有先 (黄)・目安を下回る区画 (紫) を枠で示す。
         /// 共有元・共有先にカーソルを合わせると、対応するブロックへ線を引く。画像をクリックすると、枠に黒い点線を付ける・外す。
         /// </summary>
-        /// <summary>区画の地図だけを描く (ビルド前の予測用)。</summary>
+        /// <summary>区画のマップだけを描く (ビルド前の予測用)。</summary>
         public static void DrawAreaMap(SvcSetData data) => DrawBelowCells(data);
 
         static void DrawBelowCells(SvcSetData data)
@@ -263,7 +266,7 @@ namespace SpriteVariantCompressor.Editor
             }
 
             EditorGUILayout.Space(4);
-            EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("区画の地図", "Area map"),
+            EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("区画のマップ", "Area map"),
                     SVCLoc.T("色違いの元画像に、縮小・拡大・共有・目安を下回る所を枠で示します。共有元・共有先にカーソルを合わせると、対応するブロックに線を引きます。画像をクリックすると、最適加工の前と後の画像を切り替えます (最適加工したときだけ)。",
                         "Frames on each variant's source image show shrunk, magnified, shared and below-reference areas. Hover over a shared block to draw lines to its counterparts. Click an image to switch between the image before and after optimization (only when optimized).")),
                 EditorStyles.miniBoldLabel);
@@ -279,9 +282,18 @@ namespace SpriteVariantCompressor.Editor
 
             using (new EditorGUILayout.HorizontalScope())
             {
+                bool Listed(int c) => !(c == 4 && !cells) && !(c == 5 && (data.diceMasks == null || !data.diceMasks.Any(m => m != 0)));
+                // 枠表示: 全部の種類の枠をまとめて表示・非表示
+                bool all = Enumerable.Range(0, MapShow.Length).Where(Listed).All(c => MapShow[c]);
+                bool allNew = GUILayout.Toggle(all, GUIContent.none, GUILayout.Width(14));
+                GUILayout.Label(new GUIContent(SVCLoc.T("枠表示", "Frames"), SVCLoc.T("全部の種類の枠をまとめて表示・非表示にします", "Shows or hides all kinds of frames at once")), EditorStyles.miniLabel, GUILayout.ExpandWidth(false));
+                if (allNew != all)
+                    for (int c = 0; c < MapShow.Length; c++)
+                        if (Listed(c)) MapShow[c] = allNew;
+                GUILayout.Space(10);
                 for (int c = 0; c < MapShow.Length; c++)
                 {
-                    if (c == 4 && !cells) continue;
+                    if (!Listed(c)) continue;
                     var st = new GUIStyle(EditorStyles.miniLabel) { normal = { textColor = MapColors[c] } };
                     MapShow[c] = GUILayout.Toggle(MapShow[c], GUIContent.none, GUILayout.Width(14));
                     GUILayout.Label(MapNames[c], st, GUILayout.ExpandWidth(false));
@@ -357,6 +369,12 @@ namespace SpriteVariantCompressor.Editor
                         }
                     }
 
+                    // 色違い特有のブロック (この色違いだけが描く)
+                    if (MapShow[5] && data.diceMasks != null)
+                        for (int i = 0; i < R && i < data.diceMasks.Length; i++)
+                            if (data.diceMasks[i] == mask)
+                                Frame(ToGui(rects[i * S], rects[i * S + 1], rects[i * S + 2], rects[i * S + 3]), MapColors[5], 1);
+
                     if (cells && MapShow[4])
                         for (int c = 0; c < N * N; c++)
                         {
@@ -364,7 +382,11 @@ namespace SpriteVariantCompressor.Editor
                             if (float.IsNaN(d) || d >= 0) continue;
                             int cx = c % N, cy = c / N; // cy は下から
                             var g = new Rect(rect.x + rect.width * cx / N, rect.yMax - rect.height * (cy + 1) / N, rect.width / N, rect.height / N);
-                            Frame(g, MapColors[4], 2);
+                            // 下回るほど濃く: 〜1 dB 127、〜2 dB 191、〜3 dB 223、〜4 dB 239 … (255 − 256 / 2^切り上げた dB)
+                            int steps = Mathf.Clamp(Mathf.CeilToInt(-d), 1, 8);
+                            var col = MapColors[4];
+                            col.a = (255f - 256f / (1 << steps)) / 255f;
+                            Frame(g, col, 2);
                         }
 
                     // 共有の対応に線を引く
@@ -428,7 +450,7 @@ namespace SpriteVariantCompressor.Editor
         static readonly Dictionary<string, (DateTime time, Texture2D tex)> RawCache = new Dictionary<string, (DateTime, Texture2D)>();
 
         /// <summary>
-        /// 区画の地図に出す元画像: インポート設定 (圧縮・縮小・フィルター) を通さず、ファイルの画素そのままを補間なし (Point) で。
+        /// 区画のマップに出す元画像: インポート設定 (圧縮・縮小・フィルター) を通さず、ファイルの画素そのままを補間なし (Point) で。
         /// 読めない形式 (PSD など) はインポートしたテクスチャ。
         /// </summary>
         static Texture2D RawSource(string path)
