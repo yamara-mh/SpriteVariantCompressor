@@ -118,6 +118,8 @@ namespace SpriteVariantCompressor.Editor
             public float[][] posByVariant;
             /// <summary>パレットを読む位置を整数に丸める (シェーダーの SVC_FLAG_SNAP)。</summary>
             public bool snap;
+            /// <summary>補間しない (フィルターモードがポイント): 一番近い 1 テクセルを読む (シェーダーの SVC_Texel(floor(p + 0.5)))。</summary>
+            public bool point;
 
             public ReconSource(float[] pos, int width, int height, Color32[] index, Color32[] palette, int G)
             {
@@ -186,6 +188,12 @@ namespace SpriteVariantCompressor.Editor
             var pos = s.posByVariant != null && variant < s.posByVariant.Length ? s.posByVariant[variant] : s.pos;
             float px = pos[i * 2], py = pos[i * 2 + 1];
             if (px < 0) return;
+            if (s.point)
+            {
+                Texel(s, (int)Math.Floor(px), (int)Math.Floor(py), variant, out r, out g, out b, out a);
+                return;
+            }
+
             float u = px - 0.5f, v = py - 0.5f;
             int x0 = (int)Math.Floor(u), y0 = (int)Math.Floor(v);
             float fx = u - x0, fy = v - y0;

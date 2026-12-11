@@ -42,7 +42,21 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>共有の判定で、ブロックの辺 (つなぎ目) を割り引かない色の差 (ΔE) でも調べる (検証用に切り替えられる)。</summary>
         public static bool EdgeRawCheck = true;
 
-        public const string BuilderVersion = "0.46.0";
+        // ---- 共有の目的「自然な見た目」の判定
+        /// <summary>まとまった差とみなす目立ち度 (共有の許容誤差の何倍)。</summary>
+        const float NaturalObjectFactor = 2f;
+        /// <summary>まとまった差とみなす画素の数 (16 x 16 の面積に対する割合。これを超えたら共有しない)。</summary>
+        const float NaturalObjectArea = 0.02f;
+        /// <summary>輪郭・模様の所とみなす、まわりとの差 (ΔE)。つなぎ目でここの色が大きく違うと、線が途切れて見える。</summary>
+        const float NaturalLineContrast = 25f;
+        /// <summary>つなぎ目で線が途切れる画素を、いくつまで許すか。</summary>
+        const int NaturalSeamAllow = 1;
+        /// <summary>つなぎ目をなじませる幅 (画素)。</summary>
+        const int NaturalFeatherRadius = 10;
+        /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。</summary>
+        const float NaturalLooseness = 2f;
+
+        public const string BuilderVersion = "0.47.0";
 
         /// <summary>
         /// RDO: ASTC のブロック (16 バイト) を、ラスタ順で前にある似たブロック (左・上・左上・右上・最近の別のブロック) のバイト列に置き換える。
@@ -1496,7 +1510,7 @@ namespace SpriteVariantCompressor.Editor
                         log.AppendLine("  mirror: " + mirrorNote);
 
                         // 差分以外を完全に反転: 反対側と違う塊とそのまわり以外は、後の側を最初の側の反転そのものにする (共有しやすくなる)
-                        if (settings.mirrorFlipExceptDiff && settings.mirrorDeltaE > 0 && (fixX >= 0 || fixY >= 0))
+                        if ((settings.mirrorFlipExceptDiff || settings.shareNatural) && settings.mirrorDeltaE > 0 && (fixX >= 0 || fixY >= 0))
                         {
                             int flipped = 0;
                             if (fixX >= 0) flipped += FlipExceptDiff(src, cwW, chW, fixX, false, settings.mirrorDeltaE, settings.mirrorBlendWidth);
@@ -1592,7 +1606,9 @@ namespace SpriteVariantCompressor.Editor
                         log.AppendLine(SVCLoc.T($"  layout: 最適加工 (共有先の境目 {seamPx} 画素をなじませた)", $"  layout: optimization (blended {seamPx} pixels at shared-block seams)"));
                         if (seamPx > 0) MakeProcessedPng();
                     }
+                    else if (settings.shareNatural && dice.Reused > 0) src = dice.FeatherShareSeamsAlongSurfaces(src, cwW, chW, NaturalFeatherRadius);
                     else if (settings.featherSeams && dice.Reused > 0) src = dice.FeatherShareSeams(src, cwW, chW);
+                    dice.PointMagnify = settings.filterMode == SVCFilter.Point;
                     src = dice.ToAtlas(src, cwW, chW, settings.seamBlend);
 
                     canvasW = dice.atlasWidth;
@@ -2263,7 +2279,7 @@ namespace SpriteVariantCompressor.Editor
                         if (evals.TryGetValue(f, out var e)) return e;
                         var pal = SVCFormats.CompressPalette(srcPal, G, KR, f, settings.compressionQuality, out byte[] raw, out _);
                         if (pal == null || (f != SVCPaletteFormat.Uncompressed && raw == null)) return null;
-                        var c = new Quality.ReconSource(o2a, cw, ch, decodedF, pal, G) { posByVariant = o2aV, snap = settings.snapPaletteCoords };
+                        var c = new Quality.ReconSource(o2a, cw, ch, decodedF, pal, G) { posByVariant = o2aV, snap = settings.snapPaletteCoords, point = settings.filterMode == SVCFilter.Point };
                         var ps = new float[K0];
                         var sp = new float[K0];
                         System.Threading.Tasks.Parallel.For(0, K0, k => ps[k] = Quality.PsnrReconstruction(origs[k], W0, H0, c, k, GridOf(k), out _, out sp[k]));
@@ -2387,7 +2403,7 @@ namespace SpriteVariantCompressor.Editor
                     var cellsOut = ourCells;
                     report.spotRatio = new float[K0];
                     var ctx = new Quality.ReconSource(o2a, cw, ch, decodedF, paletteF, G)
-                    { posByVariant = o2aV, snap = settings.snapPaletteCoords };
+                    { posByVariant = o2aV, snap = settings.snapPaletteCoords, point = settings.filterMode == SVCFilter.Point };
 
                     System.Threading.Tasks.Parallel.For(0, K0, k =>
                         report.psnr[k] = Quality.PsnrReconstruction(OrigFor(k), W0, H0, ctx, k, GridOf(k), out cellsOut[k], out report.spotRatio[k]));
@@ -3339,7 +3355,7 @@ namespace SpriteVariantCompressor.Editor
                 return a;
             }
 
-            // 単純な所を縮小して記録する (描くときにバイリニアで引き伸ばす)。補間しない (Point) ときは使わない
+            // 単純な所を縮小して記録する (描くときに引き伸ばす。ポイントでは粗い画素のまま)
             bool shrink = settings.shrinkSimpleAreas && settings.AllowsScaledAreas;
             bool mirror = fixX >= 0 || fixY >= 0;
 
@@ -3402,7 +3418,7 @@ namespace SpriteVariantCompressor.Editor
                 var p = new DiceLayout.Params
                 {
                     requestedBlock = b, formatBlock = fb, bitsPerPixel = bpp, share = settings.reuseBlocks, tolerance = settings.ReuseTolRms,
-                    noiseTolerance = settings.noiseTolerance, shiftShare = settings.shiftShare, mirrorDiffTolerance = settings.mirrorDeltaE, shareDeltaE = settings.shareDeltaE, shareCenterLoose = settings.shareCenterLooseness, featherSeams = settings.featherSeams, shrinkDeltaE = settings.shrinkDeltaE, sameSpotTolerance = settings.sameSpotDeltaE, variantSpread = settings.variantSpread,
+                    noiseTolerance = settings.noiseTolerance, shiftShare = settings.shiftShare, mirrorDiffTolerance = settings.mirrorDeltaE, shareDeltaE = settings.shareDeltaE, shareCenterLoose = settings.shareCenterLooseness, natural = settings.shareNatural, featherSeams = settings.featherSeams, shrinkDeltaE = settings.shrinkDeltaE, sameSpotTolerance = settings.sameSpotDeltaE, variantSpread = settings.variantSpread,
                     magnifyThreshold = settings.magnifyComplexAreas && settings.AllowsScaledAreas ? settings.magnifyThreshold : -1f,
                     magnifySpread = settings.magnifySpread,
                     magnifyBoost = settings.magnifyComplexAreas && settings.AllowsScaledAreas
@@ -3535,6 +3551,8 @@ namespace SpriteVariantCompressor.Editor
             public int DroppedShares;
             /// <summary>拡大記録の区間のテクセルを、エッジを保つ補間 (DCCI) で作る (false: 最小二乗 FitTexels)。</summary>
             public bool EdgeDirectedMagnify = true;
+            /// <summary>補間しない (ポイント) で描く: 拡大記録の区間のテクセルを EPX (Scale2x) 式で作る (等倍では元の色、拡大すると斜めの輪郭がなめらか)。</summary>
+            public bool PointMagnify;
             public int[] rects;
             /// <summary>診断用 (null 以外なら、線対称の並びで対称な相手と比べた値を書く)。</summary>
             public static System.Text.StringBuilder ShareDiag;
@@ -3901,6 +3919,8 @@ namespace SpriteVariantCompressor.Editor
                 public float shareDeltaE = 15f; // 共有の許容誤差 (目立ち度の上限 ΔE)
                 /// <summary>共有の中心の緩さ (0〜3): ブロックの中心ほど判定を緩める度合い (中心で 1 + この値 倍)。辺 (つなぎ目) は少し厳しくする。</summary>
                 public float shareCenterLoose = 1f;
+                /// <summary>共有の目的: false = 元画像と同じ見た目、true = 自然な見た目 (細かな差は無視し、まとまった差と線の途切れだけ避け、つなぎ目は面に沿ってなじませる)。</summary>
+                public bool natural;
                 /// <summary>共有したブロックとのつなぎ目をなじませる (となりの共有しないブロックの色を、つなぎ目の近くだけ寄せる)。</summary>
                 public bool featherSeams = true;
                 /// <summary>単純な所を縮小して記録するときの許容誤差 (引き伸ばしたときの RMS)。負なら縮小しない。</summary>
@@ -4955,6 +4975,11 @@ namespace SpriteVariantCompressor.Editor
                             }
                     }
                     var diffCnt = new int[KK];
+                    // 自然な見た目: まとまった差 (目立ち度が許容誤差の NaturalObjectFactor 倍を超える画素) の数と、つなぎ目で線が途切れる画素の数
+                    var objCnt = new int[KK];
+                    var seamCnt = new int[KK];
+                    bool natural = p.natural;
+                    int objAllow = Math.Max(1, (int)Math.Round(NaturalObjectArea * AreaRef));
 
                     // どれかの色違いで不透明な画素
                     var opqMask = p.cache?.opqMask;
@@ -5011,7 +5036,7 @@ namespace SpriteVariantCompressor.Editor
                         if (dg == null && p.cache != null && p.cache.close.TryGetValue(key, out bool hit)) return hit;
                         bool r = CloseCore(dx, dy, order, sx, sy, t, dg);
                         // 誤差は許容誤差以内でも、元を 1 画素ずらした方がずっと合うなら、共有すると線が 1 画素ずれて見えるので共有しない
-                        if (r && dg == null && Misaligned(dx, dy, sx, sy, t)) r = false;
+                        if (r && dg == null && !natural && Misaligned(dx, dy, sx, sy, t)) r = false;
                         if (dg == null && p.cache != null) p.cache.close[key] = r;
                         return r;
                     }
@@ -5055,6 +5080,8 @@ namespace SpriteVariantCompressor.Editor
                         if (dg != null) Array.Clear(dg, 0, dg.Length);
                         Array.Clear(sumK, 0, KK);
                         Array.Clear(diffCnt, 0, KK);
+                        Array.Clear(objCnt, 0, KK);
+                        Array.Clear(seamCnt, 0, KK);
                         int opq = 0;
                         var bias = new double[KK * 4];
                         foreach (var (i, j) in order)
@@ -5124,6 +5151,38 @@ namespace SpriteVariantCompressor.Editor
                                 if (i < 0 || j < 0 || i >= B || j >= B) continue;
                                 float d2 = De2(k, p1, p2);
                                 float wq = wTab[q / KK];
+                                if (natural)
+                                {
+                                    // 自然な見た目: 細かな差・陰影や色味のわずかな違いは無視する (つなぎ目の色のずれは、面に沿ってなじませる)。
+                                    // 共有しないのは、(1) つなぎ目で線・輪郭が途切れる (辺の画素で、輪郭や模様の所なのに色が大きく違う)、
+                                    // (2) まとまった差 (目立ち度が許容誤差の 2 倍を超える画素が、16 x 16 の面積で NaturalObjectArea 以上) があるとき
+                                    if (p1 >= 0 && d2 > visT2 * wq * wq)
+                                    {
+                                        if (edgeTab[q / KK] && (con[k][p1] > NaturalLineContrast || (p2 >= 0 && con[k][p2] > NaturalLineContrast)))
+                                        {
+                                            seamCnt[k]++;
+                                            if (seamCnt[k] > NaturalSeamAllow)
+                                            {
+                                                if (dg == null) return false;
+                                                fail = true;
+                                            }
+                                        }
+
+                                        float vn = Visibility(lab[k], p1, lab[k], w, h, x2, y2, con[k][p1]);
+                                        if (vn > visT * NaturalObjectFactor * wq)
+                                        {
+                                            objCnt[k]++;
+                                            if (objCnt[k] > objAllow)
+                                            {
+                                                if (dg == null) return false;
+                                                fail = true;
+                                            }
+                                        }
+                                    }
+
+                                    continue;
+                                }
+
                                 // つなぎ目 (辺) は、割り引かない色の差で見る: 線画・輪郭が境目で途切れる・ずれるのは、輪郭の所でもよく目立つ
                                 if (p1 >= 0 && EdgeRawCheck && edgeTab[q / KK] && d2 > visT2 * wq * wq)
                                 {
@@ -5194,6 +5253,7 @@ namespace SpriteVariantCompressor.Editor
                             biasLim = tol * BiasRatio * nWin * nWin + 1e-9;
                         }
 
+                        if (natural) biasLim *= NaturalLooseness; // 面のずれ・陰影の違いは、なじませで消える
                         foreach (double b in bias)
                         {
                             if (dg != null) dg[2] = Math.Max(dg[2], Math.Abs(b) / (biasLim / (tol * BiasRatio + 1e-12)) / BiasRatio);
@@ -5205,6 +5265,12 @@ namespace SpriteVariantCompressor.Editor
                         }
 
                         double limK = LimitK(opq), edgeLimK = EdgeLimitK(opq);
+                        if (natural)
+                        {
+                            double l2 = NaturalLooseness * NaturalLooseness; // 2 乗和なので 2 乗
+                            limK *= l2;
+                            edgeLimK *= l2;
+                        }
                         for (int k = 0; k < KK; k++)
                         {
                             if ((closeSkip >> k & 1) != 0) continue;
@@ -5257,7 +5323,7 @@ namespace SpriteVariantCompressor.Editor
                             if (nSub > 1)
                             {
                                 // 升目の誤差² = 和 × 不透明の数 / (4 × 画素数²)。まわり (重み 辺 0.5・角 0.35) と均して、どれも許容誤差² 以内
-                                double tol2 = (double)tol * tol + 1e-12;
+                                double tol2 = (double)tol * tol * (natural ? NaturalLooseness * NaturalLooseness : 1) + 1e-12;
                                 for (int cy = 0; cy < nSub; cy++)
                                     for (int cx = 0; cx < nSub; cx++)
                                     {
@@ -5402,6 +5468,14 @@ namespace SpriteVariantCompressor.Editor
                         if (p.mirrorY >= 0) regionY = RegionMirrorShares(true);
                     }
 
+                    // 輪郭・模様の所 (どれかの色違いで、まわりとの差が NaturalLineContrast を超える)
+                    bool LineAt(int q)
+                    {
+                        for (int k = 0; k < KK; k++)
+                            if (con[k][q] > NaturalLineContrast) return true;
+                        return false;
+                    }
+
                     Dictionary<(int x, int y), int> RegionMirrorShares(bool vertical)
                     {
                         var res = new Dictionary<(int x, int y), int>();
@@ -5520,7 +5594,11 @@ namespace SpriteVariantCompressor.Editor
                                             int qw = (jj + 1) * E + ii + 1;
                                             float lim = seamLim * wTab[qw];
                                             // 辺 (つなぎ目) は割り引かない色の差、それ以外は目立ち度で
-                                            if (visM[si][y * w + x] > lim || (EdgeRawCheck && edgeTab[qw] && rawM[si][y * w + x] > lim))
+                                            bool bad = natural
+                                                // 自然な見た目: 違う塊は白い所で避けているので、つなぎ目で線・輪郭が途切れる所だけ
+                                                ? edgeTab[qw] && rawM[si][y * w + x] > lim && LineAt(y * w + x)
+                                                : visM[si][y * w + x] > lim || (EdgeRawCheck && edgeTab[qw] && rawM[si][y * w + x] > lim);
+                                            if (bad)
                                             {
                                                 okB = false;
                                                 break;
@@ -7185,6 +7263,119 @@ namespace SpriteVariantCompressor.Editor
             /// となりの共有しないブロックとの境で色がずれることがある。共有したブロックの「描かれる色 − 元の色」を
             /// ぼかして (幅 約 8 画素)、共有しないブロックの色に足す (境で約半分、離れるほど 0)。不透明度は変えない。
             /// </summary>
+            /// <summary>
+            /// 共有したブロックとのつなぎ目を、面に沿ってなじませる (共有の目的「自然な見た目」): 共有したブロックの「描かれる色 − 元の色」を、
+            /// 共有しないとなりのブロックへ 1 画素ずつ伝えて足す。伝えるのは色の近い画素どうしの間だけ (となりとの差が大きいほど弱く)
+            /// なので、線・色の境目を越えて滲まない。radius 画素で 0 になるよう弱める。不透明度は変えない。
+            /// </summary>
+            public Color32[][] FeatherShareSeamsAlongSurfaces(Color32[][] work, int w, int h, int radius)
+            {
+                var res = new Color32[work.Length][];
+                for (int k = 0; k < work.Length; k++)
+                {
+                    var src = work[k];
+                    var delta = new float[w * h * 3];
+                    var step = new int[w * h]; // 0 = 共有したブロック (伝える元)、1〜radius = 伝わった距離、-1 = まだ
+                    bool any = false;
+                    for (int q = 0; q < w * h; q++) step[q] = -1;
+                    for (int y = 0; y < h; y++)
+                        for (int x = 0; x < w; x++)
+                        {
+                            int r = RectOf(x, y, k);
+                            if (r < 0 || (rects[r * Stride + 6] & ReuseFlag) == 0) continue;
+                            int q = y * w + x;
+                            step[q] = 0;
+                            int t = WorkToAtlas(x, y, k);
+                            if (t < 0) continue;
+                            AtlasToWork(t % atlasWidth, t / atlasWidth, out int sx, out int sy);
+                            if (sx < 0 || sy < 0 || sx >= w || sy >= h) continue;
+                            var o = src[q];
+                            var d = src[sy * w + sx];
+                            if (o.a == 0 || d.a == 0) continue;
+                            delta[q * 3] = d.r - o.r;
+                            delta[q * 3 + 1] = d.g - o.g;
+                            delta[q * 3 + 2] = d.b - o.b;
+                            any = true;
+                        }
+
+                    if (!any)
+                    {
+                        res[k] = src;
+                        continue;
+                    }
+
+                    // 色の近さ (0〜1): チャンネルの差の最大が 6 以下で 1、30 以上で 0
+                    float Sim(Color32 a, Color32 b)
+                    {
+                        int m = Math.Max(Math.Abs(a.r - b.r), Math.Max(Math.Abs(a.g - b.g), Math.Abs(a.b - b.b)));
+                        return Mathf.Clamp01((30f - m) / 24f);
+                    }
+
+                    var outK = (Color32[])src.Clone();
+                    var frontier = new List<int>();
+                    for (int q = 0; q < w * h; q++)
+                        if (step[q] == 0) frontier.Add(q);
+                    int[] nx4 = { 1, -1, 0, 0 }, ny4 = { 0, 0, 1, -1 };
+                    for (int s = 1; s <= radius && frontier.Count > 0; s++)
+                    {
+                        var next = new HashSet<int>();
+                        foreach (int q in frontier)
+                        {
+                            int x = q % w, y = q / w;
+                            for (int n = 0; n < 4; n++)
+                            {
+                                int xx = x + nx4[n], yy = y + ny4[n];
+                                if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+                                int qq = yy * w + xx;
+                                if (step[qq] < 0 && src[qq].a > 0) next.Add(qq);
+                            }
+                        }
+
+                        var vals = new List<(int q, float r, float g, float b)>();
+                        foreach (int qq in next)
+                        {
+                            int x = qq % w, y = qq / w;
+                            float sw = 0, r = 0, g = 0, b = 0;
+                            for (int n = 0; n < 4; n++)
+                            {
+                                int xx = x + nx4[n], yy = y + ny4[n];
+                                if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+                                int qn = yy * w + xx;
+                                if (step[qn] < 0 || step[qn] >= s) continue;
+                                float sim = Sim(src[qq], src[qn]);
+                                sw += 1;
+                                r += delta[qn * 3] * sim;
+                                g += delta[qn * 3 + 1] * sim;
+                                b += delta[qn * 3 + 2] * sim;
+                            }
+
+                            if (sw <= 0) continue;
+                            vals.Add((qq, r / sw, g / sw, b / sw));
+                        }
+
+                        frontier.Clear();
+                        float fall = 1f - s / (float)(radius + 1);
+                        foreach (var (qq, r, g, b) in vals)
+                        {
+                            step[qq] = s;
+                            delta[qq * 3] = r;
+                            delta[qq * 3 + 1] = g;
+                            delta[qq * 3 + 2] = b;
+                            frontier.Add(qq);
+                            float ar = r * fall, ag = g * fall, ab = b * fall;
+                            if (Math.Abs(ar) + Math.Abs(ag) + Math.Abs(ab) < 0.5f) continue;
+                            var c = outK[qq];
+                            outK[qq] = new Color32((byte)Mathf.Clamp(Mathf.RoundToInt(c.r + ar), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(c.g + ag), 0, 255),
+                                (byte)Mathf.Clamp(Mathf.RoundToInt(c.b + ab), 0, 255), c.a);
+                        }
+                    }
+
+                    res[k] = outK;
+                }
+
+                return res;
+            }
+
             public Color32[][] FeatherShareSeams(Color32[][] work, int w, int h)
             {
                 var res = new Color32[work.Length][];
@@ -7299,7 +7490,9 @@ namespace SpriteVariantCompressor.Editor
                     float[][] texs;
                     // 拡大した区間 (縦・横とも 1 倍か 2 倍) は、エッジを保つ補間で作る
                     bool mag = (nx == 2 * rw || nx == rw) && (ny == 2 * rh || ny == rh) && (nx > rw || ny > rh);
-                    if (mag && EdgeDirectedMagnify && rects[o] >= 0 && rects[o + 1] >= 0 && rects[o] + rw <= w && rects[o + 1] + rh <= h)
+                    if (mag && PointMagnify)
+                        texs = EpxMagnifyTexels(pm, mask, w, h, rects[o], rects[o + 1], rw, rh, nx, ny);
+                    else if (mag && EdgeDirectedMagnify && rects[o] >= 0 && rects[o + 1] >= 0 && rects[o] + rw <= w && rects[o + 1] + rh <= h)
                         texs = EdgeMagnifyTexels(pm, mask, w, h, rects[o], rects[o + 1], rw, rh, nx, ny);
                     else
                     {
@@ -7699,6 +7892,51 @@ namespace SpriteVariantCompressor.Editor
             /// (色違いどうしで同じインデックスに合うように)。補間の行き過ぎは、まわりの元の画素の範囲に収める。
             /// 片方の向きだけ拡大する区間は、その向きだけ 2 倍の絵の値を使う。戻り値は FitTexels と同じ並び (周り 1 つ込み)。
             /// </summary>
+            /// <summary>
+            /// 拡大記録の区間のテクセルを EPX (Scale2x) 式で作る (補間しない「ポイント」で描くとき)。各画素を 2 × 2 のテクセルに複製し、
+            /// 斜めの輪郭の所だけ、角のテクセルをとなりの色にする (角をはさむ 2 つのとなりが同じ色で、その反対側のとなりとは違うとき)。
+            /// 等倍で描くとほぼ元の色のまま、拡大して描くと斜めの輪郭の階段が半分の細かさになる。色が同じかは全部の色違いで見る
+            /// (色違いどうしで同じインデックスに合うように)。片方の向きだけ拡大する区間は複製だけ。戻り値は FitTexels と同じ並び (周り 1 つ込み)。
+            /// </summary>
+            static float[][] EpxMagnifyTexels(float[][] pm, int mask, int w, int h, int x0, int y0, int rw, int rh, int nx, int ny)
+            {
+                int K = pm.Length, TW = nx + 2, TH = ny + 2;
+                bool magX = nx == 2 * rw, magY = ny == 2 * rh;
+                var ks = Enumerable.Range(0, K).Where(k => InMask(mask, k)).ToArray();
+                int Q(int x, int y) => (Math.Min(Math.Max(y, 0), h - 1) * w + Math.Min(Math.Max(x, 0), w - 1)) * 4;
+                const float EqTol = 6f / 255f;
+                bool Eq(int qa, int qb)
+                {
+                    foreach (int k in ks)
+                        for (int c = 0; c < 4; c++)
+                            if (Math.Abs(pm[k][qa + c] - pm[k][qb + c]) > EqTol) return false;
+                    return true;
+                }
+
+                var res = new float[K][];
+                foreach (int k in ks) res[k] = new float[TW * TH * 4];
+                for (int v = -1; v <= ny; v++)
+                    for (int u = -1; u <= nx; u++)
+                    {
+                        int px = magX ? (int)Math.Floor(u / 2.0) : u, py = magY ? (int)Math.Floor(v / 2.0) : v;
+                        int x = x0 + px, y = y0 + py;
+                        int src = Q(x, y);
+                        if (magX && magY)
+                        {
+                            int sx = u - 2 * px, sy = v - 2 * py; // 0 / 1: 角の向き
+                            int hN = Q(sx == 0 ? x - 1 : x + 1, y), vN = Q(x, sy == 0 ? y - 1 : y + 1);
+                            int hO = Q(sx == 0 ? x + 1 : x - 1, y), vO = Q(x, sy == 0 ? y + 1 : y - 1);
+                            if (Eq(hN, vN) && !Eq(hN, vO) && !Eq(vN, hO)) src = vN;
+                        }
+
+                        int o = ((v + 1) * TW + u + 1) * 4;
+                        foreach (int k in ks)
+                            for (int c = 0; c < 4; c++) res[k][o + c] = pm[k][src + c];
+                    }
+
+                return res;
+            }
+
             static float[][] EdgeMagnifyTexels(float[][] pm, int mask, int w, int h, int x0, int y0, int rw, int rh, int nx, int ny)
             {
                 const int M = 4;
