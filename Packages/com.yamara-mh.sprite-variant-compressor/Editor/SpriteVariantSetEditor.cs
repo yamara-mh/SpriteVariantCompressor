@@ -653,7 +653,7 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
-            var src = new Quality.ReconSource(pos, iw, ih, index, palette, data.gridSize) { snap = data.settings != null && data.settings.snapPaletteCoords };
+            var src = new Quality.ReconSource(pos, iw, ih, index, palette, data.gridSize) { snap = data.settings != null && data.settings.snapPaletteCoords, point = data.settings != null && data.settings.filterMode == SVCFilter.Point };
             outW = W;
             outH = H;
             return Quality.ReconImage(W, H, src, k, 0, 0, W, H);

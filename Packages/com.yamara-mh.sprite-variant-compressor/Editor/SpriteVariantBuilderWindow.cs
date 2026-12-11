@@ -426,6 +426,8 @@ namespace SpriteVariantCompressor.Editor
                 using (new EditorGUI.DisabledScope(s.diceBlockSize < 0))
                 {
                     using (Tint(Kind.PerImage)) s.reuseBlocks = EditorGUILayout.Toggle(SVCTexts.ReuseBlocks, s.reuseBlocks);
+                    using (new EditorGUI.DisabledScope(!s.reuseBlocks))
+                        using (Tint(Kind.Tradeoff)) s.shareNatural = EditorGUILayout.Toggle(SVCTexts.ShareNatural, s.shareNatural);
                     // 許容誤差 (目立ち度の上限 ΔE) を並べる
                     using (new EditorGUI.DisabledScope(!s.reuseBlocks))
                         using (Tint(Kind.Tradeoff)) s.shareDeltaE = DeltaESlider(SVCTexts.ReuseTolerance, s.shareDeltaE, 30f);

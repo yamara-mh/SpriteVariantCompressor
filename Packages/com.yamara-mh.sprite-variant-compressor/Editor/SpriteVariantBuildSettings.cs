@@ -120,6 +120,9 @@ namespace SpriteVariantCompressor.Editor
         public int gridSearch = 10; // ブロックの境目探索品質 (0 = 調べない〜100 = 丁寧に)。期待できる候補から効率よく調べる
         /// <summary>ブロックの境目探索品質の内部の値 (0〜0.5。gridSearch / 200)。</summary>
         public float GridSearchQ => Mathf.Clamp(gridSearch, 0, 100) / 200f;
+        // 共有の目的: false = 元画像と同じ見た目 (つなぎ目・細部まで元に近いものだけ共有)、
+        // true = 自然な見た目 (細かな差・陰影の違いは無視して共有し、まとまった差と線の途切れだけ避け、つなぎ目は面に沿ってなじませる)
+        public bool shareNatural;
         public bool reuseBlocks;       // 類似ブロックを共有する (同じ絵のブロックを、複製・反転・回転して使う。インデックスが小さくなる)
         // 共有の許容誤差 (目立ち度の上限、ΔE 0〜30): 共有して描かれる絵と本当の絵の差が、どの色違いのどの画素でもこれ以下なら共有する
         // (目立ち度 = 見た目の色の差。1 画素の位置ずれは一部だけ数え、輪郭・模様の所 (まわりとの差が大きい所) は割り引く)
@@ -157,8 +160,11 @@ namespace SpriteVariantCompressor.Editor
         // ---- 描画用の Sprite・テクスチャ (画像のインポート設定に相当)
         public SVCFilter filterMode = SVCFilter.Bilinear; // Point なら補間せずに画素をそのまま描く (ドット絵向け)
         public bool snapPaletteCoords;     // パレットを読む位置を整数 (マスの中心) に丸める (オフ: インデックスの値どおりにマスの間も混ぜる)
-        /// <summary>縮小記録・拡大記録が使える (描くときにバイリニアで引き伸ばす・縮める)。</summary>
-        public bool AllowsScaledAreas => filterMode == SVCFilter.Bilinear;
+        /// <summary>
+        /// 縮小記録・拡大記録が使える。補間のしかたによらず使える (ポイントでは、拡大記録した所は細かい画素のまま、
+        /// 縮小記録した所は粗い画素で描かれる。三角形はバイリニアに近い)。画質の計測はその補間のしかたで行う。
+        /// </summary>
+        public bool AllowsScaledAreas => true;
         /// <summary>シェーダーに渡すフラグ (_IndexParams.w。SpriteVariantCompressor.hlsl の SVC_FLAG_*)。</summary>
         public int ShaderFlags => snapPaletteCoords ? 1 : 0;
         public float pixelsPerUnit;    // 0 = 先頭の元画像の Sprite と同じ

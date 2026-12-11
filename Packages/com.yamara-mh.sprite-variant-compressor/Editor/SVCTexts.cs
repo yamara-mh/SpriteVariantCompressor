@@ -158,10 +158,10 @@ namespace SpriteVariantCompressor.Editor
         public static readonly LocText ShrinkSimpleAreas = S("単純な箇所を縮小記録", "Shrink simple areas",
             "詰めるときに、単色やなめらかなグラデーションの所 (その向きのとなりの画素との色の差が「許容色変化量」以下) を、横・縦それぞれ、描くときに引き伸ばしても (シェーダーのバイリニア) どの画素も「許容色変化量」以上変わらない一番低い解像度 (1/16〜7/8。大きさは 1 テクセル単位で、圧縮のブロックの区切りまでの空きも使う) にしてインデックスに入れます。テクセルの値は、引き伸ばしたときに画素の中心が元に近くなるよう最小二乗で求めます。帯の区間を幅 4 の倍数ごとに調べ、となりと解像度をそろえてまとめると得な所は 1 つにまとめ、縦に並んだ帯で同じ範囲になった所も 1 つのブロックにまとめます (線対称の対称線もまたぐ)。横縞なら縦だけ、縦のグラデーションなら横だけ、のように向きごとに縮小します。",
             "インデックス (容量・メモリ) が小さくなります。描く負荷は変わりません (読み込むテクセルの数は同じ)。",
-            "縮小した所は少しぼやけます (許容誤差の範囲で)。区間が分かれると四角形が増えます (得なときだけ分けます)。補間しない (Point)・詰めない・Full Rect では使えません。",
+            "縮小した所は少しぼやけます (許容誤差の範囲で)。区間が分かれると四角形が増えます (得なときだけ分けます)。補間しない (Point) では、縮小した所は粗い画素のまま描かれます。詰めない・Full Rect では使えません。",
             "When packing, flat colors and smooth gradients (color difference to the neighboring pixel in that direction within the allowed color step) are stored, horizontally and vertically separately, at the lowest resolution (1/16–7/8; sizes in 1-texel steps, also using the room up to the compression block boundary) at which no pixel of any variant changes by more than the allowed color step after stretching back when drawing (the shader's bilinear). Texel values are solved by least squares so pixel centers come out close to the original. Spans are checked in chunks (width a multiple of 4); neighbors are merged at a common resolution when that pays off, and areas in stacked bands with the same range become one block (also across a mirror line). Horizontal stripes shrink only vertically, horizontal gradients only horizontally, and so on.",
             "The index (size and memory) gets smaller. Drawing cost is unchanged (same number of texel reads).",
-            "Shrunk areas blur a little (within the tolerance). Splitting spans adds quads (only when it pays off). Not available with Point filtering, without packing, or with Full Rect.");
+            "Shrunk areas blur a little (within the tolerance). Splitting spans adds quads (only when it pays off). With Point filtering, shrunk areas are drawn as coarse pixels. Not available without packing or with Full Rect.");
 
         public static readonly LocText ShrinkMaxStep = S("許容色変化量 (ΔE)", "Allowed color step (ΔE)",
             "縮小記録の唯一の基準です。横・縦それぞれ、その向きのとなりの画素との色の差 (全部の色違いのうち最大の ΔE。不透明度の差は × 100 で合わせる。0〜25、既定 10) がこれ以下の所だけを縮小し、引き伸ばしたときにどの画素もこれ以上変わらない一番低い解像度にします (解像度の候補を二分探索。誤差がこれを超えた時点で打ち切る)。線対称に合わせた並びでは、対称な位置にある同じ範囲の縮小した区間どうしで、片方のテクセルを反転して描いてももう片方がこれ以上変わらなければ、共有します。",
@@ -174,10 +174,10 @@ namespace SpriteVariantCompressor.Editor
         public static readonly LocText MagnifyComplexAreas = S("複雑な箇所を拡大記録", "Magnify complex areas",
             "詰めるときに、帯の区間を幅 4 の倍数ごとに、横・縦それぞれの情報量 (その向きのとなりの画素との色の差の平均。全部の色違いで一番大きいもの) を調べ、下の値以上の所を、多いほど高い解像度 (しきい値で約 1.1 倍〜しきい値の 2 倍で 2 倍。大きさは 1 テクセル単位) にしてインデックスに入れます。描くときは複数のテクセルの平均になるので、インデックスの圧縮のノイズが目立たなくなります。",
             "細かい模様・文字・輪郭の多い所の画質が上がります。",
-            "拡大した所のインデックスの容量が増えます (縦横 2 倍で 4 倍)。区間が分かれると四角形が増えます。補間しない (Point)・詰めない・Full Rect では使えません。",
+            "拡大した所のインデックスの容量が増えます (縦横 2 倍で 4 倍)。区間が分かれると四角形が増えます。補間しない (Point) では、拡大した所を EPX (Scale2x) 式で作ります (等倍ではほぼ元の色、拡大して描くと斜めの輪郭がなめらか)。詰めない・Full Rect では使えません。",
             "When packing, each span of a band is checked in chunks (width a multiple of 4) for its amount of detail horizontally and vertically (average color difference to the neighboring pixel in that direction, the largest over all variants); chunks at or above the value below are stored at a higher resolution the more detail they have (about 1.1× at the threshold up to 2× at twice the threshold; sizes in 1-texel steps). Drawing then averages several texels, so index compression noise is less visible.",
             "Improves quality where there are fine patterns, text or many outlines.",
-            "The index takes more space in magnified areas (4× at 2× in each direction). Splitting spans adds quads. Not available with Point filtering, without packing, or with Full Rect.");
+            "The index takes more space in magnified areas (4× at 2× in each direction). Splitting spans adds quads. With Point filtering, magnified areas are built EPX (Scale2x) style (almost the original colors at 1:1, smoother diagonal edges when enlarged). Not available without packing or with Full Rect.");
 
         public static readonly LocText MagnifyThreshold = S("拡大記録にする情報量 (%)", "Detail to magnify (%)",
             "この値以上の情報量の向きを 2 倍の解像度で記録します。情報量はブロックの大きさによらないよう 16 px の升目で求めます: 升目の全画素 (透明な画素は 0) の、その向きのとなりの画素との色の差の平均 (白黒の市松模様のような色のノイズで 100 %。3 割が透明なら 70 % が上限)。それをまわりの升目と均し、ブロックが 16 px より大きければ重なる升目の平均で判定します。さらに、インデックスの圧縮 (ASTC) で崩れやすい所は情報量を多めに (最大 4 倍に) 見積もります: 限られたパレットで表しにくい珍しい色 (バッジ・小さな飾り)、ノイズ・細い線のような細かい変化 (2 次微分)、3 色以上が混ざって 2 色の間の直線に乗らない所。インデックスのブロックが大きいほど (8x8・12x12 など) 強めます。",
@@ -270,6 +270,14 @@ namespace SpriteVariantCompressor.Editor
             "Seams between shared and unshared areas stand out less.",
             "Colors of unshared blocks near the seams change slightly.");
 
+        public static readonly LocText ShareNatural = S("自然な見た目で共有", "Share for a natural look",
+            "類似ブロックを共有するときの目的を切り替えます。\nオフ (元画像と同じ見た目) … つなぎ目も中身も元画像に近いブロックだけを共有します。線対称の細かなノイズまでは合わせません。\nオン (自然な見た目) … 元画像と少し違っても自然に見えれば共有します。陰影や色味のわずかな違い・細かなノイズは無視し、まとまった差 (飾り・模様・非対称な部分など) のあるブロックと、つなぎ目で線や輪郭が途切れるブロックだけは共有しません。共有したブロックとのつなぎ目は、色の近い画素どうしの間だけを伝わせてとなりのブロックになじませるので、線や色の境目を越えて滲みません。線対称なら「差分以外を完全に反転」も使います。",
+            "共有されるブロックが増え、容量が減ります。つなぎ目は面に沿ってなじむので、境目が目立ちにくいです。",
+            "陰影・色味の細かな違いなど、元画像の細部の一部が失われます (元画像との差は大きくなります)。",
+            "Switches what block sharing aims for.\nOff (same look as the original) … only blocks whose seams and contents are close to the original are shared. Fine noise across a mirror line is not matched.\nOn (natural look) … blocks are shared when the result looks natural even if it differs a little. Slight shading/tint differences and fine noise are ignored; only blocks with a clump of differences (ornaments, patterns, asymmetric parts) or where lines/outlines would break at the seam are not shared. Seams with shared blocks are blended into the neighbors only between similar-colored pixels, so nothing bleeds across lines or color borders. With mirror symmetry, \"Flip all but the differences\" is also used.",
+            "More blocks are shared, so the data shrinks. Seams blend along surfaces and are hard to see.",
+            "Some details of the original (slight shading/tint differences) are lost (the difference from the original grows).");
+
         public static readonly LocText ShareCenterLooseness = S("共有の中心の緩さ", "Share center looseness",
             "類似ブロックを共有するかの判定で、ブロックの中心に近いほど差を許す度合いです。許す差は、ブロックの辺 (となりのブロックとのつなぎ目になる一番外の 1 列) で 0.8 倍 (少し厳しく)、中心へ行くほど増えて中心で「1 + この値」倍になります。全く違う色の画素は、中心ほど広い範囲で似た色を探します (1 ごとに中心で 1 画素広く)。\n0 … ブロックのどこでも同じ厳しさ (辺は 0.8 倍) / 1 … 中心で 2 倍 (既定) / 3 … 中心で 4 倍",
             "線画・輪郭 (透明との境) が 1〜2 画素ぶれているだけのブロックも共有されやすくなり、容量が減ります。つなぎ目の段差は厳しく見るので、境目は目立ちにくいままです。",
@@ -334,10 +342,10 @@ namespace SpriteVariantCompressor.Editor
         public static readonly LocText FilterMode = S("フィルターモード", "Filter mode",
             "このパッケージはインデックスを色にしてから混ぜるので、混ぜる画素の数だけインデックスとパレットを読みます (普通の画像のバイリニアは GPU が 4 画素をまとめて読むので 1 回)。バイリニア … 近くの 4 画素を混ぜる (読み込み 4 + 4) / 三角形 … 4 画素の正方形を対角線で 2 つの三角形に分け、点を含む方の 3 画素を混ぜる (3 + 3) / ポイント … 一番近い 1 画素をそのまま描く (1 + 1。ドット絵向け)。等倍で描くときはどれも同じ見た目です。",
             "三角形は読み込みが 4 分の 3 で、拡大縮小してもほぼなめらかです。ポイントはドット絵がくっきりし、読み込みも 4 分の 1 です。",
-            "三角形とポイントでは縮小記録・拡大記録が使えません。三角形は拡大したとき斜めの筋がわずかに見えることがあり、ポイントは画素の形が目立ちます。",
+            "三角形は拡大したとき斜めの筋がわずかに見えることがあり、ポイントは画素の形が目立ちます。ポイントで縮小記録した所は粗い画素で描かれます。",
             "Indices are turned into colors before blending, so the index and palette are read once per blended pixel (a normal bilinear image is one read, since the GPU reads the 4 pixels at once). Bilinear … blends the 4 nearest pixels (4 + 4 reads) / Triangle … splits the square of 4 pixels into two triangles along a diagonal and blends the 3 pixels of the one containing the point (3 + 3) / Point … draws the nearest pixel as is (1 + 1, for pixel art). All look the same at 1:1.",
             "Triangle reads 3/4 as much and stays mostly smooth when scaled. Point keeps pixel art crisp with a quarter of the reads.",
-            "Triangle and Point can't use shrinking or magnifying. Triangle can show faint diagonal streaks when enlarged; Point shows pixels.");
+            "Triangle can show faint diagonal streaks when enlarged; Point shows pixels. Areas shrunk with Point are drawn as coarse pixels.");
 
         public static readonly LocText SnapPaletteCoords = S("パレットの位置を丸める", "Snap palette lookups",
             "インデックスが指すパレットの位置を、一番近いマスの中心に丸めて読みます。オフなら値どおりの位置で読み、マスの間の色も混ぜて使います (ASTC の誤差でわずかにずれた分も、となりのマスの色が少し混ざります)。",
