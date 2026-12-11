@@ -116,6 +116,8 @@ namespace SpriteVariantCompressor.Editor
             public readonly Color32[] index, palette;
             /// <summary>色違いごとのブロックがあるとき、色違い (段) ごとの座標 (null = pos を共通に使う)。</summary>
             public float[][] posByVariant;
+            /// <summary>パレットを読む位置を整数に丸める (シェーダーの SVC_FLAG_SNAP)。</summary>
+            public bool snap;
 
             public ReconSource(float[] pos, int width, int height, Color32[] index, Color32[] palette, int G)
             {
@@ -156,6 +158,27 @@ namespace SpriteVariantCompressor.Editor
             return ToPsnr(acc, count);
         }
 
+        /// <summary>
+        /// 描画結果: 段 variant を等倍で描いた絵 (ストレートアルファ。W × H の範囲 (ox, oy, w, h) を切り出す)。
+        /// シェーダーの SVC_Sample と同じ計算 (バイリニア・縮小記録の引き伸ばし・パレットの位置の丸めなど)。
+        /// </summary>
+        public static Color32[] ReconImage(int W, int H, ReconSource src, int variant, int ox, int oy, int w, int h)
+        {
+            var res = new Color32[w * h];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int sx = x + ox, sy = y + oy;
+                    if (sx < 0 || sy < 0 || sx >= W || sy >= H) continue;
+                    SampleAt(src, sy * W + sx, variant, out float r, out float g, out float b, out float a);
+                    if (a <= 0) continue;
+                    res[y * w + x] = new Color32((byte)Mathf.Clamp(Mathf.RoundToInt(r / a * 255), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(g / a * 255), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(b / a * 255), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(a * 255), 0, 255));
+                }
+
+            return res;
+        }
+
         /// <summary>元画像の画素 i を段 variant で描いたときの色 (乗算済み)。シェーダーの SVC_Sample と同じバイリニア。</summary>
         static void SampleAt(ReconSource s, int i, int variant, out float r, out float g, out float b, out float a)
         {
@@ -189,14 +212,15 @@ namespace SpriteVariantCompressor.Editor
         {
             x = Math.Min(Math.Max(x, 0), s.width - 1);
             y = Math.Min(Math.Max(y, 0), s.height - 1);
-            Recon(s.index[y * s.width + x], s.palette, s.G, variant, out r, out g, out b, out a);
+            Recon(s.index[y * s.width + x], s.palette, s.G, variant, out r, out g, out b, out a, s.snap);
         }
 
         /// <summary>
         /// インデックスの 1 画素から色 (乗算済み) を作る。palette = null ならインデックスが色そのもの
         /// (「単純描画 (パレット不使用)」のとき)。
         /// </summary>
-        public static void Recon(Color32 idx, Color32[] palette, int G, int variant, out float r, out float g, out float b, out float a)
+        public static void Recon(Color32 idx, Color32[] palette, int G, int variant, out float r, out float g, out float b, out float a,
+            bool snap = false)
         {
             if (palette == null)
             {
@@ -208,7 +232,14 @@ namespace SpriteVariantCompressor.Editor
                 return;
             }
 
-            Lookup(palette, G, variant, idx.r / 255f * (G - 1), idx.a / 255f * (G - 1), out r, out g, out b, out a);
+            Lookup(palette, G, variant, ToGrid(idx.r, G, snap), ToGrid(idx.a, G, snap), out r, out g, out b, out a);
+        }
+
+        /// <summary>インデックスの値 (0〜255) → パレットの座標 (0〜G-1)。snap なら整数 (マスの中心) に丸める (シェーダーの SVC_FLAG_SNAP)。</summary>
+        public static float ToGrid(byte c, int G, bool snap)
+        {
+            float u = c * (G - 1) / 255f;
+            return snap ? (float)Math.Floor(u + 0.5f) : u;
         }
 
         /// <summary>シェーダーの SVC_Lookup + クランプ処理と同じ計算 (結果は乗算済み)。</summary>

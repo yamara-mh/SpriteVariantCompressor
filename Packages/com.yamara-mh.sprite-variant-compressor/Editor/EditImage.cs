@@ -55,7 +55,7 @@ namespace SpriteVariantCompressor.Editor
                     int ox = x + e.x, oy = y + e.y;
                     float r = 0, g = 0, b = 0, a = 0;
                     int t = Texel(ox, oy);
-                    if (t >= 0) Quality.Recon(index[t], palette, d.gridSize, 0, out r, out g, out b, out a);
+                    if (t >= 0) Quality.Recon(index[t], palette, d.gridSize, 0, out r, out g, out b, out a, d.settings != null && d.settings.snapPaletteCoords);
 
                     if (a > 1e-4f)
                         px[y * e.width + x] = new Color32((byte)Mathf.Clamp(Mathf.RoundToInt(r / a * 255), 0, 255),

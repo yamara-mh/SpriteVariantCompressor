@@ -115,7 +115,9 @@ namespace SpriteVariantCompressor.Editor
             int aw = atlas.width, ah = atlas.height;
             float scale = Mathf.Min(aw / (float)ww, ah / (float)wh);
             float ppu = Mathf.Max(1e-3f, d.pixelsPerUnit);
-            var rect = new Rect(0, 0, ww * scale, wh * scale);
+            // 浮動小数の丸めでテクスチャからわずかにはみ出すと Sprite.Create が失敗するので、テクスチャの大きさに収める
+            // (例: 幅 564 を 432 に縮めると 564 × (432 / 564) = 432.00003)
+            var rect = new Rect(0, 0, Mathf.Min(aw, ww * scale), Mathf.Min(ah, wh * scale));
             var border = d.spriteBorder != null && d.spriteBorder.Length == 4
                 ? new Vector4(d.spriteBorder[0], d.spriteBorder[1], d.spriteBorder[2], d.spriteBorder[3]) * scale : Vector4.zero;
             var sprite = Sprite.Create(atlas, rect, d.pivot, ppu * scale, 0, SpriteMeshType.FullRect, border, false);

@@ -51,7 +51,10 @@ namespace SpriteVariantCompressor
 
         public int IndexOf(string variantName) => variantNames == null ? -1 : Array.IndexOf(variantNames, variantName);
 
-        /// <summary>シェーダーに渡すパレット情報 (G, パレットの段数, 1/G, 1/(G*段数))。パレットを使わないなら 0。</summary>
+        /// <summary>
+        /// シェーダーに渡すパレット情報 (G, パレットの段数, 1 / テクスチャの幅, 1 / テクスチャの高さ)。パレットを使わないなら 0。
+        /// パレットを圧縮したセットは、段ごとにブロックの倍数へ広げてある (幅・1 段の高さ ≧ G)。シェーダーは段の間隔を (高さ / 段数) で求める。
+        /// </summary>
         public Vector4 PaletteParams
         {
             get
@@ -59,20 +62,25 @@ namespace SpriteVariantCompressor
                 if (plain) return Vector4.zero; // x = 0: パレットを使わない
                 float g = Mathf.Max(2, gridSize);
                 float k = Mathf.Max(1, VariantCount);
-                return new Vector4(g, k, 1f / g, 1f / (g * k));
+                float w = palette != null ? palette.width : g;
+                float h = palette != null ? palette.height : g * k;
+                return new Vector4(g, k, 1f / w, 1f / h);
             }
         }
 
         /// <summary>描くときの補間 (0 = ポイント、1 = バイリニア、2 = 三角形)。</summary>
         public int filter = 1;
 
-        /// <summary>インデックス画像のサイズ (幅, 高さ) と補間 (z: 0 = バイリニア、1 = ポイント、2 = 三角形)。</summary>
+        /// <summary>描き方のフラグ (1 = パレットの位置を丸める)。</summary>
+        public int flags;
+
+        /// <summary>インデックス画像のサイズ (幅, 高さ)、補間 (z: 0 = バイリニア、1 = ポイント、2 = 三角形)、フラグ (w)。</summary>
         public Vector4 IndexParams
         {
             get
             {
                 var tex = sprite != null ? sprite.texture : null;
-                return new Vector4(tex != null ? tex.width : 1, tex != null ? tex.height : 1, filter == 0 ? 1 : filter == 2 ? 2 : 0, 0);
+                return new Vector4(tex != null ? tex.width : 1, tex != null ? tex.height : 1, filter == 0 ? 1 : filter == 2 ? 2 : 0, flags);
             }
         }
 

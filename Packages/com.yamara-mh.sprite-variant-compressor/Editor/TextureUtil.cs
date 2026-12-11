@@ -379,6 +379,83 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>表示名。</summary>
         public static string Label(SVCFormat f) => $"ASTC {(IsHdr(f) ? "HDR " : "")}{Block(f)}x{Block(f)}";
 
+        // ------------------------------------------------------------------ パレット
+
+        /// <summary>パレットの圧縮の選択肢 (無圧縮 → 粗くなる順)。</summary>
+        public static readonly SVCPaletteFormat[] PaletteFormats =
+        {
+            SVCPaletteFormat.Uncompressed, SVCPaletteFormat.ASTC_4x4, SVCPaletteFormat.ASTC_5x5, SVCPaletteFormat.ASTC_6x6,
+            SVCPaletteFormat.ASTC_8x8, SVCPaletteFormat.ASTC_10x10, SVCPaletteFormat.ASTC_12x12,
+        };
+
+        /// <summary>パレットの 1 段 (色違い 1 つ) の幅・高さ。圧縮するならブロックの倍数に広げる。</summary>
+        public static int PaletteStride(int g, SVCPaletteFormat f) => f == SVCPaletteFormat.Uncompressed ? g : (g + (int)f - 1) / (int)f * (int)f;
+
+        public static TextureFormat ToTextureFormat(SVCPaletteFormat f)
+        {
+            switch (f)
+            {
+                case SVCPaletteFormat.ASTC_5x5: return TextureFormat.ASTC_5x5;
+                case SVCPaletteFormat.ASTC_6x6: return TextureFormat.ASTC_6x6;
+                case SVCPaletteFormat.ASTC_8x8: return TextureFormat.ASTC_8x8;
+                case SVCPaletteFormat.ASTC_10x10: return TextureFormat.ASTC_10x10;
+                case SVCPaletteFormat.ASTC_12x12: return TextureFormat.ASTC_12x12;
+                case SVCPaletteFormat.ASTC_4x4: return TextureFormat.ASTC_4x4;
+                default: return TextureFormat.RGBA32;
+            }
+        }
+
+        /// <summary>パレットのメモリ上の大きさ (rows = 色違いの段数)。</summary>
+        public static long PaletteBytes(int g, int rows, SVCPaletteFormat f)
+        {
+            if (f == SVCPaletteFormat.Uncompressed) return (long)g * g * rows * 4;
+            int b = (int)f, s = PaletteStride(g, f);
+            return (long)(s / b) * (s / b) * rows * 16;
+        }
+
+        public static string Label(SVCPaletteFormat f) => f == SVCPaletteFormat.Uncompressed ? SVCLoc.T("無圧縮 (RGBA32)", "Uncompressed (RGBA32)") : $"ASTC {(int)f}x{(int)f}";
+
+        /// <summary>段ごとに stride × stride へ広げる (端の画素を複製)。pal は幅 g・高さ g × rows (段 k は y = k*g から)。</summary>
+        public static Color32[] PadPalette(Color32[] pal, int g, int rows, int stride)
+        {
+            if (stride == g) return (Color32[])pal.Clone();
+            var o = new Color32[stride * stride * rows];
+            for (int k = 0; k < rows; k++)
+                for (int y = 0; y < stride; y++)
+                {
+                    int sy = k * g + Math.Min(y, g - 1);
+                    for (int x = 0; x < stride; x++) o[(k * stride + y) * stride + x] = pal[sy * g + Math.Min(x, g - 1)];
+                }
+
+            return o;
+        }
+
+        /// <summary>PadPalette の逆 (広げた所を捨てる)。</summary>
+        public static Color32[] UnpadPalette(Color32[] padded, int g, int rows, int stride)
+        {
+            if (stride == g) return (Color32[])padded.Clone();
+            var o = new Color32[g * g * rows];
+            for (int k = 0; k < rows; k++)
+                for (int y = 0; y < g; y++)
+                    for (int x = 0; x < g; x++) o[(k * g + y) * g + x] = padded[(k * stride + y) * stride + x];
+            return o;
+        }
+
+        /// <summary>
+        /// パレットを圧縮して展開する。戻り値は展開した色 (元と同じ g × g*rows の並び)、raw は広げた配置 (stride × stride*rows) で圧縮した生データ。
+        /// 無圧縮なら pal をそのまま返し raw = null。失敗したら null。
+        /// </summary>
+        public static Color32[] CompressPalette(Color32[] pal, int g, int rows, SVCPaletteFormat f, int quality, out byte[] raw, out string error)
+        {
+            raw = null;
+            error = null;
+            if (f == SVCPaletteFormat.Uncompressed) return pal;
+            int s = PaletteStride(g, f);
+            var padded = PadPalette(pal, g, rows, s);
+            var dec = TextureUtil.CompressAndDecode(padded, s, s * rows, ToTextureFormat(f), quality, out error, out raw);
+            return dec == null ? null : UnpadPalette(dec, g, rows, s);
+        }
+
         /// <summary>インデックスを圧縮して展開する。raw は圧縮後の生データ。</summary>
         public static Color32[] CompressIndex(Color32[] index, int w, int h, SVCFormat f, int quality, out string error, out byte[] raw) =>
             TextureUtil.CompressAndDecode(index, w, h, ToTextureFormat(f), quality, out error, out raw);

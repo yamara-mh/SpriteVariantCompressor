@@ -178,7 +178,9 @@ namespace SpriteVariantCompressor.Editor
         static readonly bool[] MapShow = { true, true, true, true, true, true };
         static bool _mapDots;
         static float _mapZoom = 1f;
-        static bool _mapProcessed; // 最適加工後の画像を出す
+        static int _mapView; // 0 = 元画像、1 = 加工後 (最適加工したとき)、2 = 描画結果、3 = 元画像との差 (2・3 は開いたときに作る)
+        static bool _mapSmooth; // 拡大した画像をなめらかに (バイリニアで) 表示する
+
         static readonly Dictionary<string, Texture2D[]> ProcessedCache = new Dictionary<string, Texture2D[]>();
 
         static readonly Color[] MapColors =
@@ -267,8 +269,8 @@ namespace SpriteVariantCompressor.Editor
 
             EditorGUILayout.Space(4);
             EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("区画のマップ", "Area map"),
-                    SVCLoc.T("色違いの元画像に、縮小・拡大・共有・目安を下回る所を枠で示します。共有元・共有先にカーソルを合わせると、対応するブロックに線を引きます。画像をクリックすると、最適加工の前と後の画像を切り替えます (最適加工したときだけ)。",
-                        "Frames on each variant's source image show shrunk, magnified, shared and below-reference areas. Hover over a shared block to draw lines to its counterparts. Click an image to switch between the image before and after optimization (only when optimized).")),
+                    SVCLoc.T("色違いの元画像に、縮小・拡大・共有・目安を下回る所を枠で示します。共有元・共有先にカーソルを合わせると、対応するブロックに線を引きます。画像をクリックすると、元画像 → 加工後 (最適加工したとき) → 描画結果 → 元画像との差 の順に切り替えます。描画結果は、.svcset のインデックス (圧縮済み) ・パレットから、シェーダーと同じ計算で等倍に描いたもの (バイリニア・縮小記録の引き伸ばし・パレットの位置の丸めなどを含む。保存せず、表示するときに作る) で、どれも同じ表示のしかた (画素をそのまま、または「なめらか」) で並べるので、加工・設定の違いだけを見比べられます。差は、元画像との色の差を 4 倍にして赤で示します (灰色の背景に重ねた見た目の差)。",
+                        "Frames on each variant's source image show shrunk, magnified, shared and below-reference areas. Hover over a shared block to draw lines to its counterparts. Click an image to cycle original → optimized (when optimized) → rendered → difference. Rendered is drawn at 1:1 with the shader's math (bilinear, stretching shrunk areas, palette snapping, etc.), and all views are shown the same way (raw pixels or \"Smooth\"), so only the processing and settings differ. Difference shows the color difference from the original ×4 in red (as composited over gray).")),
                 EditorStyles.miniBoldLabel);
             using (new EditorGUILayout.HorizontalScope())
             {
@@ -277,6 +279,8 @@ namespace SpriteVariantCompressor.Editor
                 GUILayout.Label(new GUIContent(SVCLoc.T("拡大", "Zoom"), SVCLoc.T("画像の表示の大きさ (幅に合わせた大きさに対する倍率)", "Display size of the images (relative to fitting the width)")), EditorStyles.miniLabel, GUILayout.ExpandWidth(false));
                 _mapZoom = GUILayout.HorizontalSlider(_mapZoom, 0.25f, 4f, GUILayout.Width(90));
                 GUILayout.Label($"{_mapZoom * 100:0}%", EditorStyles.miniLabel, GUILayout.Width(40));
+                GUILayout.Space(8);
+                _mapSmooth = GUILayout.Toggle(_mapSmooth, new GUIContent(SVCLoc.T("なめらか", "Smooth"), SVCLoc.T("どの画像も、拡大したときバイリニアでなめらかに表示します (オフなら画素をそのまま)", "Shows every view with bilinear smoothing when enlarged (off: raw pixels)")), GUILayout.ExpandWidth(false));
                 GUILayout.FlexibleSpace();
             }
 
@@ -312,6 +316,13 @@ namespace SpriteVariantCompressor.Editor
             float tw0 = Mathf.Max(32, fit * _mapZoom);
             int cols = Mathf.Clamp(Mathf.FloorToInt((avail + 4) / (tw0 + 4)), 1, K);
             var processed = ProcessedTextures(data);
+            // 描画結果は、表示するときだけ作る (作れないセットは切り替えの候補にしない)
+            bool renderable = CanRender(data);
+            // 描画結果は、表示の大きさに合わせた倍率 (1〜4) で描く (拡大して見たときのテクセルの間の補間も、シェーダーと同じ)
+            int renderScale = _mapView == 2 ? Mathf.Clamp(Mathf.RoundToInt(tw0 * EditorGUIUtility.pixelsPerPoint / Mathf.Max(1, r.sourceWidth)), 1, 4) : 1;
+            var rendered = renderable && _mapView >= 2 ? RenderedTextures(data, renderScale) : null;
+            bool ViewOk(int v) => v == 0 || v == 1 && processed != null || v >= 2 && renderable;
+            if (!ViewOk(_mapView)) _mapView = 0;
             var ir = r.indexRect;
             int sw = Mathf.Max(1, r.sourceWidth), sh = Mathf.Max(1, r.sourceHeight);
             for (int row = 0; row * cols < K; row++)
@@ -321,9 +332,11 @@ namespace SpriteVariantCompressor.Editor
                 for (int k = row * cols; k < Mathf.Min(K, (row + 1) * cols); k++)
                 {
                     var rect = new Rect(line.x + (k - row * cols) * (tw0 + 4), line.y, tw0, th);
-                    if (ev.type == EventType.MouseDown && ev.button == 0 && rect.Contains(ev.mousePosition) && processed != null)
+                    float epx = rect.width / sw, epy = rect.height / sh;
+                    if (ev.type == EventType.MouseDown && ev.button == 0 && rect.Contains(ev.mousePosition) && (processed != null || renderable))
                     {
-                        _mapProcessed = !_mapProcessed;
+                        do _mapView = (_mapView + 1) % 4;
+                        while (!ViewOk(_mapView));
                         ev.Use();
                         win?.Repaint();
                     }
@@ -331,12 +344,25 @@ namespace SpriteVariantCompressor.Editor
                     if (ev.type != EventType.Repaint) continue;
                     // カーソルが画像の上にある間は描き直し続ける (線をカーソルに追従させる)
                     if (rect.Contains(ev.mousePosition)) win?.Repaint();
-                    var tex = _mapProcessed && processed != null && k < processed.Length ? processed[k]
-                        : k < data.sourcePaths.Length ? RawSource(data.sourcePaths[k]) : null;
-                    if (tex != null) GUI.DrawTexture(rect, tex, ScaleMode.StretchToFill);
+                    var raw = k < data.sourcePaths.Length ? RawSource(data.sourcePaths[k]) : null;
+                    var tex = _mapView == 1 && k < processed.Length ? processed[k]
+                        : _mapView == 2 && rendered != null && k < rendered.Length ? rendered[k]
+                        : _mapView == 3 && rendered != null && k < rendered.Length ? DiffTexture(raw, rendered[k])
+                        : raw;
+                    if (tex != null)
+                    {
+                        tex.filterMode = _mapSmooth ? FilterMode.Bilinear : FilterMode.Point;
+                        GUI.DrawTexture(rect, tex, ScaleMode.StretchToFill);
+                    }
                     else EditorGUI.DrawRect(rect, new Color(0, 0, 0, 0.2f));
-                    GUI.Label(new Rect(rect.x, line.y + th, tw0, 16), (k < data.variantNames.Length ? data.variantNames[k] : $"#{k}") +
-                        (processed != null ? SVCLoc.T(_mapProcessed ? " (加工後)" : " (加工前)", _mapProcessed ? " (optimized)" : " (original)") : ""), EditorStyles.miniLabel);
+                    string viewName = _mapView switch
+                    {
+                        1 => SVCLoc.T(" (加工後)", " (optimized)"),
+                        2 => SVCLoc.T(" (描画結果)", " (rendered)"),
+                        3 => SVCLoc.T(" (元画像との差 ×4)", " (difference ×4)"),
+                        _ => processed != null || renderable ? SVCLoc.T(" (元画像)", " (original)") : "",
+                    };
+                    GUI.Label(new Rect(rect.x, line.y + th, tw0, 16), (k < data.variantNames.Length ? data.variantNames[k] : $"#{k}") + viewName, EditorStyles.miniLabel);
                     float px = rect.width / sw, py = rect.height / sh;
                     // 作業用の画像の座標 (下から) → 画面
                     Rect ToGui(float x, float y, float w, float h) =>
@@ -383,10 +409,10 @@ namespace SpriteVariantCompressor.Editor
                             if (float.IsNaN(d) || d >= 0) continue;
                             int cx = c % N, cy = c / N; // cy は下から
                             var g = new Rect(rect.x + rect.width * cx / N, rect.yMax - rect.height * (cy + 1) / N, rect.width / N, rect.height / N);
-                            // 下回るほど濃く: 〜1 dB 127、〜2 dB 191、〜3 dB 223、〜4 dB 239 … (255 − 256 / 2^切り上げた dB)
-                            int steps = Mathf.Clamp(Mathf.CeilToInt(-d), 1, 8);
+                            // 下回るほど濃く (不透明度): 0〜1 dB 16〜63、1〜2 dB 64〜127、2〜3 dB 128〜191、3〜4 dB 192〜223、4〜6 dB 224〜239、
+                            // 6〜7 dB 240〜247、7〜8 dB 248〜251、8〜9 dB 252〜254、9 dB〜 255 (区間の中は比例)
                             var col = MapColors[4];
-                            col.a = (255f - 256f / (1 << steps)) / 255f;
+                            col.a = BelowAlpha(-d) / 255f;
                             Frame(g, col, 2);
                             if (g.Contains(ev.mousePosition)) belowTip = (SVCLoc.T($"目安の画質より {-d:0.00} dB 低い", $"{-d:0.00} dB below the reference"), ev.mousePosition);
                         }
@@ -429,15 +455,20 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            // 加工前・加工後を切り替えられないときは理由を書く
-            if (processed == null && !data.isPreview)
+            // 切り替えられない表示があるときは理由を書く
+            if (!data.isPreview && (processed == null || !renderable))
             {
-                string why = data.IsAddOn
-                    ? SVCLoc.T("追加の色違いのセットは画像を加工しない (インデックスはベースのもの) ため、加工前の画像だけを出しています。",
-                        "Add-on variant sets don't process images (the index is the base's), so only the originals are shown.")
-                    : SVCLoc.T("「画像の最適加工度」(上級者向け) が 0 なので画像を加工していません。加工前・加工後の切り替えは、加工度を 1 以上にして作り直すとできます。",
-                        "\"Image optimization\" (advanced) is 0, so images weren't processed. Set it to 1 or more and rebuild to switch between original and optimized.");
-                EditorGUILayout.LabelField(why, EditorStyles.wordWrappedMiniLabel);
+                var why = new List<string>();
+                if (processed == null)
+                    why.Add(data.IsAddOn
+                        ? SVCLoc.T("追加の色違いのセットは画像を加工しない (インデックスはベースのもの) ため、加工後の画像はありません。",
+                            "Add-on variant sets don't process images (the index is the base's), so there is no optimized image.")
+                        : SVCLoc.T("「画像の最適加工度」(上級者向け) が 0 なので加工後の画像はありません (1 以上にして作り直すと出ます)。",
+                            "\"Image optimization\" (advanced) is 0, so there is no optimized image (set it to 1 or more and rebuild)."));
+                if (!renderable)
+                    why.Add(SVCLoc.T("このセットは描画結果・差を作れません (追加の色違いのセットはベースのセットで見てください)。",
+                        "Rendered and difference views aren't available for this set (for add-on variant sets, view the base set)."));
+                EditorGUILayout.LabelField(string.Join(" ", why), EditorStyles.wordWrappedMiniLabel);
             }
 
             void Frame(Rect g, Color col, int inset)
@@ -489,6 +520,177 @@ namespace SpriteVariantCompressor.Editor
             {
                 return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
             }
+        }
+
+        static readonly (float db, float a)[] BelowSteps =
+            { (0, 16), (1, 63), (1, 64), (2, 127), (2, 128), (3, 191), (3, 192), (4, 223), (4, 224), (6, 239), (6, 240), (7, 247), (7, 248), (8, 251), (8, 252), (9, 254) };
+
+        /// <summary>目安を下回る dB → 枠の不透明度 (16〜255)。</summary>
+        static float BelowAlpha(float db)
+        {
+            if (db >= 9) return 255;
+            for (int i = BelowSteps.Length - 1; i >= 1; i--)
+            {
+                var (d1, a1) = BelowSteps[i];
+                var (d0, a0) = BelowSteps[i - 1];
+                if (db >= d0 && d1 > d0 && db <= d1) return a0 + (a1 - a0) * (db - d0) / (d1 - d0);
+            }
+
+            return 16;
+        }
+
+        static readonly Dictionary<string, Texture2D[]> RenderedCache = new Dictionary<string, Texture2D[]>();
+        static readonly Dictionary<(Texture2D, Texture2D), Texture2D> DiffCache = new Dictionary<(Texture2D, Texture2D), Texture2D>();
+
+        /// <summary>
+        /// 描画結果 (色違いごと。作れなければ null): .svcset のインデックス (品質を測ったのと同じ圧縮済みデータを展開したもの)・パレット・
+        /// 並べ方から、シェーダーと同じ計算 (Quality.ReconImage) で色違いの元画像の範囲を等倍に描く。保存せず、開いたときに作る。
+        /// </summary>
+        static Texture2D[] RenderedTextures(SvcSetData data, int scale = 1)
+        {
+            if (!CanRender(data)) return null;
+            string key = data.inputHash + "/" + data.buildTime + "/" + scale;
+            if (RenderedCache.TryGetValue(key, out var cached)) return cached;
+            Texture2D[] result = null;
+            try
+            {
+                result = MakeRendered(data, scale);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[SpriteVariantCompressor] 描画結果を作れませんでした: " + e.Message);
+            }
+
+            RenderedCache[key] = result;
+            return result;
+        }
+
+        static bool CanRender(SvcSetData data) =>
+            !data.isPreview && !data.IsAddOn && data.indexWidth > 0 &&
+            (data.indexAstc != null || data.indexPng != null || !string.IsNullOrEmpty(data.indexAstcBase64) || !string.IsNullOrEmpty(data.indexPngBase64));
+
+        static Texture2D[] MakeRendered(SvcSetData data, int scale)
+        {
+            int K = data.VariantCount;
+            var res = new Texture2D[K];
+            for (int k = 0; k < K; k++)
+            {
+                var px = RenderVariant(data, k, scale, out int w, out int h);
+                if (px == null) return null;
+                var t = new Texture2D(w, h, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+                t.SetPixels32(px);
+                t.Apply(false, false);
+                res[k] = t;
+            }
+
+            return res;
+        }
+
+        /// <summary>
+        /// 色違い k の描画結果 (ストレートアルファ。元画像の scale 倍の大きさ): .svcset のインデックス (圧縮済みを展開)・パレット・並べ方から、
+        /// シェーダーと同じ計算で描く。scale &gt; 1 なら、拡大して表示したときの見た目 (テクセルの間のバイリニア)。
+        /// </summary>
+        internal static Color32[] RenderVariant(SvcSetData data, int k, int scale, out int outW, out int outH)
+        {
+            outW = outH = 0;
+            byte[] FromB64(string b) => string.IsNullOrEmpty(b) ? null : Convert.FromBase64String(b);
+            var astc = data.indexAstc ?? FromB64(data.indexAstcBase64);
+            var png = data.indexPng ?? FromB64(data.indexPngBase64);
+            var palPng = data.palettePng ?? FromB64(data.palettePngBase64);
+            int iw = data.indexWidth, ih = data.indexHeight;
+            Color32[] index = null;
+            var fmt = SVCFormats.ToTextureFormat(data.settings != null ? data.settings.indexBlock : SVCFormat.ASTC_6x6);
+            if (astc != null && iw > 0 && ih > 0 && astc.Length == SVCFormats.Bytes(data.settings.indexBlock, iw, ih))
+            {
+                // その GPU で使えない形式 (PC での ASTC) を直接 new すると警告が出るので、空の画像を圧縮して器を作り、中身を差し替える
+                var tex = new Texture2D(iw, ih, TextureFormat.RGBA32, false, true);
+                try
+                {
+                    EditorUtility.CompressTexture(tex, fmt, 0);
+                    tex.LoadRawTextureData(astc);
+                    index = tex.GetPixels32();
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(tex);
+                }
+            }
+
+            if (index == null && png != null) index = TextureUtil.DecodePng(png, out iw, out ih);
+            if (index == null) return null;
+            var palette = data.plain || palPng == null ? null : TextureUtil.DecodePng(palPng, out _, out _);
+            var dice = data.IsDiced ? SpriteVariantBuilder.DiceLayout.FromData(data) : null;
+            var r = data.report;
+            var ir = r.indexRect;
+            var raw = k < data.sourcePaths.Length ? RawSource(data.sourcePaths[k]) : null;
+            int sw = raw != null ? raw.width : r.sourceWidth, sh = raw != null ? raw.height : r.sourceHeight;
+            int ox = r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2 ? r.alignOffsets[k * 2] : 0;
+            int oy = r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2 ? r.alignOffsets[k * 2 + 1] : 0;
+            scale = Math.Max(1, scale);
+            int W = sw * scale, H = sh * scale;
+            var pos = new float[W * H * 2];
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    int i = (y * W + x) * 2;
+                    pos[i] = -1;
+                    // 作業用の画像の連続座標 (画素の中心 = 整数 + 0.5)
+                    float wxc = (x + 0.5f) / scale + ox - ir.x, wyc = (y + 0.5f) / scale + oy - ir.y;
+                    int wx = (int)Math.Floor(wxc), wy = (int)Math.Floor(wyc);
+                    if (wx < 0 || wy < 0 || wx >= ir.width || wy >= ir.height) continue;
+                    if (dice != null)
+                    {
+                        int rr = dice.RectOf(wx, wy, k);
+                        if (rr < 0) continue;
+                        var ap = SpriteVariantBuilder.DiceLayout.AtlasPoint(dice.rects, rr, wxc, wyc);
+                        pos[i] = ap.x;
+                        pos[i + 1] = ap.y;
+                    }
+                    else
+                    {
+                        pos[i] = wxc;
+                        pos[i + 1] = wyc;
+                    }
+                }
+
+            var src = new Quality.ReconSource(pos, iw, ih, index, palette, data.gridSize) { snap = data.settings != null && data.settings.snapPaletteCoords };
+            outW = W;
+            outH = H;
+            return Quality.ReconImage(W, H, src, k, 0, 0, W, H);
+        }
+
+        /// <summary>
+        /// 元画像との差: 灰色の背景に重ねた見た目の色の差 (どれかのチャンネルの最大) を 4 倍にして赤で、元画像を暗くして下に敷く。
+        /// 元画像が読めない (大きさが違う・読み込み不可) ときは null。
+        /// </summary>
+        static Texture2D DiffTexture(Texture2D raw, Texture2D rendered)
+        {
+            if (raw == null || rendered == null || raw.width != rendered.width || raw.height != rendered.height || !raw.isReadable) return null;
+            if (DiffCache.TryGetValue((raw, rendered), out var t) && t != null) return t;
+            var a = raw.GetPixels32();
+            var b = rendered.GetPixels32();
+            var o = new Color32[a.Length];
+            for (int i = 0; i < a.Length; i++)
+            {
+                float aa = a[i].a / 255f, ba = b[i].a / 255f, d = 0, lum = 0;
+                for (int c = 0; c < 3; c++)
+                {
+                    float ca = a[i][c] / 255f * aa + 0.5f * (1 - aa);
+                    float cb = b[i][c] / 255f * ba + 0.5f * (1 - ba);
+                    d = Math.Max(d, Math.Abs(ca - cb));
+                    lum += ca / 3f;
+                }
+
+                float v = Mathf.Clamp01(d * 4);
+                float g = lum * 0.3f;
+                o[i] = new Color32((byte)(Mathf.Clamp01(g + v) * 255), (byte)(g * (1 - v) * 255), (byte)(g * (1 - v) * 255), 255);
+            }
+
+            t = new Texture2D(raw.width, raw.height, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            t.SetPixels32(o);
+            t.Apply(false, false);
+            DiffCache[(raw, rendered)] = t;
+            return t;
         }
 
         /// <summary>最適加工後の元画像 (なければ null)。.svcset を読み直したときだけ作り直す。</summary>
@@ -552,7 +754,7 @@ namespace SpriteVariantCompressor.Editor
             if (data.plain)
                 EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), SVCLoc.T("なし (色をそのまま記録)", "none (colors stored as is)"));
             else
-                EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), $"{data.gridSize} x {data.gridSize * data.PaletteRows}  RGBA32  {r.paletteBytes:N0} B");
+                EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), $"{data.gridSize} x {data.gridSize * data.PaletteRows}  {SVCFormats.Label(data.paletteFormat)}  {r.paletteBytes:N0} B");
             EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("画像以外", "Non-image data"),
                     SVCLoc.T("画像以外でゲームに入るものの推定 (Unity 6 でバイナリにシリアライズした大きさを測った値から)。内訳は下",
                         "Estimated size of non-image data included in the game (based on measured binary serialized sizes in Unity 6). Breakdown below")),
@@ -753,9 +955,18 @@ namespace SpriteVariantCompressor.Editor
             // こちら = インデックス 4 (Load) + パレット 4
             int taps = data.settings == null ? 4 : data.settings.filterMode == SVCFilter.Point ? 1 : data.settings.filterMode == SVCFilter.Triangle ? 3 : 4;
             float reads = taps * (1 + (data.plain ? 0 : 1));
+            if (taps == 4 && !data.plain)
+            {
+                // バイリニア: インデックスは Gather 2 回 (X と Y)。2×2 が同じ値ならパレットは 1 回、違えば 4 回
+                float u = r.uniformQuads >= 0 ? r.uniformQuads : 0f;
+                reads = 2 + 1 + 3 * (1 - u);
+            }
+
             Row("1 画素の読み込み", "Reads per pixel",
-                "1 画素を描くのに読むテクスチャの回数 (標準はバイリニア 1 回。GPU が 4 画素をまとめて読む)。こちらはインデックスを色にしてから混ぜるので、インデックス 4 回 + パレット 4 回 (フィルターモードが三角形ならそれぞれ 3 回、ポイントなら 1 回)。計算 (補間) もそのぶん増えます。",
-                "Texture reads to draw one pixel (standard: one bilinear sample; the GPU reads the 4 pixels at once). Here indices are turned into colors before blending: index 4 + palette 4 (3 each with Triangle, 1 each with Point). Arithmetic grows similarly.",
+                "1 画素を描くのに読むテクスチャの回数 (等倍で描くとき。標準はバイリニア 1 回。GPU が 4 画素をまとめて読む)。こちらはインデックスを色にしてから混ぜます。バイリニアでは、インデックスを Gather で 2 回 (X と Y を 4 画素ぶん) 読み、4 画素が同じ値の所 (ベタ塗り) はパレットを 1 回、違う所は 4 回読みます (Gather が使えない GPU ではインデックスも 4 回)。三角形はそれぞれ 3 回、ポイントは 1 回。縮小表示・拡大表示では減ることがあります。" +
+                (r.uniformQuads >= 0 ? $" 4 画素が同じ値の所: {r.uniformQuads * 100:0} %。" : ""),
+                "Texture reads to draw one pixel (at 1:1; standard: one bilinear sample, the GPU reads the 4 pixels at once). Here indices are turned into colors before blending. With Bilinear the index is read with 2 gathers (X and Y of 4 pixels), and the palette once where all 4 pixels match (flat areas) or 4 times otherwise (4 index reads on GPUs without gather). Triangle: 3 each, Point: 1 each. Fewer when minified or magnified." +
+                (r.uniformQuads >= 0 ? $" Matching 4 pixels: {r.uniformQuads * 100:0} %." : ""),
                 $"×{reads:0.#}");
 
             // 描く画素数: 標準は元画像の Sprite を Unity の Tight メッシュで描いたときの画素数 (1 枚の平均)

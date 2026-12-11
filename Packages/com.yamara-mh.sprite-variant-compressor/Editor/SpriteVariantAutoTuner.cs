@@ -109,6 +109,7 @@ namespace SpriteVariantCompressor.Editor
         {
             to.indexBlock = from.indexBlock;
             to.gridSize = from.gridSize;
+            to.paletteFormat = from.paletteFormat;
             to.compressionQuality = from.compressionQuality;
             to.differenceThreshold = from.differenceThreshold;
             to.differenceMinPixels = from.differenceMinPixels;
@@ -233,8 +234,11 @@ namespace SpriteVariantCompressor.Editor
             var s = baseSettings.Clone();
             CopyTuned(new SpriteVariantBuildSettings(), s);
             s.indexBlock = baseSettings.baselineBlock;
-            // 色が豊かな画像だけ、パレットを大きくすると効く (それ以外は容量が増えるだけ)
-            s.gridSize = IsRich(f) ? 48 : 32;
+            // 色が豊かな画像だけ、パレットを大きくすると効く (それ以外は容量が増えるだけ)。色の少ないベタ塗りは 16 で足りる
+            // (足りなければ見直しで大きくする)
+            s.gridSize = IsRich(f) ? 48 : IsFlat(f) ? 16 : 32;
+            // パレットの圧縮の出発点: 単純な画像ほど粗く。ビルドの中で、目標を満たす一番粗い形式を測って決める
+            s.paletteFormat = IsRich(f) ? SVCPaletteFormat.ASTC_4x4 : IsFlat(f) ? SVCPaletteFormat.ASTC_8x8 : SVCPaletteFormat.ASTC_6x6;
             // 見直しを 2 回にすると、ほぼすべての画像で良くなる (ビルドは約 2 秒延びる)
             s.paletteRefinePasses = 2;
             // ベタ塗り・模様の多い画像は、マップをよくなめらかにすると少し良くなる
