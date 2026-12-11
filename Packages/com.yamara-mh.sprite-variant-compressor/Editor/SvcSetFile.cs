@@ -46,6 +46,7 @@ namespace SpriteVariantCompressor.Editor
         public int[] alignOffsets;
         public string alignment;   // 位置ズレの確認結果 (空 = 調べていない)
         public long drawPixels;          // 描く画素数 (メッシュの面積)
+        public float uniformQuads = -1;  // インデックスの隣り合う 2×2 が全部同じ値の割合 (透明でない所。パレットを 1 回だけ読む所。-1 = 測っていない)
         public long opaquePixels;        // 元画像のどれかの色違いで不透明な画素数
         public long baselineDrawPixels;  // 元画像の Sprite (Unity の Tight メッシュ) が覆う画素数 (1 枚の平均)
         public long otherBytes;          // 画像以外でゲームに入るもの (下の内訳の合計。推定)
@@ -96,6 +97,7 @@ namespace SpriteVariantCompressor.Editor
         public string baseSetGuid; // 追加の色違いのとき: ベースのセット (.svcset) の GUID。インデックスはベースのものを使う
         public string baseInputHash; // 作ったときのベースの inputHash (ベースが作り直されたら、こちらも作り直しが必要)
         public int gridSize;
+        public SVCPaletteFormat paletteFormat; // パレットの圧縮 (ファイルに入っている形式。古いファイルは無圧縮)
         public string[] variantNames = Array.Empty<string>();
         public int indexWidth;
         public int indexHeight;
@@ -172,13 +174,15 @@ namespace SpriteVariantCompressor.Editor
         // ---- blob (JSON には含めない)
         [NonSerialized] public byte[] indexPng;       // インデックス (RGBA。圧縮前)
         [NonSerialized] public byte[] indexAstc;      // indexBlock で圧縮済みの生データ (ビルダーが品質を測ったものと同じ)
-        [NonSerialized] public byte[] palettePng;     // パレット (RGBA、非圧縮で使う)
+        [NonSerialized] public byte[] palettePng;     // パレット (RGBA。圧縮するなら、圧縮して展開した色。幅 G・高さ G × 段数)
+        [NonSerialized] public byte[] paletteAstc;    // paletteFormat で圧縮済みの生データ (段ごとにブロックの倍数へ広げた配置)。無圧縮なら null
 
 
         // ---- 画像本体 (Base64。ファイルの末尾に置くため最後に宣言する。読み込み時に上の byte[] へ戻す)
         public string indexPngBase64;
         public string indexAstcBase64;
         public string palettePngBase64;
+        public string paletteAstcBase64;
 
         public bool IsAddOn => !string.IsNullOrEmpty(baseSetGuid);
         public int VariantCount => variantNames?.Length ?? 0;
@@ -207,6 +211,7 @@ namespace SpriteVariantCompressor.Editor
             data.indexPngBase64 = B64(data.indexPng);
             data.indexAstcBase64 = B64(data.indexAstc);
             data.palettePngBase64 = B64(data.palettePng);
+            data.paletteAstcBase64 = B64(data.paletteAstc);
             data.processedPngBase64 = data.processedPng?.Select(B64).ToArray();
             try
             {
@@ -215,7 +220,7 @@ namespace SpriteVariantCompressor.Editor
             finally
             {
                 data.indexPngBase64 = data.indexAstcBase64 = null;
-                data.palettePngBase64 = null;
+                data.palettePngBase64 = data.paletteAstcBase64 = null;
                 data.processedPngBase64 = null;
             }
         }
@@ -228,10 +233,11 @@ namespace SpriteVariantCompressor.Editor
             data.indexPng = Bytes(data.indexPngBase64);
             data.indexAstc = Bytes(data.indexAstcBase64);
             data.palettePng = Bytes(data.palettePngBase64);
+            data.paletteAstc = Bytes(data.paletteAstcBase64);
             data.processedPng = data.processedPngBase64 != null && data.processedPngBase64.Length > 0 ? data.processedPngBase64.Select(Bytes).ToArray() : null;
             data.processedPngBase64 = null;
             data.indexPngBase64 = data.indexAstcBase64 = null;
-            data.palettePngBase64 = null;
+            data.palettePngBase64 = data.paletteAstcBase64 = null;
             return data;
         }
 

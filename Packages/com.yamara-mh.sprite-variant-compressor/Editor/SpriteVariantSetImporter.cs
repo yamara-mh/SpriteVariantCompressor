@@ -63,17 +63,35 @@ namespace SpriteVariantCompressor.Editor
                 ctx.LogImportError(SVCLoc.T("インデックスがありません。ビルダーで作り直してください。", "No index. Rebuild with the Builder."));
             }
 
-            // ---- パレット (非圧縮)。パレットを使わないセットには無い
+            // ---- パレット。圧縮するなら段ごとにブロックの倍数へ広げた配置 (シェーダーは段の間隔をテクスチャの高さ / 段数で求める)。
+            // モバイルはビルダーが品質を測ったのと同じ ASTC のデータ、PC (ASTC が使えない GPU) は圧縮して展開した色を RGBA32 で。パレットを使わないセットには無い
             Texture2D palette = null;
             if (!data.plain && data.palettePng != null)
             {
                 var paletteRgba = TextureUtil.DecodePng(data.palettePng, out int pw, out int ph);
-                palette = new Texture2D(pw, ph, TextureFormat.RGBA32, false, true)
+                var pf = data.paletteFormat;
+                int rows = Math.Max(1, ph / Math.Max(1, pw));
+                int stride = SVCFormats.PaletteStride(pw, pf);
+                bool useAstc = pf != SVCPaletteFormat.Uncompressed && !pc && data.paletteAstc != null &&
+                               data.paletteAstc.Length == SVCFormats.PaletteBytes(pw, rows, pf);
+                if (useAstc)
                 {
-                    name = baseName + "_Palette", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp,
-                };
-                palette.SetPixels32(paletteRgba);
-                palette.Apply(false, false);
+                    // 器を作って中身を差し替える (インデックスと同じ。PC で ASTC を直接 new すると警告が出るため)
+                    palette = new Texture2D(stride, stride * rows, TextureFormat.RGBA32, false, true);
+                    EditorUtility.CompressTexture(palette, SVCFormats.ToTextureFormat(pf), 0);
+                    palette.LoadRawTextureData(data.paletteAstc);
+                }
+                else
+                {
+                    var px = SVCFormats.PadPalette(paletteRgba, pw, rows, stride);
+                    palette = new Texture2D(stride, stride * rows, TextureFormat.RGBA32, false, true);
+                    palette.SetPixels32(px);
+                    palette.Apply(false, false);
+                }
+
+                palette.name = baseName + "_Palette";
+                palette.filterMode = FilterMode.Bilinear;
+                palette.wrapMode = TextureWrapMode.Clamp;
                 MarkNotReadable(palette);
                 ctx.AddObjectToAsset("palette", palette);
             }
@@ -87,6 +105,7 @@ namespace SpriteVariantCompressor.Editor
             set.variantNames = data.variantNames;
             set.plain = data.plain;
             set.filter = data.settings == null ? 1 : (int)data.settings.filterMode;
+            set.flags = data.settings == null ? 0 : data.settings.ShaderFlags;
             set.diced = data.IsDiced;
             set.spriteMesh = data.QuadRects.Length > 6;
 

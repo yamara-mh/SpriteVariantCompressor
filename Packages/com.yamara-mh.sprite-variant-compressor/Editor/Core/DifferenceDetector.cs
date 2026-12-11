@@ -15,7 +15,7 @@ namespace SpriteVariantCompressor.Editor.Core
     {
         /// <param name="x">画素ごとの特徴 (n * groups * 4)。グループ = バリアント。</param>
         /// <returns>色違いごとの差分マスク (w*h)</returns>
-        /// <param name="residual">色違いごとの、予測した色との差 (画素ごと。どれかのチャンネルの差の最大、0〜1)。</param>
+        /// <param name="residual">色違いごとの、予測した色との差の目立ち度 (画素ごと。ΔE。輪郭・模様の所は割り引く。SpriteVariantBuilder.DiceLayout.Visibility)。</param>
         public static bool[][] Detect(float[] x, int w, int h, int groups, IList<int> opaque, float threshold,
             int minSize, int dilate, int seed, out float[][] residual, bool useGpu = false, int grid = 16, int onlyFrom = -1)
         {
@@ -89,15 +89,32 @@ namespace SpriteVariantCompressor.Editor.Core
                 });
 
                 var raw = new bool[n];
-                for (int i = 0; i < count; i++)
+                var resK = residual[k];
+                int kk = k;
+                Parallel.For(0, count, i =>
                 {
                     int p = opaque[i];
                     float r = 0;
                     for (int c = 0; c < gs; c++)
-                        r = Math.Max(r, Math.Abs(x[p * d + k * gs + c] - median[bmu[i] * gs + c]));
+                        r = Math.Max(r, Math.Abs(x[p * d + kk * gs + c] - median[bmu[i] * gs + c]));
                     raw[p] = r > threshold;
-                    residual[k][p] = r;
-                }
+                    // 目立ち度: 予測した色との見た目の差 (ΔE) を、その画素のまわりとの差 (輪郭・模様) で割り引く
+                    int o = p * d + kk * gs, m = bmu[i] * gs;
+                    float de = SpriteVariantCompressor.Editor.SpriteVariantBuilder.DiceLayout.PremulDE(x[o], x[o + 1], x[o + 2], x[o + 3], median[m], median[m + 1], median[m + 2], median[m + 3]);
+                    float con = 0;
+                    int px = p % w, py = p / w;
+                    void Nb(int q)
+                    {
+                        int oq = q * d + kk * gs;
+                        con = Math.Max(con, SpriteVariantCompressor.Editor.SpriteVariantBuilder.DiceLayout.PremulDE(x[o], x[o + 1], x[o + 2], x[o + 3], x[oq], x[oq + 1], x[oq + 2], x[oq + 3]));
+                    }
+
+                    if (px > 0) Nb(p - 1);
+                    if (px + 1 < w) Nb(p + 1);
+                    if (py > 0) Nb(p - w);
+                    if (py + 1 < h) Nb(p + w);
+                    resK[p] = SpriteVariantCompressor.Editor.SpriteVariantBuilder.DiceLayout.Masked(de, con);
+                });
 
                 masks[k] = Dilate(RemoveSmall(raw, w, h, minSize), w, h, dilate);
             }

@@ -8,7 +8,7 @@ Shader "SpriteVariantCompressor/UI"
         [PerRendererData] _MainTex ("Index (RGB=X, A=Y)", 2D) = "black" {}
         [NoScaleOffset] _PaletteTex ("Palette", 2D) = "black" {}
         _IndexParams ("Index Size (w, h)", Vector) = (1, 1, 0, 0)
-        _PaletteParams ("Palette Params (G, K, 1/G, 1/(G*K))", Vector) = (32, 1, 0.03125, 0.03125)
+        _PaletteParams ("Palette Params (G, K, 1/width, 1/height)", Vector) = (32, 1, 0.03125, 0.03125)
         _Variant ("Base Variant", Float) = 0
         _Color ("Tint", Color) = (1,1,1,1)
 
@@ -22,8 +22,105 @@ Shader "SpriteVariantCompressor/UI"
         [Toggle(UNITY_UI_ALPHACLIP)] _UseUIAlphaClip ("Use Alpha Clip", Float) = 0
     }
 
+    // 1 つ目 (LOD 200): Gather でインデックスを読む版。使えない GPU (GLES 3.0 など) や Shader.maximumLOD < 200 では 2 つ目 (LOD 100、Load 4 回) を使う
     SubShader
     {
+        LOD 200
+        Tags
+        {
+            "Queue" = "Transparent"
+            "IgnoreProjector" = "True"
+            "RenderType" = "Transparent"
+            "PreviewType" = "Plane"
+            "CanUseSpriteAtlas" = "False"
+        }
+
+        Stencil
+        {
+            Ref [_Stencil]
+            Comp [_StencilComp]
+            Pass [_StencilOp]
+            ReadMask [_StencilReadMask]
+            WriteMask [_StencilWriteMask]
+        }
+
+        Cull Off
+        ZWrite Off
+        ZTest [unity_GUIZTestMode]
+        Blend One OneMinusSrcAlpha
+        ColorMask [_ColorMask]
+
+        Pass
+        {
+            Name "Default"
+            HLSLPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 4.5
+            #pragma multi_compile_local _ UNITY_UI_CLIP_RECT
+            #pragma multi_compile_local _ UNITY_UI_ALPHACLIP
+
+            #include "SpriteVariantCompressor.hlsl"
+
+            float4 _ClipRect;
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                half4 color : COLOR;
+                float2 uv : TEXCOORD0;
+                float4 uv1 : TEXCOORD1; // x = バリアント番号
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                half4 color : COLOR;
+                float2 uv : TEXCOORD0;
+                float4 positionOS : TEXCOORD1;
+                nointerpolation float variant : TEXCOORD2;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            Varyings vert(Attributes v)
+            {
+                Varyings o = (Varyings)0;
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                o.positionOS = v.positionOS;
+                o.positionCS = TransformObjectToHClip(v.positionOS.xyz);
+                o.uv = v.uv;
+                o.color = v.color * _Color;
+                o.variant = _Variant + floor(v.uv1.x + 0.5);
+                // 色違いごとのブロック: 描かない色違いの四角形は潰す (線対称では使わないので、段 = 色違い)
+                if (!SVC_VariantVisible(o.uv, o.variant)) o.positionCS = float4(0, 0, 0, 0);
+                return o;
+            }
+
+            half4 frag(Varyings i) : SV_Target
+            {
+                half4 c = SVC_Sample(i.uv, i.variant);
+                c = SVC_Tint(c, i.color);
+
+                #ifdef UNITY_UI_CLIP_RECT
+                float2 inside = step(_ClipRect.xy, i.positionOS.xy) * step(i.positionOS.xy, _ClipRect.zw);
+                c *= inside.x * inside.y;
+                #endif
+
+                #ifdef UNITY_UI_ALPHACLIP
+                clip(c.a - 0.001);
+                #endif
+
+                return c;
+            }
+            ENDHLSL
+        }
+    }
+
+    SubShader
+    {
+        LOD 100
         Tags
         {
             "Queue" = "Transparent"

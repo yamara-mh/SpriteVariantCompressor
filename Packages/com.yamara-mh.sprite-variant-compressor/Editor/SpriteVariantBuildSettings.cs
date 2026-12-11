@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace SpriteVariantCompressor.Editor
@@ -23,6 +25,22 @@ namespace SpriteVariantCompressor.Editor
         ASTC_HDR_12x12 = 112,
     }
 
+    /// <summary>
+    /// パレットの圧縮 (モバイル向け)。ASTC の値はブロックの一辺。
+    /// 色違いごとの段はブロックの倍数まで端の色を複製して広げてから圧縮する (となりの色違いの色が混ざらないように)。
+    /// PC (ASTC が使えない GPU) 向けには、圧縮して展開した色をそのまま RGBA32 で持つ。
+    /// </summary>
+    public enum SVCPaletteFormat
+    {
+        Uncompressed = 0,
+        ASTC_4x4 = 4,
+        ASTC_5x5 = 5,
+        ASTC_6x6 = 6,
+        ASTC_8x8 = 8,
+        ASTC_10x10 = 10,
+        ASTC_12x12 = 12,
+    }
+
     /// <summary>ピボットの決め方。</summary>
     public enum SVCPivot
     {
@@ -35,6 +53,36 @@ namespace SpriteVariantCompressor.Editor
         Point = 0,     // 一番近い 1 画素 (読み込み: インデックス 1 + パレット 1)
         Bilinear = 1,  // 近い 4 画素を混ぜる (4 + 4)
         Triangle = 2,  // 近い 3 画素を混ぜる (3 + 3。4 画素の正方形を対角線で 2 つの三角形に分け、点を含む方の 3 頂点で混ぜる)
+    }
+
+    /// <summary>ブロックのブロックの指定の種類。</summary>
+    public enum SVCEditKind
+    {
+        Magnify = 0,     // 拡大記録する / しない
+        Shrink = 1,      // 縮小記録する / しない
+        VariantOwn = 2,  // 色違い variant 専用のブロックにする / しない
+        MirrorShare = 3, // 線対称の反対側 (左右・上下・両方) へ反転して共有する / しない
+        ShareSource = 4, // 共有の元にする (アトラスに入れる) / 共有の元にしない
+        ShareDest = 5,   // 共有先: 点 (sx, sy) を含むブロックを、このブロックへ置く (on) / このブロックへは共有しない (off)
+    }
+
+    /// <summary>
+    /// ブロックのブロックの指定。範囲 (作業用の画像の座標: 元画像から「切り取った範囲」(report.indexRect) の左下を原点、右・上が正) に
+    /// 1 画素でもかかるブロックすべてに効く。後の指定ほど優先。ブロックの大きさ・境目が変わっても、範囲で指定しているので近いブロックに効く。
+    /// </summary>
+    [Serializable]
+    public sealed class SVCBlockEdit
+    {
+        public SVCEditKind kind;
+        public bool on = true;
+        public int x, y, w = 1, h = 1;
+        /// <summary>VariantOwn: 色違いの番号。</summary>
+        public int variant = -1;
+        /// <summary>ShareDest (on): 共有元のブロックに含まれる点 (作業用の画像の座標)。</summary>
+        public int sx = -1, sy = -1;
+
+        public SVCBlockEdit Clone() => (SVCBlockEdit)MemberwiseClone();
+        public bool Hits(int rx, int ry, int rw, int rh) => x < rx + rw && rx < x + w && y < ry + rh && ry < y + h;
     }
 
     /// <summary>描画用の Sprite のメッシュ。</summary>
@@ -64,6 +112,7 @@ namespace SpriteVariantCompressor.Editor
         // ---- 基本
         public SVCFormat indexBlock = SVCFormat.ASTC_6x6;
         public int gridSize = 32;
+        public SVCPaletteFormat paletteFormat = SVCPaletteFormat.ASTC_4x4; // パレットの圧縮 (自動調整がオンなら自動で決める)
         public bool cropToContent;
         // 色違いの位置ズレを調べ、1 枚目に合わせて (周りに透明な余白を足して) から使う
         public bool alignVariants = true;
@@ -72,21 +121,29 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>ブロックの境目探索品質の内部の値 (0〜0.5。gridSearch / 200)。</summary>
         public float GridSearchQ => Mathf.Clamp(gridSearch, 0, 100) / 200f;
         public bool reuseBlocks;       // 類似ブロックを共有する (同じ絵のブロックを、複製・反転・回転して使う。インデックスが小さくなる)
-        public float reuseTolerance = 0.05f; // 共有の許容誤差 (色違いごと。不透明の割合 × 不透明の乗算済み RGBA の RMS、0〜0.15)
+        // 共有の許容誤差 (目立ち度の上限、ΔE 0〜30): 共有して描かれる絵と本当の絵の差が、どの色違いのどの画素でもこれ以下なら共有する
+        // (目立ち度 = 見た目の色の差。1 画素の位置ずれは一部だけ数え、輪郭・模様の所 (まわりとの差が大きい所) は割り引く)
+        public float shareDeltaE = 15f;
+        /// <summary>共有の全体の誤差 (乗算済み RGBA の RMS) の上限。目立ち度の上限から決める (ΔE 15 で 7.5 %)。</summary>
+        public float ReuseTolRms => Mathf.Clamp(shareDeltaE * 0.005f, 0f, 0.15f);
         public float noiseTolerance = 0.5f; // ノイズ許容度 (0〜1): 共有・反転の判定で、1 画素のずれ・孤立した点の誤差を無視する度合い
         public bool shiftShare = true; // 対称な相手と比べるとき、共有元を横に 1 画素ずらしたものも試す
-        public float mirrorDiffTolerance = 0.15f; // 線対称の許容度 (0〜0.5): 反転して重ねた差をぼかした「差のマップ」がこれ未満の所を対称な位置で共有する (左右・上下。0 で使わない)
+        // 線対称の許容度 (目立ち度の上限、ΔE 0〜50。0 で使わない): 反転して重ねた差の目立ち度がこれ以上の画素の塊 (差のマップの白い所) に
+        // かからないブロックを、対称な位置で共有する (左右・上下)
+        public float mirrorDeltaE = 20f;
         public bool featherSeams = true; // 共有したブロックとのつなぎ目をなじませる
+        // 線対称で、反対側と違う塊 (差のマップの白い所) とそのまわり以外は、後の側を最初の側の反転そのものにする (多くのブロックを共有できる)
+        public bool mirrorFlipExceptDiff;
+        public int mirrorBlendWidth = 4; // 塊から何画素かけて、元の絵から反転した絵へ移るか (0〜16)
         // 単純な所 (縮小して引き伸ばしても変わらない所) を、縮小して記録する (描くときにバイリニアで引き伸ばす)。ダイシングするときだけ
         public bool shrinkSimpleAreas;
-        // 縮小記録の許容色変化量 (0〜0.2): その向きのとなりの画素との色の差がこれ以下で、引き伸ばしたときにどの画素もこれ以上
-        // 変わらない (乗算済み RGBA のどのチャンネルも) 一番低い解像度にする
-        public float shrinkMaxStep = 0.03f;
+        // 縮小記録の許容色変化量 (ΔE、0〜25): その向きのとなりの画素との色の差がこれ以下で、引き伸ばしたときにどの画素もこれ以上
+        // 変わらない (ΔE。不透明度の差は × 100 で合わせる) 一番低い解像度にする
+        public float shrinkDeltaE = 10f;
         // 複雑な箇所を拡大記録: 情報量 (となりの画素との色の差の平均。横・縦それぞれ) が多い所を、多いほど高い解像度 (2 倍まで) で
         // インデックスに入れる (圧縮のノイズが目立たなくなる)
         public bool magnifyComplexAreas;
         public float magnifyThreshold = 0.1f; // 拡大記録にする情報量 (0〜0.5。16 px の升目で、透明な所は 0)
-        public float degradeMagnify = 0.5f; // 劣化しそうな区画を拡大記録 (0〜1。ASTC で崩れそうな所の情報量に、拡大記録にする情報量のこの割合まで足す)
         public float magnifySpread = 0.3f; // 複雑な箇所のまわりも複雑とみなす度合い (0〜1。1 = まわりと同じ解像度に)
         // 解像度が違うブロックの境目で、解像度が高い側をなめらかにぼかしてなじませる度合い (0〜1。ぼかす幅 = 度合い × ブロックの大きさ)
         public float seamBlend = 0.15f;
@@ -99,6 +156,11 @@ namespace SpriteVariantCompressor.Editor
 
         // ---- 描画用の Sprite・テクスチャ (画像のインポート設定に相当)
         public SVCFilter filterMode = SVCFilter.Bilinear; // Point なら補間せずに画素をそのまま描く (ドット絵向け)
+        public bool snapPaletteCoords;     // パレットを読む位置を整数 (マスの中心) に丸める (オフ: インデックスの値どおりにマスの間も混ぜる)
+        /// <summary>縮小記録・拡大記録が使える (描くときにバイリニアで引き伸ばす・縮める)。</summary>
+        public bool AllowsScaledAreas => filterMode == SVCFilter.Bilinear;
+        /// <summary>シェーダーに渡すフラグ (_IndexParams.w。SpriteVariantCompressor.hlsl の SVC_FLAG_*)。</summary>
+        public int ShaderFlags => snapPaletteCoords ? 1 : 0;
         public float pixelsPerUnit;    // 0 = 先頭の元画像の Sprite と同じ
         public SVCPivot pivot = SVCPivot.Source;
         public Vector2 customPivot = new Vector2(0.5f, 0.5f); // 元画像の範囲での位置 (0〜1)
@@ -110,8 +172,9 @@ namespace SpriteVariantCompressor.Editor
         public float differenceThreshold = 0.3f;
         public int differenceMinPixels = 8;
         public int differenceDilate = 2;
-        // 同一箇所の許容誤差 (0〜0.2): 色違いの同じ箇所の絵が、ほかの色違いから予測した色とこれ以内 (RMS) なら、色違いごとのブロックにしない
-        public float sameSpotTolerance = 0.1f;
+        // 同一箇所の許容誤差 (目立ち度の上限、ΔE 0〜30): 色違いの同じ箇所の絵と、ほかの色違いから予測した色の差の目立ち度が、
+        // どの画素でもこれ以下なら、色違いごとのブロックにしない
+        public float sameSpotDeltaE = 15f;
         // まわりも固有とみなす度合い (0〜1): 色違いごとのブロックにしたブロックのとなりは、同一箇所の許容誤差をこの割合だけ厳しくする
         public float variantSpread = 0.3f;
 
@@ -130,6 +193,9 @@ namespace SpriteVariantCompressor.Editor
         public bool useGpu = true;
 
         // ---- 上級者向け (通常は変更不要)
+        // 共有の中心の緩さ (0〜3): 共有の判定で、ブロックの中心ほど差を許す度合い (中心で 1 + この値 倍。辺は 0.8 倍で少し厳しく)。
+        // つなぎ目の段差は目立つが、中心付近の線画・輪郭の 1〜2 画素のぶれは目立ちにくいため
+        public float shareCenterLooseness = 1f;
         public float smoothness = 1e-4f;
         public int smoothIterations = 30;
         public int paletteRefinePasses = 1;
@@ -144,6 +210,14 @@ namespace SpriteVariantCompressor.Editor
 
         public static readonly int[] DiceBlockChoices = { 16, 24, 32, 48, 64, 96, 128 };
 
-        public SpriteVariantBuildSettings Clone() => (SpriteVariantBuildSettings)MemberwiseClone();
+        // ---- ブロックのブロックの指定 (エージェント用 API で編集。後の指定ほど優先)
+        public List<SVCBlockEdit> blockEdits = new List<SVCBlockEdit>();
+
+        public SpriteVariantBuildSettings Clone()
+        {
+            var c = (SpriteVariantBuildSettings)MemberwiseClone();
+            c.blockEdits = blockEdits?.Select(e => e.Clone()).ToList() ?? new List<SVCBlockEdit>();
+            return c;
+        }
     }
 }

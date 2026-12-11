@@ -47,6 +47,23 @@ namespace SpriteVariantCompressor.Editor
         static bool BuildFromSelectionValidate() => Selection.GetFiltered<Texture2D>(SelectionMode.Assets).Length > 0;
 
         /// <summary>.svcset の元画像・設定をウィンドウに読み込む (作り直し用)。</summary>
+        /// <summary>
+        /// ほか (エージェント用 API など) で作り直したセットを、開いているウィンドウが同じセットを指していれば、設定に読み込み直す
+        /// (ウィンドウの古い設定で作り直して、ブロックの指定などを消さないように)。
+        /// </summary>
+        internal static void NotifyExternalBuild(string svcsetPath)
+        {
+            foreach (var w in Resources.FindObjectsOfTypeAll<SpriteVariantBuilderWindow>())
+            {
+                if (w.outputFolder == null || string.IsNullOrWhiteSpace(w.setName)) continue;
+                string path = $"{AssetDatabase.GetAssetPath(w.outputFolder)}/{w.setName.Trim()}.{SvcSetFile.Extension}";
+                if (!string.Equals(path, svcsetPath.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase)) continue;
+                var d = SvcSetFile.ReadCached(svcsetPath);
+                if (d?.settings != null) w.settings = d.settings.Clone();
+                w.Repaint();
+            }
+        }
+
         public static void OpenForRebuild(string svcsetPath)
         {
             var data = SvcSetFile.ReadCached(svcsetPath);
@@ -338,8 +355,9 @@ namespace SpriteVariantCompressor.Editor
             string pack = s.meshType == SVCMeshType.FullRect || s.diceBlockSize < 0 ? SVCLoc.T("詰めない", "no pack")
                 : s.diceBlockSize == 0 ? SVCLoc.T("詰める 自動", "pack auto") : SVCLoc.T($"詰める {s.diceBlockSize} px", $"pack {s.diceBlockSize} px");
             if (Section("basic", SVCTexts.SectionBasic, true,
-                    $"{SVCFormats.Label(s.indexBlock)}・" + (PlainActive ? SVCLoc.T("パレットなし", "no palette") : SVCLoc.T($"パレット {s.gridSize}", $"palette {s.gridSize}")) +
-                    $"・{pack}" + (s.shrinkSimpleAreas && s.diceBlockSize >= 0 ? SVCLoc.T($"・縮小 {s.shrinkMaxStep * 100:0.##}%", $", shrink {s.shrinkMaxStep * 100:0.##}%") : "") + (s.reuseBlocks && s.diceBlockSize >= 0 ? SVCLoc.T($"・共有 {s.reuseTolerance * 100:0.##}%", $", share {s.reuseTolerance * 100:0.##}%") : "") +
+                    $"{SVCFormats.Label(s.indexBlock)}・" + (PlainActive ? SVCLoc.T("パレットなし", "no palette") : SVCLoc.T($"パレット {s.gridSize}", $"palette {s.gridSize}") +
+                        (s.paletteFormat == SVCPaletteFormat.Uncompressed ? SVCLoc.T(" 無圧縮", " uncompressed") : $" {(int)s.paletteFormat}x{(int)s.paletteFormat}")) +
+                    $"・{pack}" + (s.shrinkSimpleAreas && s.diceBlockSize >= 0 ? SVCLoc.T($"・縮小 ΔE{s.shrinkDeltaE:0.#}", $", shrink ΔE{s.shrinkDeltaE:0.#}") : "") + (s.reuseBlocks && s.diceBlockSize >= 0 ? SVCLoc.T($"・共有 ΔE{s.shareDeltaE:0.#}", $", share ΔE{s.shareDeltaE:0.#}") : "") +
                     (s.alignVariants ? SVCLoc.T("・位置合わせ", ", align") : "") + (s.cropToContent ? SVCLoc.T("・切り取り", ", crop") : "") +
                     (s.generateUiMaterial ? "・uGUI" : "") + (s.variantMaterials ? SVCLoc.T("・色違いのマテリアル", ", variant materials") : "")))
             {
@@ -362,6 +380,10 @@ namespace SpriteVariantCompressor.Editor
                     new[] { new GUIContent("16 x 16"), new GUIContent("32 x 32"), new GUIContent("48 x 48"), new GUIContent("64 x 64") },
                     new[] { 16, 32, 48, 64 });
             }
+
+            using (new EditorGUI.DisabledScope(locked || PlainActive))
+            using (Tint(Kind.Tradeoff))
+                s.paletteFormat = (SVCPaletteFormat)EditorGUILayout.IntPopup(SVCTexts.PaletteFormat, (int)s.paletteFormat, PaletteFormatLabels, PaletteFormatValues);
 
             using (new EditorGUI.DisabledScope(locked))
                 using (Tint(Kind.Quality)) s.compressionQuality = EditorGUILayout.IntSlider(SVCTexts.Quality, s.compressionQuality, 0, 100);
@@ -403,15 +425,24 @@ namespace SpriteVariantCompressor.Editor
                 Separator();
                 using (new EditorGUI.DisabledScope(s.diceBlockSize < 0))
                 {
-                    using (new EditorGUI.DisabledScope(locked))
-                        using (Tint(Kind.Tradeoff)) s.sameSpotTolerance = PercentSlider(SVCTexts.SameSpotTolerance, s.sameSpotTolerance, 15f);
                     using (Tint(Kind.PerImage)) s.reuseBlocks = EditorGUILayout.Toggle(SVCTexts.ReuseBlocks, s.reuseBlocks);
+                    // 許容誤差 (目立ち度の上限 ΔE) を並べる
+                    using (new EditorGUI.DisabledScope(!s.reuseBlocks))
+                        using (Tint(Kind.Tradeoff)) s.shareDeltaE = DeltaESlider(SVCTexts.ReuseTolerance, s.shareDeltaE, 30f);
+                    using (new EditorGUI.DisabledScope(locked))
+                        using (Tint(Kind.Tradeoff)) s.sameSpotDeltaE = DeltaESlider(SVCTexts.SameSpotTolerance, s.sameSpotDeltaE, 30f);
+                    using (new EditorGUI.DisabledScope(!s.reuseBlocks))
+                        using (Tint(Kind.Tradeoff)) s.mirrorDeltaE = DeltaESlider(SVCTexts.MirrorDiffTolerance, s.mirrorDeltaE, 50f);
                     using (new EditorGUI.DisabledScope(!s.reuseBlocks))
                     {
-                        using (Tint(Kind.Tradeoff)) s.reuseTolerance = PercentSlider(SVCTexts.ReuseTolerance, s.reuseTolerance, 15f);
                         using (Tint(Kind.Tradeoff)) s.noiseTolerance = PercentSlider(SVCTexts.NoiseTolerance, s.noiseTolerance, 100f);
                         using (Tint(Kind.PerImage)) s.shiftShare = EditorGUILayout.Toggle(SVCTexts.ShiftShare, s.shiftShare);
-                        using (Tint(Kind.Tradeoff)) s.mirrorDiffTolerance = PercentSlider(SVCTexts.MirrorDiffTolerance, s.mirrorDiffTolerance, 50f);
+                        using (new EditorGUI.DisabledScope(s.mirrorDeltaE <= 0))
+                        {
+                            using (Tint(Kind.Tradeoff)) s.mirrorFlipExceptDiff = EditorGUILayout.Toggle(SVCTexts.MirrorFlipExceptDiff, s.mirrorFlipExceptDiff);
+                            using (new EditorGUI.DisabledScope(!s.mirrorFlipExceptDiff))
+                                using (Tint(Kind.Quality)) s.mirrorBlendWidth = EditorGUILayout.IntSlider(SVCTexts.MirrorBlendWidth, s.mirrorBlendWidth, 0, 16);
+                        }
                         using (Tint(Kind.Quality)) s.featherSeams = EditorGUILayout.Toggle(SVCTexts.FeatherSeams, s.featherSeams);
                     }
                 }
@@ -420,22 +451,21 @@ namespace SpriteVariantCompressor.Editor
                 Separator();
                 using (new EditorGUI.DisabledScope(s.diceBlockSize < 0))
                 {
-                    using (new EditorGUI.DisabledScope(s.filterMode != SVCFilter.Bilinear || s.meshType == SVCMeshType.FullRect))
+                    using (new EditorGUI.DisabledScope(!s.AllowsScaledAreas || s.meshType == SVCMeshType.FullRect))
                     {
                         using (Tint(Kind.PerImage)) s.shrinkSimpleAreas = EditorGUILayout.Toggle(SVCTexts.ShrinkSimpleAreas, s.shrinkSimpleAreas);
                         using (new EditorGUI.DisabledScope(!s.shrinkSimpleAreas))
                         {
-                            using (Tint(Kind.Tradeoff)) s.shrinkMaxStep = PercentSlider(SVCTexts.ShrinkMaxStep, s.shrinkMaxStep, 20f);
+                            using (Tint(Kind.Tradeoff)) s.shrinkDeltaE = DeltaESlider(SVCTexts.ShrinkMaxStep, s.shrinkDeltaE, 25f);
                         }
                     }
 
-                    using (new EditorGUI.DisabledScope(s.filterMode != SVCFilter.Bilinear || s.meshType == SVCMeshType.FullRect))
+                    using (new EditorGUI.DisabledScope(!s.AllowsScaledAreas || s.meshType == SVCMeshType.FullRect))
                     {
                         using (Tint(Kind.Quality)) s.magnifyComplexAreas = EditorGUILayout.Toggle(SVCTexts.MagnifyComplexAreas, s.magnifyComplexAreas);
                         using (new EditorGUI.DisabledScope(!s.magnifyComplexAreas))
                         {
                             using (Tint(Kind.Tradeoff)) s.magnifyThreshold = PercentSlider(SVCTexts.MagnifyThreshold, s.magnifyThreshold, 50f);
-                            using (Tint(Kind.Tradeoff)) s.degradeMagnify = PercentSlider(SVCTexts.DegradeMagnify, s.degradeMagnify, 100f);
                             using (Tint(Kind.Quality)) s.magnifySpread = PercentSlider(SVCTexts.MagnifySpread, s.magnifySpread, 100f);
                         }
 
@@ -468,6 +498,8 @@ namespace SpriteVariantCompressor.Editor
                     new GUIContent(SVCLoc.T("ポイント (補間なし)", "Point (no filter)")),
                 },
                 new[] { (int)SVCFilter.Bilinear, (int)SVCFilter.Triangle, (int)SVCFilter.Point });
+            using (new EditorGUI.DisabledScope(s.noVariants))
+                using (Tint(Kind.Tradeoff)) s.snapPaletteCoords = EditorGUILayout.Toggle(SVCTexts.SnapPaletteCoords, s.snapPaletteCoords);
             using (new EditorGUI.DisabledScope(baseLocked))
             {
                 using (new EditorGUILayout.HorizontalScope())
@@ -525,6 +557,8 @@ namespace SpriteVariantCompressor.Editor
                     using (Tint(Kind.Tradeoff)) s.rdoLz4 = EditorGUILayout.IntSlider(SVCTexts.RdoLz4, s.rdoLz4, 0, 100);
                 using (new EditorGUI.DisabledScope(locked))
                     using (Tint(Kind.PerImage)) s.paletteSmoothness = EditorGUILayout.FloatField(SVCTexts.PaletteSmoothness, s.paletteSmoothness);
+                using (new EditorGUI.DisabledScope(baseLocked || !s.reuseBlocks))
+                    using (Tint(Kind.Tradeoff)) s.shareCenterLooseness = EditorGUILayout.Slider(SVCTexts.ShareCenterLooseness, s.shareCenterLooseness, 0f, 3f);
                 using (new EditorGUI.DisabledScope(locked || baseLocked))
                 {
                     using (Tint(Kind.PerImage)) s.smoothness = EditorGUILayout.FloatField(SVCTexts.Smoothness, s.smoothness);
@@ -642,6 +676,9 @@ namespace SpriteVariantCompressor.Editor
         static readonly GUIContent[] BlockLabels = BlockSizes.Select(b => new GUIContent($"ASTC {b}x{b}")).ToArray();
 
         /// <summary>ASTC のブロックの大きさ + 右に HDR のチェック。</summary>
+        static readonly int[] PaletteFormatValues = SVCFormats.PaletteFormats.Select(f => (int)f).ToArray();
+        static GUIContent[] PaletteFormatLabels => SVCFormats.PaletteFormats.Select(f => new GUIContent(SVCFormats.Label(f))).ToArray();
+
         static SVCFormat FormatPopup(LocText label, SVCFormat value)
         {
             using (new EditorGUILayout.HorizontalScope())
@@ -662,6 +699,9 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>0〜10 % のスライダー (値は 0〜0.1)。</summary>
+        /// <summary>ΔE のスライダー (0.1 刻み)。</summary>
+        static float DeltaESlider(LocText label, float value, float max) => Mathf.Round(EditorGUILayout.Slider(label, value, 0f, max) * 10f) / 10f;
+
         static float PercentSlider(LocText label, float value, float max = 10f)
         {
             float pct = EditorGUILayout.Slider(label, value * 100f, 0f, max);
@@ -746,7 +786,10 @@ namespace SpriteVariantCompressor.Editor
                 : SVCLoc.T($"ビルドする前の予測です (設定を変えたら押し直してください)。四角形 {R} (共有 {shared}・縮小 {shrunk}・拡大 {mag})。画質はまだ測っていません。",
                     $"Prediction before building (press again after changing settings). {R} quads ({shared} shared, {shrunk} shrunk, {mag} magnified). Quality isn't measured yet."),
                 EditorStyles.wordWrappedMiniLabel);
-            if (R > 0) SVCInspectorGUI.DrawAreaMap(d);
+            if (R > 0)
+            {
+                SVCInspectorGUI.DrawAreaMap(d);
+            }
         }
 
         void DoBuild()
@@ -789,7 +832,8 @@ namespace SpriteVariantCompressor.Editor
             using (new EditorGUI.DisabledScope(true))
                 EditorGUILayout.ObjectField(set, typeof(SpriteVariantSet), false);
             var data = SvcSetFile.ReadCached(lastPath);
-            if (data != null) SVCInspectorGUI.DrawReport(data);
+            if (data == null) return;
+            SVCInspectorGUI.DrawReport(data);
         }
 
         string Validate()
