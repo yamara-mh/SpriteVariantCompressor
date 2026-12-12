@@ -38,7 +38,7 @@ namespace SpriteVariantCompressor.Editor
         static Color32[] Render(SvcSetData d, RectInt e)
         {
             var ir = d.report.indexRect;
-            var index = TextureUtil.DecodePng(d.indexPng, out int iw, out _);
+            var index = d.IndexPixels(out int iw, out _);
             var palette = d.plain || d.palettePng == null ? null : TextureUtil.DecodePng(d.palettePng, out _, out _);
             var dice = SpriteVariantBuilder.DiceLayout.FromData(d);
             int Texel(int ox, int oy)
@@ -55,7 +55,7 @@ namespace SpriteVariantCompressor.Editor
                     int ox = x + e.x, oy = y + e.y;
                     float r = 0, g = 0, b = 0, a = 0;
                     int t = Texel(ox, oy);
-                    if (t >= 0) Quality.Recon(index[t], palette, d.gridSize, 0, out r, out g, out b, out a);
+                    if (t >= 0) Quality.Recon(index[t], palette, d.gridSize, 0, out r, out g, out b, out a, d.settings != null && d.settings.snapPaletteCoords);
 
                     if (a > 1e-4f)
                         px[y * e.width + x] = new Color32((byte)Mathf.Clamp(Mathf.RoundToInt(r / a * 255), 0, 255),
@@ -73,7 +73,7 @@ namespace SpriteVariantCompressor.Editor
             if (d.IsAddOn)
                 throw new InvalidOperationException(SVCLoc.T("追加の色違いはベースのセットの形を使います。ベースのセットで編集してください。",
                     "Add-on sets use the base set's shape. Edit the base set instead."));
-            if (d.indexPng == null) throw new InvalidOperationException(SVCLoc.T("インデックスがありません。作り直してください。", "No index. Rebuild the set."));
+            if (d.indexPng == null && d.indexAstc == null) throw new InvalidOperationException(SVCLoc.T("インデックスがありません。作り直してください。", "No index. Rebuild the set."));
             var e = EditRect(d);
             var ir = d.report.indexRect;
             string path = PathFor(svcsetPath);
@@ -144,15 +144,7 @@ namespace SpriteVariantCompressor.Editor
             var ir = d.report.indexRect;
             float scale = e.width / Mathf.Max(1f, sprite.rect.width); // 編集用の画像が縮小インポートされていても合わせる
             var origin = sprite.pivot; // Sprite の範囲の左下からのピボット (画素)
-            var shapes = new List<Vector2[]>();
-            var pts = new List<Vector2>();
-            for (int i = 0; i < sprite.GetPhysicsShapeCount(); i++)
-            {
-                pts.Clear();
-                sprite.GetPhysicsShape(i, pts);
-                if (pts.Count < 3) continue;
-                shapes.Add(pts.Select(v => (v * sprite.pixelsPerUnit + origin) * scale + new Vector2(e.x - ir.x, e.y - ir.y)).ToArray());
-            }
+            var shapes = SpriteVariantBuilder.SpritePhysicsShapes(sprite, v => (v * sprite.pixelsPerUnit + origin) * scale + new Vector2(e.x - ir.x, e.y - ir.y));
 
             SpriteVariantBuilder.SetPhysicsShape(d, shapes, "edit");
             var pivotOrig = sprite.pivot * scale + new Vector2(e.x, e.y);

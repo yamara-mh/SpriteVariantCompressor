@@ -121,13 +121,7 @@ namespace SpriteVariantCompressor.Editor
                 var e = new Entry { value = value, bytes = bytes, node = s_lru.AddFirst(key) };
                 s_map[key] = e;
                 Bytes += bytes;
-                while (Bytes > MaxBytes && s_lru.Last != null)
-                {
-                    var k = s_lru.Last.Value;
-                    s_lru.RemoveLast();
-                    Bytes -= s_map[k].bytes;
-                    s_map.Remove(k);
-                }
+                Trim();
             }
         }
 

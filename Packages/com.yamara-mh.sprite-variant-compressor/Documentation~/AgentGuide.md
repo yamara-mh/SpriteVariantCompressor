@@ -1,0 +1,97 @@
+# Sprite Variant Compressor — AI エージェント向けガイド
+
+AI エージェント (Claude Code・Codex など) が、画像を見ながら設定を調整し、ブロックの扱い (拡大・縮小・色違い特有・線対称で反転共有・共有元・共有先) を細かく指定するための手順です。入口は `SpriteVariantCompressor.Editor.SpriteVariantAgent` (Editor 専用の static クラス) だけで、引数も戻り値も文字列 (JSON・パス) です。
+
+## 呼び出し方
+
+- **Unity MCP の `execute_code`** (エディタが起動中):
+  ```csharp
+  return SpriteVariantCompressor.Editor.SpriteVariantAgent.Describe("Assets/Variants/Jacket.svcset", false);
+  ```
+- **バッチモード**: 自分で static メソッドを書き、`Unity -batchmode -projectPath . -executeMethod MyAgent.Run -quit` で呼ぶ (中で下の API を使い、結果をファイルへ書く)。
+- メインスレッドから呼ぶこと (ASTC 圧縮に Unity の API を使うため)。ビルドは 1 回数秒〜数十秒かかる。
+
+## API
+
+| メソッド | 内容 | 戻り値 |
+|---|---|---|
+| `Describe(path, includeBlocks = true)` | 設定 (`settingsJson`)・容量 (`indexBytes`・`paletteBytes`)・色違いごとの PSNR と目安 (`psnr`・`baselinePsnr`・`cellsBelowBaseline`)・ブロックの一覧 | JSON |
+| `ExportImages(path, outDir, scale = 1, variant = -1)` | 色違いごとに `名前_original.png`・`_rendered.png` (描画結果。scale 倍)・`_diff.png` (差 × 4)・`_map.png` (ブロックの枠) を書く | 書いたファイルの JSON |
+| `ImageToWork(path, x, y, variant = 0)` | 画像座標 → 作業座標 | `Vector2Int` |
+| `Build(path, overridesJson)` | 設定の一部を上書きして作り直す (例 `{"magnifyThreshold":0.12}`) | Describe (ブロックなし) |
+| `AddEditsAndBuild(path, editsJson, clear = false)` | ブロックの指定を足して作り直す。`clear` で今までの指定を消してから | Describe (ブロックなし) |
+| `GetEdits(path)` | 今のブロックの指定 | `{"items":[...]}` |
+| `BuildByRegex(folder, pattern, output = "{dir}/{set}", overridesJson = null, skipIfUpToDate = true, dryRun = false, recursive = true)` | 正規表現でまとめて作る (下) | 組ごとの結果 `{"items":[...]}` |
+
+ビルダーのウィンドウで同じ .svcset を開いていれば、作り直したあと自動で設定を読み直します。
+
+## 正規表現でまとめて作る
+
+大量の衣装をまとめて作るときは `BuildByRegex` を使う。`folder` の中の画像のパス (`Assets/…`) に `pattern` を当て、名前付きグループ `set` (無ければ 1 番目のグループ) の値が同じ画像を 1 組にし (組の中はパスの順に色違い 0, 1, 2…)、組ごとに .svcset を作る。`output` は保存先で、`{dir}` (組の先頭の画像のフォルダ)・`{set}` (組の名前)・`$1`・`${名前}` が使える。設定は既定値に `overridesJson` を上書きしたもの。まず `dryRun: true` で組を確かめてから作るとよい。
+
+```csharp
+// 衣装ごとのフォルダ (Assets/Costumes/<衣装>/<衣装>_<番号>.png) を、衣装ごとに 1 つの .svcset に
+return SpriteVariantCompressor.Editor.SpriteVariantAgent.BuildByRegex(
+    "Assets/Costumes", @"/(?<set>[^/]+)/\k<set>_\d+\.png$", "Assets/Generated/{set}",
+    "{\"shareDeltaE\":8,\"originalFidelity\":80}", skipIfUpToDate: true, dryRun: true);
+```
+
+戻り値の各組: `set`・`output`・`images`・`status` (`built` / `skipped` (変更なし) / `planned` (dryRun) / `error`)・`error`・`indexBytes`・`paletteBytes`・`minPsnr`。
+
+## 座標
+
+- **画像座標**: 元画像の左上が原点、y は下向き。`_map.png` などの PNG はこの向き。
+- **作業座標**: インデックスの範囲 (`indexRect`) の左下が原点、y は上向き。ブロックの指定と `blocks` の `x`・`y` はこちら。
+- 変換は `ImageToWork` (位置ズレの補正も含む)。`blocks` には画像座標の左上 (`imgX`・`imgY`) も入っている。
+- ブロックの大きさは `blockSize`、升目の位置は `gridOffsetX/Y`。指定は画素の矩形で、**かかったブロックすべて**に効く (1 画素でもかかれば対象)。
+
+## ブロックの一覧 (`blocks`)
+
+| 項目 | 意味 |
+|---|---|
+| `kind` | `atlas` (等倍)・`shrunk` (縮小)・`magnified` (拡大)・`shared` (共有先) |
+| `x, y, w, h` | 作業座標の矩形 (横に続く同じ扱いのブロックはまとまっている) |
+| `texScaleX/Y` | テクセル / 画素 (縮小 < 1 < 拡大) |
+| `srcX, srcY`・`orientation` | 共有先なら元の位置と向き (bit 2 = 左右反転してから、bit 0-1 = 90° 回転の回数) |
+| `variants` | 描く色違い (`all` か番号の並び。色違い特有のブロック) |
+| `regionShare` | 線対称の許容度 (差のマップ) で共有したブロック |
+
+## ブロックの指定 (`SVCBlockEdit`)
+
+`{"kind":種類, "on":true/false, "x":..., "y":..., "w":1, "h":1, "variant":-1, "sx":-1, "sy":-1}` (作業座標)。後に足した指定が優先。`on:false` はその扱いを**させない**指定。
+
+| kind | 種類 | on: true | on: false |
+|---|---|---|---|
+| 0 | 拡大 | 2 倍で記録 (情報量の基準を無視) | 拡大しない |
+| 1 | 縮小 | 縮小で記録 (許容色変化量を超えても。収まらなければ 1/2)。そのブロックは共有に使わない | 縮小しない |
+| 2 | 色違い特有 | `variant` の色違い専用のブロックにする (-1 で全部の色違いごと)。共有の元にしない | 専用にしない |
+| 3 | 線対称で反転共有 | 指定したブロックを元に、反対側 (左右・上下・両方なら 3 か所) を共有先にする | 対応する共有先も含めて共有しない |
+| 4 | 共有元 | 必ずアトラスに入れる (共有先にしない) | 共有の元にしない |
+| 5 | 共有先 | (`sx`,`sy`) のブロックを置く。向き (8 通り) は誤差が最小のものを自動で選ぶ | 共有しない (アトラスに入れる) |
+
+例:
+
+```json
+{"items":[
+  {"kind":0,"on":true,"x":240,"y":371},
+  {"kind":1,"on":true,"x":120,"y":60,"w":30,"h":40},
+  {"kind":2,"on":true,"x":150,"y":300,"variant":2},
+  {"kind":5,"on":true,"x":150,"y":250,"sx":100,"sy":200},
+  {"kind":3,"on":false,"x":400,"y":250}
+]}
+```
+
+## 進め方
+
+1. `Describe(path, false)` で設定・容量・PSNR を知る。
+2. `ExportImages(path, "Temp/svc")` で `_map.png` と `_diff.png` を見る。枠の色: 縮小 赤・拡大 青・共有元 緑・共有先 黄・色違い特有 白・目安を下回る区画 紫。
+3. 全体の傾向は `Build` で設定を変える (例: 拡大が多すぎる → `magnifyThreshold` を上げる、共有で崩れる → `shareTolerance` を下げる)。
+4. 個別の所は `Describe` の `blocks` で位置を確かめ、`AddEditsAndBuild` で指定する。
+5. もう一度 2 で見比べ、`indexBytes` と `psnr` が前より良いか確かめる。悪くなった指定は `GetEdits` で一覧を取り、`clear:true` で除いて足し直す。
+
+## 注意
+
+- 指定は画素の矩形なので、ブロックの大きさ・升目の位置・線対称の設定を変えると、かかるブロックが変わる。
+- 強制した共有・縮小・拡大は、許容差や情報量の基準を無視する (画質が大きく落ちることがある。`psnr` で確かめる)。
+- 共有の元のブロックは縮小・色違い特有にできない。縮小・色違い特有を指定すると、そのブロックを元にした共有は外れる。
+- ブロックの指定は設定 (`blockEdits`) に保存され、`.svcset` にも入る。

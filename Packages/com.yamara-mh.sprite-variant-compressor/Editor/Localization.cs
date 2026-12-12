@@ -57,19 +57,33 @@ namespace SpriteVariantCompressor.Editor
             return Application.systemLanguage == SystemLanguage.Japanese;
         }
 
+        const string DetailKey = "SpriteVariantCompressor.DetailedHints";
+
+        /// <summary>詳しいヒント (オフなら、ヒントは説明の最初の一文だけ)。</summary>
+        public static bool DetailedHints
+        {
+            get => EditorPrefs.GetBool(DetailKey, true);
+            set => EditorPrefs.SetBool(DetailKey, value);
+        }
+
         /// <summary>現在の言語の文字列。</summary>
         public static string T(string ja, string en) => IsJapanese ? ja : en;
 
         /// <summary>言語切り替えのポップアップ (ウィンドウ・インスペクタの右上用)。</summary>
         public static void LanguagePopup() => LanguagePopup(null);
 
-        /// <summary>言語切り替えのポップアップ。left で同じ行の左側に別の項目を置ける。</summary>
-        public static void LanguagePopup(Action left)
+        /// <summary>言語切り替えのポップアップ。left で同じ行の左側に、beforeHints で「詳しいヒント」の左隣に別の項目を置ける。</summary>
+        public static void LanguagePopup(Action left, Action beforeHints = null)
         {
             using (new EditorGUILayout.HorizontalScope())
             {
                 left?.Invoke();
                 GUILayout.FlexibleSpace();
+                beforeHints?.Invoke();
+                bool detail = GUILayout.Toggle(DetailedHints, new GUIContent(T("詳しいヒント", "Detailed hints"),
+                    T("オンなら、項目のヒントに詳しい説明・メリット・デメリットを出します。オフなら、短い説明だけにします。", "When on, item hints show the full explanation with pros and cons. When off, only a short explanation.")), GUILayout.ExpandWidth(false));
+                if (detail != DetailedHints) DetailedHints = detail;
+                GUILayout.Space(6);
                 var options = new[] { T("自動 (エディタの言語)", "Auto (Editor language)"), "日本語", "English" };
                 var next = (Language)EditorGUILayout.Popup((int)Setting, options, GUILayout.Width(170));
                 if (next != Setting)
@@ -85,7 +99,7 @@ namespace SpriteVariantCompressor.Editor
     public sealed class LocText
     {
         readonly string _ja, _en, _tipJa, _tipEn;
-        GUIContent _cJa, _cEn;
+        GUIContent _cJa, _cEn, _sJa, _sEn;
 
         public LocText(string ja, string en, string tipJa = null, string tipEn = null)
         {
@@ -96,11 +110,31 @@ namespace SpriteVariantCompressor.Editor
         }
 
         public string Text => SVCLoc.IsJapanese ? _ja : _en;
-        public string Tooltip => SVCLoc.IsJapanese ? _tipJa : _tipEn;
+        public string Tooltip => SVCLoc.DetailedHints ? (SVCLoc.IsJapanese ? _tipJa : _tipEn) : (SVCLoc.IsJapanese ? Short(_tipJa, true) : Short(_tipEn, false));
 
-        public GUIContent Content => SVCLoc.IsJapanese
-            ? _cJa ??= new GUIContent(_ja, _tipJa)
-            : _cEn ??= new GUIContent(_en, _tipEn);
+        public GUIContent Content => SVCLoc.DetailedHints
+            ? SVCLoc.IsJapanese ? _cJa ??= new GUIContent(_ja, _tipJa) : _cEn ??= new GUIContent(_en, _tipEn)
+            : SVCLoc.IsJapanese ? _sJa ??= new GUIContent(_ja, Short(_tipJa, true)) : _sEn ??= new GUIContent(_en, Short(_tipEn, false));
+
+        /// <summary>短いヒント: 説明の最初の一文 (メリット・デメリット・注記は除く)。</summary>
+        static string Short(string tip, bool ja)
+        {
+            if (string.IsNullOrEmpty(tip)) return tip;
+            int cut = tip.IndexOf("\n", StringComparison.Ordinal);
+            string first = cut >= 0 ? tip.Substring(0, cut) : tip;
+            // 括弧の中の句点では切らない
+            int depth = 0;
+            for (int i = 0; i < first.Length; i++)
+            {
+                char c = first[i];
+                if (c == '(' || c == '（' || c == '「') depth++;
+                else if ((c == ')' || c == '）' || c == '」') && depth > 0) depth--;
+                else if (depth == 0 && (ja ? c == '。' : c == '.' && (i + 1 == first.Length || first[i + 1] == ' ')))
+                    return first.Substring(0, i + 1);
+            }
+
+            return first;
+        }
 
         public static implicit operator GUIContent(LocText t) => t.Content;
         public override string ToString() => Text;

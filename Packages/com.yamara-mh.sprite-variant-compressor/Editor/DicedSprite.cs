@@ -55,6 +55,9 @@ namespace SpriteVariantCompressor.Editor
         {
             var quads = new List<(float x0, float y0, float x1, float y1, int r)>();
             ForEachQuad(d, (x0, y0, x1, y1, r) => quads.Add((x0, y0, x1, y1, r)));
+            // 下の行から順に、行の中は左から (ラスタ順)。となりの頂点どうしで同じ座標の値が近くに並び、
+            // AssetBundle の LZ4 圧縮で頂点のデータが縮みやすくなる (見た目・描く負荷は変わらない)
+            quads.Sort((a, b) => a.y0 != b.y0 ? a.y0.CompareTo(b.y0) : a.x0 != b.x0 ? a.x0.CompareTo(b.x0) : a.r.CompareTo(b.r));
             var rects = d.QuadRects;
             var pos = new List<Vector2>();
             var atlas = new List<Vector2>();
@@ -115,7 +118,9 @@ namespace SpriteVariantCompressor.Editor
             int aw = atlas.width, ah = atlas.height;
             float scale = Mathf.Min(aw / (float)ww, ah / (float)wh);
             float ppu = Mathf.Max(1e-3f, d.pixelsPerUnit);
-            var rect = new Rect(0, 0, ww * scale, wh * scale);
+            // 浮動小数の丸めでテクスチャからわずかにはみ出すと Sprite.Create が失敗するので、テクスチャの大きさに収める
+            // (例: 幅 564 を 432 に縮めると 564 × (432 / 564) = 432.00003)
+            var rect = new Rect(0, 0, Mathf.Min(aw, ww * scale), Mathf.Min(ah, wh * scale));
             var border = d.spriteBorder != null && d.spriteBorder.Length == 4
                 ? new Vector4(d.spriteBorder[0], d.spriteBorder[1], d.spriteBorder[2], d.spriteBorder[3]) * scale : Vector4.zero;
             var sprite = Sprite.Create(atlas, rect, d.pivot, ppu * scale, 0, SpriteMeshType.FullRect, border, false);

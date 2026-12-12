@@ -116,6 +116,10 @@ namespace SpriteVariantCompressor.Editor
             public readonly Color32[] index, palette;
             /// <summary>色違いごとのブロックがあるとき、色違い (段) ごとの座標 (null = pos を共通に使う)。</summary>
             public float[][] posByVariant;
+            /// <summary>パレットを読む位置を整数に丸める (シェーダーの SVC_FLAG_SNAP)。</summary>
+            public bool snap;
+            /// <summary>補間しない (フィルターモードがポイント): 一番近い 1 テクセルを読む (シェーダーの SVC_Texel(floor(p + 0.5)))。</summary>
+            public bool point;
 
             public ReconSource(float[] pos, int width, int height, Color32[] index, Color32[] palette, int G)
             {
@@ -131,9 +135,11 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>
         /// インデックス (展開後) + パレットから、シェーダーと同じ計算 (4 テクセルのバイリニア) で色を再構成して PSNR を求める。
         /// palette = null ならパレットを使わない (インデックスが色そのもの)。cells は区画ごとの PSNR。
+        /// spots = 色の差が大きい画素 (どれかの背景で RGB の RMS が 25 % 超) の割合 (小さくても目立つ点)。
         /// </summary>
-        public static float PsnrReconstruction(Color32[] original, int W, int H, ReconSource src, int variant, Grid grid, out float[] cells)
+        public static float PsnrReconstruction(Color32[] original, int W, int H, ReconSource src, int variant, Grid grid, out float[] cells, out float spots)
         {
+            long spot = 0;
             var acc = new double[3];
             var d3 = new double[3];
             var cs = new Cells(grid);
@@ -145,11 +151,34 @@ namespace SpriteVariantCompressor.Editor
                 if (o.a == 0 && a <= 0) continue;
                 Accumulate(acc, o, r, g, b, a, d3);
                 count++;
+                if (Math.Max(d3[0], Math.Max(d3[1], d3[2])) > 0.25 * 0.25) spot++;
                 cs.Add(i % W, i / W, d3);
             }
 
+            spots = count > 0 ? spot / (float)count : 0;
             cells = cs.Result();
             return ToPsnr(acc, count);
+        }
+
+        /// <summary>
+        /// 描画結果: 段 variant を等倍で描いた絵 (ストレートアルファ。W × H の範囲 (ox, oy, w, h) を切り出す)。
+        /// シェーダーの SVC_Sample と同じ計算 (バイリニア・縮小記録の引き伸ばし・パレットの位置の丸めなど)。
+        /// </summary>
+        public static Color32[] ReconImage(int W, int H, ReconSource src, int variant, int ox, int oy, int w, int h)
+        {
+            var res = new Color32[w * h];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int sx = x + ox, sy = y + oy;
+                    if (sx < 0 || sy < 0 || sx >= W || sy >= H) continue;
+                    SampleAt(src, sy * W + sx, variant, out float r, out float g, out float b, out float a);
+                    if (a <= 0) continue;
+                    res[y * w + x] = new Color32((byte)Mathf.Clamp(Mathf.RoundToInt(r / a * 255), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(g / a * 255), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(b / a * 255), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(a * 255), 0, 255));
+                }
+
+            return res;
         }
 
         /// <summary>元画像の画素 i を段 variant で描いたときの色 (乗算済み)。シェーダーの SVC_Sample と同じバイリニア。</summary>
@@ -159,6 +188,12 @@ namespace SpriteVariantCompressor.Editor
             var pos = s.posByVariant != null && variant < s.posByVariant.Length ? s.posByVariant[variant] : s.pos;
             float px = pos[i * 2], py = pos[i * 2 + 1];
             if (px < 0) return;
+            if (s.point)
+            {
+                Texel(s, (int)Math.Floor(px), (int)Math.Floor(py), variant, out r, out g, out b, out a);
+                return;
+            }
+
             float u = px - 0.5f, v = py - 0.5f;
             int x0 = (int)Math.Floor(u), y0 = (int)Math.Floor(v);
             float fx = u - x0, fy = v - y0;
@@ -177,11 +212,7 @@ namespace SpriteVariantCompressor.Editor
             g = g00 * w00 + g10 * w10 + g01 * w01 + g11 * w11;
             b = b00 * w00 + b10 * w10 + b01 * w01 + b11 * w11;
             a = a00 * w00 + a10 * w10 + a01 * w01 + a11 * w11;
-            a = Mathf.Clamp01(a);
-            r = Mathf.Clamp(r, 0, a);
-            g = Mathf.Clamp(g, 0, a);
-            b = Mathf.Clamp(b, 0, a);
-            if (a < 0.75f / 255f) r = g = b = a = 0;
+            ClampPremultiplied(ref r, ref g, ref b, ref a);
         }
 
         /// <summary>インデックス画像のテクセル (x, y) (画像の外は端に寄せる) を段 variant で描いたときの色 (乗算済み)。</summary>
@@ -189,15 +220,15 @@ namespace SpriteVariantCompressor.Editor
         {
             x = Math.Min(Math.Max(x, 0), s.width - 1);
             y = Math.Min(Math.Max(y, 0), s.height - 1);
-            r = g = b = a = 0;
-            Recon(s.index[y * s.width + x], s.palette, s.G, variant, out r, out g, out b, out a);
+            Recon(s.index[y * s.width + x], s.palette, s.G, variant, out r, out g, out b, out a, s.snap);
         }
 
         /// <summary>
         /// インデックスの 1 画素から色 (乗算済み) を作る。palette = null ならインデックスが色そのもの
         /// (「単純描画 (パレット不使用)」のとき)。
         /// </summary>
-        public static void Recon(Color32 idx, Color32[] palette, int G, int variant, out float r, out float g, out float b, out float a)
+        public static void Recon(Color32 idx, Color32[] palette, int G, int variant, out float r, out float g, out float b, out float a,
+            bool snap = false)
         {
             if (palette == null)
             {
@@ -209,7 +240,14 @@ namespace SpriteVariantCompressor.Editor
                 return;
             }
 
-            Lookup(palette, G, variant, idx.r / 255f * (G - 1), idx.a / 255f * (G - 1), out r, out g, out b, out a);
+            Lookup(palette, G, variant, ToGrid(idx.r, G, snap), ToGrid(idx.a, G, snap), out r, out g, out b, out a);
+        }
+
+        /// <summary>インデックスの値 (0〜255) → パレットの座標 (0〜G-1)。snap なら整数 (マスの中心) に丸める (シェーダーの SVC_FLAG_SNAP)。</summary>
+        public static float ToGrid(byte c, int G, bool snap)
+        {
+            float u = c * (G - 1) / 255f;
+            return snap ? (float)Math.Floor(u + 0.5f) : u;
         }
 
         /// <summary>シェーダーの SVC_Lookup + クランプ処理と同じ計算 (結果は乗算済み)。</summary>
@@ -231,6 +269,12 @@ namespace SpriteVariantCompressor.Editor
             g = (c00.g * w00 + c10.g * w10 + c01.g * w01 + c11.g * w11) * s;
             b = (c00.b * w00 + c10.b * w10 + c01.b * w01 + c11.b * w11) * s;
             a = (c00.a * w00 + c10.a * w10 + c01.a * w01 + c11.a * w11) * s;
+            ClampPremultiplied(ref r, ref g, ref b, ref a);
+        }
+
+        /// <summary>シェーダーの SVC_Sample と同じクランプ (乗算済み: 色 ≤ 不透明度、ごく薄い不透明度は 0)。</summary>
+        static void ClampPremultiplied(ref float r, ref float g, ref float b, ref float a)
+        {
             a = Mathf.Clamp01(a);
             r = Mathf.Clamp(r, 0, a);
             g = Mathf.Clamp(g, 0, a);

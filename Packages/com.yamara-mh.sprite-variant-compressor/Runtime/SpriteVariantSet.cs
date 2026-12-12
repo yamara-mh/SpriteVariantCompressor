@@ -46,15 +46,15 @@ namespace SpriteVariantCompressor
 
         public int VariantCount => variantNames != null ? variantNames.Length : 0;
 
-        /// <summary>パレットの段数 (= 色違いの数)。</summary>
-        public int ViewCount => VariantCount;
-
-        /// <summary>シェーダーに渡す段の番号 (Renderer Shader User Value / UI の uv1)。</summary>
-        public int ViewIndex(int variant) => Mathf.Clamp(variant, 0, Mathf.Max(1, VariantCount) - 1);
+        /// <summary>範囲内に収めた色違いの番号 (シェーダーに渡す段の番号: Renderer Shader User Value / UI の uv1)。</summary>
+        public int ClampVariant(int variant) => Mathf.Clamp(variant, 0, Mathf.Max(1, VariantCount) - 1);
 
         public int IndexOf(string variantName) => variantNames == null ? -1 : Array.IndexOf(variantNames, variantName);
 
-        /// <summary>シェーダーに渡すパレット情報 (G, パレットの段数, 1/G, 1/(G*段数))。パレットを使わないなら 0。</summary>
+        /// <summary>
+        /// シェーダーに渡すパレット情報 (G, パレットの段数, 1 / テクスチャの幅, 1 / テクスチャの高さ)。パレットを使わないなら 0。
+        /// パレットを圧縮したセットは、段ごとにブロックの倍数へ広げてある (幅・1 段の高さ ≧ G)。シェーダーは段の間隔を (高さ / 段数) で求める。
+        /// </summary>
         public Vector4 PaletteParams
         {
             get
@@ -62,20 +62,25 @@ namespace SpriteVariantCompressor
                 if (plain) return Vector4.zero; // x = 0: パレットを使わない
                 float g = Mathf.Max(2, gridSize);
                 float k = Mathf.Max(1, VariantCount);
-                return new Vector4(g, k, 1f / g, 1f / (g * k));
+                float w = palette != null ? palette.width : g;
+                float h = palette != null ? palette.height : g * k;
+                return new Vector4(g, k, 1f / w, 1f / h);
             }
         }
 
-        /// <summary>補間せずに画素をそのまま描く (フィルターモード Point)。</summary>
-        public bool pointFilter;
+        /// <summary>描くときの補間 (0 = ポイント、1 = バイリニア、2 = 三角形)。</summary>
+        public int filter = 1;
 
-        /// <summary>インデックス画像のサイズ (幅, 高さ)、Point なら z = 1。</summary>
+        /// <summary>描き方のフラグ (1 = パレットの位置を丸める)。</summary>
+        public int flags;
+
+        /// <summary>インデックス画像のサイズ (幅, 高さ)、補間 (z: 0 = バイリニア、1 = ポイント、2 = 三角形)、フラグ (w)。</summary>
         public Vector4 IndexParams
         {
             get
             {
                 var tex = sprite != null ? sprite.texture : null;
-                return new Vector4(tex != null ? tex.width : 1, tex != null ? tex.height : 1, pointFilter ? 1 : 0, 0);
+                return new Vector4(tex != null ? tex.width : 1, tex != null ? tex.height : 1, filter == 0 ? 1 : filter == 2 ? 2 : 0, flags);
             }
         }
 
@@ -100,14 +105,14 @@ namespace SpriteVariantCompressor
         /// <summary>
         /// SpriteRenderer 用マテリアル (全部の色違いで共通)。色違いは ApplyTo で Renderer Shader User Value に設定する。
         /// </summary>
-        public Material GetSpriteMaterial(int variant = 0)
-        {
-            int view = ViewIndex(variant);
-            return HasVariantMaterials && view < variantMaterials.Length && variantMaterials[view] != null ? variantMaterials[view] : spriteMaterial;
-        }
+        public Material GetSpriteMaterial(int variant = 0) => VariantMaterial(ClampVariant(variant)) ?? spriteMaterial;
 
         /// <summary>色違いごとのマテリアルを作ってあるか。</summary>
         public bool HasVariantMaterials => variantMaterials != null && variantMaterials.Length > 1;
+
+        /// <summary>作っておいた色違い variant 用のマテリアル (無ければ null)。</summary>
+        Material VariantMaterial(int variant) =>
+            HasVariantMaterials && variant < variantMaterials.Length && variantMaterials[variant] != null ? variantMaterials[variant] : null;
 
         /// <summary>
         /// SpriteRenderer にこのセットとバリアントを設定する (コンポーネントを使わない場合用)。
@@ -119,17 +124,13 @@ namespace SpriteVariantCompressor
         {
             if (renderer == null) return;
             if (renderer.sprite != sprite) renderer.sprite = sprite;
-            int view = ViewIndex(variant);
-            Material mat;
-            if (HasVariantMaterials && view < variantMaterials.Length && variantMaterials[view] != null)
-            {
-                mat = variantMaterials[view]; // 作っておいたマテリアル
-                TrySetUserValue(renderer, 0u);
-            }
+            variant = ClampVariant(variant);
+            var mat = VariantMaterial(variant); // 作っておいたマテリアル
+            if (mat != null) TrySetUserValue(renderer, 0u);
             else
             {
                 mat = spriteMaterial;
-                if (!TrySetUserValue(renderer, (uint)view)) mat = RuntimeMaterial(view); // Renderer Shader User Value が使えない版
+                if (!TrySetUserValue(renderer, (uint)variant)) mat = RuntimeMaterial(variant); // Renderer Shader User Value が使えない版
             }
             if (mat != null && renderer.sharedMaterial != mat) renderer.sharedMaterial = mat;
         }
@@ -177,23 +178,23 @@ namespace SpriteVariantCompressor
         [NonSerialized] Material[] _runtimeMaterials;
 
         /// <summary>Renderer Shader User Value が使えないとき: 色違いごとのマテリアルを実行時に作る (使う色違いの分だけ、保存はしない)。</summary>
-        Material RuntimeMaterial(int view)
+        Material RuntimeMaterial(int variant)
         {
             if (spriteMaterial == null) return null;
-            if (_runtimeMaterials == null || _runtimeMaterials.Length < ViewCount) _runtimeMaterials = new Material[Mathf.Max(1, ViewCount)];
-            if (view < 0 || view >= _runtimeMaterials.Length) return spriteMaterial;
-            var m = _runtimeMaterials[view];
+            if (_runtimeMaterials == null || _runtimeMaterials.Length < VariantCount) _runtimeMaterials = new Material[Mathf.Max(1, VariantCount)];
+            if (variant < 0 || variant >= _runtimeMaterials.Length) return spriteMaterial;
+            var m = _runtimeMaterials[variant];
             if (m == null)
             {
-                m = _runtimeMaterials[view] = new Material(spriteMaterial) { name = spriteMaterial.name + "_" + view, hideFlags = HideFlags.DontSave };
-                m.SetFloat(VariantId, view);
+                m = _runtimeMaterials[variant] = new Material(spriteMaterial) { name = spriteMaterial.name + "_" + variant, hideFlags = HideFlags.DontSave };
+                m.SetFloat(VariantId, variant);
             }
             else if (m.GetTexture(MainTexId) != spriteMaterial.GetTexture(MainTexId) || m.GetTexture(PaletteTexId) != spriteMaterial.GetTexture(PaletteTexId) ||
                      m.GetVector(IndexParamsId) != spriteMaterial.GetVector(IndexParamsId))
             {
                 // セットが作り直された (エディタ): 元のマテリアルの値を写し直す
                 m.CopyPropertiesFromMaterial(spriteMaterial);
-                m.SetFloat(VariantId, view);
+                m.SetFloat(VariantId, variant);
             }
 
             return m;
