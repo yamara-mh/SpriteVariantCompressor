@@ -550,6 +550,46 @@ namespace SpriteVariantCompressorNext.Editor
                     }
                 }
 
+            // ---- 縦にまとめる: すぐ上の帯の区間と横の範囲・色違いが同じ「そのまま」の区間は 1 つにする (四角形とのりしろが減り、
+            // その区間を元にする共有も縦にまとめられる)
+            {
+                int pc = pieces.Count;
+                var root = new int[pc];
+                var endAt = new Dictionary<(int x0, int w, int mask, int yEnd), int>();
+                for (int i = 0; i < pc; i++)
+                {
+                    root[i] = i;
+                    var p = pieces[i];
+                    if (p.tw != p.w || p.th != p.h) continue;
+                    var key = (p.x0, p.w, pieceMask[i], p.y0);
+                    if (endAt.TryGetValue(key, out int j))
+                    {
+                        var q = pieces[j];
+                        pieces[j] = (q.x0, q.y0, q.w, q.h + p.h, q.tw, q.th + p.h);
+                        root[i] = j;
+                        endAt.Remove(key);
+                    }
+
+                    endAt[(p.x0, p.w, pieceMask[i], p.y0 + p.h)] = root[i];
+                }
+
+                var newIndex = new int[pc];
+                var np = new List<(int x0, int y0, int w, int h, int tw, int th)>();
+                var nm = new List<int>();
+                for (int i = 0; i < pc; i++)
+                    if (root[i] == i)
+                    {
+                        newIndex[i] = np.Count;
+                        np.Add(pieces[i]);
+                        nm.Add(pieceMask[i]);
+                    }
+
+                for (int t = 0; t < pieceOfTile.Length; t++)
+                    if (pieceOfTile[t] >= 0) pieceOfTile[t] = newIndex[root[pieceOfTile[t]]];
+                pieces = np;
+                pieceMask = nm;
+            }
+
             // ---- 詰める (Sprite Variant Compressor と同じ MaxRects。幅と順をいくつか試して面積が一番小さいもの)
             var cells = pieces.Select(p => (w: DL.CellSize(p.tw, fb), h: DL.CellSize(p.th, fb))).ToList();
             long area = cells.Sum(c => (long)c.w * c.h);
@@ -611,8 +651,46 @@ namespace SpriteVariantCompressorNext.Editor
                 rects[o + 6] = sh.t | DL.ReuseFlag;
             }
 
+            // ---- 共有を縦にまとめる: 向き・横の範囲が同じで、アトラスでの元が縦に続く (上下反転なら逆向きに続く) もの
+            int sharesBefore = shares.Count;
+            {
+                var sh = Enumerable.Range(pieces.Count, shares.Count).Select(r => rects.Skip(r * S).Take(S).ToArray())
+                    .OrderBy(a => a[0]).ThenBy(a => a[2]).ThenBy(a => a[6]).ThenBy(a => a[1]).ToList();
+                var merged = new List<int[]>();
+                foreach (var a in sh)
+                {
+                    var last = merged.Count > 0 ? merged[merged.Count - 1] : null;
+                    if (last != null && last[0] == a[0] && last[2] == a[2] && last[6] == a[6] && last[1] + last[3] == a[1] && last[4] == a[4])
+                    {
+                        int t = a[6] & 7;
+                        bool vflip = t == 2 || t == 6;
+                        if (!vflip && a[5] == last[5] + last[3])
+                        {
+                            last[3] += a[3];
+                            continue;
+                        }
+
+                        if (vflip && last[5] - a[3] == a[5])
+                        {
+                            last[3] += a[3];
+                            last[5] = a[5];
+                            continue;
+                        }
+                    }
+
+                    merged.Add((int[])a.Clone());
+                }
+
+                var nr = new int[(pieces.Count + merged.Count) * S];
+                Array.Copy(rects, nr, pieces.Count * S);
+                for (int d = 0; d < merged.Count; d++) Array.Copy(merged[d], 0, nr, (pieces.Count + d) * S, S);
+                rects = nr;
+                int nShares = merged.Count;
+                shares = shares.Take(nShares).ToList(); // 数だけ合わせる (以降は数しか使わない)
+            }
+
             req.log?.AppendLine($"  next planner: block {B}, ΔE {T:0.#} (mirror ×{opt.mirrorLoose:0.#}, max ×{opt.maxFactor:0.#}), tiles keep {nKeep} / shrink {nShrink} / share {nShare}, " +
-                                $"pieces {pieces.Count}, shares {shares.Count}, atlas {bestAw}x{bestAh}");
+                                $"pieces {pieces.Count}, shares {sharesBefore} → {shares.Count}, atlas {bestAw}x{bestAh}");
             int[] masks = null;
             if (pieceMask.Any(m => m != 0))
             {
