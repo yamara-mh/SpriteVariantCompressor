@@ -239,11 +239,11 @@ namespace SpriteVariantCompressorNext.Editor
                 double sum = 0;
                 int cnt = 0;
                 // ブロックの中と、まわり 1px (バイリニアで混ざるつなぎ目。半分の重み) を比べる。誤差は 2 乗平均 (偏った大きな誤差を重く見る)
-                for (int j = -1; j <= B; j++)
-                    for (int i = -1; i <= B; i++)
+                for (int j = -1; j <= d.h; j++)
+                    for (int i = -1; i <= d.w; i++)
                     {
-                        bool ring = i < 0 || j < 0 || i >= B || j >= B;
-                        DL.Xf(t, B, B, i, j, out int si, out int sj);
+                        bool ring = i < 0 || j < 0 || i >= d.w || j >= d.h;
+                        DL.Xf(t, d.w, d.h, i, j, out int si, out int sj);
                         int px = d.x + i, py = d.y + j, qx = sTile.x + si, qy = sTile.y + sj;
                         if (px < 0 || py < 0 || px >= w || py >= h || qx < 0 || qy < 0 || qx >= w || qy >= h) continue;
                         int p = py * w + px, q = qy * w + qx;
@@ -316,10 +316,12 @@ namespace SpriteVariantCompressorNext.Editor
             // ---- 共有の元の候補 (決まった「そのまま」のブロック)。見た目の要約 (4 分割の平均) が同じものを探す
             var bySig = new Dictionary<ulong, List<(int ti, int t)>>();
             var keepAt = new Dictionary<(int x, int y), int>();
+            var keepEnd = new Dictionary<(int xEnd, int y), int>(); // 右端の位置から
             void Register(int ti)
             {
                 var tl = tiles[ti];
                 keepAt[(tl.x, tl.y)] = ti;
+                keepEnd[(tl.x + tl.w, tl.y)] = ti;
                 if (!tl.full || tl.special) return;
                 foreach (int t in Orients)
                 {
@@ -329,7 +331,9 @@ namespace SpriteVariantCompressorNext.Editor
                 }
             }
 
-            int ChainStep(int t) => t == 0 || t == 6 ? B : -B;
+            // 共有の続き: 元の区間で、右へ進む (そのまま・上下反転) か左へ進む (左右反転・180°) となりのブロック
+            bool Follows(Tile sa, Tile sb, int t) => sb.y == sa.y && (t == 0 || t == 6 ? sb.x == sa.x + sa.w : sb.x + sb.w == sa.x);
+            int NextSrc(Tile ps, int t) => (t == 0 || t == 6 ? keepAt.TryGetValue((ps.x + ps.w, ps.y), out int a) : keepEnd.TryGetValue((ps.x, ps.y), out a)) ? a : -1;
 
             double CellCost(int texW, int texH, bool flat) =>
                 (double)texW * DL.CellSize(texH, fb) * bytesPx * (wRaw + wLz4 * (flat ? Lz4Flat : Lz4Index));
@@ -356,7 +360,8 @@ namespace SpriteVariantCompressorNext.Editor
                         list.Add(new Cand { kind = 1, dxi = sb.dxi, dyi = sb.dyi, src = -1, cost = CellCost(mx, my, tl.flat) });
                     }
 
-                    if (tl.full && !tl.special)
+                    // 共有 (端の欠けたブロックも、同じ大きさの相手なら)
+                    if (!tl.special)
                     {
                         var tried = new HashSet<(int, int)>();
                         var found = new List<(int src, int t, float e)>();
@@ -364,22 +369,23 @@ namespace SpriteVariantCompressorNext.Editor
                         {
                             if (si < 0 || !tried.Add((si, t))) return;
                             var st = tiles[si];
-                            if (!st.full || st.kind != 0 || st.special) return;
+                            if (st.w != tl.w || st.h != tl.h || st.kind != 0 || st.special) return;
                             float e = TileShareErr(tl, st, t, T * loose, T * loose * opt.maxFactor);
                             if (e < float.MaxValue) found.Add((si, t, e));
                         }
 
                         // 線対称の相手 (左右反転)
-                        if (symGrid && tl.x >= center && keepAt.TryGetValue((A - tl.x - B + 1, tl.y), out int mp)) Try(mp, 4, opt.mirrorLoose);
+                        int mxp = A - tl.x - tl.w + 1;
+                        if (symGrid && tl.x >= center && keepAt.TryGetValue((mxp, tl.y), out int mp)) Try(mp, 4, opt.mirrorLoose);
                         // 上下の線対称の相手 (上下反転)。左右も対称なら 180° の相手も
                         if (symGridY && tl.y >= centerY)
                         {
-                            int my = Ay - tl.y - B + 1;
+                            int my = Ay - tl.y - tl.h + 1;
                             if (keepAt.TryGetValue((tl.x, my), out int vp)) Try(vp, 6, opt.mirrorLoose);
-                            if (symGrid && keepAt.TryGetValue((A - tl.x - B + 1, my), out int rp)) Try(rp, 2, opt.mirrorLoose);
+                            if (symGrid && keepAt.TryGetValue((mxp, my), out int rp)) Try(rp, 2, opt.mirrorLoose);
                         }
                         // 見た目の要約が同じもの
-                        if (bySig.TryGetValue(tl.sig, out var sl))
+                        if (tl.full && bySig.TryGetValue(tl.sig, out var sl))
                             foreach (var (si, t) in sl.Take(24))
                                 Try(si, t, 1f);
                         foreach (var f in found.OrderBy(f => f.e).Take(3))
@@ -393,15 +399,16 @@ namespace SpriteVariantCompressorNext.Editor
                 for (int n = 1; n < seg.Count; n++)
                 {
                     var tl = tiles[seg[n]];
-                    if (!tl.full || tl.special) continue;
+                    if (tl.special) continue;
                     foreach (var pc in cands[n - 1].Where(c => c.kind == 2).ToList())
                     {
                         var ps = tiles[pc.src];
-                        if (!keepAt.TryGetValue((ps.x + ChainStep(pc.t), ps.y), out int ns)) continue;
+                        int ns = NextSrc(ps, pc.t);
+                        if (ns < 0) continue;
                         if (cands[n].Any(c => c.kind == 2 && c.src == ns && c.t == pc.t)) continue;
                         var st = tiles[ns];
-                        if (!st.full || st.kind != 0 || st.special) continue;
-                        bool mirX = symGrid && st.x == A - tl.x - B + 1, mirY = symGridY && st.y == Ay - tl.y - B + 1;
+                        if (st.w != tl.w || st.h != tl.h || st.kind != 0 || st.special) continue;
+                        bool mirX = symGrid && st.x == A - tl.x - tl.w + 1, mirY = symGridY && st.y == Ay - tl.y - tl.h + 1;
                         float loose = (pc.t == 4 && mirX && st.y == tl.y) || (pc.t == 6 && mirY && st.x == tl.x) || (pc.t == 2 && mirX && mirY) ? opt.mirrorLoose : 1f;
                         if (TileShareErr(tl, st, pc.t, T * loose, T * loose * opt.maxFactor) < float.MaxValue)
                             cands[n].Add(new Cand { kind = 2, src = ns, t = pc.t, dxi = 3, dyi = 3, cost = 0 });
@@ -416,7 +423,7 @@ namespace SpriteVariantCompressorNext.Editor
                     if (a.t != b.t) return false;
                     var sa = tiles[a.src];
                     var sb = tiles[b.src];
-                    return sb.y == sa.y && sb.x == sa.x + ChainStep(a.t) && sb.seg == sa.seg;
+                    return Follows(sa, sb, a.t) && sb.seg == sa.seg;
                 }
 
                 var best = new double[seg.Count][];
@@ -503,8 +510,7 @@ namespace SpriteVariantCompressorNext.Editor
                             var a = tiles[seg[m - 1]];
                             var b = tiles[seg[m]];
                             bool cont = b.kind == t0.kind && ((t0.kind == 0 && b.smask == t0.smask) || (t0.kind == 1 && b.dxi == t0.dxi && b.dyi == t0.dyi) ||
-                                                              (t0.kind == 2 && b.t == a.t && tiles[b.src].y == tiles[a.src].y &&
-                                                               tiles[b.src].x == tiles[a.src].x + ChainStep(a.t)));
+                                                              (t0.kind == 2 && b.t == a.t && Follows(tiles[a.src], tiles[b.src], a.t) && tiles[b.src].seg == tiles[a.src].seg));
                             if (!cont) break;
                             m++;
                         }
