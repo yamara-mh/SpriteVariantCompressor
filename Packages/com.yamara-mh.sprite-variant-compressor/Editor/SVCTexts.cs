@@ -164,10 +164,10 @@ namespace SpriteVariantCompressor.Editor
             "Shrunk areas blur a little (within the tolerance). Splitting spans adds quads (only when it pays off). With Point filtering, shrunk areas are drawn as coarse pixels. Not available without packing or with Full Rect.");
 
         public static readonly LocText ShrinkMaxStep = S("許容色変化量 (ΔE)", "Allowed color step (ΔE)",
-            "縮小記録の唯一の基準です。横・縦それぞれ、その向きのとなりの画素との色の差 (全部の色違いのうち最大の ΔE。不透明度の差は × 100 で合わせる。0〜25、既定 10) がこれ以下の所だけを縮小し、引き伸ばしたときにどの画素もこれ以上変わらない一番低い解像度にします (解像度の候補を二分探索。誤差がこれを超えた時点で打ち切る)。線対称に合わせた並びでは、対称な位置にある同じ範囲の縮小した区間どうしで、片方のテクセルを反転して描いてももう片方がこれ以上変わらなければ、共有します。",
+            "縮小記録の唯一の基準です。横・縦それぞれ、その向きのとなりの画素との色の差 (全部の色違いのうち最大の ΔE。不透明度の差は × 100 で合わせる。0〜25、既定 3) がこれ以下の所だけを縮小し、引き伸ばしたときにどの画素もこれ以上変わらない一番低い解像度にします (解像度の候補を二分探索。誤差がこれを超えた時点で打ち切る)。線対称に合わせた並びでは、対称な位置にある同じ範囲の縮小した区間どうしで、片方のテクセルを反転して描いてももう片方がこれ以上変わらなければ、共有します。",
             "大きくすると、より多くの所をより低い解像度にでき、インデックスが小さくなります。",
             "大きくすると、なだらかな所の色の段差やぼやけが見えやすくなります。小さくすると縮小される所が減ります。",
-            "The only criterion for shrinking. Horizontally and vertically separately, only areas where the color difference to the neighboring pixel in that direction (the largest ΔE over all variants; opacity difference counts × 100; 0–25, default 10) is at most this are shrunk, to the lowest resolution at which no pixel changes by more than this after stretching back (binary search over resolutions; stops as soon as the error exceeds it). In symmetry-aligned layouts, a shrunk area is shared with the same-sized shrunk area at the mirrored position when drawing one's texels flipped changes no pixel of the other by more than this.",
+            "The only criterion for shrinking. Horizontally and vertically separately, only areas where the color difference to the neighboring pixel in that direction (the largest ΔE over all variants; opacity difference counts × 100; 0–25, default 3) is at most this are shrunk, to the lowest resolution at which no pixel changes by more than this after stretching back (binary search over resolutions; stops as soon as the error exceeds it). In symmetry-aligned layouts, a shrunk area is shared with the same-sized shrunk area at the mirrored position when drawing one's texels flipped changes no pixel of the other by more than this.",
             "Larger lets more areas use lower resolutions, so the index gets smaller.",
             "Larger makes steps and blur in smooth areas easier to see. Smaller shrinks fewer areas.");
 
@@ -228,30 +228,30 @@ namespace SpriteVariantCompressor.Editor
             "Larger treats small differences such as thin lines and dots as the same and lowers quality (PSNR).");
 
         public static readonly LocText MirrorDiffTolerance = S("線対称の許容度 (ΔE)", "Symmetry tolerance (ΔE)",
-            "線対称の絵で、対になる所を「差のマップ」で共有します (左右・上下。目立ち度の ΔE、0〜50。既定 20。0 で使わない)。絵を反転して元と重ね、反転した側が描かれたときの目立ち度 (色違いは全部で見て最大) がこれを超える画素を種に、半分以上の画素へつながる限り広げた塊を「対称でない所」とします。目立ち度は、描かれる色と本当の色の見た目の差 (CIE76 の ΔE × 不透明度の平均。不透明度の差は × 100) を画素ごと・色違いごとに本当の色で測ったものです。1 画素の位置ずれで説明できる分 (元のまわり 3 × 3 で一番近い色との差を超える分) は 3 割だけ数え、輪郭・模様の所 (上下左右のとなりとの差が大きい所) では割り引きます (となりとの差 ΔE 25 で半分)。平均ではなく最大で見るので、1 画素でも目立つ差があれば通りません。対称でない所にかからないブロック (周り 1px も) は、ブロックごとの判定をせずに反対側を反転して共有します。左右は共有元を横に 1 画素ずらした重ね方も試します。こうして共有したブロックの画質は、共有元の画質を流用して測ります。",
+            "線対称の絵で、対になる所を「差のマップ」で共有します (左右・上下。目立ち度の ΔE、0〜50。既定 15。0 で使わない)。絵を反転して元と重ね、反転した側が描かれたときの目立ち度 (色違いは全部で見て最大) がこれを超える画素を種に、半分以上の画素へつながる限り広げた塊を「対称でない所」とします。目立ち度は、描かれる色と本当の色の見た目の差 (CIE76 の ΔE × 不透明度の平均。不透明度の差は × 100) を画素ごと・色違いごとに本当の色で測ったものです。1 画素の位置ずれで説明できる分 (元のまわり 3 × 3 で一番近い色との差を超える分) は 3 割だけ数え、輪郭・模様の所 (上下左右のとなりとの差が大きい所) では割り引きます (となりとの差 ΔE 25 で半分)。平均ではなく最大で見るので、1 画素でも目立つ差があれば通りません。対称でない所にかからないブロック (周り 1px も) は、ブロックごとの判定をせずに反対側を反転して共有します。左右は共有元を横に 1 画素ずらした重ね方も試します。こうして共有したブロックの画質は、共有元の画質を流用して測ります。",
             "陰影や描き込みが少し違うだけの所 (袖・フリルなど) も共有され、インデックスが小さくなります。",
             "共有した所は反対側の絵がそのまま写るので、元の絵と少し違う見た目 (対称) になります。描き分けている所が大きいなら、値を下げてください。",
-            "Shares paired areas of symmetric pictures (left/right and up/down) using a difference map (visibility ΔE, 0–50, default 20; 0 = off). The picture is flipped and overlaid on itself; pixels where the visibility of drawing the mirrored side (maximum over all variants) exceeds this seed blobs, grown over connected pixels at half of it or more, and those count as asymmetric. Visibility is the perceptual difference between the drawn and the true color (CIE76 ΔE × mean opacity; opacity difference × 100), measured per pixel and per variant with that variant's true colors. The part explained by a 1-pixel offset (beyond the closest color in the 3×3 around the source) counts only 30 %, and it is discounted on edges and patterns (where the difference to the up/down/left/right neighbors is large; halved at ΔE 25). It uses the maximum, not an average, so even one conspicuous pixel fails. Blocks not touching an asymmetric place (including the 1px around them) are shared from the other side without the per-block check. For left/right, the overlay shifted horizontally by one pixel is also tried. The quality of blocks shared this way is measured using their source's quality.",
+            "Shares paired areas of symmetric pictures (left/right and up/down) using a difference map (visibility ΔE, 0–50, default 15; 0 = off). The picture is flipped and overlaid on itself; pixels where the visibility of drawing the mirrored side (maximum over all variants) exceeds this seed blobs, grown over connected pixels at half of it or more, and those count as asymmetric. Visibility is the perceptual difference between the drawn and the true color (CIE76 ΔE × mean opacity; opacity difference × 100), measured per pixel and per variant with that variant's true colors. The part explained by a 1-pixel offset (beyond the closest color in the 3×3 around the source) counts only 30 %, and it is discounted on edges and patterns (where the difference to the up/down/left/right neighbors is large; halved at ΔE 25). It uses the maximum, not an average, so even one conspicuous pixel fails. Blocks not touching an asymmetric place (including the 1px around them) are shared from the other side without the per-block check. For left/right, the overlay shifted horizontally by one pixel is also tried. The quality of blocks shared this way is measured using their source's quality.",
             "Areas whose shading or detail differ only slightly (sleeves, frills, etc.) get shared, making the index smaller.",
             "Shared areas show the other side's picture as is, so they look slightly different (symmetric). Lower this if large areas are drawn differently.");
 
-        public static readonly LocText MirrorFlipExceptDiff = S("差分以外を完全に反転", "Mirror all but differences",
-            "線対称の絵で、反対側と違う塊 (模様・バッジ・非対称な飾りなど。差の目立ち度が線対称の許容度を超える所を種に、半分以上でつながる全体) とそのまわり以外は、後の側の絵を、最初の側を反転したものそのものにします (全部の色違い・不透明度も)。塊から下の画素数かけて、元の絵から反転した絵へなめらかに移ります。",
+        public static readonly LocText MirrorFlipExceptDiff = S("線対称は共有を前提とする", "Assume mirror sharing",
+            "線対称の絵で、反対側と違う塊 (模様・バッジ・非対称な飾りなど。差の目立ち度が線対称の許容度を超える所を種に、半分以上でつながる全体) とそのまわり以外は、後の側の絵を、最初の側を反転したものそのものにします (全部の色違い・不透明度も)。塊から「塊のまわりのなじませ幅」の画素数かけて、元の絵から反転した絵へなめらかに移ります。オリジナル維持度が 50 以下なら、オフでも行います。",
             "陰影・描き込みの小さな違いが消えるので、ほとんどのブロックを反対側と共有でき、インデックスが小さくなります。",
             "後の側の小さな描き分け (塊にならない程度の違い) は失われ、反対側と同じ見た目になります。",
-            "For symmetric pictures, everything except blobs that differ from the other side (patterns, badges, asymmetric ornaments: seeded where the visibility of the difference exceeds the symmetry tolerance, grown over connected pixels at half of it or more) and their surroundings is replaced on the later side by the mirrored first side (all variants, including opacity). The picture blends from the original to the mirrored one over the number of pixels below.",
+            "For symmetric pictures, everything except blobs that differ from the other side (patterns, badges, asymmetric ornaments: seeded where the visibility of the difference exceeds the symmetry tolerance, grown over connected pixels at half of it or more) and their surroundings is replaced on the later side by the mirrored first side (all variants, including opacity). The picture blends from the original to the mirrored one over the \"blend width\". Also done when original fidelity is 50 or less.",
             "Small differences in shading and detail disappear, so most blocks can be shared with the other side and the index gets smaller.",
             "Small hand-drawn differences on the later side (not big enough to form a blob) are lost; it looks the same as the other side.");
 
-        public static readonly LocText MirrorBlendWidth = new LocText("塊のまわりのなじませ幅 (px)", "Blend width around blobs (px)",
-            "反対側と違う塊から、何画素かけて元の絵から反転した絵へ移るか (0〜16)。大きいほど塊のまわりの境目が目立ちませんが、共有できない所が増えます。",
-            "How many pixels it takes to go from the original picture to the mirrored one around differing blobs (0–16). Larger hides the transition better but leaves more unshared area.");
+        public static readonly LocText MirrorBlendWidth = new LocText("塊のまわりのなじませ幅 (px)", "Blend width (px)",
+            "なじませる幅 (0〜16 px。常に使う)。共有したブロックとのつなぎ目では、描かれる色と元の色のずれを、となりの共有しないブロックへこの幅でなじませます (オリジナル維持度が 100 未満なら、色の近い画素どうしの間だけを伝わせて面に沿って)。「線対称は共有を前提とする」では、反対側と違う塊から、この幅をかけて元の絵から反転した絵へ移ります。0 ならなじませません (前の「つなぎ目をなじませる」はこの値にまとめました)。",
+            "Blend width (0–16 px, always used). At seams with shared blocks, the offset between drawn and original colors is blended into the neighboring unshared blocks over this width (along surfaces when original fidelity is below 100). With \"Assume mirror sharing\", the picture moves from the original to the mirrored one over this width around differing blobs. 0 disables blending (this replaces the former \"Feather seams\").");
 
         public static readonly LocText SameSpotTolerance = S("同一箇所の許容誤差 (ΔE)", "Same-spot tolerance (ΔE)",
-            "色違いの同じ箇所のブロックを、共通のインデックスで描くかの基準です (目立ち度の ΔE、0〜30。既定 15)。違う画素が多いブロックでも、その色違いの絵と、ほかの色違いから予測した色の差の目立ち度が、どの画素でもこれ以下なら、色違いごとのブロックにせず共通のブロックを使います (1 画素でも超えれば色違いごと)。目立ち度は、予測した色と本当の色の見た目の差 (CIE76 の ΔE × 不透明度の平均。不透明度の差は × 100) を画素ごと・色違いごとに本当の色で測ったものです。輪郭・模様の所 (上下左右のとなりとの差が大きい所) では割り引きます (となりとの差 ΔE 25 で半分)。平均ではなく最大で見るので、1 画素でも目立つ差があれば通りません。大きくするほど判定が緩くなります。",
+            "色違いの同じ箇所のブロックを、共通のインデックスで描くかの基準です (目立ち度の ΔE、0〜30。既定 10)。違う画素が多いブロックでも、その色違いの絵と、ほかの色違いから予測した色の差の目立ち度が、どの画素でもこれ以下なら、色違いごとのブロックにせず共通のブロックを使います (1 画素でも超えれば色違いごと)。目立ち度は、予測した色と本当の色の見た目の差 (CIE76 の ΔE × 不透明度の平均。不透明度の差は × 100) を画素ごと・色違いごとに本当の色で測ったものです。輪郭・模様の所 (上下左右のとなりとの差が大きい所) では割り引きます (となりとの差 ΔE 25 で半分)。平均ではなく最大で見るので、1 画素でも目立つ差があれば通りません。大きくするほど判定が緩くなります。",
             "同じ箇所なのに見分けにくい違い (アンチエイリアスのにじみなど) で色違いごとのブロックになるのを防ぎ、インデックスと四角形が減ります。",
             "大きくすると、うすい違いが色違いごとのブロックにならず、ほかの色違いの色に寄って見えることがあります。",
-            "Whether a block at the same spot in every variant is drawn with the common index (visibility ΔE, 0–30, default 15). Even if a block has many differing pixels, it uses the common block when the visibility of the difference between that variant's picture and the color predicted from the other variants is at most this at every pixel (one pixel over makes it per-variant). Visibility is the perceptual difference between the predicted and the true color (CIE76 ΔE × mean opacity; opacity difference × 100), measured per pixel and per variant with that variant's true colors. It is discounted on edges and patterns (where the difference to the up/down/left/right neighbors is large; halved at ΔE 25). It uses the maximum, not an average, so even one conspicuous pixel fails. Larger is more lenient.",
+            "Whether a block at the same spot in every variant is drawn with the common index (visibility ΔE, 0–30, default 10). Even if a block has many differing pixels, it uses the common block when the visibility of the difference between that variant's picture and the color predicted from the other variants is at most this at every pixel (one pixel over makes it per-variant). Visibility is the perceptual difference between the predicted and the true color (CIE76 ΔE × mean opacity; opacity difference × 100), measured per pixel and per variant with that variant's true colors. It is discounted on edges and patterns (where the difference to the up/down/left/right neighbors is large; halved at ΔE 25). It uses the maximum, not an average, so even one conspicuous pixel fails. Larger is more lenient.",
             "Keeps blocks at the same spot from becoming per-variant blocks over hard-to-see differences (such as anti-aliasing), saving index and quads.",
             "Larger can let faint differences fall back to the common block, drifting toward the other variants' colors.");
         public static readonly LocText VariantSpread = S("まわりも固有とみなす度合い (%)", "Spread of per-variant blocks (%)",
@@ -262,21 +262,14 @@ namespace SpriteVariantCompressor.Editor
             "The edges of truly different parts (such as expressions) also get per-variant blocks, so the boundary looks natural.",
             "Larger adds per-variant blocks, making the index larger.");
 
-        public static readonly LocText FeatherSeams = S("つなぎ目をなじませる", "Feather seams",
-            "共有したブロックは共有元の絵で描かれるので、となりの共有しないブロックとの境で色がずれることがあります。そのずれ (描かれる色 − 元の色) をぼかして、共有しないブロックの境の近く (約 8 画素) に足し、つながって見えるようにします。不透明度は変えません。画像の最適加工度が 1 以上なら、代わりに最適加工の「共有先の境目をなじませる」を行います。",
-            "共有した所と、しない所のつなぎ目が目立たなくなります。",
-            "共有しないブロックの、つなぎ目の近くの色が少し変わります。",
-            "Shared blocks are drawn with the source's picture, so colors can jump at the border with neighboring unshared blocks. That offset (drawn color − original color) is blurred and added near the border (about 8 pixels) of the unshared blocks so they connect. Opacity is unchanged.",
-            "Seams between shared and unshared areas stand out less.",
-            "Colors of unshared blocks near the seams change slightly.");
 
-        public static readonly LocText ShareNatural = S("自然な見た目で共有", "Share for a natural look",
-            "類似ブロックを共有するときの目的を切り替えます。\nオフ (元画像と同じ見た目) … つなぎ目も中身も元画像に近いブロックだけを共有します。線対称の細かなノイズまでは合わせません。\nオン (自然な見た目) … 元画像と少し違っても自然に見えれば共有します。陰影や色味のわずかな違い・細かなノイズは無視し、まとまった差 (飾り・模様・非対称な部分など) のあるブロックと、つなぎ目で線や輪郭が途切れるブロックだけは共有しません。共有したブロックとのつなぎ目は、色の近い画素どうしの間だけを伝わせてとなりのブロックになじませるので、線や色の境目を越えて滲みません。線対称なら「差分以外を完全に反転」も使います。",
-            "共有されるブロックが増え、容量が減ります。つなぎ目は面に沿ってなじむので、境目が目立ちにくいです。",
-            "陰影・色味の細かな違いなど、元画像の細部の一部が失われます (元画像との差は大きくなります)。",
-            "Switches what block sharing aims for.\nOff (same look as the original) … only blocks whose seams and contents are close to the original are shared. Fine noise across a mirror line is not matched.\nOn (natural look) … blocks are shared when the result looks natural even if it differs a little. Slight shading/tint differences and fine noise are ignored; only blocks with a clump of differences (ornaments, patterns, asymmetric parts) or where lines/outlines would break at the seam are not shared. Seams with shared blocks are blended into the neighbors only between similar-colored pixels, so nothing bleeds across lines or color borders. With mirror symmetry, \"Flip all but the differences\" is also used.",
-            "More blocks are shared, so the data shrinks. Seams blend along surfaces and are hard to see.",
-            "Some details of the original (slight shading/tint differences) are lost (the difference from the original grows).");
+        public static readonly LocText ShareNatural = S("オリジナル維持度", "Original fidelity",
+            "類似ブロックを共有するとき、元画像と同じ見た目をどれだけ保つかです (0〜100。既定 100)。\n100 … つなぎ目も中身も元画像に近いブロックだけを共有します。\n下げるほど … 元画像と少し違っても自然に見えれば共有します。陰影や色味のわずかな違い・細かなノイズは無視し、まとまった差 (飾り・模様・非対称な部分など。目立ち度が許容誤差の 1〜2 倍を超える画素が 16 x 16 の 0〜2 % を超えるもの) のあるブロックと、つなぎ目で線や輪郭が途切れるブロックだけは共有しません (どれも値を下げるほど緩く)。共有したブロックとのつなぎ目は、色の近い画素どうしの間だけを伝わせて、塊のまわりのなじませ幅でとなりになじませます。50 以下なら「線対称は共有を前提とする」も使います。",
+            "下げるほど共有されるブロックが増え、容量が減ります。つなぎ目は面に沿ってなじむので、境目が目立ちにくいです。",
+            "下げるほど、陰影・色味の細かな違いなど、元画像の細部の一部が失われます (元画像との差は大きくなります)。",
+            "How much block sharing keeps the original's look (0–100, default 100).\n100 … only blocks whose seams and contents are close to the original are shared.\nLower … blocks are shared when the result looks natural even if it differs a little. Slight shading/tint differences and fine noise are ignored; only blocks with a clump of differences (ornaments, patterns, asymmetric parts: pixels above 1–2× the tolerance over 0–2 % of 16 x 16) or where lines/outlines would break at the seam are not shared (all looser the lower it is). Seams with shared blocks are blended over the blend width only between similar-colored pixels. At 50 or less, \"Assume mirror sharing\" is used too.",
+            "Lower shares more blocks, so the data shrinks. Seams blend along surfaces and are hard to see.",
+            "Lower loses more details of the original (slight shading/tint differences; the difference from the original grows).");
 
         public static readonly LocText ShareCenterLooseness = S("共有の中心の緩さ", "Share center looseness",
             "類似ブロックを共有するかの判定で、ブロックの中心に近いほど差を許す度合いです。許す差は、ブロックの辺 (となりのブロックとのつなぎ目になる一番外の 1 列) で 0.8 倍 (少し厳しく)、中心へ行くほど増えて中心で「1 + この値」倍になります。全く違う色の画素は、中心ほど広い範囲で似た色を探します (1 ごとに中心で 1 画素広く)。\n0 … ブロックのどこでも同じ厳しさ (辺は 0.8 倍) / 1 … 中心で 2 倍 (既定) / 3 … 中心で 4 倍",
@@ -295,10 +288,10 @@ namespace SpriteVariantCompressor.Editor
             "The neighbor block of the source becomes less likely to be shrunk, magnified or turned into a per-variant block.");
 
         public static readonly LocText ReuseTolerance = S("共有の許容誤差 (ΔE)", "Sharing tolerance (ΔE)",
-            "別の場所の同じ絵とみなす差の上限です (目立ち度の ΔE、0〜30。既定 15)。共有するとどの色違いも元のブロックの絵で描かれるので、色違いを 1 枚ずつ比べ、どの色違いのどの画素でも目立ち度がこれ以下なら共有します。目立ち度は、描かれる色と本当の色の見た目の差 (CIE76 の ΔE × 不透明度の平均。不透明度の差は × 100) を画素ごと・色違いごとに本当の色で測ったものです。1 画素の位置ずれで説明できる分 (元のまわり 3 × 3 で一番近い色との差を超える分) は 3 割だけ数え、輪郭・模様の所 (上下左右のとなりとの差が大きい所) では割り引きます (となりとの差 ΔE 25 で半分)。平均ではなく最大で見るので、1 画素でも目立つ差があれば通りません。全体の誤差 (乗算済み RGBA の RMS) もこれから決めた上限 (ΔE 15 で 7.5 %) 以内であること、ずれの平均 (ブロック全体が少し明るい・暗い) が小さいことも見ます。インデックスを作る前の元画像で比べるので、パレットの誤差に左右されません。",
+            "別の場所の同じ絵とみなす差の上限です (目立ち度の ΔE、0〜30。既定 5)。共有するとどの色違いも元のブロックの絵で描かれるので、色違いを 1 枚ずつ比べ、どの色違いのどの画素でも目立ち度がこれ以下なら共有します。目立ち度は、描かれる色と本当の色の見た目の差 (CIE76 の ΔE × 不透明度の平均。不透明度の差は × 100) を画素ごと・色違いごとに本当の色で測ったものです。1 画素の位置ずれで説明できる分 (元のまわり 3 × 3 で一番近い色との差を超える分) は 3 割だけ数え、輪郭・模様の所 (上下左右のとなりとの差が大きい所) では割り引きます (となりとの差 ΔE 25 で半分)。平均ではなく最大で見るので、1 画素でも目立つ差があれば通りません。全体の誤差 (乗算済み RGBA の RMS) もこれから決めた上限 (ΔE 10 で 5 %) 以内であること、ずれの平均 (ブロック全体が少し明るい・暗い) が小さいことも見ます。インデックスを作る前の元画像で比べるので、パレットの誤差に左右されません。",
             "大きくすると共有されるブロックが増え、インデックスが小さくなります。",
             "大きくすると、少し違う絵どうしが同じになり、細部が変わって見えることがあります。",
-            "The largest difference treated as the same picture elsewhere (visibility ΔE, 0–30, default 15). A shared block draws every variant with the source block's picture, so variants are compared one by one: a block is shared if visibility is at most this at every pixel of every variant. Visibility is the perceptual difference between the drawn and the true color (CIE76 ΔE × mean opacity; opacity difference × 100), measured per pixel and per variant with that variant's true colors. The part explained by a 1-pixel offset (beyond the closest color in the 3×3 around the source) counts only 30 %, and it is discounted on edges and patterns (where the difference to the up/down/left/right neighbors is large; halved at ΔE 25). It uses the maximum, not an average, so even one conspicuous pixel fails. The overall error (RMS of premultiplied RGBA) must also be within a limit set from this (7.5 % at ΔE 15), and the mean offset (the whole block slightly brighter or darker) must be small. It compares the source images before the index is made, so palette error doesn't affect it.",
+            "The largest difference treated as the same picture elsewhere (visibility ΔE, 0–30, default 5). A shared block draws every variant with the source block's picture, so variants are compared one by one: a block is shared if visibility is at most this at every pixel of every variant. Visibility is the perceptual difference between the drawn and the true color (CIE76 ΔE × mean opacity; opacity difference × 100), measured per pixel and per variant with that variant's true colors. The part explained by a 1-pixel offset (beyond the closest color in the 3×3 around the source) counts only 30 %, and it is discounted on edges and patterns (where the difference to the up/down/left/right neighbors is large; halved at ΔE 25). It uses the maximum, not an average, so even one conspicuous pixel fails. The overall error (RMS of premultiplied RGBA) must also be within a limit set from this (5 % at ΔE 10), and the mean offset (the whole block slightly brighter or darker) must be small. It compares the source images before the index is made, so palette error doesn't affect it.",
             "Larger shares more blocks, making the index smaller.",
             "Larger can merge slightly different pictures, changing small details.");
         public static readonly LocText NoVariants = S("単純描画 (パレット不使用)", "Simple drawing (no palette)",
@@ -325,6 +318,22 @@ namespace SpriteVariantCompressor.Editor
             "Removes noise and dithering, reducing compression noise and making block sharing and shrinking more likely.",
             "The look differs slightly from the original (fine texture and intended dithering are smoothed too). Too high looks flat.");
 
+        public static readonly LocText Lz4AwareCost = S("LZ4 で圧縮したあとの大きさで損得を判断", "Judge costs after LZ4",
+            "縮小・共有・区間の分け方などの損得を、AssetBundle の LZ4 で圧縮したあとの大きさで判断します。Sprite の頂点・三角形のデータは LZ4 でよく縮み (約 55 %)、インデックスの ASTC はあまり縮まない (約 85 %) ので、四角形 1 つの重みを約 0.65 倍にします。",
+            "配布サイズ (LZ4 の AssetBundle) が小さくなります (検証用の衣装 4 つの合計で約 1.6 %)。処理時間はほぼ変わりません。",
+            "四角形 (区間) が増え、圧縮前の大きさ・描く頂点の数は少し増えることがあります。縮小が増える分、画質が少し下がることがあります。",
+            "Judges the trade-offs of shrinking, sharing and splitting areas by their size after the AssetBundle's LZ4 compression. Sprite vertex/triangle data shrinks well with LZ4 (about 55 %) while the index's ASTC barely does (about 85 %), so one quad is weighted about 0.65×.",
+            "Smaller download size (LZ4 AssetBundles; about 1.6 % over four test costumes). Build time is about the same.",
+            "More quads (areas): the uncompressed size and vertex count may grow a little. More shrinking may lower quality slightly.");
+
+        public static readonly LocText NoPadding = S("のりしろを用いない (ポイント推奨)", "No padding (Point recommended)",
+            "インデックスの区間のまわりに、となりの画素の色を入れた 1px ののりしろ (バイリニアでとなりの区間の色を拾わないためのもの) を作らず、区間を詰めて並べます。帯の高さも、のりしろの分だけ高くなります (圧縮のブロックの倍数)。補間しない (Point) では見た目は変わりません。",
+            "インデックスが小さくなります (区間・帯ごとの 2px の分。目安 5〜10 %)。",
+            "バイリニア・三角形では、区間の境目でとなりの区間の色を半テクセル分拾い、境目に細い筋が出ることがあります (補間しない (Point) 向け)。追加の色違いではベースと同じです。",
+            "Packs index areas without the 1 px padding of neighbor colors around each area (which keeps bilinear filtering from picking up a neighboring area). Bands also grow by the padding (a multiple of the compression block). No visual change with Point filtering.",
+            "Smaller index (2 px per area and band; roughly 5–10 %).",
+            "With bilinear/triangle filtering, area borders pick up half a texel of the neighboring area and may show thin lines (meant for Point). Additional variants use the base's setting.");
+
         public static readonly LocText RdoLz4 = S("RDO (LZ4 向け)", "RDO (for LZ4)",
             "レート歪み最適化の度合いです (0〜100)。インデックスの ASTC のブロックを、少し前の同じようなブロックと同じバイト列に置き換えて、LZ4 (AssetBundle の圧縮) で縮みやすくします。置き換えで増える色の誤差 (ブロックの RMS) が度合いに応じた幅 (100 で 3 %) 以内のときだけ置き換えます。モバイル向け (ASTC) のデータだけに効きます。",
             "配布サイズ (LZ4 で圧縮したアセットバンドル) が小さくなります。",
@@ -332,6 +341,42 @@ namespace SpriteVariantCompressor.Editor
             "Rate-distortion optimization strength (0–100). ASTC blocks of the index are replaced by the exact bytes of a similar recent block so LZ4 (AssetBundle compression) shrinks them better. A block is replaced only if its color error (block RMS) grows by at most a margin set by this (3 % at 100). Only affects the mobile (ASTC) data.",
             "Smaller download size (LZ4-compressed AssetBundles).",
             "Slightly lower quality. Runtime memory is unchanged. No effect on PC (BC7).");
+
+        public static readonly LocText FollowSelection = new LocText("選択中の svcset に切替", "Follow selected svcset",
+            "オンなら、Project で .svcset を選ぶたびに、そのビルド設定 (色違い画像・名前・出力フォルダ・設定) をこのウィンドウに読み込みます。",
+            "When on, selecting a .svcset in the Project window loads its build setup (images, name, output folder, settings) into this window.");
+
+        public static readonly LocText Diagram = new LocText("図解", "Diagrams",
+            "オンなら、ウィンドウの下に図解の枠を出します。項目にカーソルを合わせると、ヒントと挙動のイメージ (絵・短いアニメーション) が出ます。枠の上の縁をつかんで上下に動かすと大きさが変わります。",
+            "When on, a diagram panel is shown at the bottom of the window. Hover over an item to see its hint and an illustration (picture or short animation). Drag the top edge of the panel to resize it.");
+
+        public static readonly LocText BatchSection = new LocText("正規表現でまとめて作る", "Batch build with regex",
+            "フォルダの中の画像を、正規表現で「一緒に作る組」に分け、組ごとに .svcset を作ります (設定はこのウィンドウの設定)。大量の衣装をまとめて作るとき用。このタブを選んでいると、ビルドボタンが「正規表現で一括ビルド」になります。",
+            "Splits the images in a folder into groups with a regular expression and builds one .svcset per group (using this window's settings). For building many outfits at once.");
+
+        public static readonly LocText BatchFolder = new LocText("探すフォルダ", "Folder",
+            "画像を探すフォルダ (Assets の中)。空なら Assets 全体。", "Folder to search for images (inside Assets). Empty = all of Assets.");
+
+        public static readonly LocText BatchRecursive = new LocText("下のフォルダも探す", "Include subfolders", "オンなら、下のフォルダの画像も探します。", "When on, images in subfolders are included.");
+
+        public static readonly LocText BatchPattern = new LocText("組の正規表現", "Group regex",
+            "画像のパス (Assets/… の形) に当てる正規表現。当たらない画像は使いません。名前付きグループ set (?<set>…) の値が同じ画像を 1 組にします (無ければ 1 番目のグループ、それも無ければ当たった文字列全体)。組の中は、パスの順に色違い 0, 1, 2… になります。\n例: /(?<set>[^/]+?)_\\d+\\.png$ → coat_1.png・coat_2.png を「coat」の組に。",
+            "A regular expression matched against each image path (Assets/…). Unmatched images are skipped. Images with the same value of the named group set (?<set>…) form one group (else the first group, else the whole match). Within a group, variants are numbered 0, 1, 2… in path order.\nExample: /(?<set>[^/]+?)_\\d+\\.png$ groups coat_1.png and coat_2.png into \"coat\".");
+
+        public static readonly LocText BatchOutput = new LocText("保存先", "Output",
+            "組ごとの .svcset のパス (拡張子は省けます)。{dir} = 組の先頭の画像のフォルダ、{set} = 組の名前。正規表現の置換 ($1・${名前}) も使えます (組の先頭の画像に当てた結果)。\n例: {dir}/{set} → 画像と同じフォルダ / Assets/Out/${set}",
+            "Path of each group's .svcset (extension optional). {dir} = folder of the group's first image, {set} = group name. Regex substitutions ($1, ${name}) also work (from the first image's match).\nExample: {dir}/{set} → next to the images / Assets/Out/${set}");
+
+        public static readonly LocText BatchSkip = new LocText("変更が無ければ飛ばす", "Skip if up to date",
+            "元画像・設定が前に作ったときと同じなら作り直しません。", "Doesn't rebuild when the sources and settings are the same as last time.");
+
+        public static readonly LocText BatchPreview = new LocText("組を確認", "Preview groups", "作らずに、どう組に分けるかを一覧にします。", "Lists the groups without building.");
+
+        public static readonly LocText BatchBuild = new LocText("正規表現で一括ビルド", "Batch build with regex", "組ごとに .svcset を作ります (作る前に組の数を確認します)。", "Builds a .svcset for each group (asks first, showing the number of groups).");
+
+        public static readonly LocText SectionBlocks = new LocText("ブロック設定", "Blocks",
+            "インデックスをブロックに分けて詰める・似たブロックを共有する・ブロックごとの解像度 (縮小記録・拡大記録)・色違いごとのブロックの設定です。",
+            "Settings for packing the index into blocks, sharing similar blocks, per-block resolution (shrink/magnify) and per-variant blocks.");
 
         public static readonly LocText UiScale = new LocText("UI の拡大率", "UI scale",
             "このウィンドウの文字や項目の大きさです (100〜200 %)。このコンピューターに保存されます。",

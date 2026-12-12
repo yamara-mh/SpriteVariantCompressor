@@ -49,11 +49,11 @@ namespace SpriteVariantCompressor.Editor
                 if (sprite == null)
                     ctx.LogImportWarning(SVCLoc.T("ベースのセットが見つかりません: ", "Base set not found: ") + (basePath ?? data.baseSetGuid));
             }
-            else if (data.indexPng != null)
+            else if (data.indexPng != null || data.indexAstc != null)
             {
                 var indexTex = MakeColorTexture(data.indexPng, data.indexAstc, data.indexWidth, data.indexHeight,
                     data.indexBlock, pc, data.compressionQuality,
-                    FilterMode.Point, baseName + "_Index");
+                    FilterMode.Point, baseName + "_Index", data.indexPacked);
                 ctx.AddObjectToAsset("index", indexTex);
                 sprite = DicedSprite.Create(indexTex, data, baseName + "_Sprite");
                 ctx.AddObjectToAsset("sprite", sprite);
@@ -165,7 +165,7 @@ namespace SpriteVariantCompressor.Editor
         /// <param name="mobile">モバイル向けの形式 (raw はこの形式で圧縮済み)。</param>
         /// <param name="pc">PC 向け (ASTC が使えない GPU) なら BC7 に作り直す。</param>
         static Texture2D MakeColorTexture(byte[] png, byte[] raw, int w, int h, SVCFormat mobile, bool pc,
-            int quality, FilterMode filter, string name)
+            int quality, FilterMode filter, string name, bool packedIndex = false)
         {
             var format = pc ? TextureFormat.BC7 : SVCFormats.ToTextureFormat(mobile);
             Texture2D tex;
@@ -180,7 +180,11 @@ namespace SpriteVariantCompressor.Editor
             }
             else
             {
-                var px = TextureUtil.DecodePng(png, out int pw, out int ph);
+                // 圧縮前の PNG が無ければ (今の版)、ASTC を展開した値から作る (PC は BC7)
+                int pw = w, ph = h;
+                var px = png != null ? TextureUtil.DecodePng(png, out pw, out ph) : TextureUtil.DecodeRaw(raw, w, h, mobile);
+                if (px == null) throw new InvalidOperationException("index decode failed");
+                if (png != null && packedIndex) SvcSetData.UnpackIndex(px);
                 if (pc && (pw % 4 != 0 || ph % 4 != 0))
                 {
                     // BC7 は 4 の倍数のサイズが必要。端の画素を複製して広げる

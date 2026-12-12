@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
@@ -105,61 +105,66 @@ namespace SpriteVariantCompressor.Editor
         public bool HasBase => !string.IsNullOrEmpty(baseSetGuid);
 
         // ---- 自動調整 (有効なら、下の「調整される項目」は自動で決める)
-        public bool autoTune = true;
+        public bool autoTune;
         public int autoTuneTrials = 4;
         public float autoTuneBalance = 0.5f;
 
         // ---- 基本
-        public SVCFormat indexBlock = SVCFormat.ASTC_6x6;
+        public SVCFormat indexBlock = SVCFormat.ASTC_8x8;
         public int gridSize = 32;
         public SVCPaletteFormat paletteFormat = SVCPaletteFormat.ASTC_4x4; // パレットの圧縮 (自動調整がオンなら自動で決める)
         public bool cropToContent;
         // 色違いの位置ズレを調べ、1 枚目に合わせて (周りに透明な余白を足して) から使う
         public bool alignVariants = true;
-        public int diceBlockSize;      // ダイシングの帯の高さ (目安)。0 = 自動 (容量が一番小さいもの)、-1 = 詰めない
+        public int diceBlockSize = 16;      // ダイシングの帯の高さ (目安)。0 = 自動 (容量が一番小さいもの)、-1 = 詰めない
         public int gridSearch = 10; // ブロックの境目探索品質 (0 = 調べない〜100 = 丁寧に)。期待できる候補から効率よく調べる
         /// <summary>ブロックの境目探索品質の内部の値 (0〜0.5。gridSearch / 200)。</summary>
         public float GridSearchQ => Mathf.Clamp(gridSearch, 0, 100) / 200f;
-        // 共有の目的: false = 元画像と同じ見た目 (つなぎ目・細部まで元に近いものだけ共有)、
-        // true = 自然な見た目 (細かな差・陰影の違いは無視して共有し、まとまった差と線の途切れだけ避け、つなぎ目は面に沿ってなじませる)
-        public bool shareNatural;
-        public bool reuseBlocks;       // 類似ブロックを共有する (同じ絵のブロックを、複製・反転・回転して使う。インデックスが小さくなる)
+        // オリジナル維持度 (0〜100): 共有で、元画像と同じ見た目をどれだけ保つか。100 = 元画像と同じ見た目 (つなぎ目・細部まで元に近いものだけ共有)。
+        // 下げるほど、細かな差・陰影の違いは無視して共有し (まとまった差と線の途切れだけ避ける)、つなぎ目は面に沿ってなじませる。50 以下なら、線対称は共有を前提とする
+        public int originalFidelity = 100;
+        /// <summary>自然な見た目へ寄せる度合い (0〜1。1 − オリジナル維持度 / 100)。</summary>
+        public float NaturalT => 1f - Mathf.Clamp(originalFidelity, 0, 100) / 100f;
+        public bool reuseBlocks = true;       // 類似ブロックを共有する (同じ絵のブロックを、複製・反転・回転して使う。インデックスが小さくなる)
         // 共有の許容誤差 (目立ち度の上限、ΔE 0〜30): 共有して描かれる絵と本当の絵の差が、どの色違いのどの画素でもこれ以下なら共有する
         // (目立ち度 = 見た目の色の差。1 画素の位置ずれは一部だけ数え、輪郭・模様の所 (まわりとの差が大きい所) は割り引く)
-        public float shareDeltaE = 15f;
+        public float shareDeltaE = 5f;
         /// <summary>共有の全体の誤差 (乗算済み RGBA の RMS) の上限。目立ち度の上限から決める (ΔE 15 で 7.5 %)。</summary>
         public float ReuseTolRms => Mathf.Clamp(shareDeltaE * 0.005f, 0f, 0.15f);
         public float noiseTolerance = 0.5f; // ノイズ許容度 (0〜1): 共有・反転の判定で、1 画素のずれ・孤立した点の誤差を無視する度合い
         public bool shiftShare = true; // 対称な相手と比べるとき、共有元を横に 1 画素ずらしたものも試す
         // 線対称の許容度 (目立ち度の上限、ΔE 0〜50。0 で使わない): 反転して重ねた差の目立ち度がこれ以上の画素の塊 (差のマップの白い所) に
         // かからないブロックを、対称な位置で共有する (左右・上下)
-        public float mirrorDeltaE = 20f;
-        public bool featherSeams = true; // 共有したブロックとのつなぎ目をなじませる
-        // 線対称で、反対側と違う塊 (差のマップの白い所) とそのまわり以外は、後の側を最初の側の反転そのものにする (多くのブロックを共有できる)
+        public float mirrorDeltaE = 15f;
+        // 線対称は共有を前提とする: 反対側と違う塊 (差のマップの白い所) とそのまわり以外は、後の側を最初の側の反転そのものにする (多くのブロックを共有できる)
         public bool mirrorFlipExceptDiff;
-        public int mirrorBlendWidth = 4; // 塊から何画素かけて、元の絵から反転した絵へ移るか (0〜16)
+        // 塊のまわりのなじませ幅 (0〜16 px。常に使う): 線対称は共有を前提とするとき、塊から何画素かけて元の絵から反転した絵へ移るか。
+        // 共有したブロックとのつなぎ目も、この幅でとなりのブロックへなじませる (0 でなじませない)
+        public int mirrorBlendWidth = 4;
         // 単純な所 (縮小して引き伸ばしても変わらない所) を、縮小して記録する (描くときにバイリニアで引き伸ばす)。ダイシングするときだけ
-        public bool shrinkSimpleAreas;
+        public bool shrinkSimpleAreas = true;
         // 縮小記録の許容色変化量 (ΔE、0〜25): その向きのとなりの画素との色の差がこれ以下で、引き伸ばしたときにどの画素もこれ以上
         // 変わらない (ΔE。不透明度の差は × 100 で合わせる) 一番低い解像度にする
-        public float shrinkDeltaE = 10f;
+        public float shrinkDeltaE = 3f;
         // 複雑な箇所を拡大記録: 情報量 (となりの画素との色の差の平均。横・縦それぞれ) が多い所を、多いほど高い解像度 (2 倍まで) で
         // インデックスに入れる (圧縮のノイズが目立たなくなる)
-        public bool magnifyComplexAreas;
-        public float magnifyThreshold = 0.1f; // 拡大記録にする情報量 (0〜0.5。16 px の升目で、透明な所は 0)
+        public bool magnifyComplexAreas = true;
+        public float magnifyThreshold = 0.2f; // 拡大記録にする情報量 (0〜0.5。16 px の升目で、透明な所は 0)
         public float magnifySpread = 0.3f; // 複雑な箇所のまわりも複雑とみなす度合い (0〜1。1 = まわりと同じ解像度に)
         // 解像度が違うブロックの境目で、解像度が高い側をなめらかにぼかしてなじませる度合い (0〜1。ぼかす幅 = 度合い × ブロックの大きさ)
-        public float seamBlend = 0.15f;
+        public float seamBlend = 1f;
         // 画像の最適加工度 (0〜100): ASTC・ブロックの共有で扱いやすいよう、ノイズ・ディザを均し、ほぼ同じ色をそろえる (最初に行う)
-        public int optimizeImage = 0;
+        public int optimizeImage = 25;
         // RDO (レート歪み最適化) の度合い (0〜100): わずかに画質を犠牲にして、インデックスの ASTC のブロック列を LZ4 で縮みやすくする
         public int rdoLz4 = 0;
+        public bool lz4AwareCost = true; // 縮小・共有などの損得を、LZ4 (AssetBundle) で圧縮したあとの大きさで判断する
+        public bool noPadding;  // 区間のまわりののりしろ (1px) を使わない。補間しない (Point) 向け。バイリニアでは区間の境目でとなりの色を少し拾う
         public bool noVariants;        // 単純描画 (パレット不使用。元画像が 1 枚のときだけ): パレットを使わず素直に描く
         public int compressionQuality = 100;
 
         // ---- 描画用の Sprite・テクスチャ (画像のインポート設定に相当)
         public SVCFilter filterMode = SVCFilter.Bilinear; // Point なら補間せずに画素をそのまま描く (ドット絵向け)
-        public bool snapPaletteCoords;     // パレットを読む位置を整数 (マスの中心) に丸める (オフ: インデックスの値どおりにマスの間も混ぜる)
+        public bool snapPaletteCoords = true;     // パレットを読む位置を整数 (マスの中心) に丸める (オフ: インデックスの値どおりにマスの間も混ぜる)
         /// <summary>
         /// 縮小記録・拡大記録が使える。補間のしかたによらず使える (ポイントでは、拡大記録した所は細かい画素のまま、
         /// 縮小記録した所は粗い画素で描かれる。三角形はバイリニアに近い)。画質の計測はその補間のしかたで行う。
@@ -180,7 +185,7 @@ namespace SpriteVariantCompressor.Editor
         public int differenceDilate = 2;
         // 同一箇所の許容誤差 (目立ち度の上限、ΔE 0〜30): 色違いの同じ箇所の絵と、ほかの色違いから予測した色の差の目立ち度が、
         // どの画素でもこれ以下なら、色違いごとのブロックにしない
-        public float sameSpotDeltaE = 15f;
+        public float sameSpotDeltaE = 10f;
         // まわりも固有とみなす度合い (0〜1): 色違いごとのブロックにしたブロックのとなりは、同一箇所の許容誤差をこの割合だけ厳しくする
         public float variantSpread = 0.3f;
 

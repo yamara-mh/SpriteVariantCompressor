@@ -21,8 +21,22 @@ AI エージェント (Claude Code・Codex など) が、画像を見ながら�
 | `Build(path, overridesJson)` | 設定の一部を上書きして作り直す (例 `{"magnifyThreshold":0.12}`) | Describe (ブロックなし) |
 | `AddEditsAndBuild(path, editsJson, clear = false)` | ブロックの指定を足して作り直す。`clear` で今までの指定を消してから | Describe (ブロックなし) |
 | `GetEdits(path)` | 今のブロックの指定 | `{"items":[...]}` |
+| `BuildByRegex(folder, pattern, output = "{dir}/{set}", overridesJson = null, skipIfUpToDate = true, dryRun = false, recursive = true)` | 正規表現でまとめて作る (下) | 組ごとの結果 `{"items":[...]}` |
 
 ビルダーのウィンドウで同じ .svcset を開いていれば、作り直したあと自動で設定を読み直します。
+
+## 正規表現でまとめて作る
+
+大量の衣装をまとめて作るときは `BuildByRegex` を使う。`folder` の中の画像のパス (`Assets/…`) に `pattern` を当て、名前付きグループ `set` (無ければ 1 番目のグループ) の値が同じ画像を 1 組にし (組の中はパスの順に色違い 0, 1, 2…)、組ごとに .svcset を作る。`output` は保存先で、`{dir}` (組の先頭の画像のフォルダ)・`{set}` (組の名前)・`$1`・`${名前}` が使える。設定は既定値に `overridesJson` を上書きしたもの。まず `dryRun: true` で組を確かめてから作るとよい。
+
+```csharp
+// 衣装ごとのフォルダ (Assets/Costumes/<衣装>/<衣装>_<番号>.png) を、衣装ごとに 1 つの .svcset に
+return SpriteVariantCompressor.Editor.SpriteVariantAgent.BuildByRegex(
+    "Assets/Costumes", @"/(?<set>[^/]+)/\k<set>_\d+\.png$", "Assets/Generated/{set}",
+    "{\"shareDeltaE\":8,\"originalFidelity\":80}", skipIfUpToDate: true, dryRun: true);
+```
+
+戻り値の各組: `set`・`output`・`images`・`status` (`built` / `skipped` (変更なし) / `planned` (dryRun) / `error`)・`error`・`indexBytes`・`paletteBytes`・`minPsnr`。
 
 ## 座標
 

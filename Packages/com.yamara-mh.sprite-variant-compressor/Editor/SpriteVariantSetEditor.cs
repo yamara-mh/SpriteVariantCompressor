@@ -230,12 +230,8 @@ namespace SpriteVariantCompressor.Editor
             {
                 srcOf[i] = -1;
                 int t = rects[i * S + 6];
-                if ((t & 8) != 0)
-                {
-                    kind[i] |= 8;
-                    continue;
-                }
-
+                // 共有先でも、縮小・拡大した区間を指すなら (大きさの印がある)、縮小・拡大の枠も付ける
+                if ((t & 8) != 0) kind[i] |= 8;
                 if ((t & 0x0FFFFFF0) == 0) continue;
                 int tw = ((t >> 4) & 0xFFF) is int a1 && a1 != 0 ? a1 : rects[i * S + 2];
                 int th = ((t >> 16) & 0xFFF) is int a2 && a2 != 0 ? a2 : rects[i * S + 3];
@@ -459,7 +455,21 @@ namespace SpriteVariantCompressor.Editor
             if (!data.isPreview && (processed == null || !renderable))
             {
                 var why = new List<string>();
-                if (processed == null)
+                bool canRemake = processed == null && !data.IsAddOn && data.settings != null && data.settings.optimizeImage > 0;
+                if (canRemake)
+                {
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        EditorGUILayout.LabelField(SVCLoc.T("加工後の画像は人が見るためだけのものなので .svcset には入れず、作ったパソコンの Library にだけ置いています。",
+                            "The optimized images are only for viewing, so they aren't stored in the .svcset, only in the Library of the computer that built it."), EditorStyles.wordWrappedMiniLabel);
+                        if (GUILayout.Button(SVCLoc.T("加工後を作る", "Make optimized view"), EditorStyles.miniButton, GUILayout.Width(120)))
+                        {
+                            RemakeProcessed(data);
+                            GUIUtility.ExitGUI();
+                        }
+                    }
+                }
+                else if (processed == null)
                     why.Add(data.IsAddOn
                         ? SVCLoc.T("追加の色違いのセットは画像を加工しない (インデックスはベースのもの) ため、加工後の画像はありません。",
                             "Add-on variant sets don't process images (the index is the base's), so there is no optimized image.")
@@ -616,7 +626,7 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            if (index == null && png != null) index = TextureUtil.DecodePng(png, out iw, out ih);
+            if (index == null && png != null) index = data.IndexPixels(out iw, out ih);
             if (index == null) return null;
             var palette = data.plain || palPng == null ? null : TextureUtil.DecodePng(palPng, out _, out _);
             var dice = data.IsDiced ? SpriteVariantBuilder.DiceLayout.FromData(data) : null;
@@ -693,15 +703,35 @@ namespace SpriteVariantCompressor.Editor
             return t;
         }
 
+        /// <summary>加工後の元画像を、並べ方だけ作るビルド (予測と同じ。ファイルは書かない) で作り直して Library に置く。</summary>
+        static void RemakeProcessed(SvcSetData data)
+        {
+            try
+            {
+                var s = data.settings.Clone();
+                s.autoTune = false;
+                var req = new SpriteVariantBuilder.BuildRequest { sourcePaths = data.sourcePaths, outputPath = "Temp/svc_remake." + SvcSetFile.Extension, settings = s, variantNames = data.variantNames };
+                var res = SpriteVariantBuilder.Build(req, new SpriteVariantBuilder.BuildOptions { skipIfUpToDate = false, layoutOnly = true, logResult = false });
+                if (res.data?.processedPng != null) SVCProcessedCache.Save(data.inputHash, res.data.processedPng);
+                ProcessedCache.Remove(data.inputHash ?? "");
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+            }
+        }
+
         /// <summary>最適加工後の元画像 (なければ null)。.svcset を読み直したときだけ作り直す。</summary>
         static Texture2D[] ProcessedTextures(SvcSetData data)
         {
             // ヘッダーだけ読んだデータは base64 のまま
-            int count = data.processedPng?.Length ?? data.processedPngBase64?.Length ?? 0;
-            if (count == 0) return null;
-            string key = data.inputHash + "/" + count;
+            // .svcset には入れず Library に置く (SVCProcessedCache)。前の版の .svcset には入っていることがある
+            string key = data.inputHash ?? "";
             if (ProcessedCache.TryGetValue(key, out var t) && t != null && t.All(x => x != null)) return t;
-            var pngs = data.processedPng ?? data.processedPngBase64.Where(b => !string.IsNullOrEmpty(b)).Select(Convert.FromBase64String).ToArray();
+            var pngs = data.processedPng
+                       ?? (data.processedPngBase64 != null && data.processedPngBase64.Length > 0 ? data.processedPngBase64.Where(b => !string.IsNullOrEmpty(b)).Select(Convert.FromBase64String).ToArray() : null)
+                       ?? SVCProcessedCache.Load(data.inputHash);
+            if (pngs == null || pngs.Length == 0) return null;
             t = pngs.Select(png =>
             {
                 var px = TextureUtil.DecodePng(png, out int w, out int h);

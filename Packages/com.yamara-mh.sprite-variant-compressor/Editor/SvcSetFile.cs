@@ -138,7 +138,9 @@ namespace SpriteVariantCompressor.Editor
         // ---- 単純描画 (パレット不使用)。インデックスに色をそのまま入れる
         public bool plain;
         [NonSerialized] public bool isPreview; // ビルド前の予測 (並べ方だけ)
-        [NonSerialized] public byte[][] processedPng; // 画像の最適加工をしたとき、加工後の元画像 (区画のマップで見比べる用。色違いごと)
+        // 画像の最適加工をしたとき、加工後の元画像 (区画のマップで見比べる用。色違いごと)。人が見るためだけのものなので .svcset には書かず、
+        // このコンピューターの Library にだけ置く (SVCProcessedCache。無ければ区画のマップから作り直せる)。前の版の .svcset には入っていることがある
+        [NonSerialized] public byte[][] processedPng;
         public string[] processedPngBase64;
 
         // ---- インデックスのダイシング。diceRects = 区間ごとの (x0, y0, w, h, ax, ay, t): 切り取った範囲での位置と大きさ、
@@ -184,6 +186,45 @@ namespace SpriteVariantCompressor.Editor
         public string palettePngBase64;
         public string paletteAstcBase64;
 
+        /// <summary>
+        /// インデックスの PNG を詰めて書いた (R = パレットの X、A = Y、G・B = 0。展開すると G・B を R と同じにする)。
+        /// RGB が同じ値の画像より PNG が約 2 割小さい。単純描画 (色をそのまま入れる) では詰めない。
+        /// </summary>
+        public bool indexPacked;
+
+        /// <summary>
+        /// インデックスの画素 (詰めて書いたものは展開する)。圧縮前の PNG が無ければ (今の版は書かない)、圧縮済みの ASTC を展開したもの
+        /// (ゲームで描くのと同じ値)。無ければ null。
+        /// </summary>
+        public Color32[] IndexPixels(out int w, out int h)
+        {
+            w = h = 0;
+            var png = indexPng ?? (string.IsNullOrEmpty(indexPngBase64) ? null : Convert.FromBase64String(indexPngBase64));
+            if (png == null)
+            {
+                var raw = indexAstc ?? (string.IsNullOrEmpty(indexAstcBase64) ? null : Convert.FromBase64String(indexAstcBase64));
+                var dec = TextureUtil.DecodeRaw(raw, indexWidth, indexHeight, indexBlock);
+                if (dec == null) return null;
+                w = indexWidth;
+                h = indexHeight;
+                return dec;
+            }
+
+            var px = TextureUtil.DecodePng(png, out w, out h);
+            if (indexPacked) UnpackIndex(px);
+            return px;
+        }
+
+        /// <summary>詰めたインデックス (R, 0, 0, A) を (R, R, R, A) に戻す。</summary>
+        public static void UnpackIndex(Color32[] px)
+        {
+            for (int i = 0; i < px.Length; i++)
+            {
+                var c = px[i];
+                px[i] = new Color32(c.r, c.r, c.r, c.a);
+            }
+        }
+
         public bool IsAddOn => !string.IsNullOrEmpty(baseSetGuid);
         public int VariantCount => variantNames?.Length ?? 0;
         public int PaletteRows => plain ? 0 : VariantCount;
@@ -208,20 +249,43 @@ namespace SpriteVariantCompressor.Editor
         {
             data.formatVersion = SvcSetData.FormatVersion;
             string B64(byte[] b) => b != null ? Convert.ToBase64String(b) : "";
+            // 圧縮前のインデックスの PNG は書かない (ファイルの大部分を占める)。要るとき (PC 用の BC7・編集用の画像・追加の色違い) は
+            // 圧縮済みの ASTC を展開して使う (ゲームで描くのと同じ値)。ASTC が無い・大きさが合わないときだけ PNG を書く
+            byte[] keepPng = data.indexPng;
+            if (data.indexPng != null && data.indexAstc != null && data.indexAstc.Length == SVCFormats.Bytes(data.indexBlock, data.indexWidth, data.indexHeight))
+                data.indexPng = null;
+            // インデックスの PNG を詰める (RGB は同じ値なので G・B を 0 に。PNG が約 2 割小さい)
+            if (data.indexPng != null && !data.indexPacked && !data.plain)
+            {
+                var px = TextureUtil.DecodePng(data.indexPng, out int iw, out int ih);
+                bool same = true;
+                for (int i = 0; i < px.Length && same; i++) same = px[i].r == px[i].g && px[i].r == px[i].b;
+                if (same)
+                {
+                    for (int i = 0; i < px.Length; i++) px[i] = new Color32(px[i].r, 0, 0, px[i].a);
+                    data.indexPng = TextureUtil.EncodePng(px, iw, ih);
+                    data.indexPacked = true;
+                }
+            }
+
             data.indexPngBase64 = B64(data.indexPng);
             data.indexAstcBase64 = B64(data.indexAstc);
             data.palettePngBase64 = B64(data.palettePng);
             data.paletteAstcBase64 = B64(data.paletteAstc);
-            data.processedPngBase64 = data.processedPng?.Select(B64).ToArray();
+            // 加工後の元画像は人が見るためだけのものなので、.svcset には書かずに Library に置く (.svcset を小さく・読み込みを速く)
+            data.processedPngBase64 = null;
+            if (data.processedPng != null) SVCProcessedCache.Save(data.inputHash, data.processedPng);
             try
             {
-                File.WriteAllText(path, JsonUtility.ToJson(data, true) + "\n", new UTF8Encoding(false));
+                // 改行・字下げなし (大量の .svcset を扱うので、小さく・速く読めるように)
+                File.WriteAllText(path, JsonUtility.ToJson(data, false) + "\n", new UTF8Encoding(false));
             }
             finally
             {
                 data.indexPngBase64 = data.indexAstcBase64 = null;
                 data.palettePngBase64 = data.paletteAstcBase64 = null;
                 data.processedPngBase64 = null;
+                if (data.indexPng == null && keepPng != null && !data.indexPacked) data.indexPng = keepPng; // 呼び出し元の手元のデータは元のまま
             }
         }
 
@@ -234,7 +298,7 @@ namespace SpriteVariantCompressor.Editor
             data.indexAstc = Bytes(data.indexAstcBase64);
             data.palettePng = Bytes(data.palettePngBase64);
             data.paletteAstc = Bytes(data.paletteAstcBase64);
-            data.processedPng = data.processedPngBase64 != null && data.processedPngBase64.Length > 0 ? data.processedPngBase64.Select(Bytes).ToArray() : null;
+            data.processedPng = data.processedPngBase64 != null && data.processedPngBase64.Length > 0 ? data.processedPngBase64.Select(Bytes).ToArray() : SVCProcessedCache.Load(data.inputHash);
             data.processedPngBase64 = null;
             data.indexPngBase64 = data.indexAstcBase64 = null;
             data.palettePngBase64 = data.paletteAstcBase64 = null;
@@ -293,5 +357,42 @@ namespace SpriteVariantCompressor.Editor
         }
 
         // ------------------------------------------------------------
+    }
+
+    /// <summary>
+    /// 加工後の元画像 (画像の最適加工) の置き場: このコンピューターの Library/SpriteVariantCompressor/Processed/ に、
+    /// .svcset の inputHash (元画像・設定のハッシュ) ごとに PNG で置く。人が区画のマップで見比べるためだけのもの。
+    /// </summary>
+    public static class SVCProcessedCache
+    {
+        const string Dir = "Library/SpriteVariantCompressor/Processed";
+
+        static string PathOf(string hash, int k) => $"{Dir}/{hash}_{k}.png";
+
+        public static void Save(string hash, byte[][] pngs)
+        {
+            if (string.IsNullOrEmpty(hash) || pngs == null) return;
+            try
+            {
+                Directory.CreateDirectory(Dir);
+                for (int k = 0; k < pngs.Length; k++)
+                    if (pngs[k] != null) File.WriteAllBytes(PathOf(hash, k), pngs[k]);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[SpriteVariantCompressor] " + e.Message);
+            }
+        }
+
+        /// <summary>置いてあれば色違いの数だけの PNG (1 つでも欠けていれば null)。</summary>
+        public static byte[][] Load(string hash)
+        {
+            if (string.IsNullOrEmpty(hash) || !File.Exists(PathOf(hash, 0))) return null;
+            var list = new List<byte[]>();
+            for (int k = 0; File.Exists(PathOf(hash, k)); k++) list.Add(File.ReadAllBytes(PathOf(hash, k)));
+            return list.Count > 0 ? list.ToArray() : null;
+        }
+
+        public static bool Has(string hash) => !string.IsNullOrEmpty(hash) && File.Exists(PathOf(hash, 0));
     }
 }
