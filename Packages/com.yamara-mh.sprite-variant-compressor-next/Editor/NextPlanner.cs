@@ -119,11 +119,24 @@ namespace SpriteVariantCompressorNext.Editor
             bool symGrid = A >= 0 && (A + 1) % 2 == 0;
             int center = symGrid ? (A + 1) / 2 : int.MaxValue;
             int gx = symGrid ? Mod(center, B) : 0;
+            // 上下の線対称: 帯の境目を縦の中心にそろえる (上下で対称な位置どうしが、ちょうどブロックになる)
+            int Ay = req.mirrorY;
+            bool symGridY = Ay >= 0 && (Ay + 1) % 2 == 0;
+            int centerY = symGridY ? (Ay + 1) / 2 : int.MaxValue;
+            var bands = new List<(int y0, int h)>();
+            for (int y0 = 0; y0 < h;)
+            {
+                int next = symGridY ? y0 + (B - Mod(y0 - centerY, B)) : y0 + B;
+                if (symGridY && y0 < centerY && next > centerY) next = centerY;
+                next = Math.Min(next, h);
+                bands.Add((y0, next - y0));
+                y0 = next;
+            }
+
             var tiles = new List<Tile>();
             var rows = new List<List<List<int>>>(); // 帯 → つながった並び → ブロック
-            for (int y0 = 0; y0 < h; y0 += B)
+            foreach (var (y0, bh) in bands)
             {
-                int bh = Math.Min(B, h - y0);
                 int xmin = int.MaxValue, xmax = -1;
                 for (int y = y0; y < y0 + bh; y++)
                     for (int x = 0; x < w; x++)
@@ -182,23 +195,27 @@ namespace SpriteVariantCompressorNext.Editor
             {
                 double sum = 0;
                 int cnt = 0;
-                float mx = 0;
-                for (int j = 0; j < B; j++)
-                    for (int i = 0; i < B; i++)
+                // ブロックの中と、まわり 1px (バイリニアで混ざるつなぎ目。半分の重み) を比べる。誤差は 2 乗平均 (偏った大きな誤差を重く見る)
+                for (int j = -1; j <= B; j++)
+                    for (int i = -1; i <= B; i++)
                     {
+                        bool ring = i < 0 || j < 0 || i >= B || j >= B;
                         DL.Xf(t, B, B, i, j, out int si, out int sj);
-                        int p = (d.y + j) * w + d.x + i, q = (sTile.y + sj) * w + sTile.x + si;
+                        int px = d.x + i, py = d.y + j, qx = sTile.x + si, qy = sTile.y + sj;
+                        if (px < 0 || py < 0 || px >= w || py >= h || qx < 0 || qy < 0 || qx >= w || qy >= h) continue;
+                        int p = py * w + px, q = qy * w + qx;
                         if (!opq[p] && !opq[q]) continue;
                         float e = 0;
                         for (int k = 0; k < K; k++) e = Math.Max(e, De(L[k], Aa[k], Bb[k], Al[k], p, q));
+                        if (ring) e *= 0.5f;
                         if (e > limitMax) return float.MaxValue;
-                        if (e > mx) mx = e;
-                        sum += e;
+                        if (ring) continue;
+                        sum += (double)e * e;
                         cnt++;
                     }
 
-                float mean = cnt > 0 ? (float)(sum / cnt) : 0;
-                return mean <= limitMean ? mean : float.MaxValue;
+                float rms = cnt > 0 ? (float)Math.Sqrt(sum / cnt) : 0;
+                return rms <= limitMean ? rms : float.MaxValue;
             }
 
             float ShrinkErr(Tile tl, int mx, int my, float limitMean, float limitMax)
@@ -206,9 +223,12 @@ namespace SpriteVariantCompressorNext.Editor
                 double sum = 0;
                 int cnt = 0;
                 var tex = new float[mx * my * 4];
+                var px = point ? null : LsqAxis(tl.w, mx);
+                var py = point ? null : LsqAxis(tl.h, my);
                 for (int k = 0; k < K; k++)
                 {
-                    BoxDown(Pm[k], w, tl, mx, my, tex);
+                    if (point) BoxDown(Pm[k], w, tl, mx, my, tex);
+                    else LsqFit(Pm[k], w, tl, mx, my, px, py, tex);
                     for (int j = 0; j < tl.h; j++)
                         for (int i = 0; i < tl.w; i++)
                         {
@@ -218,13 +238,13 @@ namespace SpriteVariantCompressorNext.Editor
                                 out float r, out float g, out float b, out float a);
                             float e = DeTo(L[k][p], Aa[k][p], Bb[k][p], Al[k][p], r, g, b, a, lin);
                             if (e > limitMax) return float.MaxValue;
-                            sum += e;
+                            sum += (double)e * e;
                             cnt++;
                         }
                 }
 
-                float mean = cnt > 0 ? (float)(sum / cnt) : 0;
-                return mean <= limitMean ? mean : float.MaxValue;
+                float rms = cnt > 0 ? (float)Math.Sqrt(sum / cnt) : 0;
+                return rms <= limitMean ? rms : float.MaxValue;
             }
 
             // ---- 縮小の候補 (ブロックごとに、収まる一番小さい大きさ)。並列に前もって決める
@@ -307,6 +327,13 @@ namespace SpriteVariantCompressorNext.Editor
 
                         // 線対称の相手 (左右反転)
                         if (symGrid && tl.x >= center && keepAt.TryGetValue((A - tl.x - B + 1, tl.y), out int mp)) Try(mp, 4, opt.mirrorLoose);
+                        // 上下の線対称の相手 (上下反転)。左右も対称なら 180° の相手も
+                        if (symGridY && tl.y >= centerY)
+                        {
+                            int my = Ay - tl.y - B + 1;
+                            if (keepAt.TryGetValue((tl.x, my), out int vp)) Try(vp, 6, opt.mirrorLoose);
+                            if (symGrid && keepAt.TryGetValue((A - tl.x - B + 1, my), out int rp)) Try(rp, 2, opt.mirrorLoose);
+                        }
                         // 見た目の要約が同じもの
                         if (bySig.TryGetValue(tl.sig, out var sl))
                             foreach (var (si, t) in sl.Take(24))
@@ -330,7 +357,8 @@ namespace SpriteVariantCompressorNext.Editor
                         if (cands[n].Any(c => c.kind == 2 && c.src == ns && c.t == pc.t)) continue;
                         var st = tiles[ns];
                         if (!st.full || st.kind != 0 || st.special) continue;
-                        float loose = symGrid && pc.t == 4 && st.x == A - tl.x - B + 1 ? opt.mirrorLoose : 1f;
+                        bool mirX = symGrid && st.x == A - tl.x - B + 1, mirY = symGridY && st.y == Ay - tl.y - B + 1;
+                        float loose = (pc.t == 4 && mirX && st.y == tl.y) || (pc.t == 6 && mirY && st.x == tl.x) || (pc.t == 2 && mirX && mirY) ? opt.mirrorLoose : 1f;
                         if (TileShareErr(tl, st, pc.t, T * loose, T * loose * opt.maxFactor) < float.MaxValue)
                             cands[n].Add(new Cand { kind = 2, src = ns, t = pc.t, dxi = 3, dyi = 3, cost = 0 });
                     }
@@ -555,7 +583,7 @@ namespace SpriteVariantCompressorNext.Editor
                 for (int i = 0; i < pieces.Count; i++) masks[i] = pieceMask[i];
             }
 
-            return DL.FromRects(B, bestAw, bestAh, w, h, rects, masks, K, gx, 0);
+            return DL.FromRects(B, bestAw, bestAh, w, h, rects, masks, K, gx, symGridY ? Mod(centerY, B) : 0);
         }
 
         // ---------------------------------------------------------------- 小さな関数
@@ -669,6 +697,94 @@ namespace SpriteVariantCompressorNext.Editor
 
             float dl = l0 - l1, da = a0 - a1, db = b0 - b1;
             return (float)Math.Sqrt(dl * dl + da * da + db * db) * Math.Max(al0, a) + 100f * Math.Abs(al0 - a);
+        }
+
+        static readonly Dictionary<(int, int), double[]> s_lsq = new Dictionary<(int, int), double[]>();
+
+        /// <summary>
+        /// 1 軸の最小二乗: 画素 n 個を、テクセル m 個をバイリニア (端は端のテクセル) で戻したときに画素の中心が一番近くなるテクセルを
+        /// 求める行列 P (m x n)。テクセル = P · 画素。Sprite Variant Compressor の最小二乗のテクセルに近い (あちらは、のりしろのテクセルも使う)。
+        /// </summary>
+        static double[] LsqAxis(int n, int m)
+        {
+            lock (s_lsq)
+                if (s_lsq.TryGetValue((n, m), out var hit)) return hit;
+            var A = new double[n, m];
+            for (int i = 0; i < n; i++)
+            {
+                double u = Math.Min(Math.Max((i + 0.5) * m / n - 0.5, 0), m - 1);
+                int j0 = Math.Min((int)u, m - 1), j1 = Math.Min(j0 + 1, m - 1);
+                double f = u - j0;
+                A[i, j0] += 1 - f;
+                A[i, j1] += f;
+            }
+
+            // (AᵀA + εI)⁻¹ Aᵀ をガウスの消去法で
+            var M = new double[m, m + n];
+            for (int a = 0; a < m; a++)
+            {
+                for (int b = 0; b < m; b++)
+                {
+                    double v = 0;
+                    for (int i = 0; i < n; i++) v += A[i, a] * A[i, b];
+                    M[a, b] = v + (a == b ? 1e-6 : 0);
+                }
+
+                for (int i = 0; i < n; i++) M[a, m + i] = A[i, a];
+            }
+
+            for (int c = 0; c < m; c++)
+            {
+                int piv = c;
+                for (int r = c + 1; r < m; r++)
+                    if (Math.Abs(M[r, c]) > Math.Abs(M[piv, c])) piv = r;
+                if (piv != c)
+                    for (int k = 0; k < m + n; k++) (M[c, k], M[piv, k]) = (M[piv, k], M[c, k]);
+                double d = M[c, c];
+                for (int k = 0; k < m + n; k++) M[c, k] /= d;
+                for (int r = 0; r < m; r++)
+                {
+                    if (r == c || M[r, c] == 0) continue;
+                    double f = M[r, c];
+                    for (int k = 0; k < m + n; k++) M[r, k] -= f * M[c, k];
+                }
+            }
+
+            var P = new double[m * n];
+            for (int a = 0; a < m; a++)
+                for (int i = 0; i < n; i++)
+                    P[a * n + i] = M[a, m + i];
+            lock (s_lsq) s_lsq[(n, m)] = P;
+            return P;
+        }
+
+        /// <summary>ブロックを mx x my テクセルにする (縦横それぞれ最小二乗。乗算済み RGBA、0〜1 に収める)。</summary>
+        static void LsqFit(float[] pm, int w, Tile tl, int mx, int my, double[] px, double[] py, float[] tex)
+        {
+            int W = tl.w, H = tl.h;
+            var tmp = new double[H * mx * 4]; // 横だけ縮めたもの
+            for (int y = 0; y < H; y++)
+                for (int a = 0; a < mx; a++)
+                    for (int c = 0; c < 4; c++)
+                    {
+                        double v = 0;
+                        for (int x = 0; x < W; x++) v += px[a * W + x] * pm[((tl.y + y) * w + tl.x + x) * 4 + c];
+                        tmp[(y * mx + a) * 4 + c] = v;
+                    }
+
+            for (int b = 0; b < my; b++)
+                for (int a = 0; a < mx; a++)
+                    for (int c = 0; c < 4; c++)
+                    {
+                        double v = 0;
+                        for (int y = 0; y < H; y++) v += py[b * H + y] * tmp[(y * mx + a) * 4 + c];
+                        tex[(b * mx + a) * 4 + c] = (float)Math.Min(1, Math.Max(0, v));
+                    }
+
+            // 乗算済みなので、色は不透明度を超えない
+            for (int i = 0; i < mx * my; i++)
+                for (int c = 0; c < 3; c++)
+                    tex[i * 4 + c] = Math.Min(tex[i * 4 + c], tex[i * 4 + 3]);
         }
 
         /// <summary>ブロックを mx x my テクセルに縮める (受け持つ範囲の平均。乗算済み RGBA)。</summary>
