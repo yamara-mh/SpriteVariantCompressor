@@ -1,0 +1,19 @@
+{
+    "name": "SpriteVariantCompressorNext.Editor",
+    "rootNamespace": "SpriteVariantCompressorNext.Editor",
+    "references": [
+        "SpriteVariantCompressor",
+        "SpriteVariantCompressor.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

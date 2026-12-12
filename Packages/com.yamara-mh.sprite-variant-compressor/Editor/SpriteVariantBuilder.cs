@@ -3350,6 +3350,30 @@ namespace SpriteVariantCompressor.Editor
             return res;
         }
 
+        /// <summary>外部の並べ方 (別のパッケージの実験的な並べ方など) に渡す情報。</summary>
+        internal sealed class LayoutRequest
+        {
+            /// <summary>色違いごとの作業用の画像 (切り取り・位置合わせ済み)。</summary>
+            public Color32[][] work;
+            public int width, height;
+            public SpriteVariantBuildSettings settings;
+            /// <summary>線対称の軸 (画素 i の相手は軸 − i。-1 = なし)。</summary>
+            public int mirrorX, mirrorY;
+            /// <summary>色違いごとの、ほかの色違いから予測できない画素 (null あり)。</summary>
+            public bool[][] variantDiff;
+            public float[][] variantResidual;
+            /// <summary>インデックスの圧縮のブロックの一辺と、1 画素あたりのビット数。</summary>
+            public int formatBlock;
+            public float bitsPerPixel;
+            public System.Text.StringBuilder log;
+        }
+
+        /// <summary>
+        /// null 以外なら、区間の並べ方をこれで作る (null を返したら今まで通り)。比べるための実験用 (Sprite Variant Compressor Next など)。
+        /// エディターのビルドは 1 つずつ動くので静的に持つ。使い終わったら null に戻す。
+        /// </summary>
+        internal static Func<LayoutRequest, DiceLayout> ExternalLayoutPlanner;
+
         static void ChooseLayout(Color32[][] work, int w, int h, SpriteVariantBuildSettings settings, System.Text.StringBuilder log,
             out DiceLayout diceOut, out int[] meshRectsOut, int fixX, int fixY, bool[][] variantDiff, float[][] variantResidual, out string gridNoteOut)
         {
@@ -3364,6 +3388,22 @@ namespace SpriteVariantCompressor.Editor
             {
                 log.AppendLine("  layout: full rect (not packed)");
                 return;
+            }
+
+            if (ExternalLayoutPlanner != null)
+            {
+                var ext = ExternalLayoutPlanner(new LayoutRequest
+                {
+                    work = work, width = w, height = h, settings = settings, mirrorX = fixX, mirrorY = fixY, variantDiff = variantDiff, variantResidual = variantResidual,
+                    formatBlock = SVCFormats.Block(settings.indexBlock), bitsPerPixel = SVCFormats.BitsPerPixel(settings.indexBlock), log = log,
+                });
+                if (ext != null)
+                {
+                    log.AppendLine($"  layout: external planner ({ext.Count} rects, atlas {ext.atlasWidth}x{ext.atlasHeight})");
+                    diceOut = ext;
+                    gridNoteOut = SVCLoc.T($"外部の並べ方 (一辺 {ext.block} px)", $"external planner ({ext.block} px)");
+                    return;
+                }
             }
 
             var fmt = settings.indexBlock;
@@ -7326,6 +7366,27 @@ namespace SpriteVariantCompressor.Editor
                 };
                 lay.Init();
                 return lay;
+            }
+
+            /// <summary>区間の並び (rects。Stride ごと) から作る (外部の並べ方用)。</summary>
+            public static DiceLayout FromRects(int block, int atlasWidth, int atlasHeight, int workWidth, int workHeight, int[] rects, int[] masks, int variantCount,
+                int gridX = 0, int gridY = 0)
+            {
+                var d = new DiceLayout
+                {
+                    block = block, atlasWidth = atlasWidth, atlasHeight = atlasHeight, workWidth = workWidth, workHeight = workHeight, rects = rects,
+                    masks = masks, variantCount = variantCount, gridX = gridX, gridY = gridY,
+                };
+                d.Reused = Enumerable.Range(0, d.Count).Count(r => (d.rects[r * Stride + 6] & ReuseFlag) != 0);
+                d.Shrunk = Enumerable.Range(0, d.Count).Count(r => (d.rects[r * Stride + 6] & ReuseFlag) == 0 && AreaRatio(d.rects, r) < 1);
+                d.Magnified = Enumerable.Range(0, d.Count).Count(r => (d.rects[r * Stride + 6] & ReuseFlag) == 0 && AreaRatio(d.rects, r) > 1);
+                long used = 0;
+                for (int r = 0; r < d.Count; r++)
+                    if ((d.rects[r * Stride + 6] & ReuseFlag) == 0)
+                        used += (long)CellSize(TexW(d.rects[r * Stride + 6], d.rects[r * Stride + 2]), 1) * CellSize(TexH(d.rects[r * Stride + 6], d.rects[r * Stride + 3]), 1);
+                d.PackFill = (float)(used / Math.Max(1.0, (double)atlasWidth * atlasHeight));
+                d.Init();
+                return d;
             }
 
             public static DiceLayout FromData(SvcSetData data)
