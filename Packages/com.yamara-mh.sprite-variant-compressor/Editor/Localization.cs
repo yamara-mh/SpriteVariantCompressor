@@ -72,13 +72,14 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>言語切り替えのポップアップ (ウィンドウ・インスペクタの右上用)。</summary>
         public static void LanguagePopup() => LanguagePopup(null);
 
-        /// <summary>言語切り替えのポップアップ。left で同じ行の左側に別の項目を置ける。</summary>
-        public static void LanguagePopup(Action left)
+        /// <summary>言語切り替えのポップアップ。left で同じ行の左側に、beforeHints で「詳しいヒント」の左隣に別の項目を置ける。</summary>
+        public static void LanguagePopup(Action left, Action beforeHints = null)
         {
             using (new EditorGUILayout.HorizontalScope())
             {
                 left?.Invoke();
                 GUILayout.FlexibleSpace();
+                beforeHints?.Invoke();
                 bool detail = GUILayout.Toggle(DetailedHints, new GUIContent(T("詳しいヒント", "Detailed hints"),
                     T("オンなら、項目のヒントに詳しい説明・メリット・デメリットを出します。オフなら、短い説明だけにします。", "When on, item hints show the full explanation with pros and cons. When off, only a short explanation.")), GUILayout.ExpandWidth(false));
                 if (detail != DetailedHints) DetailedHints = detail;

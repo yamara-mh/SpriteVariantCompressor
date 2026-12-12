@@ -55,6 +55,9 @@ namespace SpriteVariantCompressor.Editor
         {
             var quads = new List<(float x0, float y0, float x1, float y1, int r)>();
             ForEachQuad(d, (x0, y0, x1, y1, r) => quads.Add((x0, y0, x1, y1, r)));
+            // 下の行から順に、行の中は左から (ラスタ順)。となりの頂点どうしで同じ座標の値が近くに並び、
+            // AssetBundle の LZ4 圧縮で頂点のデータが縮みやすくなる (見た目・描く負荷は変わらない)
+            quads.Sort((a, b) => a.y0 != b.y0 ? a.y0.CompareTo(b.y0) : a.x0 != b.x0 ? a.x0.CompareTo(b.x0) : a.r.CompareTo(b.r));
             var rects = d.QuadRects;
             var pos = new List<Vector2>();
             var atlas = new List<Vector2>();

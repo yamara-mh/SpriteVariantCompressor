@@ -38,7 +38,7 @@ namespace SpriteVariantCompressor.Editor
         static Color32[] Render(SvcSetData d, RectInt e)
         {
             var ir = d.report.indexRect;
-            var index = TextureUtil.DecodePng(d.indexPng, out int iw, out _);
+            var index = d.IndexPixels(out int iw, out _);
             var palette = d.plain || d.palettePng == null ? null : TextureUtil.DecodePng(d.palettePng, out _, out _);
             var dice = SpriteVariantBuilder.DiceLayout.FromData(d);
             int Texel(int ox, int oy)
@@ -73,7 +73,7 @@ namespace SpriteVariantCompressor.Editor
             if (d.IsAddOn)
                 throw new InvalidOperationException(SVCLoc.T("追加の色違いはベースのセットの形を使います。ベースのセットで編集してください。",
                     "Add-on sets use the base set's shape. Edit the base set instead."));
-            if (d.indexPng == null) throw new InvalidOperationException(SVCLoc.T("インデックスがありません。作り直してください。", "No index. Rebuild the set."));
+            if (d.indexPng == null && d.indexAstc == null) throw new InvalidOperationException(SVCLoc.T("インデックスがありません。作り直してください。", "No index. Rebuild the set."));
             var e = EditRect(d);
             var ir = d.report.indexRect;
             string path = PathFor(svcsetPath);

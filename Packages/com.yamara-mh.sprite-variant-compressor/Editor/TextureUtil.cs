@@ -318,6 +318,26 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
+        /// <summary>
+        /// 圧縮済みの生データ (ASTC など) を展開した画素。その GPU で使えない形式 (PC での ASTC) を直接 new すると警告が出るので、
+        /// 空の画像を圧縮して器を作り、中身を差し替えて読む。大きさが合わなければ null。
+        /// </summary>
+        public static Color32[] DecodeRaw(byte[] raw, int w, int h, SVCFormat f)
+        {
+            if (raw == null || w <= 0 || h <= 0 || raw.Length != SVCFormats.Bytes(f, w, h)) return null;
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false, true);
+            try
+            {
+                EditorUtility.CompressTexture(tex, SVCFormats.ToTextureFormat(f), 0);
+                tex.LoadRawTextureData(raw);
+                return tex.GetPixels32();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(tex);
+            }
+        }
+
         /// <summary>PNG を RGBA32 (リニア扱い) の画素に戻す。</summary>
         public static Color32[] DecodePng(byte[] png, out int width, out int height)
         {

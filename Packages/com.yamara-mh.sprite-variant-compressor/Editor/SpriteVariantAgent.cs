@@ -408,6 +408,61 @@ namespace SpriteVariantCompressor.Editor
             public List<SVCBlockEdit> items;
         }
 
+        // ------------------------------------------------------------------ 正規表現でまとめて作る
+
+        [Serializable]
+        public sealed class BatchItem
+        {
+            public string set;
+            public string output;
+            public string[] images;
+            public string status; // "built" / "skipped" (変更なし) / "planned" (dryRun) / "error"
+            public string error;
+            public int indexBytes, paletteBytes;
+            public float minPsnr;
+        }
+
+        [Serializable]
+        sealed class BatchList
+        {
+            public BatchItem[] items;
+        }
+
+        /// <summary>
+        /// 正規表現でまとめて作る (SVCBatch)。folder の中の画像 (Assets/… のパス) に pattern を当て、名前付きグループ set (無ければ 1 番目のグループ)
+        /// の値が同じ画像を 1 組にして、組ごとに .svcset を作る。output は保存先 ({dir}・{set}・$1・${名前} が使える。既定 "{dir}/{set}")。
+        /// overridesJson は既定の設定に上書きする設定の JSON (例 {"shareDeltaE":8,"originalFidelity":80})。
+        /// dryRun = true なら作らずに組を返す。戻り値は組ごとの結果の JSON ({"items":[...]})。
+        /// </summary>
+        public static string BuildByRegex(string folder, string pattern, string output = null, string overridesJson = null,
+            bool skipIfUpToDate = true, bool dryRun = false, bool recursive = true)
+        {
+            var groups = SVCBatch.Plan(folder, pattern, output, recursive);
+            var items = groups.Select(g => new BatchItem { set = g.set, output = g.output, images = g.images, status = "planned" }).ToArray();
+            if (!dryRun && groups.Count > 0)
+            {
+                var s = new SpriteVariantBuildSettings();
+                if (!string.IsNullOrEmpty(overridesJson)) JsonUtility.FromJsonOverwrite(overridesJson, s);
+                var results = SVCBatch.Build(groups, s, skipIfUpToDate);
+                for (int i = 0; i < items.Length && i < results.Count; i++)
+                {
+                    var r = results[i];
+                    var it = items[i];
+                    it.status = !r.Succeeded ? "error" : r.skipped ? "skipped" : "built";
+                    it.error = r.error?.Message;
+                    var d = r.data ?? (File.Exists(it.output) ? SvcSetFile.ReadHeaderOnly(it.output) : null);
+                    if (d?.report != null)
+                    {
+                        it.indexBytes = (int)d.report.indexBytes;
+                        it.paletteBytes = (int)d.report.paletteBytes;
+                        it.minPsnr = d.report.psnr != null && d.report.psnr.Length > 0 ? d.report.psnr.Min() : 0;
+                    }
+                }
+            }
+
+            return JsonUtility.ToJson(new BatchList { items = items }, true);
+        }
+
         /// <summary>今のブロックの指定の一覧 (JSON。{"items":[...]})。</summary>
         public static string GetEdits(string svcsetPath)
         {
