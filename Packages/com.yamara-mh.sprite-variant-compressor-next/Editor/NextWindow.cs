@@ -9,6 +9,7 @@ namespace SpriteVariantCompressorNext.Editor
     {
         string _report = "";
         Vector2 _scroll;
+        bool _detail;
 
         [MenuItem("Window/Sprite Variant Compressor Next")]
         public static void Open() => GetWindow<NextWindow>("Sprite Variant Compressor Next");
@@ -27,16 +28,25 @@ namespace SpriteVariantCompressorNext.Editor
                 "縮小・共有を「画質の目安」1 つで判定し、LZ4 で圧縮したあとの大きさが一番小さくなる組み合わせを選びます。" +
                 "描画・パレット・インデックスの計算は Sprite Variant Compressor と同じです。Project で .svcset を選び、右クリック > Sprite Variant Compressor Next から作る・比べる。",
                 MessageType.None);
-            NextSettings.QualityDeltaE = EditorGUILayout.Slider(new GUIContent("画質の目安 (ΔE)", "縮小・共有したブロックの画素の色の差 (ΔE) の平均がこれ以下なら許します。小さいほど画質優先。"),
-                NextSettings.QualityDeltaE, 0.5f, 20f);
-            NextSettings.MirrorLooseness = EditorGUILayout.Slider(new GUIContent("線対称の緩さ (倍)", "線対称の相手との共有だけ、画質の目安をこの倍まで緩めます (左右で陰影が少し違う手描き向け)。"),
-                NextSettings.MirrorLooseness, 1f, 5f);
-            NextSettings.MaxFactor = EditorGUILayout.Slider(new GUIContent("1 画素の最大 (倍)", "1 画素の色の差の最大を、画質の目安の何倍まで許すか。"),
-                NextSettings.MaxFactor, 1f, 6f);
-            NextSettings.VramWeight = EditorGUILayout.Slider(new GUIContent("メモリ (VRAM) の重み", "損得で、圧縮前の大きさ (VRAM・メモリ) をどれだけ重く見るか。残りは LZ4 後の大きさ (配布サイズ)。"),
-                NextSettings.VramWeight, 0f, 1f);
-            NextSettings.Lz4Aware = EditorGUILayout.Toggle(new GUIContent("LZ4 後の大きさで判断", "四角形・単色のブロックが LZ4 でよく縮むことを考えて損得を見積もります。"),
-                NextSettings.Lz4Aware);
+            NextSettings.QualityDeltaE = EditorGUILayout.Slider(new GUIContent("画質の目安 (ΔE)",
+                    "縮小・共有したブロックの画素の色の差 (ΔE) の 2 乗平均がこれ以下なら許します。小さいほど画質優先。" +
+                    "1 未満は見分けられない差。既定の 0.3 で、拡大記録なしの Sprite Variant Compressor より小さく・きれいになります。"),
+                NextSettings.QualityDeltaE, 0.1f, 10f);
+            _detail = EditorGUILayout.Foldout(_detail, "詳しい設定", true);
+            if (_detail)
+            {
+                EditorGUI.indentLevel++;
+                NextSettings.MirrorLooseness = EditorGUILayout.Slider(new GUIContent("線対称の緩さ (倍)", "線対称の相手との共有だけ、画質の目安をこの倍まで緩めます (左右で陰影が少し違う手描き向け)。"),
+                    NextSettings.MirrorLooseness, 1f, 5f);
+                NextSettings.MaxFactor = EditorGUILayout.Slider(new GUIContent("1 画素の最大 (倍)", "1 画素の色の差の最大を、画質の目安の何倍まで許すか。"),
+                    NextSettings.MaxFactor, 1f, 6f);
+                NextSettings.VramWeight = EditorGUILayout.Slider(new GUIContent("メモリ (VRAM) の重み", "損得で、圧縮前の大きさ (VRAM・メモリ) をどれだけ重く見るか。残りは LZ4 後の大きさ (配布サイズ)。"),
+                    NextSettings.VramWeight, 0f, 1f);
+                NextSettings.Lz4Aware = EditorGUILayout.Toggle(new GUIContent("LZ4 後の大きさで判断", "四角形・単色のブロックが LZ4 でよく縮むことを考えて損得を見積もります。"),
+                    NextSettings.Lz4Aware);
+                if (GUILayout.Button("既定に戻す")) NextSettings.ResetToDefaults();
+                EditorGUI.indentLevel--;
+            }
 
             EditorGUILayout.Space();
             var sel = Selection.assetGUIDs.Select(AssetDatabase.GUIDToAssetPath).Where(p => p.EndsWith(".svcset")).ToArray();

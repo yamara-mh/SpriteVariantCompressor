@@ -21,12 +21,12 @@ namespace SpriteVariantCompressorNext.Editor
     {
         public sealed class Options
         {
-            public float quality = 5f;
-            public float mirrorLoose = 2f;
-            public float maxFactor = 3f;
+            public float quality = NextSettings.DefaultQuality;
+            public float mirrorLoose = NextSettings.DefaultMirrorLooseness;
+            public float maxFactor = NextSettings.DefaultMaxFactor;
             public bool lz4Aware = true;
             /// <summary>損得での、圧縮前の大きさ (VRAM・メモリ) の重み (0〜1)。残りは LZ4 後の大きさ (配布サイズ)。</summary>
-            public float vramWeight = 0.5f;
+            public float vramWeight = NextSettings.DefaultVramWeight;
 
             public static Options FromSettings() => new Options
             {
