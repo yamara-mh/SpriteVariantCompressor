@@ -120,6 +120,12 @@ namespace SpriteVariantCompressorNext.Editor
             var t0 = DateTime.Now;
             var res = build();
             row.seconds = (float)(DateTime.Now - t0).TotalSeconds;
+            // ビルドの記録 (並べ方の内訳など) を比べる用に残す
+            if (res?.log != null)
+            {
+                EnsureFolder(CompareFolder);
+                File.WriteAllText($"{CompareFolder}/{name} {kind.Replace('"', '\'').Replace(':', '=').Replace('{', '(').Replace('}', ')')}.log.txt", res.log.ToString());
+            }
             if (res == null || !res.Succeeded || res.data == null)
             {
                 row.error = res?.error?.Message ?? "failed";

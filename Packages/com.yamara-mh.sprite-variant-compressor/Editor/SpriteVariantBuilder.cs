@@ -4437,7 +4437,7 @@ namespace SpriteVariantCompressor.Editor
             /// 四角形 (大きさ sizes) を幅 binW に MaxRects で詰め、左下の位置を px, py に入れて高さを返す (入らなければ −1)。
             /// 一番下 (同じなら左) に置ける所に、order 0 = 高さ順・1 = 面積順に置いていく。
             /// </summary>
-            static int PackMaxRects(IReadOnlyList<(int w, int h)> sizes, int binW, int order, int[] px, int[] py)
+            internal static int PackMaxRects(IReadOnlyList<(int w, int h)> sizes, int binW, int order, int[] px, int[] py)
             {
                 const int Inf = int.MaxValue / 4;
                 var free = new List<(int x, int y, int w, int h)> { (0, 0, binW, Inf) };

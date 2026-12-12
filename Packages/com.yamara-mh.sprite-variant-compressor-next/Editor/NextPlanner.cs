@@ -62,6 +62,49 @@ namespace SpriteVariantCompressorNext.Editor
         {
             var s = req.settings;
             if (s.diceBlockSize < 0) return null; // 詰めない設定は今まで通り
+            int fb = Math.Max(1, req.formatBlock);
+            int B = DL.CellSize(s.diceBlockSize > 0 ? s.diceBlockSize : 16, fb) - DL.Pad;
+            int w = req.width, h = req.height;
+
+            // ブロックの境目の位置の候補: 線対称に合わせたもの + だいたいの容量で上位のもの + (0, 0)。実際に作って一番安いもの
+            var trials = new List<(int gx, int gy, bool mir)>();
+            bool hasMirror = req.mirrorX >= 0 || req.mirrorY >= 0;
+            if (hasMirror) trials.Add((0, 0, true));
+            var pm = DL.Premultiplied(req.work, w, h);
+            var any = DL.Occupancy(req.work, w, h);
+            foreach (var r in DL.RankOffsets(pm, any, w, h, B, fb, req.bitsPerPixel, true, s.ReuseTolRms, -1, -1, 1f, true).Take(3))
+                if (!trials.Contains((r.gx, r.gy, false))) trials.Add((r.gx, r.gy, false));
+            if (!trials.Contains((0, 0, false))) trials.Add((0, 0, false));
+
+            DL best = null;
+            double bestCost = double.MaxValue;
+            var notes = new List<string>();
+            var log = req.log;
+            req.log = null;
+            System.Text.StringBuilder bestLog = null;
+            foreach (var (gx, gy, mir) in trials)
+            {
+                var sb = new System.Text.StringBuilder();
+                req.log = sb;
+                var d = PlanAt(req, opt, gx, gy, mir, out double cost);
+                notes.Add($"{(mir ? "mirror" : $"{gx},{gy}")} {cost:F0}");
+                if (d != null && cost < bestCost)
+                {
+                    bestCost = cost;
+                    best = d;
+                    bestLog = sb;
+                }
+            }
+
+            req.log = log;
+            if (log != null && bestLog != null) log.Append(bestLog).AppendLine($"  next grid trials: {string.Join(", ", notes)}");
+            return best;
+        }
+
+        static DL PlanAt(SpriteVariantBuilder.LayoutRequest req, Options opt, int gx0, int gy0, bool useMirror, out double totalCost)
+        {
+            totalCost = double.MaxValue;
+            var s = req.settings;
             var work = req.work;
             int K = work.Length, w = req.width, h = req.height;
             int fb = Math.Max(1, req.formatBlock);
@@ -115,18 +158,18 @@ namespace SpriteVariantCompressorNext.Editor
 
             // ---- ブロックに分ける (線対称なら、対称な位置どうしがちょうどブロックになるように境目をそろえる)
             int allMask = (1 << K) - 1;
-            int A = req.mirrorX;
+            int A = useMirror ? req.mirrorX : -1;
             bool symGrid = A >= 0 && (A + 1) % 2 == 0;
             int center = symGrid ? (A + 1) / 2 : int.MaxValue;
-            int gx = symGrid ? Mod(center, B) : 0;
+            int gx = symGrid ? Mod(center, B) : Mod(gx0, B);
             // 上下の線対称: 帯の境目を縦の中心にそろえる (上下で対称な位置どうしが、ちょうどブロックになる)
-            int Ay = req.mirrorY;
+            int Ay = useMirror ? req.mirrorY : -1;
             bool symGridY = Ay >= 0 && (Ay + 1) % 2 == 0;
             int centerY = symGridY ? (Ay + 1) / 2 : int.MaxValue;
             var bands = new List<(int y0, int h)>();
             for (int y0 = 0; y0 < h;)
             {
-                int next = symGridY ? y0 + (B - Mod(y0 - centerY, B)) : y0 + B;
+                int next = y0 + (B - Mod(y0 - (symGridY ? centerY : gy0), B));
                 if (symGridY && y0 < centerY && next > centerY) next = centerY;
                 next = Math.Min(next, h);
                 bands.Add((y0, next - y0));
@@ -295,6 +338,7 @@ namespace SpriteVariantCompressorNext.Editor
 
             // ---- 帯ごと、並びごとに決める
             int nKeep = 0, nShrink = 0, nShare = 0;
+            double planCost = 0;
             void Decide(List<int> seg)
             {
                 if (seg.Count == 0) return;
@@ -406,6 +450,7 @@ namespace SpriteVariantCompressorNext.Editor
                     }
                 }
 
+                planCost += best[seg.Count - 1].Min();
                 int ci = Array.IndexOf(best[seg.Count - 1], best[seg.Count - 1].Min());
                 for (int n = seg.Count - 1; n >= 0; n--)
                 {
@@ -505,42 +550,34 @@ namespace SpriteVariantCompressorNext.Editor
                     }
                 }
 
-            // ---- 詰める (棚詰め。幅をいくつか試して面積が一番小さいもの)
+            // ---- 詰める (Sprite Variant Compressor と同じ MaxRects。幅と順をいくつか試して面積が一番小さいもの)
             var cells = pieces.Select(p => (w: DL.CellSize(p.tw, fb), h: DL.CellSize(p.th, fb))).ToList();
             long area = cells.Sum(c => (long)c.w * c.h);
             int maxW = cells.Count > 0 ? cells.Max(c => c.w) : fb;
-            var order = Enumerable.Range(0, cells.Count).OrderByDescending(i => cells[i].h).ThenByDescending(i => cells[i].w).ToList();
             int bestAw = 0, bestAh = int.MaxValue;
-            int[] bestX = null, bestY = null;
-            foreach (double f in new[] { 1.0, 1.1, 1.2, 1.35, 1.5 })
+            var bestX = new int[cells.Count];
+            var bestY = new int[cells.Count];
             {
-                int aw = Math.Max(maxW, (int)Math.Ceiling(Math.Sqrt(Math.Max(1, area)) * f / fb) * fb);
-                var px = new int[cells.Count];
-                var py = new int[cells.Count];
-                int sx = 0, sy = 0, shelfH = 0;
-                foreach (int i in order)
-                {
-                    if (sx + cells[i].w > aw)
+                var tx = new int[cells.Count];
+                var ty = new int[cells.Count];
+                long bestArea = long.MaxValue;
+                foreach (int aw in new[] { 1.0, 1.1, 1.25, 1.45, 1.75 }
+                             .Select(f => Math.Max(maxW, (int)Math.Ceiling(Math.Sqrt(Math.Max(1, area)) * f / fb) * fb)).Distinct())
+                    for (int ord = 0; ord < 2; ord++)
                     {
-                        sy += shelfH;
-                        sx = 0;
-                        shelfH = 0;
+                        int ah = DL.PackMaxRects(cells, aw, ord, tx, ty);
+                        if (ah < 0) continue;
+                        ah = Math.Max(fb, (ah + fb - 1) / fb * fb);
+                        long ar = (long)aw * ah;
+                        if (ar < bestArea || (ar == bestArea && aw + ah < bestAw + bestAh))
+                        {
+                            bestArea = ar;
+                            bestAw = aw;
+                            bestAh = ah;
+                            Array.Copy(tx, bestX, tx.Length);
+                            Array.Copy(ty, bestY, ty.Length);
+                        }
                     }
-
-                    px[i] = sx;
-                    py[i] = sy;
-                    sx += cells[i].w;
-                    shelfH = Math.Max(shelfH, cells[i].h);
-                }
-
-                int ah = Math.Max(fb, (sy + shelfH + fb - 1) / fb * fb);
-                if ((long)aw * ah < (long)Math.Max(1, bestAw) * bestAh)
-                {
-                    bestAw = aw;
-                    bestAh = ah;
-                    bestX = px;
-                    bestY = py;
-                }
             }
 
             // ---- 区間の並び (Sprite Variant Compressor の形式)
@@ -583,7 +620,10 @@ namespace SpriteVariantCompressorNext.Editor
                 for (int i = 0; i < pieces.Count; i++) masks[i] = pieceMask[i];
             }
 
-            return DL.FromRects(B, bestAw, bestAh, w, h, rects, masks, K, gx, symGridY ? Mod(centerY, B) : 0);
+            // 損得: 帯ごとの見積もり + 詰めたときの空き (圧縮前は数えるが、LZ4 ではほぼ消える)
+            long usedArea = cells.Sum(c => (long)c.w * c.h);
+            totalCost = planCost + ((long)bestAw * bestAh - usedArea) * bytesPx * (wRaw + wLz4 * Lz4Flat);
+            return DL.FromRects(B, bestAw, bestAh, w, h, rects, masks, K, gx, symGridY ? Mod(centerY, B) : Mod(gy0, B));
         }
 
         // ---------------------------------------------------------------- 小さな関数
