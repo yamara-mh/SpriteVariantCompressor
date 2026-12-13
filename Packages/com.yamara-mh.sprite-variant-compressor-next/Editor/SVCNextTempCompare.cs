@@ -62,9 +62,7 @@ namespace SpriteVariantCompressorNext.Editor
                     {
                         var p = kv.Split('=');
                         if (p[0] == "q") opt.quality = float.Parse(p[1]);
-                        if (p[0] == "loose") opt.mirrorLoose = float.Parse(p[1]);
-                        if (p[0] == "max") opt.maxFactor = float.Parse(p[1]);
-                        if (p[0] == "lz4") opt.lz4Aware = p[1] == "1";
+                        if (p[0] == "mf") opt.magnifyFactor = float.Parse(p[1]);
                         if (p[0] == "vram") opt.vramWeight = float.Parse(p[1]);
                         if (p[0] == "mag")
                         {

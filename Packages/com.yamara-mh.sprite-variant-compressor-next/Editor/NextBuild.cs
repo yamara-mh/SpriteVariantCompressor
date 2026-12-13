@@ -32,7 +32,7 @@ namespace SpriteVariantCompressorNext.Editor
                 if (!opt.magnify) return Build(d, s, outputPath, showProgress);
 
                 // 拡大記録: 1) 拡大なしで作って描き、ブロックごとの誤差を測る、2) 誤差の減りの見積もり ÷ 増える容量が基準以上のブロックを拡大して作る
-                var fb = new NextPlanner.Feedback { lambda = opt.magnifyLambda };
+                var fb = new NextPlanner.Feedback();
                 NextPlanner.CurrentFeedback = fb;
                 var r0 = Build(d, s, outputPath, showProgress);
                 if (r0 == null || !r0.Succeeded || r0.data == null) return r0;
@@ -135,7 +135,7 @@ namespace SpriteVariantCompressorNext.Editor
                     for (int oi = 0; oi < opts.Count; oi++)
                     {
                         var o = opts[oi];
-                        string label = opts.Count == 1 ? "next" : $"next ΔE{o.quality:0.#} 対称×{o.mirrorLoose:0.#} VRAM{o.vramWeight:0.#}" + (o.magnify ? $" 拡大λ{o.magnifyLambda:0.####}" : "");
+                        string label = opts.Count == 1 ? "next" : $"next ΔE{o.quality:0.#} VRAM{o.vramWeight:0.#}" + (o.magnify ? $" 拡大×{o.magnifyFactor:0.##} λ{o.magnifyLambda:0.###}" : "");
                         string suffix = opts.Count == 1 ? "next" : $"next{oi}";
                         rows.Add(Measure(name, label, () => BuildNext(p, $"{CompareFolder}/{name}_{suffix}.svcset", o, false)));
                     }
@@ -186,7 +186,7 @@ namespace SpriteVariantCompressorNext.Editor
             var sb = new StringBuilder();
             sb.AppendLine($"# Sprite Variant Compressor Next との比較 ({DateTime.Now:yyyy-MM-dd HH:mm})");
             sb.AppendLine();
-            sb.AppendLine($"Next の設定: 画質の目安 ΔE {opt.quality:0.#}・線対称の緩さ ×{opt.mirrorLoose:0.#}・最大 ×{opt.maxFactor:0.#}・LZ4 を考える {(opt.lz4Aware ? "オン" : "オフ")}");
+            sb.AppendLine($"Next の設定: 画質の目安 ΔE {opt.quality:0.#}・拡大 {(opt.magnify ? $"×{opt.magnifyFactor:0.##} (基準 {opt.magnifyLambda:0.###})" : "なし")}・メモリの重み {opt.vramWeight:0.#}");
             sb.AppendLine();
             sb.AppendLine("LZ4 後の合計 = インデックスの ASTC を LZ4 で圧縮した大きさ + Sprite × 0.55 (目安) + パレット");
             sb.AppendLine();

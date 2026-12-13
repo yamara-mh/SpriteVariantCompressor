@@ -1,6 +1,6 @@
 {
   "name": "com.yamara-mh.sprite-variant-compressor-next",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "displayName": "Sprite Variant Compressor Next (experimental)",
   "description": "Sprite Variant Compressor の並べ方 (縮小・共有の判断) を、1 つの画質の目安と、LZ4 後の大きさ + 誤差の損得 (レート歪み) で決め直す実験的なパッケージ。描画・インポート・パレットは Sprite Variant Compressor をそのまま使うので、同じ画像で比べられる。",
   "unity": "6000.0",
