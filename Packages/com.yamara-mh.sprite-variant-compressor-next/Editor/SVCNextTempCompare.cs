@@ -23,7 +23,7 @@ namespace SpriteVariantCompressorNext.Editor
         {
             if (File.Exists("Temp/next_compare_out.md")) File.Delete("Temp/next_compare_out.md");
             var lines = File.ReadAllLines("Temp/next_compare.txt").Where(l => l.Trim().Length > 0).ToList();
-            var opts = new System.Collections.Generic.List<NextPlanner.Options>();
+            var opts = new System.Collections.Generic.List<SpriteVariantCompressor.Editor.RdLayoutPlanner.Options>();
             var paths = new System.Collections.Generic.List<string>();
             var cur = new System.Collections.Generic.List<string>();
             foreach (var l in lines)
@@ -56,7 +56,7 @@ namespace SpriteVariantCompressorNext.Editor
 
                 if (l.StartsWith("opt "))
                 {
-                    var opt = NextPlanner.Options.FromSettings();
+                    var opt = NextSettings.ToOptions();
                     opts.Add(opt);
                     foreach (var kv in l.Substring(4).Split(' '))
                     {

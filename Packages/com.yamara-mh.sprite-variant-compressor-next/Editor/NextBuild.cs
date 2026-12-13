@@ -20,60 +20,27 @@ namespace SpriteVariantCompressorNext.Editor
         const double Lz4SpriteRatio = 0.55;
 
         /// <summary>.svcset のビルド設定・元画像で、並べ方だけ Next にして作る。</summary>
-        public static SpriteVariantBuilder.Result BuildNext(string svcsetPath, string outputPath, NextPlanner.Options opt = null, bool showProgress = true)
+        internal static SpriteVariantBuilder.Result BuildNext(string svcsetPath, string outputPath, RdLayoutPlanner.Options opt = null, bool showProgress = true)
         {
-            opt ??= NextPlanner.Options.FromSettings();
+            opt ??= NextSettings.ToOptions();
             var d = SvcSetFile.ReadHeaderOnly(svcsetPath);
             var s = d.settings.Clone();
             s.autoTune = false;
-            SpriteVariantBuilder.ExternalLayoutPlanner = req => NextPlanner.Plan(req, opt);
+            // 並べ方は Sprite Variant Compressor 本体の「容量と画質の損得で並べる」(拡大記録の 2 回のビルドも本体が行う)。設定はこちらの値で上書き
+            s.layoutMethod = SVCLayoutMethod.RateDistortion;
+            s.layoutDeltaE = opt.quality;
+            s.magnifyFactor = opt.magnifyFactor;
+            s.magnifyLambda = opt.magnifyLambda;
+            s.magnifyComplexAreas = opt.magnify;
+            RdLayoutPlanner.OptionsOverride = opt;
             try
             {
-                if (!opt.magnify) return Build(d, s, outputPath, showProgress);
-
-                // 拡大記録: 1) 拡大なしで作って描き、ブロックごとの誤差を測る、2) 誤差の減りの見積もり ÷ 増える容量が基準以上のブロックを拡大して作る
-                var fb = new NextPlanner.Feedback();
-                NextPlanner.CurrentFeedback = fb;
-                var r0 = Build(d, s, outputPath, showProgress);
-                if (r0 == null || !r0.Succeeded || r0.data == null) return r0;
-                fb.grid = fb.chosen;
-                fb.recNone = RenderWork(r0.data);
                 return Build(d, s, outputPath, showProgress);
             }
             finally
             {
-                SpriteVariantBuilder.ExternalLayoutPlanner = null;
-                NextPlanner.CurrentFeedback = null;
+                RdLayoutPlanner.OptionsOverride = null;
             }
-        }
-
-        /// <summary>作った .svcset を、色違いごとに作業用の画像の座標で描く (シェーダーと同じ計算)。</summary>
-        static Color32[][] RenderWork(SvcSetData data)
-        {
-            var r = data.report;
-            var ir = r.indexRect;
-            int K = data.VariantCount;
-            var res = new Color32[K][];
-            for (int k = 0; k < K; k++)
-            {
-                var img = SVCInspectorGUI.RenderVariant(data, k, 1, out int W, out int H);
-                if (img == null) continue;
-                int ox = r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2 ? r.alignOffsets[k * 2] : 0;
-                int oy = r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2 ? r.alignOffsets[k * 2 + 1] : 0;
-                var wk = new Color32[ir.width * ir.height];
-                for (int wy = 0; wy < ir.height; wy++)
-                    for (int wx = 0; wx < ir.width; wx++)
-                    {
-                        // 作業用の画像の画素 (wx, wy) = 元画像の (wx − ox + ir.x, wy − oy + ir.y)
-                        int x = wx - ox + ir.x, y = wy - oy + ir.y;
-                        if (x < 0 || y < 0 || x >= W || y >= H) continue;
-                        wk[wy * ir.width + wx] = img[y * W + x];
-                    }
-
-                res[k] = wk;
-            }
-
-            return res;
         }
 
         /// <summary>今の Sprite Variant Compressor で (同じ設定・自動調整なしで) 作る。</summary>
@@ -111,11 +78,11 @@ namespace SpriteVariantCompressorNext.Editor
         /// .svcset ごとに、今の Sprite Variant Compressor と Next の両方で作り直して比べる。結果は CompareFolder に作り、表 (Markdown) を返す
         /// (compare.md にも書く)。
         /// </summary>
-        public static string Compare(IList<string> svcsetPaths, NextPlanner.Options opt = null) =>
-            Compare(svcsetPaths, new[] { opt ?? NextPlanner.Options.FromSettings() });
+        internal static string Compare(IList<string> svcsetPaths, RdLayoutPlanner.Options opt = null) =>
+            Compare(svcsetPaths, new[] { opt ?? NextSettings.ToOptions() });
 
         /// <summary>Next の設定をいくつか試して比べる (今の方式は 1 回だけ作る)。</summary>
-        public static string Compare(IList<string> svcsetPaths, IList<NextPlanner.Options> opts, IList<string> currentOverrides = null)
+        internal static string Compare(IList<string> svcsetPaths, IList<RdLayoutPlanner.Options> opts, IList<string> currentOverrides = null)
         {
             var rows = new List<Row>();
             for (int i = 0; i < svcsetPaths.Count; i++)
@@ -181,7 +148,7 @@ namespace SpriteVariantCompressorNext.Editor
             return row;
         }
 
-        static string Table(List<Row> rows, NextPlanner.Options opt)
+        static string Table(List<Row> rows, RdLayoutPlanner.Options opt)
         {
             var sb = new StringBuilder();
             sb.AppendLine($"# Sprite Variant Compressor Next との比較 ({DateTime.Now:yyyy-MM-dd HH:mm})");

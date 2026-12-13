@@ -54,7 +54,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。t に比例して 1 → 2。</summary>
         const float NaturalLooseness = 2f;
 
-        public const string BuilderVersion = "0.49.0";
+        public const string BuilderVersion = "0.50.0";
 
         /// <summary>
         /// RDO: ASTC のブロック (16 バイト) を、ラスタ順で前にある似たブロック (左・上・左上・右上・最近の別のブロック) のバイト列に置き換える。
@@ -1244,10 +1244,23 @@ namespace SpriteVariantCompressor.Editor
                 data.settings = settings;
                 data.report.autoTune = tune.Summary();
                 log = SVCLoc.T("自動調整:\n", "Auto-tune:\n") + string.Join("\n", data.report.autoTune) + "\n" + tune.bestLog;
+                if (settings.layoutMethod == SVCLayoutMethod.RateDistortion && settings.magnifyComplexAreas)
+                {
+                    // 容量と画質の損得で並べるときの拡大記録は 2 回作る (試すときは拡大なし)。選んだ設定で作り直す
+                    var auto = data.report.autoTune;
+                    var best = settings;
+                    string lg = null;
+                    data = RdLayoutPlanner.BuildWithMagnify(best, () => BuildData(sources, sourcePaths, best, variantNames, out lg));
+                    data.settings = best;
+                    data.report.autoTune = auto;
+                    log = SVCLoc.T("自動調整:\n", "Auto-tune:\n") + string.Join("\n", auto) + "\n" + lg;
+                }
             }
             else
             {
-                data = BuildData(sources, sourcePaths, settings, variantNames, out log);
+                string lg = null;
+                data = RdLayoutPlanner.BuildWithMagnify(settings, () => BuildData(sources, sourcePaths, settings, variantNames, out lg));
+                log = lg;
             }
 
             data.inputHash = inputHash.ToString();
@@ -3390,18 +3403,23 @@ namespace SpriteVariantCompressor.Editor
                 return;
             }
 
-            if (ExternalLayoutPlanner != null)
+            var planner = ExternalLayoutPlanner;
+            if (planner == null && settings.layoutMethod == SVCLayoutMethod.RateDistortion)
+                planner = q => RdLayoutPlanner.Plan(q, RdLayoutPlanner.OptionsFor(q.settings));
+            if (planner != null)
             {
-                var ext = ExternalLayoutPlanner(new LayoutRequest
+                var ext = planner(new LayoutRequest
                 {
                     work = work, width = w, height = h, settings = settings, mirrorX = fixX, mirrorY = fixY, variantDiff = variantDiff, variantResidual = variantResidual,
                     formatBlock = SVCFormats.Block(settings.indexBlock), bitsPerPixel = SVCFormats.BitsPerPixel(settings.indexBlock), log = log,
                 });
                 if (ext != null)
                 {
-                    log.AppendLine($"  layout: external planner ({ext.Count} rects, atlas {ext.atlasWidth}x{ext.atlasHeight})");
+                    bool rd = ExternalLayoutPlanner == null;
+                    log.AppendLine($"  layout: {(rd ? "rate-distortion" : "external")} planner ({ext.Count} rects, atlas {ext.atlasWidth}x{ext.atlasHeight})");
                     diceOut = ext;
-                    gridNoteOut = SVCLoc.T($"外部の並べ方 (一辺 {ext.block} px)", $"external planner ({ext.block} px)");
+                    gridNoteOut = rd ? SVCLoc.T($"容量と画質の損得で並べる (一辺 {ext.block} px)", $"rate-distortion layout ({ext.block} px)")
+                        : SVCLoc.T($"外部の並べ方 (一辺 {ext.block} px)", $"external planner ({ext.block} px)");
                     return;
                 }
             }

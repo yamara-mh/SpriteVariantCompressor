@@ -179,6 +179,38 @@ namespace SpriteVariantCompressor.Editor
             "Improves quality where there are fine patterns, text or many outlines.",
             "The index takes more space in magnified areas (4× at 2× in each direction). Splitting spans adds quads. With Point filtering, magnified areas are built EPX (Scale2x) style (almost the original colors at 1:1, smoother diagonal edges when enlarged). Not available without packing or with Full Rect.");
 
+        public static readonly LocText LayoutMethod = S("並べ方の方式", "Layout method",
+            "「項目ごとの許容値」は今までの方式で、縮小記録・共有・線対称・拡大記録を、それぞれの許容値・情報量で決めます。「容量と画質の損得」は、縮小・共有を「画質の目安」1 つで判定し、帯ごとに容量 (LZ4 で圧縮したあとの大きさ + メモリ) が一番小さくなる組み合わせを選びます。拡大記録は、一度作って描き戻した誤差から、誤差の減り ÷ 増える容量が大きいブロックを選んで作り直します (Sprite Variant Compressor Next で試して取り入れたもの)。",
+            "容量と画質の損得: 検証用の衣装で、今までの方式 (拡大記録あり) より LZ4 後 −23.5 %・PSNR +0.46 dB。",
+            "容量と画質の損得: 拡大記録ありではビルドを 2 回するので、時間が約 2 倍。共有・縮小記録・線対称の許容値、拡大記録の情報量は使いません (オン・オフは使う)。",
+            "\"Per-item tolerances\" is the existing method: shrinking, sharing, symmetry and magnifying are each decided by their own tolerance or detail threshold. \"Size vs quality\" judges shrinking and sharing by a single quality target and picks, per band, the combination with the smallest size (after LZ4 + memory). Magnifying is chosen from the error of a first build drawn back: blocks with the largest error reduction per added byte are rebuilt magnified (tried in Sprite Variant Compressor Next and adopted).",
+            "Size vs quality: on the test costume, LZ4 size −23.5 % and PSNR +0.46 dB vs the existing method (with magnifying).",
+            "Size vs quality: with magnifying, builds twice (about 2× the time). Sharing / shrinking / symmetry tolerances and the magnify detail threshold are not used (the on/off switches are).");
+
+        public static readonly LocText LayoutDeltaE = S("画質の目安 (ΔE)", "Quality target (ΔE)",
+            "縮小記録・共有したブロックの、画素ごとの色の差 (ΔE) がこれ以下なら許します (容量と画質の損得で並べるとき)。1 未満は見分けられない差です。",
+            "大きくするほど縮小・共有が増え、容量が小さくなります。",
+            "大きくするほど、縮小・共有した所の色の差が増えます。",
+            "Shrunk or shared blocks are allowed when every pixel's color difference (ΔE) is at most this (size vs quality layout). Below 1 is not visible.",
+            "Larger values shrink and share more, so the size gets smaller.",
+            "Larger values let shrunk or shared areas differ more in color.");
+
+        public static readonly LocText MagnifyFactor = S("拡大記録の倍率", "Magnify factor",
+            "拡大記録するブロックのテクセルの倍率 (1.1〜2。容量と画質の損得で並べるとき)。テクセルの数がのりしろ込みで圧縮のブロックの倍数になる倍率が無駄がありません (一辺 22 px・ASTC 8x8 なら 1.36・1.73)。",
+            "小さいほど 1 ブロックあたりの増え方が小さく、多くの所を拡大できます。",
+            "小さいほど、拡大したブロックの誤差の減り方が小さくなります (2 倍で約 75 %、1.5 倍で約 55 %)。",
+            "Texel scale of magnified blocks (1.1–2, size vs quality layout). Factors whose texel count plus margin is a multiple of the compression block waste nothing (1.36 or 1.73 for 22 px blocks with ASTC 8x8).",
+            "Smaller factors add less per block, so more areas can be magnified.",
+            "Smaller factors reduce each magnified block's error less (about 75 % at 2×, 55 % at 1.5×).");
+
+        public static readonly LocText MagnifyLambda = S("拡大記録の基準", "Magnify criterion",
+            "誤差の減り (乗算済み RGBA の 2 乗の和) ÷ 増えるバイト数 がこれ以上のブロックを拡大します (容量と画質の損得で並べるとき)。",
+            "小さくするほど多くの所を拡大し、画質が上がります。",
+            "小さくするほどインデックスが大きくなります。",
+            "Blocks whose error reduction (sum of squared premultiplied RGBA) per added byte is at least this are magnified (size vs quality layout).",
+            "Lower values magnify more areas and improve quality.",
+            "Lower values make the index larger.");
+
         public static readonly LocText MagnifyThreshold = S("拡大記録にする情報量 (%)", "Detail to magnify (%)",
             "この値以上の情報量の向きを 2 倍の解像度で記録します。情報量はブロックの大きさによらないよう 16 px の升目で求めます: 升目の全画素 (透明な画素は 0) の、その向きのとなりの画素との色の差の平均 (白黒の市松模様のような色のノイズで 100 %。3 割が透明なら 70 % が上限)。それをまわりの升目と均し、ブロックが 16 px より大きければ重なる升目の平均で判定します。さらに、インデックスの圧縮 (ASTC) で崩れやすい所は情報量を多めに (最大 4 倍に) 見積もります: 限られたパレットで表しにくい珍しい色 (バッジ・小さな飾り)、ノイズ・細い線のような細かい変化 (2 次微分)、3 色以上が混ざって 2 色の間の直線に乗らない所。インデックスのブロックが大きいほど (8x8・12x12 など) 強めます。",
             "小さくするほど多くの所が拡大され、細かい所の画質が上がります。",

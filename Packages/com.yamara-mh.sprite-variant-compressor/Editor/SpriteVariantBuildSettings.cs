@@ -85,6 +85,13 @@ namespace SpriteVariantCompressor.Editor
         public bool Hits(int rx, int ry, int rw, int rh) => x < rx + rw && rx < x + w && y < ry + rh && ry < y + h;
     }
 
+    /// <summary>区間の並べ方の方式。</summary>
+    public enum SVCLayoutMethod
+    {
+        Classic,        // 項目ごとの許容値 (縮小・共有・線対称・拡大記録の情報量) で決める (今まで)
+        RateDistortion, // 画質の目安 1 つで判定し、容量 (LZ4 後 + メモリ) が一番小さい組み合わせを選ぶ。拡大記録は描き戻した誤差で選ぶ
+    }
+
     /// <summary>描画用の Sprite のメッシュ。</summary>
     public enum SVCMeshType
     {
@@ -116,6 +123,12 @@ namespace SpriteVariantCompressor.Editor
         public bool cropToContent;
         // 色違いの位置ズレを調べ、1 枚目に合わせて (周りに透明な余白を足して) から使う
         public bool alignVariants = true;
+        // 並べ方の方式。RateDistortion では、縮小・共有・線対称・拡大記録を「画質の目安」(layoutDeltaE) と拡大記録の倍率・基準で決める
+        // (縮小記録・共有の許容値、線対称の許容度、拡大記録の情報量は使わない。オン・オフ (shrinkSimpleAreas・reuseBlocks・magnifyComplexAreas) は使う)
+        public SVCLayoutMethod layoutMethod = SVCLayoutMethod.Classic;
+        public float layoutDeltaE = 0.3f;   // 画質の目安 (ΔE、0.1〜10): 縮小・共有したブロックの、画素ごとの色の差がこれ以下なら許す
+        public float magnifyFactor = 1.5f;  // 拡大記録の倍率 (1.1〜2)。RateDistortion のとき
+        public float magnifyLambda = 0.02f; // 拡大記録の基準 (0.005〜0.2): 誤差の減り ÷ 増える容量がこれ以上のブロックを拡大する。小さいほど拡大する
         public int diceBlockSize = 16;      // ダイシングの帯の高さ (目安)。0 = 自動 (容量が一番小さいもの)、-1 = 詰めない
         public int gridSearch = 10; // ブロックの境目探索品質 (0 = 調べない〜100 = 丁寧に)。期待できる候補から効率よく調べる
         /// <summary>ブロックの境目探索品質の内部の値 (0〜0.5。gridSearch / 200)。</summary>

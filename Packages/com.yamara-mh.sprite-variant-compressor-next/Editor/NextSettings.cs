@@ -1,3 +1,4 @@
+using SpriteVariantCompressor.Editor;
 using UnityEditor;
 
 namespace SpriteVariantCompressorNext.Editor
@@ -12,6 +13,12 @@ namespace SpriteVariantCompressorNext.Editor
         // 既定値: 見分けられない差 (ΔE 0.3) で縮小・共有を判定し、拡大記録は 1.5 倍
         public const float DefaultQuality = 0.3f, DefaultVramWeight = 0.5f, DefaultMagnifyLambda = 0.02f,
             DefaultMagnifyFactor = 1.5f;
+
+        /// <summary>今の設定を、Sprite Variant Compressor 本体の並べ方の設定にする。</summary>
+        internal static RdLayoutPlanner.Options ToOptions() => new RdLayoutPlanner.Options
+        {
+            quality = QualityDeltaE, vramWeight = VramWeight, magnifyFactor = MagnifyFactor, magnify = Magnify, magnifyLambda = MagnifyLambda,
+        };
 
         public static void ResetToDefaults()
         {

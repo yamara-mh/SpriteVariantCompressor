@@ -557,6 +557,14 @@ namespace SpriteVariantCompressor.Editor
                 else s.diceBlockSize = sel;
                 using (new EditorGUI.DisabledScope(s.diceBlockSize < 0))
                     using (Tint(Kind.Quality)) s.gridSearch = EditorGUILayout.IntSlider(SVCTexts.GridSearch, s.gridSearch, 0, 100);
+                using (new EditorGUI.DisabledScope(s.diceBlockSize < 0 || s.meshType == SVCMeshType.FullRect))
+                {
+                    using (Tint(Kind.PerImage)) s.layoutMethod = (SVCLayoutMethod)EditorGUILayout.Popup(SVCTexts.LayoutMethod, (int)s.layoutMethod,
+                        new[] { new GUIContent(SVCLoc.T("項目ごとの許容値 (今まで)", "Per-item tolerances (classic)")), new GUIContent(SVCLoc.T("容量と画質の損得", "Size vs quality")) });
+                    if (s.layoutMethod == SVCLayoutMethod.RateDistortion)
+                        using (new EditorGUI.IndentLevelScope())
+                        using (Tint(Kind.Tradeoff)) s.layoutDeltaE = Mathf.Round(EditorGUILayout.Slider(SVCTexts.LayoutDeltaE, s.layoutDeltaE, 0.1f, 10f) * 10f) / 10f;
+                }
 
                 // 共有 (色違いの同じ箇所・別の場所・対称な位置)
                 Separator();
@@ -566,11 +574,11 @@ namespace SpriteVariantCompressor.Editor
                     using (new EditorGUI.DisabledScope(!s.reuseBlocks))
                         using (Tint(Kind.Tradeoff)) s.originalFidelity = EditorGUILayout.IntSlider(SVCTexts.ShareNatural, s.originalFidelity, 0, 100);
                     // 許容誤差 (目立ち度の上限 ΔE) を並べる
-                    using (new EditorGUI.DisabledScope(!s.reuseBlocks))
+                    using (new EditorGUI.DisabledScope(!s.reuseBlocks || s.layoutMethod == SVCLayoutMethod.RateDistortion))
                         using (Tint(Kind.Tradeoff)) s.shareDeltaE = DeltaESlider(SVCTexts.ReuseTolerance, s.shareDeltaE, 30f);
                     using (new EditorGUI.DisabledScope(locked))
                         using (Tint(Kind.Tradeoff)) s.sameSpotDeltaE = DeltaESlider(SVCTexts.SameSpotTolerance, s.sameSpotDeltaE, 30f);
-                    using (new EditorGUI.DisabledScope(!s.reuseBlocks))
+                    using (new EditorGUI.DisabledScope(!s.reuseBlocks || s.layoutMethod == SVCLayoutMethod.RateDistortion))
                         using (Tint(Kind.Tradeoff)) s.mirrorDeltaE = DeltaESlider(SVCTexts.MirrorDiffTolerance, s.mirrorDeltaE, 50f);
                     using (new EditorGUI.DisabledScope(!s.reuseBlocks))
                     {
@@ -589,7 +597,7 @@ namespace SpriteVariantCompressor.Editor
                     using (new EditorGUI.DisabledScope(!s.AllowsScaledAreas || s.meshType == SVCMeshType.FullRect))
                     {
                         using (Tint(Kind.PerImage)) s.shrinkSimpleAreas = EditorGUILayout.Toggle(SVCTexts.ShrinkSimpleAreas, s.shrinkSimpleAreas);
-                        using (new EditorGUI.DisabledScope(!s.shrinkSimpleAreas))
+                        using (new EditorGUI.DisabledScope(!s.shrinkSimpleAreas || s.layoutMethod == SVCLayoutMethod.RateDistortion))
                         {
                             using (Tint(Kind.Tradeoff)) s.shrinkDeltaE = DeltaESlider(SVCTexts.ShrinkMaxStep, s.shrinkDeltaE, 25f);
                         }
@@ -600,8 +608,17 @@ namespace SpriteVariantCompressor.Editor
                         using (Tint(Kind.Quality)) s.magnifyComplexAreas = EditorGUILayout.Toggle(SVCTexts.MagnifyComplexAreas, s.magnifyComplexAreas);
                         using (new EditorGUI.DisabledScope(!s.magnifyComplexAreas))
                         {
-                            using (Tint(Kind.Tradeoff)) s.magnifyThreshold = PercentSlider(SVCTexts.MagnifyThreshold, s.magnifyThreshold, 50f);
-                            using (Tint(Kind.Quality)) s.magnifySpread = PercentSlider(SVCTexts.MagnifySpread, s.magnifySpread, 100f);
+                            if (s.layoutMethod == SVCLayoutMethod.RateDistortion)
+                            {
+                                using (Tint(Kind.Tradeoff)) s.magnifyFactor = Mathf.Round(EditorGUILayout.Slider(SVCTexts.MagnifyFactor, s.magnifyFactor, 1.1f, 2f) * 100f) / 100f;
+                                using (Tint(Kind.Tradeoff)) s.magnifyLambda = Mathf.Round(EditorGUILayout.Slider(SVCTexts.MagnifyLambda, s.magnifyLambda, 0.005f, 0.2f) * 1000f) / 1000f;
+                                MagnifyFitInfo(s);
+                            }
+                            else
+                            {
+                                using (Tint(Kind.Tradeoff)) s.magnifyThreshold = PercentSlider(SVCTexts.MagnifyThreshold, s.magnifyThreshold, 50f);
+                                using (Tint(Kind.Quality)) s.magnifySpread = PercentSlider(SVCTexts.MagnifySpread, s.magnifySpread, 100f);
+                            }
                         }
 
                         using (new EditorGUI.DisabledScope(!s.magnifyComplexAreas && !s.shrinkSimpleAreas))
@@ -793,6 +810,25 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>0〜10 % のスライダー (値は 0〜0.1)。</summary>
         /// <summary>ΔE のスライダー (0.1 刻み)。</summary>
+        /// <summary>拡大記録の倍率のテクセルが、のりしろ込みで圧縮のブロックの倍数に切り上げられて無駄が出るなら、ぴったりの倍率を教える。</summary>
+        static void MagnifyFitInfo(SpriteVariantBuildSettings s)
+        {
+            if (s.diceBlockSize < 0) return;
+            int fb = Math.Max(1, SVCFormats.Block(s.indexBlock));
+            int pad = s.noPadding ? 0 : 2;
+            int B = SpriteVariantBuilder.DiceBlockActual(s.diceBlockSize > 0 ? s.diceBlockSize : 16, fb, s.noPadding);
+            int T = Math.Max(B + 1, (int)Math.Round(B * s.magnifyFactor));
+            int c = Math.Max(fb, (T + pad + fb - 1) / fb * fb);
+            double waste = (double)(c - T - pad) / c;
+            if (waste < 0.1) return;
+            var fits = Enumerable.Range(1, 64).Select(k => k * fb - pad).Where(t => t > 0 && t >= B * 1.1 && t <= B * 2)
+                .Select(t => $"{(double)t / B:0.##} ({t})").ToList();
+            EditorGUILayout.HelpBox(SVCLoc.T(
+                $"ブロック {B} px → {T} テクセル。のりしろ込みで圧縮のブロック ({fb}) の倍数 {c} に切り上げるので、約 {waste:P0} が無駄になります。" + (fits.Count > 0 ? $"ぴったりの倍率: {string.Join("、", fits)}" : ""),
+                $"Block {B} px → {T} texels, rounded up to {c} (a multiple of the {fb} px compression block, with margin): about {waste:P0} wasted." + (fits.Count > 0 ? $" Exact factors: {string.Join(", ", fits)}" : "")),
+                MessageType.Info);
+        }
+
         static float DeltaESlider(LocText label, float value, float max) => Mathf.Round(EditorGUILayout.Slider(label, value, 0f, max) * 10f) / 10f;
 
         static float PercentSlider(LocText label, float value, float max = 10f)
