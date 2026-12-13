@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -42,7 +42,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>共有の判定で、ブロックの辺 (つなぎ目) を割り引かない色の差 (ΔE) でも調べる (検証用に切り替えられる)。</summary>
         public static bool EdgeRawCheck = true;
 
-        // ---- オリジナル維持度を下げたとき (自然な見た目) の判定。t = 1 − オリジナル維持度 / 100 で、下の値は t = 1 (維持度 0) のとき
+        // ---- 共有の判定を緩めるとき (上級者向けの「まとまった差の許容度」「ずれ・陰影の緩さ」= t)。下の値は t = 1 のとき
         /// <summary>まとまった差とみなす目立ち度 (共有の許容誤差の何倍)。t に比例して 1 → 2。</summary>
         const float NaturalObjectFactor = 2f;
         /// <summary>まとまった差とみなす画素の数 (16 x 16 の面積に対する割合。これを超えたら共有しない)。t に比例して 0 → 2 %。</summary>
@@ -54,7 +54,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。t に比例して 1 → 2。</summary>
         const float NaturalLooseness = 2f;
 
-        public const string BuilderVersion = "0.50.0";
+        public const string BuilderVersion = "0.51.0";
 
         /// <summary>
         /// RDO: ASTC のブロック (16 バイト) を、ラスタ順で前にある似たブロック (左・上・左上・右上・最近の別のブロック) のバイト列に置き換える。
@@ -1244,13 +1244,13 @@ namespace SpriteVariantCompressor.Editor
                 data.settings = settings;
                 data.report.autoTune = tune.Summary();
                 log = SVCLoc.T("自動調整:\n", "Auto-tune:\n") + string.Join("\n", data.report.autoTune) + "\n" + tune.bestLog;
-                if (settings.layoutMethod == SVCLayoutMethod.RateDistortion && settings.magnifyComplexAreas)
+                if (MeasuredRefine.Enabled(settings))
                 {
-                    // 容量と画質の損得で並べるときの拡大記録は 2 回作る (試すときは拡大なし)。選んだ設定で作り直す
+                    // 描き戻した誤差で拡大を選ぶときは 2 回作る (試すときは拡大なし)。選んだ設定で作り直す
                     var auto = data.report.autoTune;
                     var best = settings;
                     string lg = null;
-                    data = RdLayoutPlanner.BuildWithMagnify(best, () => BuildData(sources, sourcePaths, best, variantNames, out lg));
+                    data = MeasuredRefine.Build(best, () => BuildData(sources, sourcePaths, best, variantNames, out lg));
                     data.settings = best;
                     data.report.autoTune = auto;
                     log = SVCLoc.T("自動調整:\n", "Auto-tune:\n") + string.Join("\n", auto) + "\n" + lg;
@@ -1259,7 +1259,7 @@ namespace SpriteVariantCompressor.Editor
             else
             {
                 string lg = null;
-                data = RdLayoutPlanner.BuildWithMagnify(settings, () => BuildData(sources, sourcePaths, settings, variantNames, out lg));
+                data = MeasuredRefine.Build(settings, () => BuildData(sources, sourcePaths, settings, variantNames, out lg));
                 log = lg;
             }
 
@@ -1532,7 +1532,7 @@ namespace SpriteVariantCompressor.Editor
                         log.AppendLine("  mirror: " + mirrorNote);
 
                         // 差分以外を完全に反転: 反対側と違う塊とそのまわり以外は、後の側を最初の側の反転そのものにする (共有しやすくなる)
-                        if ((settings.mirrorFlipExceptDiff || settings.NaturalT >= 0.5f) && settings.mirrorDeltaE > 0 && (fixX >= 0 || fixY >= 0))
+                        if (settings.mirrorFlipExceptDiff && settings.mirrorDeltaE > 0 && (fixX >= 0 || fixY >= 0))
                         {
                             int flipped = 0;
                             if (fixX >= 0) flipped += FlipExceptDiff(src, cwW, chW, fixX, false, settings.mirrorDeltaE, settings.mirrorBlendWidth);
@@ -1630,8 +1630,8 @@ namespace SpriteVariantCompressor.Editor
                         if (seamPx > 0) MakeProcessedPng();
                     }
                     else if (settings.mirrorBlendWidth > 0 && dice.Reused > 0)
-                        // つなぎ目をなじませる (塊のまわりのなじませ幅で): オリジナル維持度が 100 未満なら面に沿って (線・色の境目を越えない)
-                        src = settings.NaturalT > 0 ? dice.FeatherShareSeamsAlongSurfaces(src, cwW, chW, settings.mirrorBlendWidth)
+                        // つなぎ目をなじませる (塊のまわりのなじませ幅で): 「面に沿ってなじませる」なら線・色の境目を越えない
+                        src = settings.featherAlongSurfaces ? dice.FeatherShareSeamsAlongSurfaces(src, cwW, chW, settings.mirrorBlendWidth)
                             : dice.FeatherShareSeams(src, cwW, chW, settings.mirrorBlendWidth);
                     dice.PointMagnify = settings.filterMode == SVCFilter.Point;
                     src = dice.ToAtlas(src, cwW, chW, settings.seamBlend);
@@ -2726,7 +2726,7 @@ namespace SpriteVariantCompressor.Editor
         const double Lz4QuadRatio = 0.55, Lz4IndexRatio = 0.85;
         /// <summary>損得の判断での四角形 1 つの重み (LZ4 を考えるなら軽くする)。ビルドの最初に設定から決める。</summary>
         static double s_quadCostScale = 1;
-        static double SpriteQuadBytes => SpriteQuadBytesRaw * s_quadCostScale;
+        internal static double SpriteQuadBytes => SpriteQuadBytesRaw * s_quadCostScale;
         const int SpriteVertexBytes = 43;       // Sprite の頂点 1 つ (位置・UV・添字)
         const int PhysicsShapeBytes = 1500;     // 元画像の Sprite の Physics Shape (目安との比較用。ジャケットで約 1.1〜1.7 KB)
         const int PhysicsShapeBaseBytes = 0;    // このセットの Physics Shape: 固定分 + 形 1 つあたり + 点 1 つあたり 8 バイト
@@ -3363,30 +3363,6 @@ namespace SpriteVariantCompressor.Editor
             return res;
         }
 
-        /// <summary>外部の並べ方 (別のパッケージの実験的な並べ方など) に渡す情報。</summary>
-        internal sealed class LayoutRequest
-        {
-            /// <summary>色違いごとの作業用の画像 (切り取り・位置合わせ済み)。</summary>
-            public Color32[][] work;
-            public int width, height;
-            public SpriteVariantBuildSettings settings;
-            /// <summary>線対称の軸 (画素 i の相手は軸 − i。-1 = なし)。</summary>
-            public int mirrorX, mirrorY;
-            /// <summary>色違いごとの、ほかの色違いから予測できない画素 (null あり)。</summary>
-            public bool[][] variantDiff;
-            public float[][] variantResidual;
-            /// <summary>インデックスの圧縮のブロックの一辺と、1 画素あたりのビット数。</summary>
-            public int formatBlock;
-            public float bitsPerPixel;
-            public System.Text.StringBuilder log;
-        }
-
-        /// <summary>
-        /// null 以外なら、区間の並べ方をこれで作る (null を返したら今まで通り)。比べるための実験用 (Sprite Variant Compressor Next など)。
-        /// エディターのビルドは 1 つずつ動くので静的に持つ。使い終わったら null に戻す。
-        /// </summary>
-        internal static Func<LayoutRequest, DiceLayout> ExternalLayoutPlanner;
-
         static void ChooseLayout(Color32[][] work, int w, int h, SpriteVariantBuildSettings settings, System.Text.StringBuilder log,
             out DiceLayout diceOut, out int[] meshRectsOut, int fixX, int fixY, bool[][] variantDiff, float[][] variantResidual, out string gridNoteOut)
         {
@@ -3403,26 +3379,9 @@ namespace SpriteVariantCompressor.Editor
                 return;
             }
 
-            var planner = ExternalLayoutPlanner;
-            if (planner == null && settings.layoutMethod == SVCLayoutMethod.RateDistortion)
-                planner = q => RdLayoutPlanner.Plan(q, RdLayoutPlanner.OptionsFor(q.settings));
-            if (planner != null)
-            {
-                var ext = planner(new LayoutRequest
-                {
-                    work = work, width = w, height = h, settings = settings, mirrorX = fixX, mirrorY = fixY, variantDiff = variantDiff, variantResidual = variantResidual,
-                    formatBlock = SVCFormats.Block(settings.indexBlock), bitsPerPixel = SVCFormats.BitsPerPixel(settings.indexBlock), log = log,
-                });
-                if (ext != null)
-                {
-                    bool rd = ExternalLayoutPlanner == null;
-                    log.AppendLine($"  layout: {(rd ? "rate-distortion" : "external")} planner ({ext.Count} rects, atlas {ext.atlasWidth}x{ext.atlasHeight})");
-                    diceOut = ext;
-                    gridNoteOut = rd ? SVCLoc.T($"容量と画質の損得で並べる (一辺 {ext.block} px)", $"rate-distortion layout ({ext.block} px)")
-                        : SVCLoc.T($"外部の並べ方 (一辺 {ext.block} px)", $"external planner ({ext.block} px)");
-                    return;
-                }
-            }
+            // 描き戻した誤差で拡大・縮小を選び直す (2 回作る) ときの、1 回目の記録・2 回目の指定
+            var mfb = MeasuredRefine.Current;
+            bool pinned = mfb != null && !mfb.pass1 && mfb.block > 0;
 
             var fmt = settings.indexBlock;
             float bpp = SVCFormats.BitsPerPixel(fmt);
@@ -3437,6 +3396,8 @@ namespace SpriteVariantCompressor.Editor
 
             // 単純な所を縮小して記録する (描くときに引き伸ばす。ポイントでは粗い画素のまま)
             bool shrink = settings.shrinkSimpleAreas && settings.AllowsScaledAreas;
+            // 2 回目は、1 回目で縮小しない方が良かったなら縮小しない (縮小のありなしを決め直すと四角形が増えることがある)
+            if (pinned && !mfb.shrink) shrink = false;
             bool mirror = fixX >= 0 || fixY >= 0;
 
             double best = double.MaxValue;
@@ -3484,31 +3445,44 @@ namespace SpriteVariantCompressor.Editor
                             offs.Add((r.gx, r.gy, mir));
                 }
 
-                if (mirror && settings.reuseBlocks)
+                if (pinned)
                 {
-                    AddTop(DiceLayout.RankOffsets(pm, any, w, h, b, fb, bpp, true, settings.ReuseTolRms, fixX, fixY, settings.GridSearchQ, shrink), true);
-                    if (settings.GridSearchQ > 0) AddTop(DiceLayout.RankOffsets(pm, any, w, h, b, fb, bpp, true, settings.ReuseTolRms, fixX, fixY, 0f, shrink), true);
+                    // 2 回目: 1 回目と同じ境目 (描き戻した誤差はその境目のブロックごとに測った)
+                    offs.Add((mfb.gridX, mfb.gridY, mfb.mirror));
                 }
+                else
+                {
+                    if (mirror && settings.reuseBlocks)
+                    {
+                        AddTop(DiceLayout.RankOffsets(pm, any, w, h, b, fb, bpp, true, settings.ReuseTolRms, fixX, fixY, settings.GridSearchQ, shrink), true);
+                        if (settings.GridSearchQ > 0) AddTop(DiceLayout.RankOffsets(pm, any, w, h, b, fb, bpp, true, settings.ReuseTolRms, fixX, fixY, 0f, shrink), true);
+                    }
 
-                AddTop(DiceLayout.RankOffsets(pm, any, w, h, b, fb, bpp, settings.reuseBlocks, settings.ReuseTolRms, -1, -1, settings.GridSearchQ, shrink), false);
-                if (settings.GridSearchQ > 0 && !offs.Any(o => o.gx == 0 && o.gy == 0 && !o.mir)) offs.Add((0, 0, false));
+                    AddTop(DiceLayout.RankOffsets(pm, any, w, h, b, fb, bpp, settings.reuseBlocks, settings.ReuseTolRms, -1, -1, settings.GridSearchQ, shrink), false);
+                    if (settings.GridSearchQ > 0 && !offs.Any(o => o.gx == 0 && o.gy == 0 && !o.mir)) offs.Add((0, 0, false));
+                }
                 DiceLayout bestHere = null;
                 double bestHereCost = double.MaxValue;
                 bool bestHereMir = false, bestHereStrict = false;
                 var p = new DiceLayout.Params
                 {
                     requestedBlock = b, formatBlock = fb, bitsPerPixel = bpp, share = settings.reuseBlocks, tolerance = settings.ReuseTolRms,
-                    noiseTolerance = settings.noiseTolerance, shiftShare = settings.shiftShare, mirrorDiffTolerance = settings.mirrorDeltaE, shareDeltaE = settings.shareDeltaE, shareCenterLoose = settings.shareCenterLooseness, naturalT = settings.NaturalT, shrinkDeltaE = settings.shrinkDeltaE, sameSpotTolerance = settings.sameSpotDeltaE, variantSpread = settings.variantSpread,
-                    magnifyThreshold = settings.magnifyComplexAreas && settings.AllowsScaledAreas ? settings.magnifyThreshold : -1f,
+                    noiseTolerance = settings.noiseTolerance, shiftShare = settings.shiftShare, mirrorDiffTolerance = settings.mirrorDeltaE, shareDeltaE = settings.shareDeltaE, shareCenterLoose = settings.shareCenterLooseness, shareByLines = settings.shareByLines, shareClumpTolerance = settings.shareClumpTolerance, shareLooseness = settings.shareLooseness, shrinkDeltaE = settings.shrinkDeltaE, sameSpotTolerance = settings.sameSpotDeltaE, variantSpread = settings.variantSpread,
+                    // 描き戻した誤差で選ぶなら、情報量では拡大しない (1 回目は拡大なし、2 回目は誤差で選んだブロックだけ)
+                    magnifyThreshold = settings.magnifyComplexAreas && settings.AllowsScaledAreas && mfb == null ? settings.magnifyThreshold : -1f,
                     magnifySpread = settings.magnifySpread,
-                    magnifyBoost = settings.magnifyComplexAreas && settings.AllowsScaledAreas
+                    magnifyBoost = settings.magnifyComplexAreas && settings.AllowsScaledAreas && mfb == null
                         ? DegradeBoost(pm, w, h, SVCFormats.Block(fmt)) : null,
+                    magnifyFactor = Mathf.Clamp(settings.magnifyFactor, 1.1f, 2f),
+                    magnifyPick = pinned ? mfb.mag : null,
+                    noShrink = pinned ? mfb.noShrink : null,
                     variantDiff = variantDiff, variantResidual = variantResidual, pm = pm, cache = shareCache,
                     edits = settings.blockEdits,
                 };
                 // 境目の位置の候補はそれぞれ別に作れるので、並列に作る (結果は候補の順に比べるので、並列でなくても同じ)。
                 // 診断を取るときは順に作る
-                var trials = offs.SelectMany(o => o.mir ? new[] { (o.gx, o.gy, true, true), (o.gx, o.gy, true, false) } : new[] { (o.gx, o.gy, false, false) }).ToList();
+                var trials = offs.SelectMany(o => o.mir ? pinned ? new[] { (o.gx, o.gy, true, mfb.mirrorStrict) } : new[] { (o.gx, o.gy, true, true), (o.gx, o.gy, true, false) }
+                    : new[] { (o.gx, o.gy, false, false) }).ToList();
                 var made = new DiceLayout[trials.Count];
                 void MakeTrial(int i)
                 {
@@ -3574,9 +3548,15 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
+            if (pinned)
+            {
+                if (mfb.mag == null) MeasuredRefine.Plan(work, w, h, settings, mfb, fb, bpp, log);
+                blocks = new[] { mfb.block };
+            }
+
             foreach (int b in blocks) TryBlock(b);
             // 自動なら、一番良かった大きさのとなり (圧縮のブロック 1 つ分だけ大きい・小さい) も試す。決まった候補の間の大きさが良いことがある
-            if (settings.diceBlockSize == 0 && dice != null)
+            if (settings.diceBlockSize == 0 && dice != null && !pinned)
             {
                 for (int step = 0; step < 3; step++)
                 {
@@ -3597,6 +3577,21 @@ namespace SpriteVariantCompressor.Editor
             }
 
             log.AppendLine($"  layout: {(dice != null ? $"diced {dice.block}px grid {dice.gridX},{dice.gridY}, {dice.Count} quads ({dice.Reused} shared, {dice.Shrunk} shrunk, {dice.Magnified} magnified, {dice.MagnifiedShared} magnified shared, {dice.ShiftedShared} shifted, {dice.RegionShared} region, {dice.ShrunkShared} shrunk shared, {dice.VariantBlockCount} variant blocks) -> {dice.atlasWidth}x{dice.atlasHeight} fill {dice.PackFill:P0}" : "not packed")} (cost {string.Join(", ", notes)})");
+            if (mfb != null && mfb.pass1)
+            {
+                // 1 回目の並べ方を覚える (2 回目は同じ境目で、描き戻した誤差から選び直す)
+                mfb.block = dice?.block ?? -1;
+                if (dice != null)
+                {
+                    mfb.gridX = dice.gridX;
+                    mfb.gridY = dice.gridY;
+                    mfb.mirror = usedMirror;
+                    mfb.mirrorStrict = usedStrict;
+                    mfb.shrink = dice.Shrunk > 0;
+                    mfb.rects1 = (int[])dice.rects.Clone();
+                }
+            }
+
             diceOut = dice;
             meshRectsOut = meshRects;
             gridNoteOut = gridNote;
@@ -3685,15 +3680,16 @@ namespace SpriteVariantCompressor.Editor
 
             /// <summary>
             /// 画素 n を解像度 d で記録するときのテクセルの数。縮小は、のりしろ 2 を足して圧縮のブロックの倍数になるまでの空きも使う
-            /// (使わなくても容量は同じ)。画素の数以上になるなら n (そのまま)。拡大はちょうど 2 倍 (画素を 2 つのテクセルに並べる。
-            /// 半端な倍率だと、テクセルが元の画素の色の組でなくなり、色違いどうしで同じインデックスに合わなくなるため)。
+            /// (使わなくても容量は同じ)。画素の数以上になるなら n (そのまま)。拡大は n × d (四捨五入)。
+            /// 半端な倍率のテクセルは、ポイントでは真下の画素、バイリニアでは境目に沿って 2 倍にした絵から取って描き戻しで補正する (ToAtlas)。
             /// </summary>
             static int Texels(int n, double d, int fb)
             {
                 if (Math.Abs(d - 1) < 1e-9) return n;
                 int m = CellSize((int)Math.Ceiling(n * d - 1e-6), fb) - Pad;
                 if (d < 1) return m < n ? Math.Max(1, m) : n;
-                return 2 * n <= MaxTexels ? 2 * n : n;
+                int mg = Math.Max(n + 1, (int)Math.Round(n * d));
+                return mg <= MaxTexels ? mg : n;
             }
 
             public int Count => rects.Length / Stride;
@@ -4010,8 +4006,10 @@ namespace SpriteVariantCompressor.Editor
                 public float shareDeltaE = 15f; // 共有の許容誤差 (目立ち度の上限 ΔE)
                 /// <summary>共有の中心の緩さ (0〜3): ブロックの中心ほど判定を緩める度合い (中心で 1 + この値 倍)。辺 (つなぎ目) は少し厳しくする。</summary>
                 public float shareCenterLoose = 1f;
-                /// <summary>自然な見た目へ寄せる度合い (0〜1。1 − オリジナル維持度 / 100)。0 = 元画像と同じ見た目、1 = 細かな差は無視し、まとまった差と線の途切れだけ避ける。</summary>
-                public float naturalT;
+                /// <summary>共有の判定を「線の途切れ・まとまった差」で行う (細かな差は見ない)。false = 画素ごとの見た目の差で。</summary>
+                public bool shareByLines;
+                /// <summary>まとまった差の許容度 (0〜1)・ずれと陰影の緩さ (0〜1)。</summary>
+                public float shareClumpTolerance, shareLooseness;
                 /// <summary>単純な所を縮小して記録するときの許容誤差 (引き伸ばしたときの RMS)。負なら縮小しない。</summary>
                 public float shrinkTolerance = -1f;
                 /// <summary>縮小: 色の差が激しい画素の許容割合。</summary>
@@ -4020,6 +4018,12 @@ namespace SpriteVariantCompressor.Editor
                 /// <summary>拡大記録: 情報量 (となりとの色の差の平均) がこれ以上の所を 2 倍に拡大する。負なら拡大しない。</summary>
                 public float magnifyThreshold = -1f;
                 public float[] magnifyBoost; // 劣化しやすい所で情報量に足す値 (画素ごと。DegradeBoost)
+                /// <summary>拡大記録の倍率 (1.1〜2。テクセルの数 = 画素の数 × これ)。</summary>
+                public double magnifyFactor = 2;
+                /// <summary>描き戻した誤差で選んだ拡大 (画素ごと。bit 1 = 横、bit 2 = 縦)。null でなければ、情報量の代わりにこれで決める。</summary>
+                public byte[] magnifyPick;
+                /// <summary>描き戻すと許容誤差を超えた縮小の所 (画素ごと)。ここにかかる区間は縮小しない。</summary>
+                public bool[] noShrink;
                 public float magnifySpread;
                 public float sameSpotTolerance = 15f, variantSpread; // 同一箇所の許容誤差 (目立ち度の上限 ΔE)
                 public float[][] variantResidual; // 色違いごとの、ほかの色違いから予測した色との差 (画素ごと、0〜1)
@@ -5071,10 +5075,10 @@ namespace SpriteVariantCompressor.Editor
                     // 自然な見た目: まとまった差 (目立ち度が許容誤差の NaturalObjectFactor 倍を超える画素) の数と、つなぎ目で線が途切れる画素の数
                     var objCnt = new int[KK];
                     var seamCnt = new int[KK];
-                    float natT = Mathf.Clamp01(p.naturalT);
-                    bool natural = natT > 0;
-                    float objFactor = 1f + (NaturalObjectFactor - 1f) * natT, looseN = 1f + (NaturalLooseness - 1f) * natT;
-                    int objAllow = Math.Max(1, (int)Math.Round(NaturalObjectArea * natT * AreaRef));
+                    bool natural = p.shareByLines;
+                    float clumpT = Mathf.Clamp01(p.shareClumpTolerance), looseT = Mathf.Clamp01(p.shareLooseness);
+                    float objFactor = 1f + (NaturalObjectFactor - 1f) * clumpT, looseN = 1f + (NaturalLooseness - 1f) * looseT;
+                    int objAllow = Math.Max(1, (int)Math.Round(NaturalObjectArea * clumpT * AreaRef));
 
                     // どれかの色違いで不透明な画素
                     var opqMask = p.cache?.opqMask;
@@ -5355,7 +5359,7 @@ namespace SpriteVariantCompressor.Editor
                             biasLim = tol * BiasRatio * nWin * nWin + 1e-9;
                         }
 
-                        if (natural) biasLim *= looseN; // 面のずれ・陰影の違いは、なじませで消える
+                        biasLim *= looseN; // 面のずれ・陰影の違いは、なじませで消える
                         foreach (double b in bias)
                         {
                             if (dg != null) dg[2] = Math.Max(dg[2], Math.Abs(b) / (biasLim / (tol * BiasRatio + 1e-12)) / BiasRatio);
@@ -5367,7 +5371,6 @@ namespace SpriteVariantCompressor.Editor
                         }
 
                         double limK = LimitK(opq), edgeLimK = EdgeLimitK(opq);
-                        if (natural)
                         {
                             double l2 = looseN * looseN; // 2 乗和なので 2 乗
                             limK *= l2;
@@ -5425,7 +5428,7 @@ namespace SpriteVariantCompressor.Editor
                             if (nSub > 1)
                             {
                                 // 升目の誤差² = 和 × 不透明の数 / (4 × 画素数²)。まわり (重み 辺 0.5・角 0.35) と均して、どれも許容誤差² 以内
-                                double tol2 = (double)tol * tol * (natural ? looseN * looseN : 1) + 1e-12;
+                                double tol2 = (double)tol * tol * looseN * looseN + 1e-12;
                                 for (int cy = 0; cy < nSub; cy++)
                                     for (int cx = 0; cx < nSub; cx++)
                                     {
@@ -6627,6 +6630,15 @@ namespace SpriteVariantCompressor.Editor
                     return res;
                 }
 
+                bool AnyNoShrink(int x, int y, int cw, int ch)
+                {
+                    var (a0, b0, a1, b1) = Clip(x, y, cw, ch);
+                    for (int yy = b0; yy < b1; yy++)
+                        for (int xx = a0; xx < a1; xx++)
+                            if (p.noShrink[yy * w + xx]) return true;
+                    return false;
+                }
+
                 if (p.shrinkTolerance >= 0 || p.AnyEdit(SVCEditKind.Shrink, true))
                 {
                     var perPiece = new List<(int x0, int w, int ax, int ay, double dx, double dy, bool lk)>[pieces.Count];
@@ -6643,6 +6655,8 @@ namespace SpriteVariantCompressor.Editor
                             // ブロックの指定: しない → そのまま (変えない印)、する → 許容色変化量を超えても縮小 (収まらなければ 1/2)
                             int st = p.EditState(SVCEditKind.Shrink, x, pc.y0, cwid, pc.h);
                             if (st < 0) lk = true;
+                            // 1 回目を描き戻すと許容誤差を超えた縮小の所は、通常の記録にする (手で「する」と決めた所は除く)
+                            if (st == 0 && p.noShrink != null && AnyNoShrink(x, pc.y0, cwid, pc.h)) lk = true;
                             var b = lk || (st == 0 && p.shrinkTolerance < 0) ? (cwid, pc.h, 1.0, 1.0) : BestShrink(x, pc.y0, cwid, pc.h, 0, 0);
                             if (st > 0 && !lk && b.Item1 == cwid && b.Item2 == pc.h)
                                 b = (Texels(cwid, 0.5, fb), Texels(pc.h, 0.5, fb), 0.5, 0.5);
@@ -6871,12 +6885,28 @@ namespace SpriteVariantCompressor.Editor
                 // (縦横・横だけ・縦だけ。描くときは複数のテクセルの平均になり、インデックスの圧縮のノイズが目立たなくなる)。
                 // まわり (左右・上下) に複雑な所があれば、そちらに寄せて複雑とみなす (magnifySpread。解像度の差の境目を目立たなくする)。
                 // 共有の元は拡大しない
-                if (p.magnifyThreshold >= 0 || p.AnyEdit(SVCEditKind.Magnify, true))
+                if (p.magnifyThreshold >= 0 || p.magnifyPick != null || p.AnyEdit(SVCEditKind.Magnify, true))
                 {
                     double thr = p.magnifyThreshold >= 0 ? Math.Max(1e-6, p.magnifyThreshold) : double.MaxValue;
-                    var infoX = Info16(stepXPre, thr);
-                    var infoY = Info16(stepYPre, thr);
-                    double MagDensity(double info) => info >= thr ? 2 : 1;
+                    double mf = Math.Max(1.01, p.magnifyFactor);
+                    bool measured = p.magnifyPick != null;
+                    var infoX = measured || stepXPre == null ? null : Info16(stepXPre, thr);
+                    var infoY = measured || stepYPre == null ? null : Info16(stepYPre, thr);
+                    double MagDensity(double info) => info >= thr ? mf : 1;
+                    // 描き戻した誤差で選んだ向き (範囲の画素の半分以上に印があれば)
+                    bool Picked(int x, int y, int cw, int ch, int bit)
+                    {
+                        var (a0, b0, a1, b1) = Clip(x, y, cw, ch);
+                        int c = 0, n = 0;
+                        for (int yy = b0; yy < b1; yy++)
+                            for (int xx = a0; xx < a1; xx++)
+                            {
+                                n++;
+                                if ((p.magnifyPick[yy * w + xx] & bit) != 0) c++;
+                            }
+
+                        return n > 0 && c * 2 >= n;
+                    }
                     // ブロック自身の情報量 (16 px の升目ではなく、その範囲の画素だけ。描く色違いだけの最大): 升目の値はまわりの線・
                     // 細かい所を含み、均す・まわりへ配る処理でも上がるので、ほぼ平らなブロックまで拡大されることがある。
                     // 自身の情報量 (+ 劣化しやすさ) が基準の半分に届かないブロックは拡大しない。
@@ -6941,12 +6971,23 @@ namespace SpriteVariantCompressor.Editor
                             // 共有の元も拡大してよい (共有するブロックも同じ拡大したテクセルを指す)。ただし拡大の単位 (chunkW) が
                             // ブロックの位置とずれていて、元のブロックが単位をまたぐと倍率の違う区間に分かれるので、そのときは拡大しない
                             bool lk = guard.Any(g => g.y0 == pc.y0 && g.x0 < x + cwid && g.x0 + B > x && (g.x0 < x || g.x0 + B > x + cwid));
-                            double bst = BoostOfArea(x, pc.y0, cwid, pc.h);
-                            double dx = lk || OwnInfo(stepXkPre, x, pc.y0, cwid, pc.h, masks[pi]) + bst < thr * 0.5 ? 1 : MagDensity(InfoOfArea(infoX, x, pc.y0, cwid, pc.h) + bst);
-                            double dy = lk || OwnInfo(stepYkPre, x, pc.y0, cwid, pc.h, masks[pi]) + bst < thr * 0.5 ? 1 : MagDensity(InfoOfArea(infoY, x, pc.y0, cwid, pc.h) + bst);
-                            // ブロックの指定: する → 縦横 2 倍、しない → そのまま
+                            double dx, dy;
+                            if (measured)
+                            {
+                                dx = !lk && Picked(x, pc.y0, cwid, pc.h, 1) ? mf : 1;
+                                dy = !lk && Picked(x, pc.y0, cwid, pc.h, 2) ? mf : 1;
+                            }
+                            else if (infoX != null)
+                            {
+                                double bst = BoostOfArea(x, pc.y0, cwid, pc.h);
+                                dx = lk || OwnInfo(stepXkPre, x, pc.y0, cwid, pc.h, masks[pi]) + bst < thr * 0.5 ? 1 : MagDensity(InfoOfArea(infoX, x, pc.y0, cwid, pc.h) + bst);
+                                dy = lk || OwnInfo(stepYkPre, x, pc.y0, cwid, pc.h, masks[pi]) + bst < thr * 0.5 ? 1 : MagDensity(InfoOfArea(infoY, x, pc.y0, cwid, pc.h) + bst);
+                            }
+                            else dx = dy = 1;
+
+                            // ブロックの指定: する → 縦横とも拡大、しない → そのまま
                             int mst = p.EditState(SVCEditKind.Magnify, x, pc.y0, cwid, pc.h);
-                            if (mst > 0 && !lk) dx = dy = 2;
+                            if (mst > 0 && !lk) dx = dy = mf;
                             else if (mst < 0) dx = dy = 1;
                             if (mst != 0) forcedM.Add(x);
                             runs.Add((x, cwid, Texels(cwid, dx, fb), Texels(pc.h, dy, fb), dx, dy, lk));
@@ -7232,11 +7273,14 @@ namespace SpriteVariantCompressor.Editor
 
                 int droppedShares = 0;
                 var dupRects = new List<(int x0, int y0, int w, int pi, int ox, int oy, int t, int exc)>(); // ox, oy = 区間の中での元の左下
-                // 元の区間は、そのままか拡大 (整数倍) したもの。拡大した元を指すときは、テクセルの位置・数も同じ倍率にする
-                bool IntScale(int i) => tex[i].ax % pieces[i].w == 0 && tex[i].ay % pieces[i].h == 0;
+                // 元の区間は、そのままか拡大したもの。拡大した元を指すときは、テクセルの位置・数も同じ倍率にする
+                // (半端な倍率でも、共有の位置と大きさがちょうどテクセルの境目になるなら指せる。1.5 倍で一辺 22 px → 33 テクセルなど)
+                bool ScaleOk(int i, int ox, int oy, int width) =>
+                    (long)ox * tex[i].ax % pieces[i].w == 0 && (long)width * tex[i].ax % pieces[i].w == 0 &&
+                    (long)oy * tex[i].ay % pieces[i].h == 0 && (long)B * tex[i].ay % pieces[i].h == 0;
                 int FindPiece(int sx, int sy, int width) =>
                     pieces.FindIndex(q => sy >= q.y0 && sy + B <= q.y0 + q.h && sx >= q.x0 && sx + width <= q.x0 + q.w) is int i && i >= 0 &&
-                    IntScale(i) && masks[i] == 0 ? i : -1;
+                    masks[i] == 0 && ScaleOk(i, sx - pieces[i].x0, sy - pieces[i].y0, width) ? i : -1;
                 foreach (var sh in shares)
                 {
                     int pi = FindPiece(sh.sx, sh.sy, sh.m * B);
@@ -7323,11 +7367,12 @@ namespace SpriteVariantCompressor.Editor
                     rects[o + 1] = dr.y0;
                     rects[o + 2] = dr.w;
                     rects[o + 3] = B;
-                    int scx = tex[dr.pi].ax / pieces[dr.pi].w, scy = tex[dr.pi].ay / pieces[dr.pi].h;
-                    rects[o + 4] = rects[dr.pi * Stride + 4] + dr.ox * scx;
-                    rects[o + 5] = rects[dr.pi * Stride + 5] + dr.oy * scy;
+                    int sax = tex[dr.pi].ax, spw = pieces[dr.pi].w, say = tex[dr.pi].ay, sph = pieces[dr.pi].h;
+                    rects[o + 4] = rects[dr.pi * Stride + 4] + (int)((long)dr.ox * sax / spw);
+                    rects[o + 5] = rects[dr.pi * Stride + 5] + (int)((long)dr.oy * say / sph);
                     // 元が拡大した区間なら、共有するブロックも同じ倍率のテクセルを指す (元の向きでの大きさ)
-                    rects[o + 6] = (dr.t & 7) | ReuseFlag | ((dr.t & RegionShare) != 0 ? RegionFlag : 0) | SizeBits(dr.w * scx, B * scy, dr.w, B);
+                    rects[o + 6] = (dr.t & 7) | ReuseFlag | ((dr.t & RegionShare) != 0 ? RegionFlag : 0) |
+                                   SizeBits((int)((long)dr.w * sax / spw), (int)((long)B * say / sph), dr.w, B);
                     rectMasks[pieces.Count + d] = dr.exc == 0 ? 0 : ((1 << KK) - 1) & ~dr.exc;
                 }
 

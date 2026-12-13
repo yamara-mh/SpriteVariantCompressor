@@ -85,13 +85,6 @@ namespace SpriteVariantCompressor.Editor
         public bool Hits(int rx, int ry, int rw, int rh) => x < rx + rw && rx < x + w && y < ry + rh && ry < y + h;
     }
 
-    /// <summary>区間の並べ方の方式。</summary>
-    public enum SVCLayoutMethod
-    {
-        Classic,        // 項目ごとの許容値 (縮小・共有・線対称・拡大記録の情報量) で決める (今まで)
-        RateDistortion, // 画質の目安 1 つで判定し、容量 (LZ4 後 + メモリ) が一番小さい組み合わせを選ぶ。拡大記録は描き戻した誤差で選ぶ
-    }
-
     /// <summary>描画用の Sprite のメッシュ。</summary>
     public enum SVCMeshType
     {
@@ -113,8 +106,11 @@ namespace SpriteVariantCompressor.Editor
 
         // ---- 自動調整 (有効なら、下の「調整される項目」は自動で決める)
         public bool autoTune;
-        public int autoTuneTrials = 4;
+        public float autoTuneMinutes = 1f;   // 試行時間 (分)。この時間に収まるだけ試す (最低 1 回)
         public float autoTuneBalance = 0.5f;
+        // オリジナル維持度 (0〜100): 元の見た目を保つか、多少違ってもきれいなら許すか。動かすと上級者向けの共有の判定
+        // (shareByLines・shareClumpTolerance・shareLooseness・featherAlongSurfaces・mirrorFlipExceptDiff) をまとめて決める
+        public int originalFidelity = 100;
 
         // ---- 基本
         public SVCFormat indexBlock = SVCFormat.ASTC_8x8;
@@ -123,32 +119,21 @@ namespace SpriteVariantCompressor.Editor
         public bool cropToContent;
         // 色違いの位置ズレを調べ、1 枚目に合わせて (周りに透明な余白を足して) から使う
         public bool alignVariants = true;
-        // 並べ方の方式。RateDistortion では、縮小・共有・線対称・拡大記録を「画質の目安」(layoutDeltaE) と拡大記録の倍率・基準で決める
-        // (縮小記録・共有の許容値、線対称の許容度、拡大記録の情報量は使わない。オン・オフ (shrinkSimpleAreas・reuseBlocks・magnifyComplexAreas) は使う)
-        public SVCLayoutMethod layoutMethod = SVCLayoutMethod.Classic;
-        public float layoutDeltaE = 0.3f;   // 画質の目安 (ΔE、0.1〜10): 縮小・共有したブロックの、画素ごとの色の差がこれ以下なら許す
-        public float magnifyFactor = 1.5f;  // 拡大記録の倍率 (1.1〜2)。RateDistortion のとき
-        public float magnifyLambda = 0.02f; // 拡大記録の基準 (0.005〜0.2): 誤差の減り ÷ 増える容量がこれ以上のブロックを拡大する。小さいほど拡大する
         public int diceBlockSize = 16;      // ダイシングの帯の高さ (目安)。0 = 自動 (容量が一番小さいもの)、-1 = 詰めない
         public int gridSearch = 10; // ブロックの境目探索品質 (0 = 調べない〜100 = 丁寧に)。期待できる候補から効率よく調べる
         /// <summary>ブロックの境目探索品質の内部の値 (0〜0.5。gridSearch / 200)。</summary>
         public float GridSearchQ => Mathf.Clamp(gridSearch, 0, 100) / 200f;
-        // オリジナル維持度 (0〜100): 共有で、元画像と同じ見た目をどれだけ保つか。100 = 元画像と同じ見た目 (つなぎ目・細部まで元に近いものだけ共有)。
-        // 下げるほど、細かな差・陰影の違いは無視して共有し (まとまった差と線の途切れだけ避ける)、つなぎ目は面に沿ってなじませる。50 以下なら、線対称は共有を前提とする
-        public int originalFidelity = 100;
-        /// <summary>自然な見た目へ寄せる度合い (0〜1。1 − オリジナル維持度 / 100)。</summary>
-        public float NaturalT => 1f - Mathf.Clamp(originalFidelity, 0, 100) / 100f;
         public bool reuseBlocks = true;       // 類似ブロックを共有する (同じ絵のブロックを、複製・反転・回転して使う。インデックスが小さくなる)
         // 共有の許容誤差 (目立ち度の上限、ΔE 0〜30): 共有して描かれる絵と本当の絵の差が、どの色違いのどの画素でもこれ以下なら共有する
         // (目立ち度 = 見た目の色の差。1 画素の位置ずれは一部だけ数え、輪郭・模様の所 (まわりとの差が大きい所) は割り引く)
-        public float shareDeltaE = 5f;
+        public float shareDeltaE = 3f;
         /// <summary>共有の全体の誤差 (乗算済み RGBA の RMS) の上限。目立ち度の上限から決める (ΔE 15 で 7.5 %)。</summary>
         public float ReuseTolRms => Mathf.Clamp(shareDeltaE * 0.005f, 0f, 0.15f);
         public float noiseTolerance = 0.5f; // ノイズ許容度 (0〜1): 共有・反転の判定で、1 画素のずれ・孤立した点の誤差を無視する度合い
         public bool shiftShare = true; // 対称な相手と比べるとき、共有元を横に 1 画素ずらしたものも試す
         // 線対称の許容度 (目立ち度の上限、ΔE 0〜50。0 で使わない): 反転して重ねた差の目立ち度がこれ以上の画素の塊 (差のマップの白い所) に
         // かからないブロックを、対称な位置で共有する (左右・上下)
-        public float mirrorDeltaE = 15f;
+        public float mirrorDeltaE = 10f;
         // 線対称は共有を前提とする: 反対側と違う塊 (差のマップの白い所) とそのまわり以外は、後の側を最初の側の反転そのものにする (多くのブロックを共有できる)
         public bool mirrorFlipExceptDiff;
         // 塊のまわりのなじませ幅 (0〜16 px。常に使う): 線対称は共有を前提とするとき、塊から何画素かけて元の絵から反転した絵へ移るか。
@@ -162,7 +147,12 @@ namespace SpriteVariantCompressor.Editor
         // 複雑な箇所を拡大記録: 情報量 (となりの画素との色の差の平均。横・縦それぞれ) が多い所を、多いほど高い解像度 (2 倍まで) で
         // インデックスに入れる (圧縮のノイズが目立たなくなる)
         public bool magnifyComplexAreas = true;
-        public float magnifyThreshold = 0.2f; // 拡大記録にする情報量 (0〜0.5。16 px の升目で、透明な所は 0)
+        public float magnifyFactor = 1.5f;  // 拡大記録の倍率 (1.1〜2。テクセルの数 = 画素の数 × これ)
+        // 描き戻した誤差で選ぶ: 拡大なしで一度作って描き戻し、誤差の減り ÷ 増える容量が大きいブロックを拡大して作り直す (2 回作る)。
+        // 描き戻すと縮小記録の許容色変化量を超えた縮小の所は、作り直すときに通常の記録にする。オフなら情報量で選ぶ (1 回)
+        public bool magnifyMeasured = true;
+        public float magnifyLambda = 0.02f; // 描き戻した誤差で選ぶときの基準 (0.005〜0.2): 誤差の減り ÷ 増える容量がこれ以上のブロックを拡大する。小さいほど拡大する
+        public float magnifyThreshold = 0.2f; // 拡大記録にする情報量 (0〜0.5。16 px の升目で、透明な所は 0)。描き戻した誤差で選ばないとき
         public float magnifySpread = 0.3f; // 複雑な箇所のまわりも複雑とみなす度合い (0〜1。1 = まわりと同じ解像度に)
         // 解像度が違うブロックの境目で、解像度が高い側をなめらかにぼかしてなじませる度合い (0〜1。ぼかす幅 = 度合い × ブロックの大きさ)
         public float seamBlend = 1f;
@@ -198,7 +188,7 @@ namespace SpriteVariantCompressor.Editor
         public int differenceDilate = 2;
         // 同一箇所の許容誤差 (目立ち度の上限、ΔE 0〜30): 色違いの同じ箇所の絵と、ほかの色違いから予測した色の差の目立ち度が、
         // どの画素でもこれ以下なら、色違いごとのブロックにしない
-        public float sameSpotDeltaE = 10f;
+        public float sameSpotDeltaE = 5f;
         // まわりも固有とみなす度合い (0〜1): 色違いごとのブロックにしたブロックのとなりは、同一箇所の許容誤差をこの割合だけ厳しくする
         public float variantSpread = 0.3f;
 
@@ -220,6 +210,22 @@ namespace SpriteVariantCompressor.Editor
         // 共有の中心の緩さ (0〜3): 共有の判定で、ブロックの中心ほど差を許す度合い (中心で 1 + この値 倍。辺は 0.8 倍で少し厳しく)。
         // つなぎ目の段差は目立つが、中心付近の線画・輪郭の 1〜2 画素のぶれは目立ちにくいため
         public float shareCenterLooseness = 1f;
+        // ---- 共有の判定 (オリジナル維持度でまとめて決まる)
+        public bool shareByLines;            // 線の途切れ・まとまった差だけで判定する (細かな差・陰影の違いは見ない)
+        public float shareClumpTolerance;    // まとまった差の許容度 (0〜1): 大きいほど、差の塊を大きく・濃くまで許す
+        public float shareLooseness;         // ずれ・陰影の緩さ (0〜1): 全体の誤差・面のずれの上限を最大 2 倍まで緩める
+        public bool featherAlongSurfaces;    // 共有したブロックのつなぎ目を、面に沿って (線・色の境目を越えずに) なじませる
+
+        /// <summary>オリジナル維持度から共有の判定の項目を決める (100 = 元の見た目を保つ、0 = 多少違ってもきれいなら許す)。</summary>
+        public void ApplyOriginalFidelity()
+        {
+            float t = 1f - Mathf.Clamp(originalFidelity, 0, 100) / 100f;
+            shareByLines = t > 0;
+            shareClumpTolerance = t;
+            shareLooseness = t;
+            featherAlongSurfaces = t > 0;
+            mirrorFlipExceptDiff = t >= 0.5f;
+        }
         public float smoothness = 1e-4f;
         public int smoothIterations = 30;
         public int paletteRefinePasses = 1;

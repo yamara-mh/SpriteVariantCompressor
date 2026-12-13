@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -435,13 +435,14 @@ namespace SpriteVariantCompressor.Editor
             {
             // ---- 自動調整
             if (Section("autotune", SVCTexts.SectionAutoTune, s.autoTune,
-                    s.autoTune ? SVCLoc.T($"試す回数 {s.autoTuneTrials}・バランス {s.autoTuneBalance:0.00}", $"{s.autoTuneTrials} trials, balance {s.autoTuneBalance:0.00}") : SVCLoc.T("オフ", "Off")))
+                    (s.autoTune ? SVCLoc.T($"試行時間 {s.autoTuneMinutes:0.##} 分・バランス {s.autoTuneBalance:0.00}", $"{s.autoTuneMinutes:0.##} min, balance {s.autoTuneBalance:0.00}") : SVCLoc.T("オフ", "Off")) +
+                    SVCLoc.T($"・維持度 {s.originalFidelity}", $", fidelity {s.originalFidelity}")))
             {
             s.autoTune = EditorGUILayout.Toggle(SVCTexts.AutoTune, s.autoTune);
             using (new EditorGUI.DisabledScope(!s.autoTune))
             {
-                using (Tint(Kind.Quality)) s.autoTuneTrials = EditorGUILayout.IntSlider(SVCTexts.AutoTuneTrials, s.autoTuneTrials,
-                    SpriteVariantAutoTuner.MinTrials, SpriteVariantAutoTuner.MaxTrials);
+                using (Tint(Kind.Quality))
+                    s.autoTuneMinutes = Mathf.Max(0.05f, Mathf.Round(EditorGUILayout.FloatField(SVCTexts.AutoTuneMinutes, s.autoTuneMinutes) * 100f) / 100f);
                 using (Tint(Kind.Tradeoff)) s.autoTuneBalance = EditorGUILayout.Slider(SVCTexts.AutoTuneBalance, s.autoTuneBalance, 0f, 1f);
                 using (new EditorGUILayout.HorizontalScope())
                 {
@@ -449,6 +450,22 @@ namespace SpriteVariantCompressor.Editor
                     GUILayout.Label(SVCLoc.T("← サイズ重視", "← Smaller"), EditorStyles.miniLabel);
                     GUILayout.FlexibleSpace();
                     GUILayout.Label(SVCLoc.T("画質重視 →", "Better quality →"), EditorStyles.miniLabel);
+                    GUILayout.Space(56);
+                }
+            }
+
+            // オリジナル維持度: 上級者向けの共有の判定をまとめて決める (自動調整・画像の特徴から値を設定でも使う)
+            using (new EditorGUI.DisabledScope(!s.reuseBlocks || s.diceBlockSize < 0))
+            {
+                EditorGUI.BeginChangeCheck();
+                using (Tint(Kind.Tradeoff)) s.originalFidelity = EditorGUILayout.IntSlider(SVCTexts.ShareNatural, s.originalFidelity, 0, 100);
+                if (EditorGUI.EndChangeCheck()) s.ApplyOriginalFidelity();
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    GUILayout.Space(EditorGUIUtility.labelWidth);
+                    GUILayout.Label(SVCLoc.T("← 多少違ってもきれいなら", "← Clean is enough"), EditorStyles.miniLabel);
+                    GUILayout.FlexibleSpace();
+                    GUILayout.Label(SVCLoc.T("元の見た目を維持 →", "Keep the original look →"), EditorStyles.miniLabel);
                     GUILayout.Space(56);
                 }
             }
@@ -557,35 +574,23 @@ namespace SpriteVariantCompressor.Editor
                 else s.diceBlockSize = sel;
                 using (new EditorGUI.DisabledScope(s.diceBlockSize < 0))
                     using (Tint(Kind.Quality)) s.gridSearch = EditorGUILayout.IntSlider(SVCTexts.GridSearch, s.gridSearch, 0, 100);
-                using (new EditorGUI.DisabledScope(s.diceBlockSize < 0 || s.meshType == SVCMeshType.FullRect))
-                {
-                    using (Tint(Kind.PerImage)) s.layoutMethod = (SVCLayoutMethod)EditorGUILayout.Popup(SVCTexts.LayoutMethod, (int)s.layoutMethod,
-                        new[] { new GUIContent(SVCLoc.T("項目ごとの許容値 (今まで)", "Per-item tolerances (classic)")), new GUIContent(SVCLoc.T("容量と画質の損得", "Size vs quality")) });
-                    if (s.layoutMethod == SVCLayoutMethod.RateDistortion)
-                        using (new EditorGUI.IndentLevelScope())
-                        using (Tint(Kind.Tradeoff)) s.layoutDeltaE = Mathf.Round(EditorGUILayout.Slider(SVCTexts.LayoutDeltaE, s.layoutDeltaE, 0.1f, 10f) * 10f) / 10f;
-                }
 
                 // 共有 (色違いの同じ箇所・別の場所・対称な位置)
                 Separator();
                 using (new EditorGUI.DisabledScope(s.diceBlockSize < 0))
                 {
                     using (Tint(Kind.PerImage)) s.reuseBlocks = EditorGUILayout.Toggle(SVCTexts.ReuseBlocks, s.reuseBlocks);
-                    using (new EditorGUI.DisabledScope(!s.reuseBlocks))
-                        using (Tint(Kind.Tradeoff)) s.originalFidelity = EditorGUILayout.IntSlider(SVCTexts.ShareNatural, s.originalFidelity, 0, 100);
                     // 許容誤差 (目立ち度の上限 ΔE) を並べる
-                    using (new EditorGUI.DisabledScope(!s.reuseBlocks || s.layoutMethod == SVCLayoutMethod.RateDistortion))
+                    using (new EditorGUI.DisabledScope(!s.reuseBlocks || locked))
                         using (Tint(Kind.Tradeoff)) s.shareDeltaE = DeltaESlider(SVCTexts.ReuseTolerance, s.shareDeltaE, 30f);
                     using (new EditorGUI.DisabledScope(locked))
                         using (Tint(Kind.Tradeoff)) s.sameSpotDeltaE = DeltaESlider(SVCTexts.SameSpotTolerance, s.sameSpotDeltaE, 30f);
-                    using (new EditorGUI.DisabledScope(!s.reuseBlocks || s.layoutMethod == SVCLayoutMethod.RateDistortion))
+                    using (new EditorGUI.DisabledScope(!s.reuseBlocks))
                         using (Tint(Kind.Tradeoff)) s.mirrorDeltaE = DeltaESlider(SVCTexts.MirrorDiffTolerance, s.mirrorDeltaE, 50f);
                     using (new EditorGUI.DisabledScope(!s.reuseBlocks))
                     {
-                        using (Tint(Kind.Tradeoff)) s.noiseTolerance = PercentSlider(SVCTexts.NoiseTolerance, s.noiseTolerance, 100f);
-                        using (Tint(Kind.PerImage)) s.shiftShare = EditorGUILayout.Toggle(SVCTexts.ShiftShare, s.shiftShare);
-                        using (new EditorGUI.DisabledScope(s.mirrorDeltaE <= 0))
-                            using (Tint(Kind.Tradeoff)) s.mirrorFlipExceptDiff = EditorGUILayout.Toggle(SVCTexts.MirrorFlipExceptDiff, s.mirrorFlipExceptDiff);
+                        using (new EditorGUI.DisabledScope(locked))
+                            using (Tint(Kind.Tradeoff)) s.noiseTolerance = PercentSlider(SVCTexts.NoiseTolerance, s.noiseTolerance, 100f);
                         using (Tint(Kind.Quality)) s.mirrorBlendWidth = EditorGUILayout.IntSlider(SVCTexts.MirrorBlendWidth, s.mirrorBlendWidth, 0, 16);
                     }
                 }
@@ -597,7 +602,7 @@ namespace SpriteVariantCompressor.Editor
                     using (new EditorGUI.DisabledScope(!s.AllowsScaledAreas || s.meshType == SVCMeshType.FullRect))
                     {
                         using (Tint(Kind.PerImage)) s.shrinkSimpleAreas = EditorGUILayout.Toggle(SVCTexts.ShrinkSimpleAreas, s.shrinkSimpleAreas);
-                        using (new EditorGUI.DisabledScope(!s.shrinkSimpleAreas || s.layoutMethod == SVCLayoutMethod.RateDistortion))
+                        using (new EditorGUI.DisabledScope(!s.shrinkSimpleAreas || locked))
                         {
                             using (Tint(Kind.Tradeoff)) s.shrinkDeltaE = DeltaESlider(SVCTexts.ShrinkMaxStep, s.shrinkDeltaE, 25f);
                         }
@@ -608,16 +613,19 @@ namespace SpriteVariantCompressor.Editor
                         using (Tint(Kind.Quality)) s.magnifyComplexAreas = EditorGUILayout.Toggle(SVCTexts.MagnifyComplexAreas, s.magnifyComplexAreas);
                         using (new EditorGUI.DisabledScope(!s.magnifyComplexAreas))
                         {
-                            if (s.layoutMethod == SVCLayoutMethod.RateDistortion)
+                            using (Tint(Kind.Tradeoff)) s.magnifyFactor = Mathf.Round(EditorGUILayout.Slider(SVCTexts.MagnifyFactor, s.magnifyFactor, 1.1f, 2f) * 1000f) / 1000f;
+                            MagnifyFitInfo(s);
+                            using (Tint(Kind.Quality)) s.magnifyMeasured = EditorGUILayout.Toggle(SVCTexts.MagnifyMeasured, s.magnifyMeasured);
+                            using (new EditorGUI.IndentLevelScope())
                             {
-                                using (Tint(Kind.Tradeoff)) s.magnifyFactor = Mathf.Round(EditorGUILayout.Slider(SVCTexts.MagnifyFactor, s.magnifyFactor, 1.1f, 2f) * 100f) / 100f;
-                                using (Tint(Kind.Tradeoff)) s.magnifyLambda = Mathf.Round(EditorGUILayout.Slider(SVCTexts.MagnifyLambda, s.magnifyLambda, 0.005f, 0.2f) * 1000f) / 1000f;
-                                MagnifyFitInfo(s);
-                            }
-                            else
-                            {
-                                using (Tint(Kind.Tradeoff)) s.magnifyThreshold = PercentSlider(SVCTexts.MagnifyThreshold, s.magnifyThreshold, 50f);
-                                using (Tint(Kind.Quality)) s.magnifySpread = PercentSlider(SVCTexts.MagnifySpread, s.magnifySpread, 100f);
+                                if (s.magnifyMeasured)
+                                    using (new EditorGUI.DisabledScope(locked))
+                                    using (Tint(Kind.Tradeoff)) s.magnifyLambda = Mathf.Round(EditorGUILayout.Slider(SVCTexts.MagnifyLambda, s.magnifyLambda, 0.005f, 0.2f) * 1000f) / 1000f;
+                                else
+                                {
+                                    using (Tint(Kind.Tradeoff)) s.magnifyThreshold = PercentSlider(SVCTexts.MagnifyThreshold, s.magnifyThreshold, 50f);
+                                    using (Tint(Kind.Quality)) s.magnifySpread = PercentSlider(SVCTexts.MagnifySpread, s.magnifySpread, 100f);
+                                }
                             }
                         }
 
@@ -651,7 +659,7 @@ namespace SpriteVariantCompressor.Editor
             if (Section("advanced", SVCTexts.SectionAdvanced, true, null))
             {
                 EditorGUI.indentLevel++;
-                using (new EditorGUI.DisabledScope(s.HasBase))
+                using (new EditorGUI.DisabledScope(s.HasBase || locked))
                     using (Tint(Kind.Tradeoff)) s.optimizeImage = EditorGUILayout.IntSlider(SVCTexts.OptimizeImage, s.optimizeImage, 0, 100);
                 using (new EditorGUI.DisabledScope(locked))
                     using (Tint(Kind.Tradeoff)) s.rdoLz4 = EditorGUILayout.IntSlider(SVCTexts.RdoLz4, s.rdoLz4, 0, 100);
@@ -662,7 +670,20 @@ namespace SpriteVariantCompressor.Editor
                 using (new EditorGUI.DisabledScope(locked))
                     using (Tint(Kind.PerImage)) s.paletteSmoothness = EditorGUILayout.FloatField(SVCTexts.PaletteSmoothness, s.paletteSmoothness);
                 using (new EditorGUI.DisabledScope(baseLocked || !s.reuseBlocks))
+                {
                     using (Tint(Kind.Tradeoff)) s.shareCenterLooseness = EditorGUILayout.Slider(SVCTexts.ShareCenterLooseness, s.shareCenterLooseness, 0f, 3f);
+                    using (Tint(Kind.PerImage)) s.shiftShare = EditorGUILayout.Toggle(SVCTexts.ShiftShare, s.shiftShare);
+                    // 共有の判定 (自動調整の「オリジナル維持度」でまとめて決まる)
+                    EditorGUILayout.LabelField(SVCLoc.T("共有の判定 (オリジナル維持度でまとめて決まる)", "Sharing checks (set together by Original fidelity)"), EditorStyles.miniBoldLabel);
+                    using var fidLock = new EditorGUI.DisabledScope(locked);
+                    using (Tint(Kind.Tradeoff)) s.shareByLines = EditorGUILayout.Toggle(SVCTexts.ShareByLines, s.shareByLines);
+                    using (new EditorGUI.DisabledScope(!s.shareByLines))
+                        using (Tint(Kind.Tradeoff)) s.shareClumpTolerance = Mathf.Round(EditorGUILayout.Slider(SVCTexts.ShareClumpTolerance, s.shareClumpTolerance, 0f, 1f) * 100f) / 100f;
+                    using (Tint(Kind.Tradeoff)) s.shareLooseness = Mathf.Round(EditorGUILayout.Slider(SVCTexts.ShareLooseness, s.shareLooseness, 0f, 1f) * 100f) / 100f;
+                    using (Tint(Kind.Quality)) s.featherAlongSurfaces = EditorGUILayout.Toggle(SVCTexts.FeatherAlongSurfaces, s.featherAlongSurfaces);
+                    using (new EditorGUI.DisabledScope(s.mirrorDeltaE <= 0))
+                        using (Tint(Kind.Tradeoff)) s.mirrorFlipExceptDiff = EditorGUILayout.Toggle(SVCTexts.MirrorFlipExceptDiff, s.mirrorFlipExceptDiff);
+                }
                 using (new EditorGUI.DisabledScope(locked || baseLocked))
                 {
                     using (Tint(Kind.PerImage)) s.smoothness = EditorGUILayout.FloatField(SVCTexts.Smoothness, s.smoothness);
@@ -811,6 +832,14 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>0〜10 % のスライダー (値は 0〜0.1)。</summary>
         /// <summary>ΔE のスライダー (0.1 刻み)。</summary>
         /// <summary>拡大記録の倍率のテクセルが、のりしろ込みで圧縮のブロックの倍数に切り上げられて無駄が出るなら、ぴったりの倍率を教える。</summary>
+        /// <summary>拡大記録の倍率で、テクセルの数をのりしろ込みで圧縮のブロックの倍数に切り上げたときの無駄の割合。</summary>
+        static double MagnifyWaste(int B, int T, int fb, int pad)
+        {
+            int c = Math.Max(fb, (T + pad + fb - 1) / fb * fb);
+            return (double)(c - T - pad) / c;
+        }
+
+        /// <summary>無駄の多い倍率なら知らせ、一番近い推奨の倍率 (無駄 10 % 未満) にするボタンを出す。</summary>
         static void MagnifyFitInfo(SpriteVariantBuildSettings s)
         {
             if (s.diceBlockSize < 0) return;
@@ -818,15 +847,29 @@ namespace SpriteVariantCompressor.Editor
             int pad = s.noPadding ? 0 : 2;
             int B = SpriteVariantBuilder.DiceBlockActual(s.diceBlockSize > 0 ? s.diceBlockSize : 16, fb, s.noPadding);
             int T = Math.Max(B + 1, (int)Math.Round(B * s.magnifyFactor));
-            int c = Math.Max(fb, (T + pad + fb - 1) / fb * fb);
-            double waste = (double)(c - T - pad) / c;
+            double waste = MagnifyWaste(B, T, fb, pad);
             if (waste < 0.1) return;
+            int c = Math.Max(fb, (T + pad + fb - 1) / fb * fb);
+            // 推奨: 1.1〜2 倍の範囲で、無駄が 10 % 未満のテクセルの数。今の値に一番近いもの
+            var ok = Enumerable.Range((int)Math.Ceiling(B * 1.1), Math.Max(0, (int)Math.Floor(B * 2.0) - (int)Math.Ceiling(B * 1.1) + 1))
+                .Where(t => MagnifyWaste(B, t, fb, pad) < 0.1).ToList();
             var fits = Enumerable.Range(1, 64).Select(k => k * fb - pad).Where(t => t > 0 && t >= B * 1.1 && t <= B * 2)
                 .Select(t => $"{(double)t / B:0.##} ({t})").ToList();
             EditorGUILayout.HelpBox(SVCLoc.T(
                 $"ブロック {B} px → {T} テクセル。のりしろ込みで圧縮のブロック ({fb}) の倍数 {c} に切り上げるので、約 {waste:P0} が無駄になります。" + (fits.Count > 0 ? $"ぴったりの倍率: {string.Join("、", fits)}" : ""),
                 $"Block {B} px → {T} texels, rounded up to {c} (a multiple of the {fb} px compression block, with margin): about {waste:P0} wasted." + (fits.Count > 0 ? $" Exact factors: {string.Join(", ", fits)}" : "")),
                 MessageType.Info);
+            if (ok.Count == 0) return;
+            int best = ok.OrderBy(t => Math.Abs(t - B * (double)s.magnifyFactor)).First();
+            // 2 桁に丸めても同じテクセルの数になる倍率
+            float f = Mathf.Round(best / (float)B * 100f) / 100f;
+            if ((int)Math.Round(B * f) != best) f = Mathf.Round(best / (float)B * 1000f) / 1000f;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Space(EditorGUIUtility.labelWidth);
+                if (GUILayout.Button(SVCLoc.T($"推奨の倍率 {f:0.###} ({best} テクセル) にする", $"Use the recommended factor {f:0.###} ({best} texels)")))
+                    s.magnifyFactor = f;
+            }
         }
 
         static float DeltaESlider(LocText label, float value, float max) => Mathf.Round(EditorGUILayout.Slider(label, value, 0f, max) * 10f) / 10f;
