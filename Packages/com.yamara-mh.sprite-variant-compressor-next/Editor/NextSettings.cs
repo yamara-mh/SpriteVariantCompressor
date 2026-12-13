@@ -10,7 +10,7 @@ namespace SpriteVariantCompressorNext.Editor
         const string Prefix = "SpriteVariantCompressorNext.v2."; // v0.2 で既定値を変えたので、前の値は引き継がない
 
         // 既定値: 見分けられない差 (ΔE 0.3) で判定する。比べた 4 つでは、これで拡大記録なしの Sprite Variant Compressor より小さく、画質も高い
-        public const float DefaultQuality = 0.3f, DefaultMirrorLooseness = 1f, DefaultMaxFactor = 1f, DefaultVramWeight = 0.5f;
+        public const float DefaultQuality = 0.3f, DefaultMirrorLooseness = 1f, DefaultMaxFactor = 1f, DefaultVramWeight = 0.5f, DefaultMagnifyLambda = 0.04f;
 
         public static void ResetToDefaults()
         {
@@ -19,6 +19,22 @@ namespace SpriteVariantCompressorNext.Editor
             MaxFactor = DefaultMaxFactor;
             VramWeight = DefaultVramWeight;
             Lz4Aware = true;
+            Magnify = true;
+            MagnifyLambda = DefaultMagnifyLambda;
+        }
+
+        /// <summary>拡大記録する (実際に作って、得なブロックだけ 2 倍に)。</summary>
+        public static bool Magnify
+        {
+            get => EditorPrefs.GetBool(Prefix + "Magnify", true);
+            set => EditorPrefs.SetBool(Prefix + "Magnify", value);
+        }
+
+        /// <summary>拡大記録の基準 (誤差の減り / 増えるバイト数)。小さいほど拡大する。</summary>
+        public static float MagnifyLambda
+        {
+            get => EditorPrefs.GetFloat(Prefix + "MagnifyLambda", DefaultMagnifyLambda);
+            set => EditorPrefs.SetFloat(Prefix + "MagnifyLambda", value);
         }
 
         /// <summary>画質の目安 (ΔE)。縮小・共有で、ブロックの画素の色の差の平均がこれ以下、最大がこれの MaxFactor 倍以下なら許す。</summary>

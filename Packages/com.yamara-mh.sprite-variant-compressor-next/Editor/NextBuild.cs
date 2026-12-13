@@ -29,12 +29,51 @@ namespace SpriteVariantCompressorNext.Editor
             SpriteVariantBuilder.ExternalLayoutPlanner = req => NextPlanner.Plan(req, opt);
             try
             {
+                if (!opt.magnify) return Build(d, s, outputPath, showProgress);
+
+                // 拡大記録: 1) 拡大なしで作って描き、ブロックごとの誤差を測る、2) 誤差の減りの見積もり ÷ 増える容量が基準以上のブロックを拡大して作る
+                var fb = new NextPlanner.Feedback { lambda = opt.magnifyLambda };
+                NextPlanner.CurrentFeedback = fb;
+                var r0 = Build(d, s, outputPath, showProgress);
+                if (r0 == null || !r0.Succeeded || r0.data == null) return r0;
+                fb.grid = fb.chosen;
+                fb.recNone = RenderWork(r0.data);
                 return Build(d, s, outputPath, showProgress);
             }
             finally
             {
                 SpriteVariantBuilder.ExternalLayoutPlanner = null;
+                NextPlanner.CurrentFeedback = null;
             }
+        }
+
+        /// <summary>作った .svcset を、色違いごとに作業用の画像の座標で描く (シェーダーと同じ計算)。</summary>
+        static Color32[][] RenderWork(SvcSetData data)
+        {
+            var r = data.report;
+            var ir = r.indexRect;
+            int K = data.VariantCount;
+            var res = new Color32[K][];
+            for (int k = 0; k < K; k++)
+            {
+                var img = SVCInspectorGUI.RenderVariant(data, k, 1, out int W, out int H);
+                if (img == null) continue;
+                int ox = r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2 ? r.alignOffsets[k * 2] : 0;
+                int oy = r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2 ? r.alignOffsets[k * 2 + 1] : 0;
+                var wk = new Color32[ir.width * ir.height];
+                for (int wy = 0; wy < ir.height; wy++)
+                    for (int wx = 0; wx < ir.width; wx++)
+                    {
+                        // 作業用の画像の画素 (wx, wy) = 元画像の (wx − ox + ir.x, wy − oy + ir.y)
+                        int x = wx - ox + ir.x, y = wy - oy + ir.y;
+                        if (x < 0 || y < 0 || x >= W || y >= H) continue;
+                        wk[wy * ir.width + wx] = img[y * W + x];
+                    }
+
+                res[k] = wk;
+            }
+
+            return res;
         }
 
         /// <summary>今の Sprite Variant Compressor で (同じ設定・自動調整なしで) 作る。</summary>
@@ -96,7 +135,7 @@ namespace SpriteVariantCompressorNext.Editor
                     for (int oi = 0; oi < opts.Count; oi++)
                     {
                         var o = opts[oi];
-                        string label = opts.Count == 1 ? "next" : $"next ΔE{o.quality:0.#} 対称×{o.mirrorLoose:0.#} VRAM{o.vramWeight:0.#}";
+                        string label = opts.Count == 1 ? "next" : $"next ΔE{o.quality:0.#} 対称×{o.mirrorLoose:0.#} VRAM{o.vramWeight:0.#}" + (o.magnify ? $" 拡大λ{o.magnifyLambda:0.####}" : "");
                         string suffix = opts.Count == 1 ? "next" : $"next{oi}";
                         rows.Add(Measure(name, label, () => BuildNext(p, $"{CompareFolder}/{name}_{suffix}.svcset", o, false)));
                     }

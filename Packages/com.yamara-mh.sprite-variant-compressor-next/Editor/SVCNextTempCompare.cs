@@ -66,6 +66,11 @@ namespace SpriteVariantCompressorNext.Editor
                         if (p[0] == "max") opt.maxFactor = float.Parse(p[1]);
                         if (p[0] == "lz4") opt.lz4Aware = p[1] == "1";
                         if (p[0] == "vram") opt.vramWeight = float.Parse(p[1]);
+                        if (p[0] == "mag")
+                        {
+                            opt.magnify = float.Parse(p[1]) > 0;
+                            opt.magnifyLambda = float.Parse(p[1]);
+                        }
                     }
                     continue;
                 }
