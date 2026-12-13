@@ -3350,6 +3350,30 @@ namespace SpriteVariantCompressor.Editor
             return res;
         }
 
+        /// <summary>外部の並べ方 (別のパッケージの実験的な並べ方など) に渡す情報。</summary>
+        internal sealed class LayoutRequest
+        {
+            /// <summary>色違いごとの作業用の画像 (切り取り・位置合わせ済み)。</summary>
+            public Color32[][] work;
+            public int width, height;
+            public SpriteVariantBuildSettings settings;
+            /// <summary>線対称の軸 (画素 i の相手は軸 − i。-1 = なし)。</summary>
+            public int mirrorX, mirrorY;
+            /// <summary>色違いごとの、ほかの色違いから予測できない画素 (null あり)。</summary>
+            public bool[][] variantDiff;
+            public float[][] variantResidual;
+            /// <summary>インデックスの圧縮のブロックの一辺と、1 画素あたりのビット数。</summary>
+            public int formatBlock;
+            public float bitsPerPixel;
+            public System.Text.StringBuilder log;
+        }
+
+        /// <summary>
+        /// null 以外なら、区間の並べ方をこれで作る (null を返したら今まで通り)。比べるための実験用 (Sprite Variant Compressor Next など)。
+        /// エディターのビルドは 1 つずつ動くので静的に持つ。使い終わったら null に戻す。
+        /// </summary>
+        internal static Func<LayoutRequest, DiceLayout> ExternalLayoutPlanner;
+
         static void ChooseLayout(Color32[][] work, int w, int h, SpriteVariantBuildSettings settings, System.Text.StringBuilder log,
             out DiceLayout diceOut, out int[] meshRectsOut, int fixX, int fixY, bool[][] variantDiff, float[][] variantResidual, out string gridNoteOut)
         {
@@ -3364,6 +3388,22 @@ namespace SpriteVariantCompressor.Editor
             {
                 log.AppendLine("  layout: full rect (not packed)");
                 return;
+            }
+
+            if (ExternalLayoutPlanner != null)
+            {
+                var ext = ExternalLayoutPlanner(new LayoutRequest
+                {
+                    work = work, width = w, height = h, settings = settings, mirrorX = fixX, mirrorY = fixY, variantDiff = variantDiff, variantResidual = variantResidual,
+                    formatBlock = SVCFormats.Block(settings.indexBlock), bitsPerPixel = SVCFormats.BitsPerPixel(settings.indexBlock), log = log,
+                });
+                if (ext != null)
+                {
+                    log.AppendLine($"  layout: external planner ({ext.Count} rects, atlas {ext.atlasWidth}x{ext.atlasHeight})");
+                    diceOut = ext;
+                    gridNoteOut = SVCLoc.T($"外部の並べ方 (一辺 {ext.block} px)", $"external planner ({ext.block} px)");
+                    return;
+                }
             }
 
             var fmt = settings.indexBlock;
@@ -4397,7 +4437,7 @@ namespace SpriteVariantCompressor.Editor
             /// 四角形 (大きさ sizes) を幅 binW に MaxRects で詰め、左下の位置を px, py に入れて高さを返す (入らなければ −1)。
             /// 一番下 (同じなら左) に置ける所に、order 0 = 高さ順・1 = 面積順に置いていく。
             /// </summary>
-            static int PackMaxRects(IReadOnlyList<(int w, int h)> sizes, int binW, int order, int[] px, int[] py)
+            internal static int PackMaxRects(IReadOnlyList<(int w, int h)> sizes, int binW, int order, int[] px, int[] py)
             {
                 const int Inf = int.MaxValue / 4;
                 var free = new List<(int x, int y, int w, int h)> { (0, 0, binW, Inf) };
@@ -7328,6 +7368,27 @@ namespace SpriteVariantCompressor.Editor
                 return lay;
             }
 
+            /// <summary>区間の並び (rects。Stride ごと) から作る (外部の並べ方用)。</summary>
+            public static DiceLayout FromRects(int block, int atlasWidth, int atlasHeight, int workWidth, int workHeight, int[] rects, int[] masks, int variantCount,
+                int gridX = 0, int gridY = 0)
+            {
+                var d = new DiceLayout
+                {
+                    block = block, atlasWidth = atlasWidth, atlasHeight = atlasHeight, workWidth = workWidth, workHeight = workHeight, rects = rects,
+                    masks = masks, variantCount = variantCount, gridX = gridX, gridY = gridY,
+                };
+                d.Reused = Enumerable.Range(0, d.Count).Count(r => (d.rects[r * Stride + 6] & ReuseFlag) != 0);
+                d.Shrunk = Enumerable.Range(0, d.Count).Count(r => (d.rects[r * Stride + 6] & ReuseFlag) == 0 && AreaRatio(d.rects, r) < 1);
+                d.Magnified = Enumerable.Range(0, d.Count).Count(r => (d.rects[r * Stride + 6] & ReuseFlag) == 0 && AreaRatio(d.rects, r) > 1);
+                long used = 0;
+                for (int r = 0; r < d.Count; r++)
+                    if ((d.rects[r * Stride + 6] & ReuseFlag) == 0)
+                        used += (long)CellSize(TexW(d.rects[r * Stride + 6], d.rects[r * Stride + 2]), 1) * CellSize(TexH(d.rects[r * Stride + 6], d.rects[r * Stride + 3]), 1);
+                d.PackFill = (float)(used / Math.Max(1.0, (double)atlasWidth * atlasHeight));
+                d.Init();
+                return d;
+            }
+
             public static DiceLayout FromData(SvcSetData data)
             {
                 if (data == null || !data.IsDiced) return null;
@@ -7703,9 +7764,12 @@ namespace SpriteVariantCompressor.Editor
                     int mask = MaskOf(r);
                     float[][] texs;
                     // 拡大した区間 (縦・横とも 1 倍か 2 倍) は、エッジを保つ補間で作る
-                    bool mag = (nx == 2 * rw || nx == rw) && (ny == 2 * rh || ny == rh) && (nx > rw || ny > rh);
-                    if (mag && PointMagnify)
+                    bool mag = nx >= rw && ny >= rh && (nx > rw || ny > rh);
+                    bool mag2 = mag && (nx == 2 * rw || nx == rw) && (ny == 2 * rh || ny == rh);
+                    if (mag2 && PointMagnify)
                         texs = EpxMagnifyTexels(pm, mask, w, h, rects[o], rects[o + 1], rw, rh, nx, ny);
+                    else if (mag && PointMagnify)
+                        texs = NearestMagnifyTexels(pm, mask, w, h, rects[o], rects[o + 1], rw, rh, nx, ny);
                     else if (mag && EdgeDirectedMagnify && rects[o] >= 0 && rects[o + 1] >= 0 && rects[o] + rw <= w && rects[o + 1] + rh <= h)
                         texs = EdgeMagnifyTexels(pm, mask, w, h, rects[o], rects[o + 1], rw, rh, nx, ny);
                     else
@@ -8160,11 +8224,42 @@ namespace SpriteVariantCompressor.Editor
                 return res;
             }
 
+            /// <summary>1 倍・2 倍でない拡大の戻し補正の回数。</summary>
+            internal static int FracMagnifyCorrect = 4;
+
+            /// <summary>
+            /// 最近傍で描く (Point) ときの、1 倍・2 倍でない拡大: テクセルの中心が乗る画素の色 (周り 1 つ込み)。
+            /// 最近傍では画素の中心に一番近いテクセルが描かれ、それはその画素の上にあるので、元の絵がそのまま描かれる。
+            /// </summary>
+            static float[][] NearestMagnifyTexels(float[][] pm, int mask, int w, int h, int x0, int y0, int rw, int rh, int nx, int ny)
+            {
+                int TW = nx + 2, TH = ny + 2;
+                var res = new float[pm.Length][];
+                for (int k = 0; k < pm.Length; k++)
+                {
+                    if (!InMask(mask, k)) continue;
+                    var f = pm[k];
+                    var tex = res[k] = new float[TW * TH * 4];
+                    for (int v = -1; v <= ny; v++)
+                    {
+                        int py = (int)Math.Floor((v + 0.5) * rh / ny);
+                        int sy = Math.Min(Math.Max(y0 + py, 0), h - 1);
+                        for (int u = -1; u <= nx; u++)
+                        {
+                            int px = (int)Math.Floor((u + 0.5) * rw / nx);
+                            int sx = Math.Min(Math.Max(x0 + px, 0), w - 1);
+                            Array.Copy(f, (sy * w + sx) * 4, tex, ((v + 1) * TW + u + 1) * 4, 4);
+                        }
+                    }
+                }
+
+                return res;
+            }
+
             static float[][] EdgeMagnifyTexels(float[][] pm, int mask, int w, int h, int x0, int y0, int rw, int rh, int nx, int ny)
             {
                 const int M = 4;
                 int K = pm.Length, RW = rw + 2 * M, RH = rh + 2 * M, W2 = 2 * RW - 1, H2 = 2 * RH - 1;
-                bool magX = nx == 2 * rw, magY = ny == 2 * rh;
                 var ks = Enumerable.Range(0, K).Where(k => InMask(mask, k)).ToArray();
                 // 2 倍の絵 (色違いごと、乗算済み RGBA)。[(Y * W2 + X) * 4]
                 var I2 = new float[K][];
@@ -8280,48 +8375,74 @@ namespace SpriteVariantCompressor.Editor
                             new[] { (X, Y - 3), (X, Y - 1), (X, Y + 1), (X, Y + 3) }, gh, gv, near);
                     }
 
-                // 3. テクセル (周り 1 つ込み) = 2 倍の絵の中点の平均。4. 戻し補正
+                // 3. テクセル (周り 1 つ込み) = テクセルの中心の位置の 2 倍の絵 (バイリニア。2 倍なら 2 つの中点の平均、1 倍なら元の画素)。
+                // 4. 戻し補正: シェーダーと同じバイリニアで描いた画素が元に合うよう、差をその画素が使うテクセルに分ける
                 int TW = nx + 2, TH = ny + 2;
-                int[] XsOf(int u) => magX ? new[] { u - 1 + 2 * M, u + 2 * M } : new[] { 2 * (u + M) };
-                int[] YsOf(int v) => magY ? new[] { v - 1 + 2 * M, v + 2 * M } : new[] { 2 * (v + M) };
+                double rx = (double)rw / nx, ry = (double)rh / ny;
                 var res = new float[K][];
                 foreach (int k in ks)
                 {
                     var g = I2[k];
                     var tex = res[k] = new float[TW * TH * 4];
                     for (int v = -1; v <= ny; v++)
+                    {
+                        double Yf = Math.Min(Math.Max(2 * ((v + 0.5) * ry - 0.5 + M), 0), H2 - 1);
+                        int Y0 = Math.Min((int)Yf, H2 - 2);
+                        double fy = Yf - Y0;
                         for (int u = -1; u <= nx; u++)
                         {
-                            var xs = XsOf(u).Select(X => Math.Min(Math.Max(X, 0), W2 - 1)).ToArray();
-                            var ys = YsOf(v).Select(Y => Math.Min(Math.Max(Y, 0), H2 - 1)).ToArray();
+                            double Xf = Math.Min(Math.Max(2 * ((u + 0.5) * rx - 0.5 + M), 0), W2 - 1);
+                            int X0 = Math.Min((int)Xf, W2 - 2);
+                            double fx = Xf - X0;
                             int o = ((v + 1) * TW + u + 1) * 4;
                             for (int c = 0; c < 4; c++)
+                                tex[o + c] = (float)((1 - fy) * ((1 - fx) * g[At(X0, Y0) * 4 + c] + fx * g[At(X0 + 1, Y0) * 4 + c]) +
+                                                     fy * ((1 - fx) * g[At(X0, Y0 + 1) * 4 + c] + fx * g[At(X0 + 1, Y0 + 1) * 4 + c]));
+                        }
+                    }
+
+                    var f = pm[k];
+                    // 画素 p の中心はテクセルの座標 (p + 0.5) × 倍率 − 0.5 (添え字は +1 ずれる)
+                    void Taps(int p, double r, out int j, out double fr)
+                    {
+                        double a = (p + 0.5) * r - 0.5;
+                        j = (int)Math.Floor(a + 1e-9);
+                        fr = Math.Max(0, a - j);
+                    }
+
+                    var delta = new float[TW * TH * 4];
+                    var norm = new float[TW * TH];
+                    bool exact = (nx == 2 * rw || nx == rw) && (ny == 2 * rh || ny == rh);
+                    for (int it = 0; it < (exact ? 1 : FracMagnifyCorrect); it++)
+                    {
+                        Array.Clear(delta, 0, delta.Length);
+                        Array.Clear(norm, 0, norm.Length);
+                        for (int y = 0; y < rh; y++)
+                        {
+                            Taps(y, (double)ny / rh, out int jy, out double fy);
+                            for (int x = 0; x < rw; x++)
                             {
-                                float sum = 0;
-                                foreach (int Y in ys)
-                                    foreach (int X in xs) sum += g[At(X, Y) * 4 + c];
-                                tex[o + c] = sum / (xs.Length * ys.Length);
+                                Taps(x, (double)nx / rw, out int jx, out double fx);
+                                int t00 = (jy + 1) * TW + jx + 1;
+                                int[] ts = { t00, t00 + 1, t00 + TW, t00 + TW + 1 };
+                                double[] ws = { (1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy };
+                                int q = ((y0 + y) * w + x0 + x) * 4;
+                                for (int c = 0; c < 4; c++)
+                                {
+                                    double r0 = 0;
+                                    for (int i = 0; i < 4; i++) r0 += ws[i] * tex[ts[i] * 4 + c];
+                                    double e = f[q + c] - r0;
+                                    for (int i = 0; i < 4; i++) delta[ts[i] * 4 + c] += (float)(ws[i] * e);
+                                }
+
+                                for (int i = 0; i < 4; i++) norm[ts[i]] += (float)ws[i];
                             }
                         }
 
-                    var f = pm[k];
-                    for (int y = 0; y < rh; y++)
-                        for (int x = 0; x < rw; x++)
-                        {
-                            var us = magX ? new[] { 2 * x, 2 * x + 1 } : new[] { x };
-                            var vs = magY ? new[] { 2 * y, 2 * y + 1 } : new[] { y };
-                            int q = ((y0 + y) * w + x0 + x) * 4;
-                            for (int c = 0; c < 4; c++)
-                            {
-                                float avg = 0;
-                                foreach (int v in vs)
-                                    foreach (int u in us) avg += tex[((v + 1) * TW + u + 1) * 4 + c];
-                                avg /= us.Length * vs.Length;
-                                float corr = f[q + c] - avg;
-                                foreach (int v in vs)
-                                    foreach (int u in us) tex[((v + 1) * TW + u + 1) * 4 + c] += corr;
-                            }
-                        }
+                        for (int t = 0; t < norm.Length; t++)
+                            if (norm[t] > 1e-6f)
+                                for (int c = 0; c < 4; c++) tex[t * 4 + c] += delta[t * 4 + c] / norm[t];
+                    }
 
                     for (int q = 0; q < tex.Length; q += 4)
                     {
