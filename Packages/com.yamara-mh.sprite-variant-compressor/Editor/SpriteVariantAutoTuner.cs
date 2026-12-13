@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
@@ -9,19 +9,20 @@ namespace SpriteVariantCompressor.Editor
     /// 設定の自動調整。「目安の画質 (元画像をそのまま ASTC にしたもの) を、すべての色違いで少し上回る」ことを目標に、
     /// 画像の特徴から最初の設定を決め、実際にビルドして色違いごとの画質 (PSNR) を比べながら設定を見直す。
     ///
-    /// 流れ (試す回数 n):
-    /// 1. 画像の特徴 (色の種類・明るさ / 彩度 / 色相のばらつき・グラデーションの多さ) から上級者向けの値まで決め、
+    /// 流れ (試行時間の中で、次の 1 回が収まるかぎり試す):
+    /// 1. 画像の特徴 (色の種類・明るさ / 彩度 / 色相のばらつき・グラデーションの多さ・写真らしさ) から、パレット・学習・
+    ///    共有 / 縮小の許容誤差・画像の最適加工・拡大記録の基準まで決め (共有の判定はオリジナル維持度から)、
     ///    インデックスを目安と同じブロックの大きさにして 1 回目をビルド。
-    /// 2. 2 〜 n−1 回目も目安と同じブロックの大きさのまま、特徴に合った見直し (見直し回数・パレットの大きさ・
+    /// 2. 2 回目以降も目安と同じブロックの大きさのまま、特徴に合った見直し (見直し回数・パレットの大きさ・
     ///    乱数の種・学習の仕上げの細かさ など) を 1 つずつ試し、一番悪い色違いが良くなったものを残す。
     /// 3. 最後の 1 回: 一番悪い色違いが目標に届かず、目安より 0.5 dB 以内の不足なら差分タイルの条件を緩め
     ///    (色違いどうしの差をより拾い、描いてみて大きくずれる場所もタイルにし、タイルの圧縮を目安より 1 段きれいにする)、それより悪ければ
-    ///    インデックスを 1 段高画質なブロックにする。目標を満たしていれば、残りの見直しをもう 1 つ試す。
+    ///    インデックスを 1 段高画質なブロックにする。目標を満たしていれば、容量の減る見直し (許容誤差・最適加工を上げる) を試す。
     /// 目標を満たしたものの中で一番小さいもの、満たすものが無ければ一番悪い色違いが一番良いものを採用する。
     ///
     /// 外部のエディタ拡張からも使える:
     /// <code>
-    /// var s = new SpriteVariantBuildSettings { autoTune = true, autoTuneTrials = 5 };
+    /// var s = new SpriteVariantBuildSettings { autoTune = true, autoTuneMinutes = 0.5f };
     /// var r = SpriteVariantAutoTuner.Tune(textures, s);          // 最適な設定だけ欲しいとき
     /// SpriteVariantBuilder.Build(BuildRequest.Create(textures, "Assets/Out", "Jacket", s)); // ビルドまで (自動調整される)
     /// </code>
@@ -29,8 +30,8 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     public static class SpriteVariantAutoTuner
     {
-        public const int MinTrials = 1;
-        public const int MaxTrials = 10;
+        /// <summary>試行時間の中でも、これより多くは試さない。</summary>
+        public const int MaxTrials = 40;
 
         public sealed class Trial
         {
@@ -101,6 +102,9 @@ namespace SpriteVariantCompressor.Editor
         {
             var r = s.Clone();
             CopyTuned(new SpriteVariantBuildSettings(), r);
+            // オリジナル維持度は自動調整の設定 (使う人が決める)。共有の判定はそこから決まる
+            r.originalFidelity = s.originalFidelity;
+            r.ApplyOriginalFidelity();
             return r;
         }
 
@@ -124,6 +128,19 @@ namespace SpriteVariantCompressor.Editor
             to.somFinalSigma = from.somFinalSigma;
             to.paletteSmoothness = from.paletteSmoothness;
             to.seed = from.seed;
+            // 並べ方 (画像の特徴から決め、容量・画質を見て見直す)
+            to.noiseTolerance = from.noiseTolerance;
+            to.optimizeImage = from.optimizeImage;
+            to.shareDeltaE = from.shareDeltaE;
+            to.shrinkDeltaE = from.shrinkDeltaE;
+            to.magnifyLambda = from.magnifyLambda;
+            // 共有の判定はオリジナル維持度から
+            to.originalFidelity = from.originalFidelity;
+            to.shareByLines = from.shareByLines;
+            to.shareClumpTolerance = from.shareClumpTolerance;
+            to.shareLooseness = from.shareLooseness;
+            to.featherAlongSurfaces = from.featherAlongSurfaces;
+            to.mirrorFlipExceptDiff = from.mirrorFlipExceptDiff;
         }
 
         /// <summary>画像を調べて特徴を返す。</summary>
@@ -225,6 +242,12 @@ namespace SpriteVariantCompressor.Editor
         static bool IsFlat(Features f) => f.distinctColors < 1000;
 
         /// <summary>
+        /// 写真らしさ (0〜1): 色の種類が多く、なめらかなグラデーションが多いほど 1 (写真・厚塗り)。0 に近いのはイラスト・ベタ塗り。
+        /// </summary>
+        internal static float Photoness(Features f) =>
+            Mathf.Clamp01(0.5f * Mathf.InverseLerp(2000, 60000, f.distinctColors) + 0.5f * Mathf.InverseLerp(0.1f, 0.5f, f.gradientRatio));
+
+        /// <summary>
         /// 画像の特徴から最初の設定を決める (インデックスは目安と同じブロックの大きさ)。
         /// 値は、性質の違う画像 (少ない色のベタ塗り・グラデーション・明暗差の大きい色違い・模様違い・色の豊かなテクスチャ・
         /// 検証用の衣装) で、上級者向けの値を極端に振って PSNR を比べた結果から決めた。
@@ -243,6 +266,23 @@ namespace SpriteVariantCompressor.Editor
             s.paletteRefinePasses = 2;
             // ベタ塗り・模様の多い画像は、マップをよくなめらかにすると少し良くなる
             s.smoothIterations = IsGradient(f) ? 30 : 60;
+
+            float ph = Photoness(f);
+            // 学習の仕上げ: 写真調は色を細かく分ける (小さく)、イラスト調はパレットをなめらかに (大きく)。ベタ塗りは色が少ないので既定
+            s.somFinalSigma = IsFlat(f) ? 0.6f : Mathf.Round(Mathf.Lerp(0.9f, 0.4f, ph) * 20f) / 20f;
+            // ノイズ許容度・画像の最適加工: 写真調はノイズ・ディザが多いので強く、ベタ塗り・ドット絵は細部を残すため弱く
+            bool point = baseSettings.filterMode == SVCFilter.Point;
+            s.noiseTolerance = IsFlat(f) || point ? 0.3f : Mathf.Round(Mathf.Lerp(0.5f, 0.7f, ph) * 20f) / 20f;
+            s.optimizeImage = point ? 0 : IsFlat(f) ? 15 : Mathf.RoundToInt(Mathf.Lerp(25, 40, ph));
+            // 共有の許容誤差: 写真調は細かな差が目立ちにくいので少し緩く
+            s.shareDeltaE = Mathf.Round(Mathf.Lerp(3f, 4.5f, ph) * 2f) / 2f;
+            // 縮小の許容色変化量: グラデーションが多いと縮小した所の段差 (バンディング) が目立つので厳しく
+            s.shrinkDeltaE = IsGradient(f) ? 2f : 3f;
+            // 拡大記録の基準: 写真調はどこも細かいので、拡大しすぎないよう厳しく。ベタ塗りは崩れた線だけ拡大されるよう緩く
+            s.magnifyLambda = IsFlat(f) ? 0.015f : Mathf.Round(Mathf.Lerp(0.02f, 0.03f, ph) * 1000f) / 1000f;
+            // 共有の判定はオリジナル維持度から
+            s.originalFidelity = baseSettings.originalFidelity;
+            s.ApplyOriginalFidelity();
             return s;
         }
 
@@ -383,7 +423,9 @@ namespace SpriteVariantCompressor.Editor
             IList<string> variantNames)
         {
             var result = new TuneResult();
-            int budget = Mathf.Clamp(settings.autoTuneTrials, MinTrials, MaxTrials);
+            // 試行時間 (秒)。次の 1 回 (これまでの平均の時間) が収まるかぎり試す
+            double budgetSec = Math.Max(0.05, settings.autoTuneMinutes) * 60;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             float target = TargetMargin(settings.autoTuneBalance);
             bool addOn = settings.HasBase;
             // パレットなし (色違いを作る予定がない) は目安と同じ形式で圧縮するので、目安と同じくらいなら良しとする
@@ -411,11 +453,12 @@ namespace SpriteVariantCompressor.Editor
                 if (s == null) return null;
                 string key = Label(s);
                 if (tried.TryGetValue(key, out var done)) return done;
-                if (result.trials.Count >= budget) return null;
+                if (!TimeFor(1)) return null;
                 var run = s.Clone();
                 run.measureQuality = true;
                 run.measureBaseline = true;
-                SpriteVariantBuilder.SetProgressLabel(SVCLoc.T($"[自動調整 {result.trials.Count + 1}/{budget}] ", $"[Auto-tune {result.trials.Count + 1}/{budget}] "));
+                int left = Math.Max(0, (int)Math.Round(budgetSec - clock.Elapsed.TotalSeconds));
+                SpriteVariantBuilder.SetProgressLabel(SVCLoc.T($"[自動調整 {result.trials.Count + 1} 回目・残り {left} 秒] ", $"[Auto-tune #{result.trials.Count + 1}, {left}s left] "));
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 var data = SpriteVariantBuilder.BuildData(sources, sourcePaths, run, variantNames, out string log);
                 var r = data.report;
@@ -453,6 +496,15 @@ namespace SpriteVariantCompressor.Editor
                 return r;
             }
 
+            // あと n 回試す時間があるか (最初の 1 回は必ず)
+            bool TimeFor(int n)
+            {
+                if (result.trials.Count == 0) return true;
+                if (result.trials.Count + n > MaxTrials) return false;
+                double avg = result.trials.Average(x => x.seconds);
+                return clock.Elapsed.TotalSeconds + avg * n <= budgetSec;
+            }
+
             SVCFormat? StepIndex(SVCFormat b, int dir)
             {
                 int i = Array.IndexOf(IndexBlockSizes, SVCFormats.Block(b)) + dir;
@@ -467,7 +519,7 @@ namespace SpriteVariantCompressor.Editor
                 // 2 〜 n−1 回目: 目安と同じブロックの大きさのまま見直す
                 var moves = plain ? new List<(string reason, Func<SpriteVariantBuildSettings, SpriteVariantBuildSettings> apply)>() : Moves(result.features, addOn);
                 int mi = 0, spotTries = 0;
-                while (result.trials.Count < budget - 1 && mi < moves.Count)
+                while (TimeFor(2) && mi < moves.Count)
                 {
                     // 小さくても目立つ点 (色の差が激しい 1 ドットのノイズ) が多ければ、先に色の並べ方を丁寧にする
                     // (明暗差の大きい境目を重視 +4、学習回数 +10。パレット上で目立つ色に広い場所を割り当てる)
@@ -486,8 +538,8 @@ namespace SpriteVariantCompressor.Editor
                     Evaluate(apply(best.settings), reason);
                 }
 
-                // 最後の 1 回: 結果を見て大きく変える
-                if (result.trials.Count < budget)
+                // 結果を見て大きく変える
+                if (TimeFor(1))
                 {
                     float w = best.worstDiff;
                     if (w >= target && mi < moves.Count)
@@ -500,6 +552,55 @@ namespace SpriteVariantCompressor.Editor
                         Evaluate(With(best.settings, x => x.gridSize += 16), "slightly below → larger palette");
                     else if (StepIndex(best.settings.indexBlock, -1) is SVCFormat finer)
                         Evaluate(With(best.settings, x => x.indexBlock = finer), "below → finer index");
+                }
+
+                // 時間が残っていれば、並べ方の見直し: 目標を満たしていれば容量が減る方へ (許容誤差・最適加工を上げる)、
+                // 満たさなければ画質が上がる方へ。どれも一番良いものから 1 段ずつ
+                if (!plain)
+                {
+                    var tweaks = new List<(string reason, bool forOk, Func<SpriteVariantBuildSettings, SpriteVariantBuildSettings> apply)>
+                    {
+                        ("share tolerance ↑", true, s => !s.reuseBlocks || s.shareDeltaE >= 9f ? null : With(s, x => x.shareDeltaE = Mathf.Min(9f, s.shareDeltaE + 1.5f))),
+                        ("shrink tolerance ↑", true, s => !s.shrinkSimpleAreas || s.shrinkDeltaE >= 6f ? null : With(s, x => x.shrinkDeltaE = Mathf.Min(6f, s.shrinkDeltaE + 1f))),
+                        ("image optimization ↑", true, s => addOn || s.filterMode == SVCFilter.Point || s.optimizeImage >= 70 ? null : With(s, x => x.optimizeImage = Math.Min(70, s.optimizeImage + 15))),
+                        ("noise tolerance ↑", true, s => !s.reuseBlocks || s.noiseTolerance >= 0.9f ? null : With(s, x => x.noiseTolerance = Mathf.Min(0.9f, s.noiseTolerance + 0.15f))),
+                        ("share tolerance ↓", false, s => !s.reuseBlocks || s.shareDeltaE <= 1f ? null : With(s, x => x.shareDeltaE = Mathf.Max(1f, s.shareDeltaE - 1f))),
+                        ("shrink tolerance ↓", false, s => !s.shrinkSimpleAreas || s.shrinkDeltaE <= 1f ? null : With(s, x => x.shrinkDeltaE = Mathf.Max(1f, s.shrinkDeltaE - 1f))),
+                        ("palette size ↑", false, s => addOn || s.gridSize >= 64 ? null : With(s, x => x.gridSize += 16)),
+                        ("image optimization ↓", false, s => addOn || s.optimizeImage <= 0 ? null : With(s, x => x.optimizeImage = Math.Max(0, s.optimizeImage - 15))),
+                    };
+                    var failed = new HashSet<string>(); // 試して良くならなかった見直し (一番良いものが変わるまで飛ばす)
+                    Trial lastBest = null;
+                    while (TimeFor(1))
+                    {
+                        if (best != lastBest)
+                        {
+                            failed.Clear();
+                            lastBest = best;
+                        }
+
+                        bool ok = Ok(best);
+                        SpriteVariantBuildSettings next = null;
+                        string why = null;
+                        foreach (var (reason, forOk, apply) in tweaks)
+                        {
+                            if (forOk != ok || failed.Contains(reason)) continue;
+                            var cand = apply(best.settings);
+                            if (cand == null || tried.ContainsKey(Label(cand)))
+                            {
+                                failed.Add(reason);
+                                continue;
+                            }
+
+                            next = cand;
+                            why = reason;
+                            break;
+                        }
+
+                        if (next == null) break;
+                        failed.Add(why);
+                        if (Evaluate(next, why) == null) break;
+                    }
                 }
             }
             finally
@@ -514,7 +615,8 @@ namespace SpriteVariantCompressor.Editor
 
         static string Label(SpriteVariantBuildSettings s) =>
             $"index {Short(s.indexBlock)}, palette {s.gridSize}, diff {s.differenceThreshold:0.00}/{s.differenceMinPixels}, " +
-            $"refine {s.paletteRefinePasses}, sigma {s.somFinalSigma:0.0#}, smooth {s.smoothness:0e0}/{s.smoothIterations}, palSmooth {s.paletteSmoothness:0e0}, seed {s.seed}{(s.diceBlockSize > 0 ? $", dice {s.diceBlockSize}" : s.diceBlockSize < 0 ? ", no pack" : "")}{(s.reuseBlocks ? ", share" : "")}{(s.shrinkSimpleAreas ? ", shrink" : "")}{(s.noVariants ? ", plain" : "")}";
+            $"refine {s.paletteRefinePasses}, sigma {s.somFinalSigma:0.0#}, contrast {s.somContrastWeight:0}, smooth {s.smoothness:0e0}/{s.smoothIterations}, palSmooth {s.paletteSmoothness:0e0}, seed {s.seed}, " +
+            $"share {s.shareDeltaE:0.#}, shrink {s.shrinkDeltaE:0.#}, opt {s.optimizeImage}, noise {s.noiseTolerance:0.##}{(s.diceBlockSize > 0 ? $", dice {s.diceBlockSize}" : s.diceBlockSize < 0 ? ", no pack" : "")}{(s.reuseBlocks ? ", share" : "")}{(s.shrinkSimpleAreas ? ", shrink" : "")}{(s.noVariants ? ", plain" : "")}";
 
         static string FeatureLine(Features f, float target) => f == null ? "" :
             SVCLoc.T($"特徴: 色 {f.distinctColors:N0} 種、明るさのばらつき {f.lumStd:F2}、彩度 {f.satMean:F2}、色相の広がり {f.hueSpread:F2}、グラデーション {f.gradientRatio:P0}、色の豊かさ {f.colorRichness:F2}、対称 {f.mirrorScore:P0} / 目標: 目安 {target:+0.00;-0.00} dB 以上",

@@ -431,7 +431,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>
         /// 正規表現でまとめて作る (SVCBatch)。folder の中の画像 (Assets/… のパス) に pattern を当て、名前付きグループ set (無ければ 1 番目のグループ)
         /// の値が同じ画像を 1 組にして、組ごとに .svcset を作る。output は保存先 ({dir}・{set}・$1・${名前} が使える。既定 "{dir}/{set}")。
-        /// overridesJson は既定の設定に上書きする設定の JSON (例 {"shareDeltaE":8,"originalFidelity":80})。
+        /// overridesJson は既定の設定に上書きする設定の JSON (例 {"shareDeltaE":8,"shareByLines":true})。
         /// dryRun = true なら作らずに組を返す。戻り値は組ごとの結果の JSON ({"items":[...]})。
         /// </summary>
         public static string BuildByRegex(string folder, string pattern, string output = null, string overridesJson = null,
