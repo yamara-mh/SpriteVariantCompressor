@@ -51,14 +51,13 @@ namespace SpriteVariantCompressor.Editor
     public enum SVCFilter
     {
         Point = 0,     // 一番近い 1 画素 (読み込み: インデックス 1 + パレット 1)
-        Bilinear = 1,  // 近い 4 画素を混ぜる (4 + 4)
-        Triangle = 2,  // 近い 3 画素を混ぜる (3 + 3。4 画素の正方形を対角線で 2 つの三角形に分け、点を含む方の 3 頂点で混ぜる)
+        Bilinear = 1,  // 近い 4 画素を混ぜる (4 + 4)。2 (三角形) は 0.57.0 で撤去 (読み込むとバイリニア)
     }
 
     /// <summary>縮小のしかた (基本設定の「縮小率」)。どれも、描くときに引き伸ばしても元に近く見えるもの。</summary>
     public enum SVCDownscale
     {
-        Area = 0,     // 面積平均: 覆う範囲を平均する (どんな絵にも無難)
+        Area = 0,     // エリア平均法: 覆う範囲を平均する (どんな絵にも無難)
         Fit = 1,      // 描き戻しに合わせる: バイリニアで引き伸ばしたときに元に一番近くなるように (グラデーション・写真向け)
         Lanczos = 2,  // Lanczos: くっきり (細い線・文字。単色の境目に少し縁が出ることがある)
         Nearest = 3,  // 最近傍: 色を混ぜない (ドット絵・ポイント向け)
@@ -117,6 +116,11 @@ namespace SpriteVariantCompressor.Editor
         public bool autoTune;
         public float autoTuneMinutes = 1f;   // 試行時間 (分)。この時間に収まるだけ試す (最低 1 回)
         public float autoTuneBalance = 0.5f;
+        // 判定精度 (0〜100、既定 50): 低いほど自動調整の試行を速く (ASTC の圧縮品質・境目探索・学習回数を下げる。大きい画像は見直しを半分の大きさで試す)。
+        // 判定を誤ることが増える。選んだ設定は最後に精度 100 で作り直す
+        public int autoTunePrecision = 50;
+        /// <summary>画質を作業用の画像 (縮小した画像) と比べる (自動調整の半分の大きさの試行用。保存しない)。</summary>
+        [System.NonSerialized] internal bool measureAtWorkScale;
         // オリジナル維持度 (0〜100): 元の見た目を保つか、多少違ってもきれいなら許すか。動かすと RDO と上級者向けの共有の判定
         // (shareByLines・shareClumpTolerance・shareLooseness・featherAlongSurfaces・mirrorFlipExceptDiff) をまとめて決める
         public int originalFidelity = 100;
@@ -178,10 +182,12 @@ namespace SpriteVariantCompressor.Editor
 
         // ---- 描画用の Sprite・テクスチャ (画像のインポート設定に相当)
         public SVCFilter filterMode = SVCFilter.Bilinear; // Point なら補間せずに画素をそのまま描く (ドット絵向け)
+        /// <summary>撤去した値 (2 = 三角形) をバイリニアに直す。</summary>
+        public void FixFilter() { if (filterMode != SVCFilter.Point) filterMode = SVCFilter.Bilinear; }
         public bool snapPaletteCoords = true;     // パレットを読む位置を整数 (マスの中心) に丸める (オフ: インデックスの値どおりにマスの間も混ぜる)
         /// <summary>
         /// 縮小記録・拡大記録が使える。補間のしかたによらず使える (ポイントでは、拡大記録した所は細かい画素のまま、
-        /// 縮小記録した所は粗い画素で描かれる。三角形はバイリニアに近い)。画質の計測はその補間のしかたで行う。
+        /// 縮小記録した所は粗い画素で描かれる)。画質の計測はその補間のしかたで行う。
         /// </summary>
         public bool AllowsScaledAreas => true;
         /// <summary>シェーダーに渡すフラグ (_IndexParams.w。SpriteVariantCompressor.hlsl の SVC_FLAG_*)。</summary>
@@ -190,14 +196,15 @@ namespace SpriteVariantCompressor.Editor
         // 縮小率 (0.1〜1): 元画像をこの大きさに縮小してから作る。表示の大きさは変わらないよう Pixels Per Unit も同じ割合で小さくする
         public float downscale = 1f;
         public SVCDownscale downscaleMethod = SVCDownscale.Area;
-        /// <summary>縮小率に合わせた拡大記録の倍率の上限 (縮小したら元の解像度 (1 / 縮小率)。最大 4。縮小しないなら 2)。</summary>
-        public float MaxMagnifyFactor => downscale < 0.999f ? Mathf.Clamp(1f / Mathf.Max(0.1f, downscale), 1.1f, 4f) : 2f;
+        /// <summary>拡大記録の倍率の上限 (縮小したら 4。元の解像度 (1 / 縮小率) を超えてもよい。縮小しないなら 2)。</summary>
+        public float MaxMagnifyFactor => downscale < 0.999f ? 4f : 2f;
+        /// <summary>縮小したときの元の解像度に当たる拡大記録の倍率 (1 / 縮小率。縮小しないなら 0)。</summary>
+        public float OriginalMagnifyFactor => downscale < 0.999f ? 1f / Mathf.Max(0.1f, downscale) : 0f;
         /// <summary>
-        /// 実際に使う拡大記録の倍率: 縮小したときは元の解像度 (1 / 縮小率) を超えない (それより細かい情報は元画像にも無いので、容量が増えるだけ)。
+        /// 実際に使う拡大記録の倍率。縮小したときは元の解像度 (1 / 縮小率) を超えてもよい (元画像に無い細かさは増えないが、
+        /// 圧縮の誤差は減る。ウィンドウに情報を出す)。
         /// </summary>
-        public float EffectiveMagnifyFactor => downscale < 0.999f
-            ? Mathf.Clamp(magnifyFactor, 1.01f, Mathf.Min(4f, 1f / Mathf.Max(0.1f, downscale)))
-            : Mathf.Clamp(magnifyFactor, 1.1f, 2f);
+        public float EffectiveMagnifyFactor => Mathf.Clamp(magnifyFactor, downscale < 0.999f ? 1.01f : 1.1f, MaxMagnifyFactor);
 
         /// <summary>補間のしかたごとの既定値: 縮小記録の許容色変化量 (ポイントは粗い画素がそのまま見えるので厳しく)。</summary>
         public static float DefaultShrinkDeltaE(SVCFilter f) => f == SVCFilter.Point ? 1f : 3f;

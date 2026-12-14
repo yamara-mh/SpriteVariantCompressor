@@ -46,6 +46,8 @@ namespace SpriteVariantCompressor.Editor
             public float spots;      // 小さくても目立つ点 (色の差が 25 % を超える画素) の割合。一番多い色違い
             public float seconds;
             public bool best;
+            /// <summary>比べない試行 (半分の大きさで傾向を見たもの・精度 100 で補正に使ったもの)。</summary>
+            public bool aside;
         }
 
         /// <summary>自動調整で許す、小さくても目立つ点 (色の差が 25 % を超える画素) の割合 (1 万画素に 1 つ)。</summary>
@@ -61,6 +63,8 @@ namespace SpriteVariantCompressor.Editor
 
             public string bestLog;
             public float target;
+            /// <summary>速い試行 (判定精度 100 未満) で選んだ: bestData は速い試行のものなので、精度 100 で作り直す。</summary>
+            public bool fast;
             public List<Trial> trials = new List<Trial>();
             public Features features;
 
@@ -408,9 +412,12 @@ namespace SpriteVariantCompressor.Editor
             Trial best = null;
 
             // 目標の画質に加え、小さくても目立つ点 (1 ドットの白い点など) が 1 万画素に 1 つ以下
-            bool Ok(Trial t) => t.worstDiff >= target && t.spots <= SpotLimit;
-            bool Better(Trial a, Trial b)
+            bool Ok(Trial t) => OkFor(t, target);
+            bool OkFor(Trial t, float tg) => t.worstDiff >= tg && t.spots <= SpotLimit;
+            bool Better(Trial a, Trial b) => BetterFor(a, b, target);
+            bool BetterFor(Trial a, Trial b, float tg)
             {
+                bool Ok(Trial t) => OkFor(t, tg);
                 if (b == null) return true;
                 if (Ok(a) && Ok(b)) return a.bytes < b.bytes || (a.bytes == b.bytes && a.worstDiff > b.worstDiff);
                 if (Ok(a) != Ok(b)) return Ok(a);
@@ -419,13 +426,40 @@ namespace SpriteVariantCompressor.Editor
                 return Score(a) > Score(b) + 0.005f || (Mathf.Abs(Score(a) - Score(b)) <= 0.005f && a.bytes < b.bytes);
             }
 
-            Trial Evaluate(SpriteVariantBuildSettings s, string reason)
+            // 判定精度: 低いほど試行を速く (ASTC の圧縮品質・境目探索・学習回数を下げる)。選んだ設定は最後に精度 100 で作り直す
+            int prec = Mathf.Clamp(settings.autoTunePrecision, 0, 100);
+            bool fast = prec < 100;
+            result.fast = fast;
+            float pf = prec / 100f;
+            // 速い試行の補正 (最初の設定を精度 100 でも作って求める): 目安との差に足す dB・容量に掛ける割合
+            float diffOffset = 0f, byteScale = 1f, spotOffset = 0f;
+
+            SpriteVariantBuildSettings Fast(SpriteVariantBuildSettings s)
+            {
+                var r = s.Clone();
+                if (!fast) return r;
+                // ASTC の圧縮品質は 50 以下でないと速くならない (top: インデックスの圧縮 3.4 → 0.9 秒)。画質は 0.8 dB ほど低く出る (最初の 1 回で補正)
+                r.compressionQuality = Math.Min(r.compressionQuality, Mathf.RoundToInt(Mathf.Lerp(20f, 50f, pf)));
+                r.gridSearch = Mathf.RoundToInt(r.gridSearch * pf);
+                r.somIterations = Math.Max(20, Mathf.RoundToInt(r.somIterations * Mathf.Lerp(0.5f, 1f, pf)));
+                return r;
+            }
+
+            // mode: 0 = 速い試行、1 = 半分の大きさで傾向を見る (比べない)、2 = 精度 100 (補正用。比べない)
+            Trial Evaluate(SpriteVariantBuildSettings s, string reason, int mode = 0)
             {
                 if (s == null) return null;
-                string key = Label(s);
+                string key = (mode == 1 ? "½ " : mode == 2 ? "= " : "") + Label(s);
                 if (tried.TryGetValue(key, out var done)) return done;
-                if (!TimeFor(1)) return null;
-                var run = s.Clone();
+                if (!TimeFor(1, mode == 1)) return null;
+                var run = mode == 2 ? s.Clone() : Fast(s);
+                if (mode == 1)
+                {
+                    // 半分の大きさ: 画質は縮小した画像と、目安も縮小した画像を圧縮したものと比べる (縮小で失われた分は見ない)
+                    run.downscale = Mathf.Max(0.1f, Mathf.Clamp(s.downscale, 0.1f, 1f) * 0.5f);
+                    run.measureAtWorkScale = true;
+                }
+
                 run.measureQuality = true;
                 run.measureBaseline = true;
                 int left = Math.Max(0, (int)Math.Round(budgetSec - clock.Elapsed.TotalSeconds));
@@ -447,10 +481,19 @@ namespace SpriteVariantCompressor.Editor
                     meanDiff = diffs.Length > 0 ? diffs.Average() : 0f,
                     spots = r.spotRatio != null && r.spotRatio.Length > 0 ? r.spotRatio.Max() : 0f,
                     seconds = (float)sw.Elapsed.TotalSeconds,
+                    aside = mode != 0,
                 };
+                if (mode == 0 && fast)
+                {
+                    t.worstDiff += diffOffset;
+                    t.meanDiff += diffOffset;
+                    t.bytes = (long)Math.Round(t.bytes * byteScale);
+                    t.spots = Mathf.Max(0f, t.spots + spotOffset);
+                }
+
                 tried[key] = t;
                 result.trials.Add(t);
-                if (Better(t, best))
+                if (mode == 0 && Better(t, best))
                 {
                     best = t;
                     result.bestData = data;
@@ -468,11 +511,12 @@ namespace SpriteVariantCompressor.Editor
             }
 
             // あと n 回試す時間があるか (最初の 1 回は必ず)
-            bool TimeFor(int n)
+            bool TimeFor(int n, bool probe = false)
             {
                 if (result.trials.Count == 0) return true;
                 if (result.trials.Count + n > MaxTrials) return false;
-                double avg = result.trials.Average(x => x.seconds);
+                var main = result.trials.Where(x => x.reason.StartsWith("½") == probe).ToList();
+                double avg = (main.Count > 0 ? main : result.trials).Average(x => x.seconds);
                 return clock.Elapsed.TotalSeconds + avg * n <= budgetSec;
             }
 
@@ -485,11 +529,52 @@ namespace SpriteVariantCompressor.Editor
             try
             {
                 var first = InitialGuess(result.features, settings);
-                Evaluate(first, "features");
+                var t1 = Evaluate(first, "features");
+                // 判定精度 25 以上: 最初の設定を精度 100 でも作り、速い試行のずれ (画質・容量) を求めて補正する
+                if (fast && prec >= 25 && t1 != null && TimeFor(1))
+                {
+                    var exact = Evaluate(first, "precision 100 (calibration)", 2);
+                    if (exact != null)
+                    {
+                        diffOffset = exact.worstDiff - t1.worstDiff;
+                        byteScale = t1.bytes > 0 ? (float)exact.bytes / t1.bytes : 1f;
+                        // 小さくても目立つ点も、圧縮品質が低いと増える
+                        spotOffset = exact.spots - t1.spots;
+                        t1.spots = exact.spots;
+                        exact.reason += $": {diffOffset:+0.00;-0.00} dB, ×{byteScale:0.000}";
+                        // 補正前の 1 回目を直す (この時点で比べたのは 1 回目だけ)
+                        t1.worstDiff += diffOffset;
+                        t1.meanDiff += diffOffset;
+                        t1.bytes = (long)Math.Round(t1.bytes * byteScale);
+                    }
+                }
 
                 // 2 〜 n−1 回目: 目安と同じブロックの大きさのまま見直す
                 var moves = plain ? new List<(string reason, Func<SpriteVariantBuildSettings, SpriteVariantBuildSettings> apply)>() : Moves(result.features, addOn);
                 int mi = 0, spotTries = 0;
+
+                // 大きい画像 (1 枚 512 × 512 画素以上) で判定精度 75 未満: 見直しの傾向を半分の大きさで見る。
+                // 半分の大きさの画質は目安との差が違う (細かさが増えて崩れやすい) ので、1 回目との差だけで比べ (目標を同じだけずらす)、
+                // 一番良かったものを元の大きさで作る
+                var f0 = result.features;
+                if (fast && prec < 75 && !plain && t1 != null && f0 != null && (long)f0.width * f0.height >= 512L * 512)
+                {
+                    var p1 = Evaluate(first, "½ probe", 1);
+                    if (p1 != null)
+                    {
+                        float ptg = target + (p1.worstDiff - t1.worstDiff);
+                        Trial bestP = p1;
+                        while (mi < moves.Count && TimeFor(1, true) && TimeFor(2))
+                        {
+                            var (reason, apply) = moves[mi++];
+                            var pt = Evaluate(apply(bestP.settings), "½ " + reason, 1);
+                            if (pt != null && BetterFor(pt, bestP, ptg)) bestP = pt;
+                        }
+
+                        if (bestP != p1) Evaluate(bestP.settings, "best of ½ probes");
+                    }
+                }
+
                 while (TimeFor(2) && mi < moves.Count)
                 {
                     // 小さくても目立つ点 (色の差が激しい 1 ドットのノイズ) が多ければ、先に色の並べ方を丁寧にする
@@ -599,6 +684,6 @@ namespace SpriteVariantCompressor.Editor
 
 
         public static string Describe(Trial t) =>
-            $"{(t.best ? "★" : "  ")} #{t.number} [{t.reason}] {t.label}: {t.bytes:N0} B, {t.psnr:F2} dB, worst {t.worstDiff:+0.00;-0.00} dB ({t.seconds:F1}s)";
+            $"{(t.best ? "★" : t.aside ? "・" : "  ")} #{t.number} [{t.reason}] {t.label}: {t.bytes:N0} B, {t.psnr:F2} dB, worst {t.worstDiff:+0.00;-0.00} dB ({t.seconds:F1}s)";
     }
 }

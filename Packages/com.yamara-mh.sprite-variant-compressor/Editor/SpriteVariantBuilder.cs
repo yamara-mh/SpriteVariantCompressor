@@ -54,7 +54,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。t に比例して 1 → 2。</summary>
         const float NaturalLooseness = 2f;
 
-        public const string BuilderVersion = "0.56.0";
+        public const string BuilderVersion = "0.57.0";
 
         /// <summary>
         /// RDO: ASTC のブロック (16 バイト) を、ラスタ順で前にある似たブロック (左・上・左上・右上・最近の別のブロック) のバイト列に置き換える。
@@ -1255,6 +1255,15 @@ namespace SpriteVariantCompressor.Editor
                     data.report.autoTune = auto;
                     log = SVCLoc.T("自動調整:\n", "Auto-tune:\n") + string.Join("\n", auto) + "\n" + lg;
                 }
+                else if (tune.fast)
+                {
+                    // 試行は速い設定 (判定精度 100 未満) なので、選んだ設定を通常の精度で作り直す
+                    var auto = data.report.autoTune;
+                    data = BuildData(sources, sourcePaths, settings, variantNames, out string lg);
+                    data.settings = settings;
+                    data.report.autoTune = auto;
+                    log = SVCLoc.T("自動調整:\n", "Auto-tune:\n") + string.Join("\n", auto) + "\n" + lg;
+                }
             }
             else
             {
@@ -2415,7 +2424,9 @@ namespace SpriteVariantCompressor.Editor
                     indexBytes = bi != null ? 0 : SVCFormats.Bytes(settings.indexBlock, cw, ch),
                     paletteBytes = plain ? 0 : SVCFormats.PaletteBytes(G, KR, palFmt),
                     baselineFormat = settings.baselineBlock.ToString(),
-                    baselineBytesTotal = K0 * SVCFormats.Bytes(settings.baselineBlock, Ws, Hs),
+                    // 目安は元画像 (縮小したら縮小する前の大きさ) をそのまま圧縮したもの
+                    baselineBytesTotal = K0 * SVCFormats.Bytes(settings.baselineBlock, ds < 0.999f ? Whi : Ws, ds < 0.999f ? Hhi : Hs),
+                    downscale = ds,
                     alignSourceWidth = alignOx != null ? Ws : 0,
                     alignSourceHeight = alignOx != null ? Hs : 0,
                     alignOffsets = alignOx?.SelectMany((x, i) => new[] { x, alignOy[i] }).ToArray(),
@@ -2471,7 +2482,9 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 Lap("quality");
-                if (settings.measureBaseline)
+                // 縮小したら、目安は書き出す内容ができてから元画像の大きさで測る (下の MeasureAgainstOriginal)
+                if (settings.measureBaseline && ds < 0.999f && !settings.measureAtWorkScale) { }
+                else if (settings.measureBaseline)
                 {
                     report.baselineMeasured = true;
                     report.baselinePsnr = new float[K0];
@@ -2508,8 +2521,8 @@ namespace SpriteVariantCompressor.Editor
                     // 画質の計測は縮小した画像と比べる (縮小で失われた分は含まない)。その分は別に書く
                     report.downscalePsnr = downscalePsnr;
                     report.notes = (report.notes.Length > 0 ? report.notes + "\n" : "") + SVCLoc.T(
-                        $"縮小率 {ds:0.##}: 画質は縮小した画像と比べています。縮小して描き戻した絵の、元画像との PSNR は {string.Join(" / ", downscalePsnr.Select(v => v.ToString("F1")))} dB です (拡大記録で取り戻した分は含まない)。",
-                        $"Downscale {ds:0.##}: quality is measured against the downscaled image. The downscaled image drawn back scores {string.Join(" / ", downscalePsnr.Select(v => v.ToString("F1")))} dB against the original (before magnify recovery).");
+                        $"縮小率 {ds:0.##}: 画質は元画像の大きさで描いて元画像と比べています (縮小で失われた分を含む。目安も元画像をそのまま圧縮したもの)。縮小して描き戻しただけの絵は {string.Join(" / ", downscalePsnr.Select(v => v.ToString("F1")))} dB です。",
+                        $"Downscale {ds:0.##}: quality is measured by drawing at the original size and comparing with the original (including what downscaling lost; the reference is the original compressed as is). The downscaled image drawn back alone scores {string.Join(" / ", downscalePsnr.Select(v => v.ToString("F1")))} dB.");
                 }
 
                 // ---------------------------------------------------------- 書き出す内容
@@ -2641,6 +2654,13 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 report.baselineDrawPixels = meshN > 0 ? meshPx / meshN : (long)(opaqueCount * 1.15);
+
+                if (ds < 0.999f && !settings.measureAtWorkScale && (settings.measureQuality || settings.measureBaseline))
+                {
+                    Progress(SVCLoc.T("元画像の大きさで画質を計測中", "Measuring quality at the original size"), 0.96f);
+                    MeasureAgainstOriginal(data, srcHi, Whi, Hhi, sourcePaths, settings, K0, log);
+                    Lap("quality (original size)");
+                }
 
                 EstimateOtherBytes(data);
                 Lap("encode png");
@@ -2891,9 +2911,58 @@ namespace SpriteVariantCompressor.Editor
         static readonly Dictionary<string, (float psnr, long deflated, float[] cells)> s_baselineCache = new Dictionary<string, (float psnr, long deflated, float[] cells)>();
 
         /// <param name="deflated">圧縮後の生データを Deflate で圧縮した大きさ (配布時の目安)。</param>
+        /// <summary>
+        /// 縮小したとき: 書き出す内容を元画像の大きさで (シェーダーと同じ計算で) 描いて元画像と比べ、psnr を置き換える。
+        /// 目安も元画像をそのまま圧縮したものにする。縮小しすぎると、縮小で失われた分だけ目安との差が悪くなる。
+        /// </summary>
+        static void MeasureAgainstOriginal(SvcSetData data, Color32[][] hi, int Whi, int Hhi, IList<string> sourcePaths,
+            SpriteVariantBuildSettings settings, int K0, System.Text.StringBuilder log)
+        {
+            var r = data.report;
+            var grid = new Quality.Grid(0, 0, Whi, Hhi);
+            float[][] ours = new float[K0][];
+            if (settings.measureQuality && r.psnr != null && r.psnr.Length == K0)
+            {
+                r.psnrDownscaled = r.psnr.ToArray();
+                for (int k = 0; k < K0 && k < hi.Length; k++)
+                {
+                    var img = SVCInspectorGUI.RenderVariant(data, k, 1, out int w, out int h);
+                    if (img == null || w != Whi || h != Hhi) continue;
+                    r.psnr[k] = Quality.PsnrStraight(hi[k], img, grid, out ours[k]);
+                    if (r.psnrCellMedian != null && k < r.psnrCellMedian.Length) r.psnrCellMedian[k] = Quality.Median(ours[k]);
+                }
+
+                log?.AppendLine($"  quality at the original size: {string.Join(", ", r.psnr.Select(v => v.ToString("F2")))} dB (downscaled {string.Join(", ", r.psnrDownscaled.Select(v => v.ToString("F2")))})");
+            }
+
+            if (!settings.measureBaseline) return;
+            const int NC = Quality.Grid.N * Quality.Grid.N;
+            r.baselineMeasured = true;
+            r.baselinePsnr = new float[K0];
+            r.diffCellMedian = new float[K0];
+            r.cellsBelowBaseline = new float[K0];
+            r.cellDiff = Enumerable.Repeat(float.NaN, K0 * NC).ToArray();
+            r.baselineDistTextureBytes = 0;
+            var baseFmt = SVCFormats.ToTextureFormat(settings.baselineBlock);
+            for (int k = 0; k < K0 && k < hi.Length; k++)
+            {
+                r.baselinePsnr[k] = BaselinePsnr(sourcePaths[k], hi[k], Whi, Hhi, baseFmt, settings.compressionQuality, out long bd, out var baseCells);
+                r.baselineDistTextureBytes += bd;
+                if (ours[k] != null && baseCells != null)
+                {
+                    var d = ours[k].Select((v, i) => i < baseCells.Length ? v - baseCells[i] : float.NaN).ToArray();
+                    r.diffCellMedian[k] = Quality.Median(d);
+                    for (int c = 0; c < NC && c < d.Length; c++) r.cellDiff[k * NC + c] = d[c];
+                    var valid = d.Where(v => !float.IsNaN(v)).ToArray();
+                    r.cellsBelowBaseline[k] = valid.Length > 0 ? valid.Count(v => v < 0) / (float)valid.Length : float.NaN;
+                }
+                else r.diffCellMedian[k] = r.cellsBelowBaseline[k] = float.NaN;
+            }
+        }
+
         static float BaselinePsnr(string sourcePath, Color32[] px, int w, int h, TextureFormat fmt, int quality, out long deflated, out float[] cells)
         {
-            string key = $"{AssetDatabase.GetAssetDependencyHash(sourcePath)}|{fmt}|{quality}";
+            string key = $"{AssetDatabase.GetAssetDependencyHash(sourcePath)}|{fmt}|{quality}|{w}x{h}";
             if (s_baselineCache.TryGetValue(key, out var hit))
             {
                 deflated = hit.deflated;

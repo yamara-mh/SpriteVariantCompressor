@@ -55,10 +55,10 @@
             "Everything gets softer (except magnified areas). The quality report compares against the downscaled image.");
 
         public static readonly LocText DownscaleMethod = S("縮小のしかた", "Downscale method",
-            "縮小率が 1 未満のときの縮小のしかたです。どれも、描くときに引き伸ばしても元に近く見えるものです。面積平均 = 無難、描き戻しに合わせる = バイリニアで引き伸ばしたときに元に一番近い (グラデーション・写真)、Lanczos = くっきり (線・文字)、最近傍 = 色を混ぜない (ドット絵)。自動調整では画像の特徴から決めます。",
+            "縮小率が 1 未満のときの縮小のしかたです。どれも、描くときに引き伸ばしても元に近く見えるものです。エリア平均法 (Area / Box) = 無難、描き戻しに合わせる = バイリニアで引き伸ばしたときに元に一番近い (グラデーション・写真)、Lanczos = くっきり (線・文字)、最近傍 = 色を混ぜない (ドット絵)。自動調整では画像の特徴から決めます。",
             "絵に合ったものを選ぶと、縮小してもぼやけ・にじみが目立ちにくくなります。",
             "合わないものを選ぶと、輪郭の縁取り (Lanczos) やギザギザ (最近傍) が出ることがあります。",
-            "How sources are downscaled when Downscale is below 1. All are chosen to look close to the original when stretched for drawing. Area average = safe; Fit to redraw = closest to the original when stretched bilinearly (gradients, photos); Lanczos = sharp (lines, text); Nearest = no color blending (pixel art). Auto-tune picks it from the image's features.",
+            "How sources are downscaled when Downscale is below 1. All are chosen to look close to the original when stretched for drawing. Area / Box average = safe; Fit to redraw = closest to the original when stretched bilinearly (gradients, photos); Lanczos = sharp (lines, text); Nearest = no color blending (pixel art). Auto-tune picks it from the image's features.",
             "Picking one that suits the image keeps the softening and bleeding less visible.",
             "A poor match can add halos (Lanczos) or jaggies (Nearest).");
 
@@ -96,6 +96,13 @@
             "Finds settings that suit the image without effort, so no variant falls below the reference easily. The settings tried and their results are kept in the report.",
             "Building takes longer by the number of trials (later builds are faster thanks to the cache). The reference is always measured.");
 
+        public static readonly LocText AutoTunePrecision = S("判定精度", "Judging precision",
+            "自動調整の試行の速さと正確さです (0〜100、既定 50)。低いほど、試行の ASTC の圧縮品質・ブロックの境目探索・学習回数を下げて速く試し、大きい画像 (1 枚 512 × 512 画素以上) は 75 未満なら見直し (パレットの大きさ・学習など) を半分の大きさで試し、一番良かったものを元の大きさで作ります (半分の大きさの結果は 1 回目との差だけで比べます)。25 以上なら、最初の設定を精度 100 でも作り、試行の画質のずれを補正します。選んだ設定は最後に精度 100 で作り直します。100 = 試行もすべて通常の精度。",
+            "低いほど同じ時間で多くの設定を試せます。",
+            "低いほど試行の判定を誤ることが増えます (試行の画質は通常より低めに出るので、補正しない 25 未満では細かいインデックスを選びやすい)。",
+            "How fast and accurate auto-tune trials are (0–100, default 50). Lower runs trials with lower ASTC compression quality, grid search and training, and below 75, for large images (512 × 512 px or more each), tries the adjustments (palette size, training, …) at half size and builds the best of them at full size (half-size results are compared only relative to the first trial). At 25 or more, the first settings are also built at precision 100 to correct the trials' quality offset. The chosen settings are always rebuilt at precision 100 at the end. 100 = all trials at normal precision.",
+            "Lower tries more settings in the same time.",
+            "Lower misjudges trials more often (trial quality reads lower than normal, so below 25, without correction, finer index blocks get picked more).");
         public static readonly LocText AutoTuneMinutes = S("試行時間 (分)", "Trial time (min)",
             "自動調整で試す時間です (分。小数も可、既定 1.0)。この時間に収まるだけビルドを試します (1 回目は必ず行い、次の 1 回が時間内に終わりそうなら続けます)。1 回目は画像の特徴から決めた設定で、最後の 1 回は結果を見てインデックスやパレットを変えます。拡大記録の「描き戻した誤差で選ぶ」がオンなら、選んだ設定で最後にもう一度作り直します。",
             "長いほど多くの設定を試せ、より良い設定が見つかりやすくなります。",
@@ -417,7 +424,7 @@
         public static readonly LocText NoPadding = S("のりしろを用いない (ポイント推奨)", "No padding (Point recommended)",
             "インデックスの区間のまわりに、となりの画素の色を入れた 1px ののりしろ (バイリニアでとなりの区間の色を拾わないためのもの) を作らず、区間を詰めて並べます。帯の高さも、のりしろの分だけ高くなります (圧縮のブロックの倍数)。補間しない (Point) では見た目は変わりません。",
             "インデックスが小さくなります (区間・帯ごとの 2px の分。目安 5〜10 %)。",
-            "バイリニア・三角形では、区間の境目でとなりの区間の色を半テクセル分拾い、境目に細い筋が出ることがあります (補間しない (Point) 向け)。追加の色違いではベースと同じです。",
+            "バイリニアでは、区間の境目でとなりの区間の色を半テクセル分拾い、境目に細い筋が出ることがあります (補間しない (Point) 向け)。追加の色違いではベースと同じです。",
             "Packs index areas without the 1 px padding of neighbor colors around each area (which keeps bilinear filtering from picking up a neighboring area). Bands also grow by the padding (a multiple of the compression block). No visual change with Point filtering.",
             "Smaller index (2 px per area and band; roughly 5–10 %).",
             "With bilinear/triangle filtering, area borders pick up half a texel of the neighboring area and may show thin lines (meant for Point). Additional variants use the base's setting.");
@@ -469,12 +476,12 @@
         public static readonly LocText SectionSprite = new LocText("描画用の Sprite (インポート設定)", "Drawing sprite (import settings)");
 
         public static readonly LocText FilterMode = S("フィルターモード", "Filter mode",
-            "このパッケージはインデックスを色にしてから混ぜるので、混ぜる画素の数だけインデックスとパレットを読みます (普通の画像のバイリニアは GPU が 4 画素をまとめて読むので 1 回)。バイリニア … 近くの 4 画素を混ぜる (読み込み 4 + 4) / 三角形 … 4 画素の正方形を対角線で 2 つの三角形に分け、点を含む方の 3 画素を混ぜる (3 + 3) / ポイント … 一番近い 1 画素をそのまま描く (1 + 1。ドット絵向け)。等倍で描くときはどれも同じ見た目です。",
-            "三角形は読み込みが 4 分の 3 で、拡大縮小してもほぼなめらかです。ポイントはドット絵がくっきりし、読み込みも 4 分の 1 です。",
-            "三角形は拡大したとき斜めの筋がわずかに見えることがあり、ポイントは画素の形が目立ちます。ポイントで縮小記録した所は粗い画素で描かれます。",
-            "Indices are turned into colors before blending, so the index and palette are read once per blended pixel (a normal bilinear image is one read, since the GPU reads the 4 pixels at once). Bilinear … blends the 4 nearest pixels (4 + 4 reads) / Triangle … splits the square of 4 pixels into two triangles along a diagonal and blends the 3 pixels of the one containing the point (3 + 3) / Point … draws the nearest pixel as is (1 + 1, for pixel art). All look the same at 1:1.",
-            "Triangle reads 3/4 as much and stays mostly smooth when scaled. Point keeps pixel art crisp with a quarter of the reads.",
-            "Triangle can show faint diagonal streaks when enlarged; Point shows pixels. Areas shrunk with Point are drawn as coarse pixels.");
+            "このパッケージはインデックスを色にしてから混ぜるので、混ぜる画素の数だけインデックスとパレットを読みます (普通の画像のバイリニアは GPU が 4 画素をまとめて読むので 1 回)。バイリニア … 近くの 4 画素を混ぜる (読み込み 4 + 4) / ポイント … 一番近い 1 画素をそのまま描く (1 + 1。ドット絵向け)。等倍で描くときはどれも同じ見た目です。",
+            "ポイントはドット絵がくっきりし、読み込みも 4 分の 1 です。",
+            "ポイントは画素の形が目立ちます。ポイントで縮小記録した所は粗い画素で描かれます。",
+            "Indices are turned into colors before blending, so the index and palette are read once per blended pixel (a normal bilinear image is one read, since the GPU reads the 4 pixels at once). Bilinear … blends the 4 nearest pixels (4 + 4 reads) / Point … draws the nearest pixel as is (1 + 1, for pixel art). All look the same at 1:1.",
+            "Point keeps pixel art crisp with a quarter of the reads.",
+            "Point shows pixels. Areas shrunk with Point are drawn as coarse pixels.");
 
         public static readonly LocText SnapPaletteCoords = S("パレットの位置を丸める", "Snap palette lookups",
             "インデックスが指すパレットの位置を、一番近いマスの中心に丸めて読みます。オフなら値どおりの位置で読み、マスの間の色も混ぜて使います (ASTC の誤差でわずかにずれた分も、となりのマスの色が少し混ざります)。",

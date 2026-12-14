@@ -61,7 +61,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>出力の画素 j が使う、入力の画素と重み (n 画素 → m 画素)。</summary>
         delegate (int[] idx, float[] wt)[] Weights(int n, int m);
 
-        /// <summary>面積平均: 出力の画素が覆う範囲の入力を、重なる割合で平均する。</summary>
+        /// <summary>エリア平均法: 出力の画素が覆う範囲の入力を、重なる割合で平均する。</summary>
         static (int[] idx, float[] wt)[] AreaWeights(int n, int m)
         {
             var res = new (int[], float[])[m];
@@ -162,7 +162,7 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>
-        /// 描き戻しに合わせる: 面積平均から始め、バイリニアで元の大きさに引き伸ばしたときの差を縮小して足し戻す (3 回)。
+        /// 描き戻しに合わせる: エリア平均法から始め、バイリニアで元の大きさに引き伸ばしたときの差を縮小して足し戻す (3 回)。
         /// 描くときにバイリニアで引き伸ばされても、元の絵に一番近く見える縮小。
         /// </summary>
         static float[] FitBilinear(float[] f, int W, int H, int nw, int nh)
@@ -173,7 +173,7 @@ namespace SpriteVariantCompressor.Editor
                 var up = Bilinear(d, nw, nh, W, H);
                 for (int i = 0; i < up.Length; i++) up[i] = f[i] - up[i];
                 var corr = SeparableSigned(up, W, H, nw, nh);
-                // 不透明な所の色だけ直す (輪郭・半透明の所は面積平均のまま。不透明度を直すと外側ににじみ、半透明の色が乱れる)
+                // 不透明な所の色だけ直す (輪郭・半透明の所はエリア平均法のまま。不透明度を直すと外側ににじみ、半透明の色が乱れる)
                 for (int i = 0; i < d.Length; i += 4)
                 {
                     if (d[i + 3] < 0.999f) continue;
