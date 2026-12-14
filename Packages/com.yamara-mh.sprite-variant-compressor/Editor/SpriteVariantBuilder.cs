@@ -54,7 +54,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。t に比例して 1 → 2。</summary>
         const float NaturalLooseness = 2f;
 
-        public const string BuilderVersion = "0.61.0";
+        public const string BuilderVersion = "0.62.0";
 
         /// <summary>
         /// RDO: ASTC のブロック (16 バイト) を、ラスタ順で前にある似たブロック (左・上・左上・右上・最近の別のブロック) のバイト列に置き換える。
@@ -184,11 +184,6 @@ namespace SpriteVariantCompressor.Editor
                     e += dr * dr + dg * dg + db * db + da * da;
                 }
                 return Math.Sqrt(e / (bs * bs * 4));
-            }
-            bool Same(int a, int b)
-            {
-                for (int i = 0; i < 16; i++) if (outRaw[a * 16 + i] != outRaw[b * 16 + i]) return false;
-                return true;
             }
             // ブロックの平均 (4 チャンネル): 誤差 (RMS) は平均の差より小さくならないので、候補を素早く外せる
             double[] Mean(Color32[] p)

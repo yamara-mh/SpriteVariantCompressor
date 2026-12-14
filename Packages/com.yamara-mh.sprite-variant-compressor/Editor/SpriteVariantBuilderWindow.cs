@@ -425,6 +425,9 @@ namespace SpriteVariantCompressor.Editor
                     GUILayout.Label(SVCLoc.T("画質重視 →", "Better quality →"), EditorStyles.miniLabel);
                     GUILayout.Space(56);
                 }
+
+                using (new EditorGUI.DisabledScope(s.HasBase))
+                    using (Tint(Kind.Tradeoff)) s.autoTuneDownscale = EditorGUILayout.Toggle(SVCTexts.AutoTuneDownscale, s.autoTuneDownscale);
             }
 
             // オリジナル維持度: 上級者向けの共有の判定をまとめて決める (自動調整・画像の特徴から値を設定でも使う)
@@ -1180,7 +1183,10 @@ namespace SpriteVariantCompressor.Editor
                 lastPath = result.path;
                 // 自動調整で選ばれた値をウィンドウに表示する
                 if (settings.autoTune && result.data?.settings != null)
+                {
                     SpriteVariantAutoTuner.CopyTuned(result.data.settings, settings);
+                    if (settings.autoTuneDownscale) settings.downscale = result.data.settings.downscale;
+                }
                 if (result.set != null)
                 {
                     EditorGUIUtility.PingObject(result.set);
