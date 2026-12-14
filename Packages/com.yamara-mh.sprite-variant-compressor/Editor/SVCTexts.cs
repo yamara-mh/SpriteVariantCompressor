@@ -81,10 +81,10 @@
             "Longer makes the build take longer.");
 
         public static readonly LocText AutoTuneBalance = S("品質とサイズのバランス", "Quality / size balance",
-            "どれくらい目安を上回れば良しとするかです。0 → 目安より 1 dB 劣ってもよい (容量優先)、0.5 → 目安より 0.25 dB 以上 (少し上回る)、1 → 目安より 1.5 dB 以上 (画質優先)。目標を満たした設定の中で一番小さいものが選ばれます。",
+            "どれくらい目安を上回れば良しとするかです。0 → 目安より 1 dB 劣ってもよい (容量優先)、0.5 → 目安より 0.25 dB 以上 (少し上回る)、1 → 目安より 1.5 dB 以上 (画質優先)。目標を満たした設定の中で一番小さいものが選ばれます。画像の最適加工度と RDO (LZ4 向け) もこの値で決まります (サイズ重視ほど強く。RDO は 0.5 未満のときだけ)。",
             "用途 (容量を削りたい / きれいさを保ちたい) に合わせて、スライダー 1 本で方針を決められます。",
             "画質優先にするほどインデックスが細かくなりやすく、容量が増えます。",
-            "How far above the reference counts as good enough. 0 → may be 1 dB worse than the reference (size first), 0.5 → at least 0.25 dB better (slightly better), 1 → at least 1.5 dB better (quality first). The smallest settings that meet the target are chosen.",
+            "How far above the reference counts as good enough. 0 → may be 1 dB worse than the reference (size first), 0.5 → at least 0.25 dB better (slightly better), 1 → at least 1.5 dB better (quality first). The smallest settings that meet the target are chosen. Image optimization and RDO (for LZ4) also follow it (stronger toward size; RDO only below 0.5).",
             "One slider sets the direction to match your needs (save space / keep quality).",
             "Favoring quality tends to pick a finer index and more data.");
 
@@ -196,10 +196,10 @@
             "Builds twice, so it takes about 1.5–2× as long.");
 
         public static readonly LocText MagnifyLambda = S("拡大記録の基準", "Magnify criterion",
-            "誤差の減り (乗算済み RGBA の 2 乗の和) ÷ 増えるバイト数 がこれ以上のブロックを拡大します (0.005〜0.2。既定 0.02。描き戻した誤差で選ぶとき)。",
+            "拡大なしで作って描き戻したとき、元画像からの崩れが大きいブロックを拡大記録にするかの線引きです (0.005〜0.2。既定 0.02。「描き戻した誤差で選ぶ」のとき)。\nブロックごとに「拡大すると直りそうな崩れの量」と「拡大で増える容量 (バイト)」を比べ、崩れの量 ÷ 増えるバイト数 がこの値以上なら拡大します。つまり、小さいほど少しの崩れでも拡大し、大きいほどひどく崩れた所だけを拡大します。\n目安: 0.01 … 細かい所を広く拡大 / 0.02 … 目で分かる崩れ (線のにじみ・細かい模様のつぶれ) を拡大 / 0.05 以上 … ひどく崩れた所だけ。",
             "小さくするほど多くの所を拡大し、画質が上がります。",
             "小さくするほどインデックスが大きくなります。",
-            "Blocks whose error reduction (sum of squared premultiplied RGBA) per added byte is at least this are magnified (0.005–0.2, default 0.02; with Choose by measured error).",
+            "The line that decides which blocks get magnified, based on how much they break when built without magnifying and drawn back (0.005–0.2, default 0.02; with \"Choose by measured error\").\nFor each block, the amount of breakage that magnifying should fix is compared with the bytes magnifying adds; the block is magnified when breakage ÷ added bytes is at least this value. Smaller values magnify even slight breakage; larger values magnify only badly broken areas.\nGuide: 0.01 … magnify fine detail widely / 0.02 … magnify visible breakage (blurred lines, crushed fine patterns) / 0.05+ … only badly broken areas.",
             "Lower values magnify more areas and improve quality.",
             "Lower values make the index larger.");
 
@@ -288,10 +288,10 @@
 
 
         public static readonly LocText ShareNatural = S("オリジナル維持度", "Original fidelity",
-            "元の見た目を保つか、多少違ってもきれいなら許すかを決めます (0〜100。既定 100)。動かすと、上級者向けの共有の判定 (線の途切れ・まとまった差で判定、まとまった差の許容度、ずれ・陰影の緩さ、つなぎ目を面に沿ってなじませる、線対称は共有を前提とする) をまとめて設定します。\n100 … つなぎ目も中身も元画像に近いブロックだけを共有します。\n下げるほど … 陰影や色味のわずかな違い・細かなノイズは無視し、まとまった差のあるブロックと、つなぎ目で線や輪郭が途切れるブロックだけは共有しません。つなぎ目は面に沿ってなじませます。50 以下なら「線対称は共有を前提とする」もオンにします。",
+            "元の見た目を保つか、多少違ってもきれいなら許すかを決めます (0〜100。既定 100)。動かすと、上級者向けの共有の判定 (線の途切れ・まとまった差で判定、まとまった差の許容度、ずれ・陰影の緩さ、つなぎ目を面に沿ってなじませる、線対称は共有を前提とする) をまとめて設定します。\n100 … つなぎ目も中身も元画像に近いブロックだけを共有します。\n下げるほど … 陰影や色味のわずかな違い・細かなノイズは無視し、まとまった差のあるブロックと、つなぎ目で線や輪郭が途切れるブロックだけは共有しません。つなぎ目は面に沿ってなじませます。50 以下なら「線対称は共有を前提とする」もオンにします。99 未満なら RDO (LZ4 向け) も少しずつ使います ((100 − 維持度) / 2。50 で 25)。",
             "下げるほど共有されるブロックが増え、容量が減ります。つなぎ目は面に沿ってなじむので、境目が目立ちにくいです。",
             "下げるほど、陰影・色味の細かな違いなど、元画像の細部の一部が失われます (元画像との差は大きくなります)。",
-            "Whether to keep the original's look, or accept a slightly different result if it looks clean (0–100, default 100). Moving it sets the advanced sharing checks together (judge by broken lines and clumps, clump tolerance, shift/shading looseness, blend seams along surfaces, assume mirror sharing).\n100 … only blocks whose seams and contents are close to the original are shared.\nLower … slight shading/tint differences and fine noise are ignored; only blocks with a clump of differences or where lines/outlines would break at the seam are not shared. Seams blend along surfaces. At 50 or less, \"Assume mirror sharing\" is turned on too.",
+            "Whether to keep the original's look, or accept a slightly different result if it looks clean (0–100, default 100). Moving it sets the advanced sharing checks together (judge by broken lines and clumps, clump tolerance, shift/shading looseness, blend seams along surfaces, assume mirror sharing).\n100 … only blocks whose seams and contents are close to the original are shared.\nLower … slight shading/tint differences and fine noise are ignored; only blocks with a clump of differences or where lines/outlines would break at the seam are not shared. Seams blend along surfaces. At 50 or less, \"Assume mirror sharing\" is turned on too. Below 99, RDO (for LZ4) is used a little too ((100 − fidelity) / 2; 25 at 50).",
             "Lower shares more blocks, so the data shrinks. Seams blend along surfaces and are hard to see.",
             "Lower loses more details of the original (slight shading/tint differences; the difference from the original grows).");
 
@@ -318,6 +318,14 @@
             "Loosens the limits on a block's overall error and surface shift (shading difference) in the sharing check, up to 2× (0–1; set from Original fidelity as 1 − fidelity / 100). Surface shifts are hidden by seam blending.",
             "Larger values share more blocks, so the data shrinks.",
             "Larger values lose shading differences more easily.");
+
+        public static readonly LocText ShrinkIntoBlocks = S("縮小記録は既存のブロックの中から探す", "Shrink into existing blocks",
+            "縮小記録する単純な所は、新しいテクセルをアトラスに入れる前に、アトラスに入っている等倍のブロックの中から、引き伸ばして描いても「縮小記録の許容色変化量」以上変わらない所を探して指します。見つからなければ今までどおり新しく入れます。",
+            "インデックスが小さくなります (縮小した所のテクセルとのりしろの分)。",
+            "ビルドが少し遅くなります。",
+            "Before adding new texels for a simple area to be shrunk, searches the full-size blocks already in the atlas for a spot that, stretched, changes no pixel by \"Shrink tolerance\" or more, and points there. If none is found, new texels are added as before.",
+            "Smaller index (the shrunk texels and their padding).",
+            "Builds take a little longer.");
 
         public static readonly LocText FeatherAlongSurfaces = S("つなぎ目を面に沿ってなじませる", "Blend seams along surfaces",
             "共有したブロックとのつなぎ目をなじませるとき、色の近い画素どうしの間だけを伝わせます (線・色の境目を越えません。オリジナル維持度 100 未満でオン)。オフなら、なじませ幅の範囲をそのまま混ぜます。",
@@ -401,10 +409,6 @@
         public static readonly LocText FollowSelection = new LocText("選択中の svcset に切替", "Follow selected svcset",
             "オンなら、Project で .svcset を選ぶたびに、そのビルド設定 (色違い画像・名前・出力フォルダ・設定) をこのウィンドウに読み込みます。",
             "When on, selecting a .svcset in the Project window loads its build setup (images, name, output folder, settings) into this window.");
-
-        public static readonly LocText Diagram = new LocText("図解", "Diagrams",
-            "オンなら、ウィンドウの下に図解の枠を出します。項目にカーソルを合わせると、ヒントと挙動のイメージ (絵・短いアニメーション) が出ます。枠の上の縁をつかんで上下に動かすと大きさが変わります。",
-            "When on, a diagram panel is shown at the bottom of the window. Hover over an item to see its hint and an illustration (picture or short animation). Drag the top edge of the panel to resize it.");
 
         public static readonly LocText BatchSection = new LocText("正規表現でまとめて作る", "Batch build with regex",
             "フォルダの中の画像を、正規表現で「一緒に作る組」に分け、組ごとに .svcset を作ります (設定はこのウィンドウの設定)。大量の衣装をまとめて作るとき用。このタブを選んでいると、ビルドボタンが「正規表現で一括ビルド」になります。",

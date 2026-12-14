@@ -108,7 +108,7 @@ namespace SpriteVariantCompressor.Editor
         public bool autoTune;
         public float autoTuneMinutes = 1f;   // 試行時間 (分)。この時間に収まるだけ試す (最低 1 回)
         public float autoTuneBalance = 0.5f;
-        // オリジナル維持度 (0〜100): 元の見た目を保つか、多少違ってもきれいなら許すか。動かすと上級者向けの共有の判定
+        // オリジナル維持度 (0〜100): 元の見た目を保つか、多少違ってもきれいなら許すか。動かすと RDO と上級者向けの共有の判定
         // (shareByLines・shareClumpTolerance・shareLooseness・featherAlongSurfaces・mirrorFlipExceptDiff) をまとめて決める
         public int originalFidelity = 100;
 
@@ -144,6 +144,8 @@ namespace SpriteVariantCompressor.Editor
         // 縮小記録の許容色変化量 (ΔE、0〜25): その向きのとなりの画素との色の差がこれ以下で、引き伸ばしたときにどの画素もこれ以上
         // 変わらない (ΔE。不透明度の差は × 100 で合わせる) 一番低い解像度にする
         public float shrinkDeltaE = 3f;
+        // 縮小する区間は、まずアトラスに入る等倍の区間の中から引き伸ばして使える所を探し、なければ新しく入れる (上級者向け)
+        public bool shrinkIntoBlocks = true;
         // 複雑な箇所を拡大記録: 情報量 (となりの画素との色の差の平均。横・縦それぞれ) が多い所を、多いほど高い解像度 (2 倍まで) で
         // インデックスに入れる (圧縮のノイズが目立たなくなる)
         public bool magnifyComplexAreas = true;
@@ -225,7 +227,12 @@ namespace SpriteVariantCompressor.Editor
             shareLooseness = t;
             featherAlongSurfaces = t > 0;
             mirrorFlipExceptDiff = t >= 0.5f;
+            // 多少違ってもよいなら、RDO (LZ4 向け) も少しずつ使う (維持度 99 未満から。50 で 25、0 で 50)
+            rdoLz4 = FidelityRdo;
         }
+
+        /// <summary>オリジナル維持度から決まる RDO の度合い (維持度 99 以上で 0、それ未満は (100 − 維持度) / 2)。</summary>
+        public int FidelityRdo => originalFidelity < 99 ? Mathf.RoundToInt((100 - Mathf.Clamp(originalFidelity, 0, 100)) * 0.5f) : 0;
         public float smoothness = 1e-4f;
         public int smoothIterations = 30;
         public int paletteRefinePasses = 1;

@@ -241,15 +241,10 @@ namespace SpriteVariantCompressor.Editor
         {
             if (_so == null || _list == null) Rebind();
             _so.Update();
-            // 図解の枠 (ウィンドウの下に固定) の分を空けて、上をスクロールする
-            float totalH = position.height / (_drawingScale > 0 ? _drawingScale : 1f);
-            float panelH = DiagramOn ? Mathf.Clamp(DiagramHeight, 80f, Mathf.Max(80f, totalH - 120f)) : 0f;
             // 横のスクロールは出さない (狭いときは行を分ける)
-            _scroll = DiagramOn
-                ? EditorGUILayout.BeginScrollView(_scroll, GUIStyle.none, GUI.skin.verticalScrollbar, GUILayout.Height(totalH - panelH))
-                : EditorGUILayout.BeginScrollView(_scroll, GUIStyle.none, GUI.skin.verticalScrollbar);
+            _scroll = EditorGUILayout.BeginScrollView(_scroll, GUIStyle.none, GUI.skin.verticalScrollbar);
 
-            // 1 行目: 選択中の .svcset に切替・UI の拡大率 (左) と 図解・詳しいヒント・言語 (右)。狭いときは 2 行に
+            // 1 行目: 選択中の .svcset に切替・UI の拡大率 (左) と 詳しいヒント・言語 (右)。狭いときは 2 行に
             bool narrowTop = ViewWidth < 640;
             Action topLeft = () =>
             {
@@ -272,17 +267,7 @@ namespace SpriteVariantCompressor.Editor
                     GUILayout.FlexibleSpace();
                 }
 
-            SVCLoc.LanguagePopup(narrowTop ? null : topLeft, () =>
-            {
-                bool d = GUILayout.Toggle(DiagramOn, SVCTexts.Diagram, GUILayout.ExpandWidth(false));
-                if (d != DiagramOn)
-                {
-                    DiagramOn = d;
-                    Repaint();
-                }
-
-                GUILayout.Space(6);
-            });
+            SVCLoc.LanguagePopup(narrowTop ? null : topLeft, null);
             EditorGUILayout.HelpBox(SVCTexts.WindowIntro.Text, MessageType.None);
             DrawKindLegend();
 
@@ -382,19 +367,7 @@ namespace SpriteVariantCompressor.Editor
             }
 
             DrawResult();
-            // カーソルの下の項目 (ヒントの文から引く)。最後に合わせた項目を図解に出し続ける
-            if (DiagramOn && Event.current.type == EventType.Repaint)
-            {
-                string key = SVCDiagrams.KeyOfTooltip(GUI.tooltip);
-                if (key != null && key != _diagKey)
-                {
-                    _diagKey = key;
-                    Repaint();
-                }
-            }
-
             EditorGUILayout.EndScrollView();
-            if (DiagramOn) DrawDiagramPanel(new Rect(0, totalH - panelH, position.width / (_drawingScale > 0 ? _drawingScale : 1f), panelH));
 
             // 何も無いところをクリックしたら入力欄のフォーカスを外す (名前欄の自動補完が働くように)
             if (Event.current.type == EventType.MouseDown)
@@ -521,7 +494,6 @@ namespace SpriteVariantCompressor.Editor
             Separator();
             using (new EditorGUI.DisabledScope(baseLocked))
             {
-                using (Tint(Kind.Quality)) s.alignVariants = EditorGUILayout.Toggle(SVCTexts.AlignVariants, s.alignVariants);
                 using (Tint(Kind.PerImage)) s.cropToContent = EditorGUILayout.Toggle(SVCTexts.Crop, s.cropToContent);
             }
 
@@ -572,6 +544,7 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
                 else s.diceBlockSize = sel;
+                DiceFitInfo(s);
                 using (new EditorGUI.DisabledScope(s.diceBlockSize < 0))
                     using (Tint(Kind.Quality)) s.gridSearch = EditorGUILayout.IntSlider(SVCTexts.GridSearch, s.gridSearch, 0, 100);
 
@@ -659,11 +632,13 @@ namespace SpriteVariantCompressor.Editor
             if (Section("advanced", SVCTexts.SectionAdvanced, true, null))
             {
                 EditorGUI.indentLevel++;
+                using (new EditorGUI.DisabledScope(baseLocked))
+                    using (Tint(Kind.Quality)) s.alignVariants = EditorGUILayout.Toggle(SVCTexts.AlignVariants, s.alignVariants);
                 using (new EditorGUI.DisabledScope(s.HasBase || locked))
                     using (Tint(Kind.Tradeoff)) s.optimizeImage = EditorGUILayout.IntSlider(SVCTexts.OptimizeImage, s.optimizeImage, 0, 100);
                 using (new EditorGUI.DisabledScope(locked))
                     using (Tint(Kind.Tradeoff)) s.rdoLz4 = EditorGUILayout.IntSlider(SVCTexts.RdoLz4, s.rdoLz4, 0, 100);
-                using (new EditorGUI.DisabledScope(baseLocked))
+                using (new EditorGUI.DisabledScope(baseLocked || locked))
                     using (Tint(s.filterMode == SVCFilter.Point ? Kind.PerImage : Kind.Tradeoff)) s.noPadding = EditorGUILayout.Toggle(SVCTexts.NoPadding, s.noPadding);
                 using (new EditorGUI.DisabledScope(baseLocked))
                     using (Tint(Kind.PerImage)) s.lz4AwareCost = EditorGUILayout.Toggle(SVCTexts.Lz4AwareCost, s.lz4AwareCost);
@@ -673,6 +648,8 @@ namespace SpriteVariantCompressor.Editor
                 {
                     using (Tint(Kind.Tradeoff)) s.shareCenterLooseness = EditorGUILayout.Slider(SVCTexts.ShareCenterLooseness, s.shareCenterLooseness, 0f, 3f);
                     using (Tint(Kind.PerImage)) s.shiftShare = EditorGUILayout.Toggle(SVCTexts.ShiftShare, s.shiftShare);
+                    using (new EditorGUI.DisabledScope(!s.shrinkSimpleAreas))
+                        using (Tint(Kind.PerImage)) s.shrinkIntoBlocks = EditorGUILayout.Toggle(SVCTexts.ShrinkIntoBlocks, s.shrinkIntoBlocks);
                     // 共有の判定 (自動調整の「オリジナル維持度」でまとめて決まる)
                     EditorGUILayout.LabelField(SVCLoc.T("共有の判定 (オリジナル維持度でまとめて決まる)", "Sharing checks (set together by Original fidelity)"), EditorStyles.miniBoldLabel);
                     using var fidLock = new EditorGUI.DisabledScope(locked);
@@ -832,6 +809,28 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>0〜10 % のスライダー (値は 0〜0.1)。</summary>
         /// <summary>ΔE のスライダー (0.1 刻み)。</summary>
         /// <summary>拡大記録の倍率のテクセルが、のりしろ込みで圧縮のブロックの倍数に切り上げられて無駄が出るなら、ぴったりの倍率を教える。</summary>
+        /// <summary>
+        /// のりしろを用いないとき、ダイシングの大きさは圧縮のブロックの倍数に切り上げて使われる。倍数でなければ知らせ、
+        /// 一番近い倍数にするボタンを出す (切り上げより近い倍数が小さい側のこともある)。
+        /// </summary>
+        static void DiceFitInfo(SpriteVariantBuildSettings s)
+        {
+            if (!s.noPadding || s.diceBlockSize <= 0) return;
+            int fb = Math.Max(1, SVCFormats.Block(s.indexBlock));
+            if (s.diceBlockSize % fb == 0) return;
+            int near = Math.Max(fb, (int)Math.Round(s.diceBlockSize / (double)fb) * fb);
+            int actual = SpriteVariantBuilder.DiceBlockActual(s.diceBlockSize, fb, true);
+            EditorGUILayout.HelpBox(SVCLoc.T(
+                $"のりしろを用いないときは、帯の高さが圧縮のブロック ({fb} px) の倍数そのものになるので、{s.diceBlockSize} px は {actual} px に切り上げて使われます。倍数で指定すると、思った大きさになります。",
+                $"Without padding, the band height is a multiple of the compression block ({fb} px), so {s.diceBlockSize} px is rounded up to {actual} px. Specify a multiple to get the size you expect."), MessageType.Info);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Space(EditorGUIUtility.labelWidth);
+                if (GUILayout.Button(SVCLoc.T($"一番近い倍数 {near} px にする", $"Use the nearest multiple, {near} px")))
+                    s.diceBlockSize = near;
+            }
+        }
+
         /// <summary>拡大記録の倍率で、テクセルの数をのりしろ込みで圧縮のブロックの倍数に切り上げたときの無駄の割合。</summary>
         static double MagnifyWaste(int B, int T, int fb, int pad)
         {
@@ -1084,65 +1083,6 @@ namespace SpriteVariantCompressor.Editor
             var data = SvcSetFile.ReadCached(lastPath);
             if (data == null) return;
             SVCInspectorGUI.DrawReport(data);
-        }
-
-        // ------------------------------------------------------------------ 図解
-        string _diagKey;
-        bool _diagDragging;
-
-        static bool DiagramOn
-        {
-            get => EditorPrefs.GetBool("SpriteVariantCompressor.Diagram", false);
-            set => EditorPrefs.SetBool("SpriteVariantCompressor.Diagram", value);
-        }
-
-        static float DiagramHeight
-        {
-            get => EditorPrefs.GetFloat("SpriteVariantCompressor.DiagramHeight", 200f);
-            set => EditorPrefs.SetFloat("SpriteVariantCompressor.DiagramHeight", value);
-        }
-
-        /// <summary>ウィンドウの下の図解の枠: 合わせた項目のヒントと、挙動のイメージの絵。上の縁をつかんで上下に動かすと大きさが変わる。</summary>
-        void DrawDiagramPanel(Rect r)
-        {
-            var ev = Event.current;
-            var grip = new Rect(r.x, r.y - 3, r.width, 7);
-            EditorGUIUtility.AddCursorRect(grip, MouseCursor.ResizeVertical);
-            if (ev.type == EventType.MouseDown && ev.button == 0 && grip.Contains(ev.mousePosition))
-            {
-                _diagDragging = true;
-                ev.Use();
-            }
-            else if (_diagDragging && ev.type == EventType.MouseDrag)
-            {
-                DiagramHeight = Mathf.Max(80f, DiagramHeight - ev.delta.y);
-                ev.Use();
-                Repaint();
-            }
-            else if (_diagDragging && (ev.type == EventType.MouseUp || ev.rawType == EventType.MouseUp))
-            {
-                _diagDragging = false;
-                ev.Use();
-            }
-
-            EditorGUI.DrawRect(r, EditorGUIUtility.isProSkin ? new Color(0.13f, 0.13f, 0.13f) : new Color(0.82f, 0.82f, 0.82f));
-            EditorGUI.DrawRect(new Rect(r.x, r.y, r.width, 2), EditorGUIUtility.isProSkin ? new Color(0.35f, 0.35f, 0.35f) : new Color(0.55f, 0.55f, 0.55f));
-            var text = SVCDiagrams.TextOf(_diagKey);
-            float picW = Mathf.Min(r.width * 0.45f, (r.height - 12) * 1.8f);
-            var pic = new Rect(r.x + 6, r.y + 6, picW, r.height - 12);
-            var txt = new Rect(pic.xMax + 8, r.y + 6, r.width - picW - 20, r.height - 12);
-            if (text == null)
-            {
-                EditorGUI.DrawRect(pic, new Color(0.16f, 0.16f, 0.17f));
-                GUI.Label(txt, SVCLoc.T("項目にカーソルを合わせると、ここにヒントと挙動のイメージが出ます。上の縁をつかんで上下に動かすと大きさが変わります。",
-                    "Hover over an item to show its hint and an illustration of what it does here. Drag the top edge to resize."), EditorStyles.wordWrappedLabel);
-                return;
-            }
-
-            if (ev.type == EventType.Repaint && SVCDiagrams.Draw(_diagKey, pic)) Repaint(); // アニメーション
-            var title = new GUIStyle(EditorStyles.boldLabel) { wordWrap = true };
-            GUI.Label(new Rect(txt.x, txt.y, txt.width, 18), text.Text, title);
-            GUI.Label(new Rect(txt.x, txt.y + 20, txt.width, txt.height - 20), text.Tooltip ?? "", new GUIStyle(EditorStyles.wordWrappedMiniLabel) { clipping = TextClipping.Clip });
         }
 
         // ------------------------------------------------------------------ 正規表現でまとめて作る

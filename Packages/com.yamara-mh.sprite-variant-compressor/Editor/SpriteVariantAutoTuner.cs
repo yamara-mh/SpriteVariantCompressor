@@ -131,6 +131,8 @@ namespace SpriteVariantCompressor.Editor
             // 並べ方 (画像の特徴から決め、容量・画質を見て見直す)
             to.noiseTolerance = from.noiseTolerance;
             to.optimizeImage = from.optimizeImage;
+            to.rdoLz4 = from.rdoLz4;
+            to.noPadding = from.noPadding;
             to.shareDeltaE = from.shareDeltaE;
             to.shrinkDeltaE = from.shrinkDeltaE;
             to.magnifyLambda = from.magnifyLambda;
@@ -273,7 +275,18 @@ namespace SpriteVariantCompressor.Editor
             // ノイズ許容度・画像の最適加工: 写真調はノイズ・ディザが多いので強く、ベタ塗り・ドット絵は細部を残すため弱く
             bool point = baseSettings.filterMode == SVCFilter.Point;
             s.noiseTolerance = IsFlat(f) || point ? 0.3f : Mathf.Round(Mathf.Lerp(0.5f, 0.7f, ph) * 20f) / 20f;
-            s.optimizeImage = point ? 0 : IsFlat(f) ? 15 : Mathf.RoundToInt(Mathf.Lerp(25, 40, ph));
+            // 品質とサイズのバランスで上下する: サイズ重視 (0) で +15、画質重視 (1) で −15
+            float bal = Mathf.Clamp01(baseSettings.autoTuneBalance);
+            int opt0 = point ? 0 : IsFlat(f) ? 15 : Mathf.RoundToInt(Mathf.Lerp(25, 40, ph));
+            s.optimizeImage = point ? 0 : Mathf.Clamp(opt0 + Mathf.RoundToInt((0.5f - bal) * 30f), 0, 70);
+            // RDO (LZ4 向け): サイズ重視ほど強く (0 → 50)。バランス 0.5 以上では使わない (画質を少し下げるため)
+            int balRdo = Mathf.RoundToInt(Mathf.Clamp01(1f - bal * 2f) * 50f);
+            // のりしろ: 補間しない (Point) なら用いない (となりの区間の色を拾わない)。バイリニア・三角形では用いる
+            s.noPadding = baseSettings.HasBase ? baseSettings.noPadding : point; // 追加の色違いはベースと同じ
+            // のりしろを用いないときは、ダイシングの大きさを圧縮のブロックの倍数に (切り上げて使われるので、一番近い倍数に)
+            int fbk = Math.Max(1, SVCFormats.Block(s.indexBlock));
+            if (s.noPadding && s.diceBlockSize > 0 && s.diceBlockSize % fbk != 0)
+                s.diceBlockSize = Math.Max(fbk, (int)Math.Round(s.diceBlockSize / (double)fbk) * fbk);
             // 共有の許容誤差: 写真調は細かな差が目立ちにくいので少し緩く
             s.shareDeltaE = Mathf.Round(Mathf.Lerp(3f, 4.5f, ph) * 2f) / 2f;
             // 縮小の許容色変化量: グラデーションが多いと縮小した所の段差 (バンディング) が目立つので厳しく
@@ -283,6 +296,8 @@ namespace SpriteVariantCompressor.Editor
             // 共有の判定はオリジナル維持度から
             s.originalFidelity = baseSettings.originalFidelity;
             s.ApplyOriginalFidelity();
+            // RDO はバランスとオリジナル維持度の大きい方
+            s.rdoLz4 = Math.Max(balRdo, s.FidelityRdo);
             return s;
         }
 
