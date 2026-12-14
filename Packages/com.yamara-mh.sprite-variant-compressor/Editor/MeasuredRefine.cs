@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Text;
 using UnityEngine;
 using DL = SpriteVariantCompressor.Editor.SpriteVariantBuilder.DiceLayout;
@@ -29,6 +29,8 @@ namespace SpriteVariantCompressor.Editor
             /// <summary>2 回目の指定 (画素ごと): 拡大の向き (bit 1 = 横、bit 2 = 縦) と、縮小しない所。</summary>
             public byte[] mag;
             public bool[] noShrink;
+            /// <summary>縮小したとき: 画素ごとの、縮小で失われた細かさ (拡大記録は元の解像度から作るので、これも取り戻せる)。</summary>
+            public float[] detailLoss;
         }
 
         /// <summary>今のビルドの記録 (ビルドは 1 つずつ動く。並列のバッチでも混ざらないようにスレッドごと)。</summary>
@@ -41,6 +43,9 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>共有先の誤差を共有の元の得に足す (検証用。足すと、共有の元を拡大しても共有先が付いてこない所まで拡大し、quad sticker で LZ4 後 +25 %・−0.5 dB だったので既定はオフ)。</summary>
         internal static bool ShareCredit = false;
+
+        /// <summary>縮小で失われた分のうち、画像全体の平均のこの倍を超える分だけを、拡大記録で取り戻す得として数える。</summary>
+        internal static double DetailFloor = 6;
 
         /// <summary>この設定で 2 回作るか。</summary>
         internal static bool Enabled(SpriteVariantBuildSettings s) =>
@@ -184,7 +189,26 @@ namespace SpriteVariantCompressor.Editor
             if (s.magnifyComplexAreas)
             {
                 int B = f.block;
-                double mf = Mathf.Clamp(s.magnifyFactor, 1.1f, 2f);
+                double mf = s.EffectiveMagnifyFactor;
+                // 縮小したときに、拡大で取り戻せる細かさの割合 (元の解像度 1 / 縮小率 まで拡大すれば全部)
+                double ds = Mathf.Clamp(s.downscale, 0.1f, 1f);
+                double recover = f.detailLoss != null && ds < 0.999 ? Math.Min(1, (mf - 1) / (1 / ds - 1)) : 0;
+                // 縮小で失われた分は、画像全体の平均の DetailFloor (6) 倍を超える所だけ数える (縮小を選んだ以上、全体のぼけは受け入れる。
+                // 線・文字など、縮小で特に崩れる所だけを元の解像度に戻す。全部数えるとほぼ全部を拡大して、縮小しないより大きくなる)
+                double lossFloor = 0;
+                if (recover > 0)
+                {
+                    double sum = 0;
+                    long cnt = 0;
+                    for (int q = 0; q < w * h; q++)
+                        if (kind[q] != 0 && f.detailLoss[q] > 0)
+                        {
+                            sum += f.detailLoss[q];
+                            cnt++;
+                        }
+
+                    lossFloor = cnt > 0 ? DetailFloor * sum / cnt : 0;
+                }
                 double rho = MagnifyReduce(mf);
                 double gainBytes = 1 / Math.Max(1e-6, s.magnifyLambda);
                 // 四角形が分かれる (となりと拡大のしかたが違う) ときの、境目 1 つあたりの容量 (四角形の半分)
@@ -204,7 +228,7 @@ namespace SpriteVariantCompressor.Editor
                         int bx = sx + cx * B, by = sy + cy * B;
                         int x0 = Math.Max(0, bx), y0 = Math.Max(0, by), x1 = Math.Min(w, bx + B), y1 = Math.Min(h, by + B);
                         if (x1 <= x0 || y1 <= y0) continue;
-                        double e = 0, ex = 0, ey = 0;
+                        double e = 0, ex = 0, ey = 0, dl = 0;
                         int normal = 0, other = 0;
                         for (int y = y0; y < y1; y++)
                             for (int x = x0; x < x1; x++)
@@ -218,6 +242,7 @@ namespace SpriteVariantCompressor.Editor
                                 }
 
                                 normal++;
+                                if (recover > 0) dl += Math.Max(0, f.detailLoss[q] - lossFloor);
                                 for (int k = 0; k < K; k++)
                                 {
                                     var a = work[k][q];
@@ -230,7 +255,7 @@ namespace SpriteVariantCompressor.Editor
                         int c = cy * nx + cx;
                         // そのまま記録したブロックだけ (縮小・共有の所は拡大しない)
                         ok[c] = normal > 0 && other * 4 <= normal;
-                        err[c] = e;
+                        err[c] = e + dl * recover / Math.Max(1e-6, rho);
                         gx[c] = ex;
                         gy[c] = ey;
                     }
@@ -312,7 +337,7 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            log?.AppendLine($"  layout: measured refine (block {f.block}, grid {f.gridX},{f.gridY}): magnify {magXY} both + {magX} x + {magY} y blocks (×{s.magnifyFactor:0.##}, λ {s.magnifyLambda:0.###}), shrink fallback {fallback}/{shrunk}");
+            log?.AppendLine($"  layout: measured refine (block {f.block}, grid {f.gridX},{f.gridY}): magnify {magXY} both + {magX} x + {magY} y blocks (×{s.EffectiveMagnifyFactor:0.##}, λ {s.magnifyLambda:0.###}), shrink fallback {fallback}/{shrunk}");
         }
     }
 }

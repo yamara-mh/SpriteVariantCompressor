@@ -54,7 +54,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。t に比例して 1 → 2。</summary>
         const float NaturalLooseness = 2f;
 
-        public const string BuilderVersion = "0.53.0";
+        public const string BuilderVersion = "0.54.0";
 
         /// <summary>
         /// RDO: ASTC のブロック (16 バイト) を、ラスタ順で前にある似たブロック (左・上・左上・右上・最近の別のブロック) のバイト列に置き換える。
@@ -1336,6 +1336,29 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
+                // ---------------------------------------------------------- 縮小 (基本設定の「縮小率」。追加の色違いはベースと同じ)
+                var srcHi = src;
+                int Whi = W, Hhi = H;
+                float ds = 1f;
+                DetailSource detail = null;
+                float[] downscalePsnr = null;
+                {
+                    var bs = settings.HasBase ? BaseSettings(settings.baseSetGuid) : settings;
+                    ds = Mathf.Clamp(bs?.downscale ?? 1f, 0.1f, 1f);
+                    if (ds < 0.999f)
+                    {
+                        Progress(SVCLoc.T("元画像を縮小中", "Downscaling sources"), 0.022f);
+                        src = Downscaler.Apply(src, W, H, ds, bs.downscaleMethod, out int nw, out int nh);
+                        // 縮小で失われた分 (縮小して描き戻した絵と元の差)。拡大記録で取り戻す所を選ぶのと、品質レポートに使う
+                        detail = new DetailSource { hi = srcHi.Select(Downscaler.Premul).ToArray(), hw = W, hh = H };
+                        downscalePsnr = detail.MeasureLoss(src, nw, nh);
+                        log.AppendLine($"  downscale {ds:0.###} ({bs.downscaleMethod}): {W}x{H} -> {nw}x{nh}, PSNR vs original {string.Join(", ", downscalePsnr.Select(v => v.ToString("F2")))} dB");
+                        W = nw;
+                        H = nh;
+                    }
+                    else ds = 1f;
+                }
+
                 // ---------------------------------------------------------- 追加の色違い: ベースのインデックスを使う
                 var bi = settings.HasBase ? LoadBase(settings.baseSetGuid, W, H) : null;
 
@@ -1450,6 +1473,17 @@ namespace SpriteVariantCompressor.Editor
                     src = work;
                 }
 
+                // ---------------------------------------------------------- 縮小したときの元の解像度 (拡大記録のブロックで細かさを取り戻す)
+                if (detail != null && (bi != null || !settings.magnifyComplexAreas)) detail = null; // 拡大記録をしないなら使わない
+                if (detail != null)
+                {
+                    detail.sx = Whi / (double)Ws;
+                    detail.sy = Hhi / (double)Hs;
+                    detail.offX = Enumerable.Range(0, K).Select(k => crop.x - (alignOx?[k] ?? 0)).ToArray();
+                    detail.offY = Enumerable.Range(0, K).Select(k => crop.y - (alignOy?[k] ?? 0)).ToArray();
+                    if (MeasuredRefine.Current != null) MeasuredRefine.Current.detailLoss = detail.Loss(cwW, chW);
+                }
+
                 // ---------------------------------------------------------- 画像の最適加工 (ノイズ・ディザを均し、ほぼ同じ色をそろえる)
                 byte[][] processedPng = null;
                 void MakeProcessedPng()
@@ -1458,7 +1492,7 @@ namespace SpriteVariantCompressor.Editor
                     processedPng = new byte[K][];
                     for (int k = 0; k < K; k++)
                     {
-                        var full = (Color32[])TextureUtil.ReadSourcePixels(sources[k], out _, out _).Clone();
+                        var full = ds < 1f ? new Color32[W * H] : (Color32[])TextureUtil.ReadSourcePixels(sources[k], out _, out _).Clone();
                         for (int y = 0; y < chW; y++)
                             for (int x = 0; x < cwW; x++)
                             {
@@ -1634,6 +1668,7 @@ namespace SpriteVariantCompressor.Editor
                         src = settings.featherAlongSurfaces ? dice.FeatherShareSeamsAlongSurfaces(src, cwW, chW, settings.mirrorBlendWidth)
                             : dice.FeatherShareSeams(src, cwW, chW, settings.mirrorBlendWidth);
                     dice.PointMagnify = settings.filterMode == SVCFilter.Point;
+                    dice.Detail = detail;
                     src = dice.ToAtlas(src, cwW, chW, settings.seamBlend);
 
                     canvasW = dice.atlasWidth;
@@ -2468,11 +2503,19 @@ namespace SpriteVariantCompressor.Editor
                 Lap("baseline");
                 report.notes = usedDecodedF ? "" : SVCLoc.T("ASTC の展開結果を取得できず、圧縮前の座標で推定しました。",
                     "Could not decode ASTC; palettes were solved against uncompressed coordinates.");
+                if (downscalePsnr != null)
+                {
+                    // 画質の計測は縮小した画像と比べる (縮小で失われた分は含まない)。その分は別に書く
+                    report.downscalePsnr = downscalePsnr;
+                    report.notes = (report.notes.Length > 0 ? report.notes + "\n" : "") + SVCLoc.T(
+                        $"縮小率 {ds:0.##}: 画質は縮小した画像と比べています。縮小して描き戻した絵の、元画像との PSNR は {string.Join(" / ", downscalePsnr.Select(v => v.ToString("F1")))} dB です (拡大記録で取り戻した分は含まない)。",
+                        $"Downscale {ds:0.##}: quality is measured against the downscaled image. The downscaled image drawn back scores {string.Join(" / ", downscalePsnr.Select(v => v.ToString("F1")))} dB against the original (before magnify recovery).");
+                }
 
                 // ---------------------------------------------------------- 書き出す内容
                 GetSpriteInfo(sources[0], Ws, Hs, out Vector2 pivotPx, out float ppu);
                 // ウィンドウの設定で上書き (画像のインポート設定の Pixels Per Unit・Pivot に相当)
-                if (settings.pixelsPerUnit > 0) ppu = settings.pixelsPerUnit;
+                if (settings.pixelsPerUnit > 0) ppu = settings.pixelsPerUnit * ds; // 縮小したら、表示の大きさが変わらないように
                 if (settings.pivot != SVCPivot.Source) pivotPx = Vector2.Scale(PivotFraction(settings.pivot, settings.customPivot), new Vector2(Ws, Hs));
                 pivotPx += alignShift0; // 位置ズレを補正したら、1 枚目の元画像の位置に合わせる
                 var pivot = new Vector2((pivotPx.x - indexRect.x) / indexRect.width, (pivotPx.y - indexRect.y) / indexRect.height);
@@ -2620,6 +2663,21 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>ベースのセットを読む。ベース自身が追加の色違いなら、さらにそのベースをたどる。</summary>
+        /// <summary>追加の色違いのベース (をたどった一番元) のセットの設定。見つからなければ null。</summary>
+        internal static SpriteVariantBuildSettings BaseSettings(string guid)
+        {
+            for (int depth = 0; depth < 8; depth++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+                var d = SvcSetFile.Read(path);
+                if (!d.IsAddOn) return d.settings;
+                guid = d.baseSetGuid;
+            }
+
+            return null;
+        }
+
         internal static BaseIndex LoadBase(string guid, int W, int H)
         {
             for (int depth = 0; depth < 8; depth++)
@@ -3467,13 +3525,13 @@ namespace SpriteVariantCompressor.Editor
                 var p = new DiceLayout.Params
                 {
                     requestedBlock = b, formatBlock = fb, bitsPerPixel = bpp, share = settings.reuseBlocks, tolerance = settings.ReuseTolRms,
-                    noiseTolerance = settings.noiseTolerance, shiftShare = settings.shiftShare, mirrorDiffTolerance = settings.mirrorDeltaE, shareDeltaE = settings.shareDeltaE, shareCenterLoose = settings.shareCenterLooseness, shareByLines = settings.shareByLines, shareClumpTolerance = settings.shareClumpTolerance, shareLooseness = settings.shareLooseness, shrinkDeltaE = settings.shrinkDeltaE, shrinkIntoBlocks = false /* 並べ方が決まってから 1 回だけ (下) */, sameSpotTolerance = settings.sameSpotDeltaE, variantSpread = settings.variantSpread,
+                    noiseTolerance = settings.noiseTolerance, shiftShare = settings.shiftShare, mirrorDiffTolerance = settings.mirrorDeltaE, shareDeltaE = settings.shareDeltaE, shareCenterLoose = settings.shareCenterLooseness, shareByLines = settings.shareByLines, shareClumpTolerance = settings.shareClumpTolerance, shareLooseness = settings.shareLooseness, shrinkDeltaE = settings.shrinkDeltaE, shrinkIntoBlocks = false /* 並べ方が決まってから 1 回だけ (下) */, point = settings.filterMode == SVCFilter.Point, sameSpotTolerance = settings.sameSpotDeltaE, variantSpread = settings.variantSpread,
                     // 描き戻した誤差で選ぶなら、情報量では拡大しない (1 回目は拡大なし、2 回目は誤差で選んだブロックだけ)
                     magnifyThreshold = settings.magnifyComplexAreas && settings.AllowsScaledAreas && mfb == null ? settings.magnifyThreshold : -1f,
                     magnifySpread = settings.magnifySpread,
                     magnifyBoost = settings.magnifyComplexAreas && settings.AllowsScaledAreas && mfb == null
                         ? DegradeBoost(pm, w, h, SVCFormats.Block(fmt)) : null,
-                    magnifyFactor = Mathf.Clamp(settings.magnifyFactor, 1.1f, 2f),
+                    magnifyFactor = settings.EffectiveMagnifyFactor,
                     magnifyPick = pinned ? mfb.mag : null,
                     noShrink = pinned ? mfb.noShrink : null,
                     variantDiff = variantDiff, variantResidual = variantResidual, pm = pm, cache = shareCache,
@@ -3641,6 +3699,8 @@ namespace SpriteVariantCompressor.Editor
             public bool EdgeDirectedMagnify = true;
             /// <summary>補間しない (ポイント) で描く: 拡大記録の区間のテクセルを EPX (Scale2x) 式で作る (等倍では元の色、拡大すると斜めの輪郭がなめらか)。</summary>
             public bool PointMagnify;
+            /// <summary>縮小したときの元の解像度 (拡大した区間のテクセルをここから作る)。null なら作業用の画像を引き伸ばす。</summary>
+            internal DetailSource Detail;
             public int[] rects;
             /// <summary>診断用 (null 以外なら、線対称の並びで対称な相手と比べた値を書く)。</summary>
             public static System.Text.StringBuilder ShareDiag;
@@ -4032,6 +4092,8 @@ namespace SpriteVariantCompressor.Editor
                 public float shrinkDeltaE = 10f;
                 /// <summary>縮小した区間を、アトラスに入る等倍の区間の中の似た所 (テクセルの窓) を指すようにして、アトラスに入れない。</summary>
                 public bool shrinkIntoBlocks;
+                /// <summary>補間しない (ポイント): 引き伸ばした所は一番近いテクセルで描かれる。</summary>
+                public bool point;
                 /// <summary>拡大記録: 情報量 (となりとの色の差の平均) がこれ以上の所を 2 倍に拡大する。負なら拡大しない。</summary>
                 public float magnifyThreshold = -1f;
                 public float[] magnifyBoost; // 劣化しやすい所で情報量に足す値 (画素ごと。DegradeBoost)
@@ -7254,17 +7316,22 @@ namespace SpriteVariantCompressor.Editor
                         var vs = pm.Length > 1 ? new[] { pm[0], pm[pm.Length - 1] } : new[] { pm[0] };
                         var sat = vs.Select(f => Sat(f, w, h)).ToArray();
                         var found = new (int sx, int sy)[cand.Length];
+                        var size = new (int ax, int ay)[cand.Length];
                         System.Threading.Tasks.Parallel.For(0, cand.Length, k =>
                         {
                             found[k] = (-1, -1);
                             int di = cand[k];
                             var dp = pieces[di];
-                            int ax = tex[di].ax, ay = tex[di].ay;
+                            // 窓の大きさ: 縮小した大きさのほか、1 × 1 も (単色なら 1 テクセルでよく、バイリニアならまわりのテクセルとでグラデーションも描ける)
+                            var sizes = new List<(int, int)> { (1, 1) };
+                            if (tex[di].ax > 1 || tex[di].ay > 1) sizes.Add((tex[di].ax, tex[di].ay));
+                            float best = float.MaxValue;
+                            foreach (var (ax, ay) in sizes)
+                            {
                             var mean = new float[vs.Length * 4];
                             for (int v = 0; v < vs.Length; v++)
                                 for (int c = 0; c < 4; c++)
                                     mean[v * 4 + c] = SatMean(sat[v], w, c, dp.x0, dp.y0, dp.w, dp.h);
-                            float best = float.MaxValue;
                             foreach (int si in srcPieces)
                             {
                                 var sp = pieces[si];
@@ -7276,14 +7343,16 @@ namespace SpriteVariantCompressor.Editor
                                             for (int c = 0; c < 4 && near; c++)
                                                 near = Math.Abs(SatMean(sat[v], w, c, sx, sy, ax, ay) - mean[v * 4 + c]) <= 0.03f;
                                         if (!near) continue;
-                                        float mx = WindowFitMax(pm, w, sx, sy, ax, ay, dp.x0, dp.y0, dp.w, dp.h, Math.Min(best, p.shrinkDeltaE));
+                                        float mx = WindowFitMax(pm, w, sx, sy, ax, ay, dp.x0, dp.y0, dp.w, dp.h, Math.Min(best, p.shrinkDeltaE), p.point);
                                         if (mx <= p.shrinkDeltaE && mx < best)
                                         {
                                             best = mx;
                                             found[k] = (sx, sy);
+                                            size[k] = (ax, ay);
                                             if (mx < p.shrinkDeltaE * 0.5f) goto Done;
                                         }
                                     }
+                            }
                             }
 
                             Done: ;
@@ -7295,8 +7364,8 @@ namespace SpriteVariantCompressor.Editor
                             int di = cand[k];
                             var dp = pieces[di];
                             drop.Add(di);
-                            winDups.Add((dp.x0, dp.y0, dp.w, dp.h, found[k].sx, found[k].sy, tex[di].ax, tex[di].ay));
-                            ShareDiag?.AppendLine($"    shrinkinto {dp.x0},{dp.y0} {dp.w}x{dp.h} <- {found[k].sx},{found[k].sy} {tex[di].ax}x{tex[di].ay}");
+                            winDups.Add((dp.x0, dp.y0, dp.w, dp.h, found[k].sx, found[k].sy, size[k].ax, size[k].ay));
+                            ShareDiag?.AppendLine($"    shrinkinto {dp.x0},{dp.y0} {dp.w}x{dp.h} <- {found[k].sx},{found[k].sy} {size[k].ax}x{size[k].ay}");
                         }
 
                         DropPieces(drop);
@@ -7934,7 +8003,9 @@ namespace SpriteVariantCompressor.Editor
                     // 拡大した区間 (縦・横とも 1 倍か 2 倍) は、エッジを保つ補間で作る
                     bool mag = nx >= rw && ny >= rh && (nx > rw || ny > rh);
                     bool mag2 = mag && (nx == 2 * rw || nx == rw) && (ny == 2 * rh || ny == rh);
-                    if (mag2 && PointMagnify)
+                    if (mag && Detail != null)
+                        texs = Detail.Texels(mask, InMask, rects[o], rects[o + 1], rw, rh, nx, ny, PointMagnify);
+                    else if (mag2 && PointMagnify)
                         texs = EpxMagnifyTexels(pm, mask, w, h, rects[o], rects[o + 1], rw, rh, nx, ny);
                     else if (mag && PointMagnify)
                         texs = NearestMagnifyTexels(pm, mask, w, h, rects[o], rects[o + 1], rw, rh, nx, ny);
@@ -8872,7 +8943,7 @@ namespace SpriteVariantCompressor.Editor
             /// 画像の窓 (sx, sy, nx × ny。まわり 1 画素も使う) をテクセルとして、範囲 (dx, dy, cw, ch) にバイリニアで引き伸ばして描いたとき
             /// (縮小した区間と同じ描き方) の、元の画素との差の最大 (どの色違いでも。ΔE と不透明度の差)。maxLimit を超えたら打ち切る。
             /// </summary>
-            static float WindowFitMax(float[][] pm, int w, int sx, int sy, int nx, int ny, int dx, int dy, int cw, int ch, float maxLimit)
+            static float WindowFitMax(float[][] pm, int w, int sx, int sy, int nx, int ny, int dx, int dy, int cw, int ch, float maxLimit, bool point = false)
             {
                 var axX = FitAxis.Get(cw, nx);
                 var axY = FitAxis.Get(ch, ny);
@@ -8886,6 +8957,13 @@ namespace SpriteVariantCompressor.Editor
                             {
                                 int x0 = sx + axX.j0[i], y0 = sy + axY.j0[j];
                                 float fx = axX.f[i], fy = axY.f[j];
+                                if (point)
+                                {
+                                    // 一番近いテクセル
+                                    x0 = sx + Math.Min(nx - 1, (int)((i + 0.5) * nx / cw));
+                                    y0 = sy + Math.Min(ny - 1, (int)((j + 0.5) * ny / ch));
+                                    fx = fy = 0;
+                                }
                                 int a00 = (y0 * w + x0) * 4, a10 = a00 + 4, a01 = a00 + w * 4, a11 = a01 + 4;
                                 int q = ((dy + j) * w + dx + i) * 4;
                                 float ra = 0, dmax = 0;

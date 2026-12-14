@@ -35,8 +35,32 @@
             "設定をすべて最初の値に戻します。", "Resets every setting to its default value.");
 
         public static readonly LocText SuggestSettings = new LocText("画像の特徴から値を設定", "Set values from image features",
-            "自動調整の考え方で、目安の画質を少し上回れそうな値をウィンドウに入れます (ビルドはしません。自動調整はオフになります)。同じ元画像で作った結果がすでにあれば、その結果 (一番悪い色違いと目安との差) から値を 1 段階調整します。",
-            "Fills in values that should slightly beat the reference quality, the same way auto-tune does (does not build; auto-tune is turned off). If a result built from the same sources already exists, adjusts the values one step based on it (the worst variant vs the reference).");
+            "ビルドせずに、画像の特徴・品質とサイズのバランス・オリジナル維持度から各種の値を決めてウィンドウに入れます (自動調整の最初の設定と同じ)。決めた値でそのまま作れるよう、自動調整はオフにします。",
+            "Without building, sets the values from the image's features, the quality/size balance and original fidelity (the same as auto-tune's starting point). Auto-tune is turned off so you can build with these values as they are.");
+
+        public static readonly LocText RecommendQuality = new LocText("おすすめの品質向上項目", "Suggest quality improvements",
+            "画像の特徴・今の設定・前のビルドの結果から、画質を上げられそうな項目を挙げます (値は変えません)。容量が増えない項目 (◎) を先に並べます。",
+            "Lists items that could improve quality, from the image's features, the current settings and the last build (values are not changed). Items that don't increase size (◎) come first.");
+
+        public static readonly LocText RecommendSize = new LocText("おすすめの容量削減項目", "Suggest size reductions",
+            "画像の特徴・今の設定・前のビルドの結果から、容量を下げられそうな項目を挙げます (値は変えません)。画質に影響しない項目 (◎) を先に並べます。",
+            "Lists items that could reduce size, from the image's features, the current settings and the last build (values are not changed). Items that don't affect quality (◎) come first.");
+
+        public static readonly LocText Downscale = S("縮小率", "Downscale",
+            "元画像をこの大きさに縮小してから作ります (0.1〜1。1 = 縮小しない)。表示の大きさが変わらないよう、Pixels Per Unit も同じ割合で小さくします。拡大記録のブロックは元の解像度の画像から作るので、細かい所は拡大記録で取り戻せます。追加の色違いではベースと同じです。",
+            "全体の画素数が縮小率の 2 乗に減り、インデックスが大きく小さくなります。",
+            "全体がぼやけます (拡大記録した所を除く)。品質レポートは縮小した画像と比べます。",
+            "Downscales the sources to this size before building (0.1-1; 1 = no downscaling). Pixels Per Unit is scaled by the same ratio so the display size doesn't change. Magnified blocks are made from the original-resolution image, so magnify recording restores fine detail. Additional variants use the base's setting.",
+            "The pixel count drops by the square of the ratio, so the index gets much smaller.",
+            "Everything gets softer (except magnified areas). The quality report compares against the downscaled image.");
+
+        public static readonly LocText DownscaleMethod = S("縮小のしかた", "Downscale method",
+            "縮小率が 1 未満のときの縮小のしかたです。どれも、描くときに引き伸ばしても元に近く見えるものです。面積平均 = 無難、描き戻しに合わせる = バイリニアで引き伸ばしたときに元に一番近い (グラデーション・写真)、Lanczos = くっきり (線・文字)、最近傍 = 色を混ぜない (ドット絵)。自動調整では画像の特徴から決めます。",
+            "絵に合ったものを選ぶと、縮小してもぼやけ・にじみが目立ちにくくなります。",
+            "合わないものを選ぶと、輪郭の縁取り (Lanczos) やギザギザ (最近傍) が出ることがあります。",
+            "How sources are downscaled when Downscale is below 1. All are chosen to look close to the original when stretched for drawing. Area average = safe; Fit to redraw = closest to the original when stretched bilinearly (gradients, photos); Lanczos = sharp (lines, text); Nearest = no color blending (pixel art). Auto-tune picks it from the image's features.",
+            "Picking one that suits the image keeps the softening and bleeding less visible.",
+            "A poor match can add halos (Lanczos) or jaggies (Nearest).");
 
         // ------------------------------------------------------------------ 設定の説明 (説明 / メリット / デメリット)
         static LocText S(string ja, string en, string descJa, string proJa, string conJa, string descEn, string proEn, string conEn,
