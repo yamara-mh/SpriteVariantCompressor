@@ -19,7 +19,7 @@ namespace SpriteVariantCompressor.Editor
         public long paletteBytes;
         public bool measured;
         public float[] psnr = Array.Empty<float>(); // 画質 (dB)。測り方は metric
-        public int metric; // SVCMetric (0 = PSNR、1 = SSIM、2 = VMAF)。VMAF が使えなかったときは SSIM
+        public int metric; // SVCMetric (0 = PSNR、1 = SSIM)
         public bool baselineMeasured;
         public string baselineFormat;
         public long baselineBytesTotal;

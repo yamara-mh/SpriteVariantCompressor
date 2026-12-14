@@ -508,7 +508,7 @@ namespace SpriteVariantCompressor.Editor
         /// 読めない形式 (PSD など) はインポートしたテクスチャ。
         /// </summary>
         /// <summary>品質レポートの画質の測り方の名前。</summary>
-        internal static string MetricName(int m) => m == 1 ? "SSIM" : m == 2 ? "VMAF" : "PSNR";
+        internal static string MetricName(int m) => m >= 1 ? "SSIM" : "PSNR";
 
         internal static Texture2D RawSource(string path)
         {

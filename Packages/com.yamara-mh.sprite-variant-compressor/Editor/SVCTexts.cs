@@ -409,12 +409,12 @@
             "With bilinear/triangle filtering, area borders pick up half a texel of the neighboring area and may show thin lines (meant for Point). Additional variants use the base's setting.");
 
         public static readonly LocText QualityMetric = S("画質の測り方", "Quality metric",
-            "品質レポート・自動調整の判定・パレットの圧縮の選び方で、元画像との近さを何で測るかです (既定 SSIM)。どれも dB で表します (SSIM・VMAF は −10 log10 (1 − 値))。PSNR は画素ごとの誤差の大きさ、SSIM は明るさ・コントラスト・模様の似かた (人の見え方に近い)、VMAF は人の見え方を学習した動画の指標 (libvmaf 入りの ffmpeg が PATH に要る。区画ごとの値は SSIM)。",
-            "SSIM・VMAF は、ぼけ・模様の崩れを PSNR より重く見ます。",
-            "VMAF は 1 回ごとに ffmpeg を動かすので、測るのに時間がかかります。測り方を変えると、目標 (目安より何 dB 上) の意味も変わります。",
-            "What measures closeness to the originals in the quality report, auto-tune judging and palette compression choice (default SSIM). All are in dB (SSIM and VMAF as −10 log10 (1 − value)). PSNR is per-pixel error, SSIM compares brightness, contrast and structure (closer to how people see), VMAF is a learned video metric (needs ffmpeg with libvmaf on PATH; per-cell values use SSIM).",
-            "SSIM and VMAF weigh blur and broken patterns more than PSNR.",
-            "VMAF runs ffmpeg for each measurement, so it is slower. Changing the metric also changes what the target (dB above the reference) means.");
+            "品質レポート・自動調整の判定・パレットの圧縮の選び方で、元画像との近さを何で測るかです (既定 SSIM)。どちらも dB で表します (SSIM は −10 log10 (1 − 値))。PSNR は画素ごとの誤差の大きさ、SSIM は明るさ・コントラスト・模様の似かた (人の見え方に近い)。",
+            "SSIM は、ぼけ・模様の崩れを PSNR より重く見ます。",
+            "測り方を変えると、目標 (目安より何 dB 上) の意味も変わります。",
+            "What measures closeness to the originals in the quality report, auto-tune judging and palette compression choice (default SSIM). Both are in dB (SSIM as −10 log10 (1 − value)). PSNR is per-pixel error, SSIM compares brightness, contrast and structure (closer to how people see).",
+            "SSIM weighs blur and broken patterns more than PSNR.",
+            "Changing the metric also changes what the target (dB above the reference) means.");
         public static readonly LocText UniformBlockDeltaE = S("単色とみなす色の差 (ΔE)", "Uniform block tolerance (ΔE)",
             "インデックスの ASTC のブロック (例: 8 × 8 画素) のうち、全部の色違いで描いた色が、ブロックの中のある画素の色からどれもこの差 (ΔE) 以内なら、そのブロックを単色にします (既定 1、0 でしない)。同じ色の単色ブロックはバイト列も同じになるので、LZ4 で縮みます。",
             "上げるほど単色にするブロックが増え、LZ4 で圧縮したあとが小さくなります。",

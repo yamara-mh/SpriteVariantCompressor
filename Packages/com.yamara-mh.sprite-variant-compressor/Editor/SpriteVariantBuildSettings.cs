@@ -47,12 +47,11 @@ namespace SpriteVariantCompressor.Editor
         Source, Center, TopLeft, Top, TopRight, Left, Right, BottomLeft, Bottom, BottomRight, Custom,
     }
 
-    /// <summary>画質の測り方。どれも dB で表す (SSIM・VMAF は −10 log10 (1 − 値)。差の大きさが PSNR と同じように読める)。</summary>
+    /// <summary>画質の測り方。どれも dB で表す (SSIM は −10 log10 (1 − 値)。差の大きさが PSNR と同じように読める)。</summary>
     public enum SVCMetric
     {
         Psnr = 0,  // 画素ごとの誤差の大きさ
         Ssim = 1,  // 構造の似かた (明るさ・コントラスト・模様。7 × 7 の窓)
-        Vmaf = 2,  // 人の見え方を学習したもの (ffmpeg の libvmaf が要る。区画ごとの値は SSIM)
     }
 
     /// <summary>描くときの補間 (インデックスを色にしてから混ぜる)。</summary>

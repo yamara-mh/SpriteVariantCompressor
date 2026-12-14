@@ -13,11 +13,11 @@ namespace SpriteVariantCompressor.Editor
         static readonly float[] Backgrounds = { 0f, 0.5f, 1f };
 
         /// <summary>
-        /// 今のビルドの画質の測り方 (ビルドの最初に決める。ビルドは 1 つずつ動く)。PSNR 以外でも値は dB、区画ごとの値も同じ測り方
-        /// (VMAF の区画は SSIM)。VMAF が使えなければ SSIM にする (UsedMetric)。
+        /// 今のビルドの画質の測り方 (ビルドの最初に決める。ビルドは 1 つずつ動く)。SSIM でも値は dB、区画ごとの値も同じ測り方。
+        /// 0.64.0 にあった VMAF (2) は SSIM として扱う。
         /// </summary>
         public static SVCMetric Metric = SVCMetric.Psnr;
-        public static SVCMetric UsedMetric => Metric == SVCMetric.Vmaf && Vmaf.FfmpegPath == null ? SVCMetric.Ssim : Metric;
+        public static SVCMetric UsedMetric => Metric == SVCMetric.Psnr ? SVCMetric.Psnr : SVCMetric.Ssim;
 
         /// <summary>区画: 元画像の範囲 (ox, oy, w, h) を N × N に分けたもの。</summary>
         public readonly struct Grid

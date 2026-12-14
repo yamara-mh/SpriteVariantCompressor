@@ -1,19 +1,14 @@
 using System;
-using System.Diagnostics;
-using System.Globalization;
-using System.IO;
-using System.Text.RegularExpressions;
-using UnityEditor;
 
 namespace SpriteVariantCompressor.Editor
 {
     public static partial class Quality
     {
-        /// <summary>SSIM・VMAF の値 (0〜1) → dB (−10 log10 (1 − 値)。上限 60)。</summary>
+        /// <summary>SSIM の値 (0〜1) → dB (−10 log10 (1 − 値)。上限 60)。</summary>
         public static float ToDb(double v) => (float)Math.Min(MaxCellPsnr, -10.0 * Math.Log10(Math.Max(1e-6, 1.0 - v)));
 
         /// <summary>
-        /// PSNR 以外の測り方 (dB): 乗算済み RGBA の 2 枚 (W × H) を、黒と白の背景に合成した RGB で比べる。
+        /// SSIM (dB): 乗算済み RGBA の 2 枚 (W × H) を、黒と白の背景に合成した RGB で比べる。
         /// 元画像か比べる画像のどちらかが不透明な画素の範囲で平均する。区画は SSIM の平均。
         /// </summary>
         static float OtherMetric(float[] o, float[] d, int W, int H, Grid grid, out float[] cells)
@@ -41,12 +36,6 @@ namespace SpriteVariantCompressor.Editor
             long min = Math.Max(16, grid.Area / 20);
             for (int c = 0; c < nc; c++) cells[c] = cnt[c] < min ? float.NaN : ToDb(sum[c] / cnt[c]);
             if (n == 0) return float.PositiveInfinity;
-            if (UsedMetric == SVCMetric.Vmaf)
-            {
-                float v = Vmaf.Score(o, d, W, H);
-                if (!float.IsNaN(v)) return ToDb(v / 100.0);
-            }
-
             return ToDb(all / n);
         }
 
@@ -96,106 +85,6 @@ namespace SpriteVariantCompressor.Editor
                 }
 
             return res;
-        }
-
-        /// <summary>VMAF (ffmpeg の libvmaf)。灰色の背景に合成した RGB を比べる。</summary>
-        internal static class Vmaf
-        {
-            const string PrefKey = "SpriteVariantCompressor.FfmpegPath";
-            static string s_found;
-            static bool s_searched;
-
-            /// <summary>ffmpeg (libvmaf 入り) の場所。見つからなければ null。EditorPrefs で指定もできる。</summary>
-            internal static string FfmpegPath
-            {
-                get
-                {
-                    if (s_searched) return s_found;
-                    s_searched = true;
-                    var pref = EditorPrefs.GetString(PrefKey, "");
-                    if (!string.IsNullOrEmpty(pref) && File.Exists(pref)) return s_found = pref;
-                    var exe = Environment.OSVersion.Platform == PlatformID.Win32NT ? "ffmpeg.exe" : "ffmpeg";
-                    foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
-                    {
-                        try
-                        {
-                            var p = Path.Combine(dir.Trim('"'), exe);
-                            if (File.Exists(p) && HasLibvmaf(p)) return s_found = p;
-                        }
-                        catch (ArgumentException)
-                        {
-                        }
-                    }
-
-                    return null;
-                }
-            }
-
-            static bool HasLibvmaf(string ffmpeg)
-            {
-                var (code, _, err) = Run(ffmpeg, "-hide_banner -h filter=libvmaf", 20000);
-                return code == 0 && err != null && !err.Contains("Unknown filter");
-            }
-
-            static (int code, string stdout, string stderr) Run(string exe, string args, int timeoutMs)
-            {
-                var psi = new ProcessStartInfo(exe, args)
-                {
-                    UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true,
-                };
-                using var p = Process.Start(psi);
-                if (p == null) return (-1, null, null);
-                var outTask = p.StandardOutput.ReadToEndAsync();
-                var errTask = p.StandardError.ReadToEndAsync();
-                if (!p.WaitForExit(timeoutMs))
-                {
-                    try { p.Kill(); } catch (InvalidOperationException) { }
-                    return (-1, null, null);
-                }
-
-                return (p.ExitCode, outTask.Result, errTask.Result);
-            }
-
-            /// <summary>VMAF (0〜100)。測れなければ NaN。</summary>
-            internal static float Score(float[] o, float[] d, int W, int H)
-            {
-                var ff = FfmpegPath;
-                if (ff == null) return float.NaN;
-                // libvmaf は偶数の大きさがよいので、右・下を 1 画素足す
-                int w = W + (W & 1), h = H + (H & 1);
-                var tmp = Path.Combine(Path.GetTempPath(), "svc_vmaf_" + Guid.NewGuid().ToString("N"));
-                string fo = tmp + "_ref.rgb", fd = tmp + "_dist.rgb";
-                try
-                {
-                    File.WriteAllBytes(fo, Rgb(o, W, H, w, h));
-                    File.WriteAllBytes(fd, Rgb(d, W, H, w, h));
-                    string inp(string f) => $"-f rawvideo -pix_fmt rgb24 -s {w}x{h} -i \"{f}\"";
-                    var (code, _, err) = Run(ff, $"-hide_banner -nostats {inp(fd)} {inp(fo)} -lavfi \"[0:v]format=yuv444p[d];[1:v]format=yuv444p[r];[d][r]libvmaf\" -f null -", 120000);
-                    if (code != 0 || err == null) return float.NaN;
-                    var m = Regex.Match(err, @"VMAF score:\s*([0-9.]+)");
-                    return m.Success ? float.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : float.NaN;
-                }
-                finally
-                {
-                    try { File.Delete(fo); } catch (IOException) { }
-                    try { File.Delete(fd); } catch (IOException) { }
-                }
-            }
-
-            static byte[] Rgb(float[] f, int W, int H, int w, int h)
-            {
-                var b = new byte[w * h * 3];
-                for (int y = 0; y < h; y++)
-                    for (int x = 0; x < w; x++)
-                    {
-                        int i = Math.Min(y, H - 1) * W + Math.Min(x, W - 1);
-                        float a = f[i * 4 + 3];
-                        for (int c = 0; c < 3; c++)
-                            b[(y * w + x) * 3 + c] = (byte)Math.Max(0, Math.Min(255, (int)Math.Round((f[i * 4 + c] + 0.5f * (1 - a)) * 255)));
-                    }
-
-                return b;
-            }
         }
     }
 }

@@ -625,10 +625,8 @@ namespace SpriteVariantCompressor.Editor
             using (new EditorGUI.DisabledScope(!s.measureBaseline))
                 s.baselineBlock = FormatPopup(SVCTexts.BaselineBlock, s.baselineBlock);
             s.qualityMetric = (SVCMetric)EditorGUILayout.IntPopup(SVCTexts.QualityMetric, (int)s.qualityMetric,
-                new[] { new GUIContent("PSNR"), new GUIContent(SVCLoc.T("SSIM (既定)", "SSIM (default)")), new GUIContent(SVCLoc.T("VMAF (ffmpeg が要る)", "VMAF (needs ffmpeg)")) },
-                new[] { 0, 1, 2 });
-            if (s.qualityMetric == SVCMetric.Vmaf && Quality.Vmaf.FfmpegPath == null)
-                EditorGUILayout.HelpBox(SVCLoc.T("libvmaf 入りの ffmpeg が PATH に見つからないので、SSIM で測ります。", "No ffmpeg with libvmaf on PATH; SSIM is used instead."), MessageType.Warning);
+                new[] { new GUIContent("PSNR"), new GUIContent(SVCLoc.T("SSIM (既定)", "SSIM (default)")) },
+                new[] { 0, 1 });
             }
 
             // ---- ダイシング設定 (詰める・共有・ブロックごとの解像度・色違いごとのブロック)
