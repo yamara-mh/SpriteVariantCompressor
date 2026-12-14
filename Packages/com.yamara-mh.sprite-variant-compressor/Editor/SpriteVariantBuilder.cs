@@ -54,7 +54,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。t に比例して 1 → 2。</summary>
         const float NaturalLooseness = 2f;
 
-        public const string BuilderVersion = "0.62.0";
+        public const string BuilderVersion = "0.63.0";
 
         /// <summary>
         /// RDO: ASTC のブロック (16 バイト) を、ラスタ順で前にある似たブロック (左・上・左上・右上・最近の別のブロック) のバイト列に置き換える。
@@ -1771,12 +1771,15 @@ namespace SpriteVariantCompressor.Editor
                         log.AppendLine(SVCLoc.T($"  layout: 最適加工の仕上げ (縮小記録 {fixShrink}・共有 {fixShare} ブロックを描き直し、共有の点 {fixSpot} 画素を中間色に)", $"  layout: optimization touch-up (redrew {fixShrink} blocks for shrinking, {fixShare} for sharing, softened {fixSpot} shared spot pixels)"));
                         if (fixedN > 0)
                         {
-                            ChooseLayout(src, cwW, chW, settings, log, out dice, out meshRects, fixX, fixY, variantDiff, variantResidual, out gridNote);
+                            ChooseLayout(src, cwW, chW, settings, log, out dice, out meshRects, fixX, fixY, variantDiff, variantResidual, out gridNote,
+                                s_relayoutSearch ? null : dice);
                             MakeProcessedPng();
                         }
                     }
                     if (mirrorNote != null && gridNote != null) mirrorNote += SVCLoc.T("。", ". ") + gridNote;
                 }
+
+                Lap("layout");
 
                 if (s_layoutOnly)
                 {
@@ -2830,6 +2833,12 @@ namespace SpriteVariantCompressor.Editor
                 EstimateOtherBytes(data);
                 Lap("encode png");
                 log.AppendLine($"Total: {sw.Elapsed.TotalSeconds:F2}s");
+                var fbLog = MeasuredRefine.Current;
+                if (fbLog != null && fbLog.pass1)
+                    fbLog.pass1Times = string.Join(", ", log.ToString().Split('\n').Select(l => l.Trim())
+                        .Where(l => System.Text.RegularExpressions.Regex.IsMatch(l, @"^[a-zA-Z +()]+: \d+\.\d\ds$")));
+                else if (fbLog != null && fbLog.pass1Times != null)
+                    log.AppendLine($"  pass 1: {fbLog.pass1Times}; render + plan {fbLog.betweenSeconds:F2}s");
                 logText = log.ToString();
                 return data;
             }
@@ -3498,8 +3507,12 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>描く画素 1 つを容量に換算した重み (並べ方を比べるとき。「描く画素数 × 0.5 B」)。</summary>
         const double DrawPxBytes = 0.5;
 
+        /// <summary>最適加工の仕上げのあと、並べ方を探し直す (false = 前と同じ大きさ・境目で作り直すだけ。検証用)。</summary>
+        internal static bool s_relayoutSearch = false;
+
         static void ChooseLayout(Color32[][] work, int w, int h, SpriteVariantBuildSettings settings, System.Text.StringBuilder log,
-            out DiceLayout diceOut, out int[] meshRectsOut, int fixX, int fixY, bool[][] variantDiff, float[][] variantResidual, out string gridNoteOut)
+            out DiceLayout diceOut, out int[] meshRectsOut, int fixX, int fixY, bool[][] variantDiff, float[][] variantResidual, out string gridNoteOut,
+            DiceLayout reuse = null)
         {
             // 中の関数 (TryBlock) から書けるように、結果は一度ローカルに持つ
             DiceLayout dice = null;
@@ -3517,6 +3530,8 @@ namespace SpriteVariantCompressor.Editor
             // 描き戻した誤差で拡大・縮小を選び直す (2 回作る) ときの、1 回目の記録・2 回目の指定
             var mfb = MeasuredRefine.Current;
             bool pinned = mfb != null && !mfb.pass1 && mfb.block > 0;
+            // 前の並べ方と同じ大きさ・境目・対称の扱い・縮小のありなしで作り直す (最適加工の仕上げで描き直したあと。探し直さない)
+            var keep = !pinned && reuse != null ? reuse.MadeWith : null;
 
             var fmt = settings.indexBlock;
             float bpp = SVCFormats.BitsPerPixel(fmt);
@@ -3585,6 +3600,8 @@ namespace SpriteVariantCompressor.Editor
                     // 2 回目: 1 回目と同じ境目 (描き戻した誤差はその境目のブロックごとに測った)
                     offs.Add((mfb.gridX, mfb.gridY, mfb.mirror));
                 }
+                else if (keep != null)
+                    offs.Add((keep.gridX, keep.gridY, keep.mirrorX >= 0 || keep.mirrorY >= 0));
                 else
                 {
                     if (mirror && settings.reuseBlocks)
@@ -3613,9 +3630,11 @@ namespace SpriteVariantCompressor.Editor
                 // 境目の位置の候補はそれぞれ別に作れるので、並列に作る (結果は候補の順に比べるので、並列でなくても同じ)。
                 // 診断を取るときは順に作る
                 // 縮小するときは、縮小しないものも同じ境目の候補で試す (縮小すると共有の列が分かれて、別の境目で縮小しない方が小さいことがある)
-                var trials = offs.SelectMany(o => o.mir ? pinned ? new[] { (o.gx, o.gy, true, mfb.mirrorStrict) } : new[] { (o.gx, o.gy, true, true), (o.gx, o.gy, true, false) }
+                var trials = offs.SelectMany(o => o.mir ? pinned ? new[] { (o.gx, o.gy, true, mfb.mirrorStrict) } : keep != null ? new[] { (o.gx, o.gy, true, keep.mirrorStrict) }
+                            : new[] { (o.gx, o.gy, true, true), (o.gx, o.gy, true, false) }
                         : new[] { (o.gx, o.gy, false, false) })
-                    .SelectMany(tr => shrink && !pinned ? new[] { (tr.Item1, tr.Item2, tr.Item3, tr.Item4, true), (tr.Item1, tr.Item2, tr.Item3, tr.Item4, false) }
+                    .SelectMany(tr => keep != null ? new[] { (tr.Item1, tr.Item2, tr.Item3, tr.Item4, shrink && keep.shrinkTolerance >= 0) }
+                        : shrink && !pinned ? new[] { (tr.Item1, tr.Item2, tr.Item3, tr.Item4, true), (tr.Item1, tr.Item2, tr.Item3, tr.Item4, false) }
                         : new[] { (tr.Item1, tr.Item2, tr.Item3, tr.Item4, shrink) }).ToList();
                 var made = new DiceLayout[trials.Count];
                 void MakeTrial(int i)
@@ -3688,10 +3707,11 @@ namespace SpriteVariantCompressor.Editor
                 if (mfb.mag == null) MeasuredRefine.Plan(work, w, h, settings, mfb, fb, bpp, log);
                 blocks = new[] { mfb.block };
             }
+            else if (keep != null) blocks = new[] { keep.requestedBlock };
 
             foreach (int b in blocks) TryBlock(b);
             // 自動なら、一番良かった大きさのとなり (圧縮のブロック 1 つ分だけ大きい・小さい) も試す。決まった候補の間の大きさが良いことがある
-            if (settings.diceBlockSize == 0 && dice != null && !pinned)
+            if (settings.diceBlockSize == 0 && dice != null && !pinned && keep == null)
             {
                 for (int step = 0; step < 3; step++)
                 {
