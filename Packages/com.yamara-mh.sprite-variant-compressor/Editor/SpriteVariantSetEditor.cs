@@ -599,8 +599,9 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>
         /// 色違い k の描画結果 (ストレートアルファ。元画像の scale 倍の大きさ): .svcset のインデックス (圧縮済みを展開)・パレット・並べ方から、
         /// シェーダーと同じ計算で描く。scale &gt; 1 なら、拡大して表示したときの見た目 (テクセルの間のバイリニア)。
+        /// 縮小して作ったセットは、元画像の大きさで描く (表示の大きさは元画像と同じなので)。workScale なら作業用の画像の画素ごとに描く。
         /// </summary>
-        internal static Color32[] RenderVariant(SvcSetData data, int k, int scale, out int outW, out int outH)
+        internal static Color32[] RenderVariant(SvcSetData data, int k, int scale, out int outW, out int outH, bool workScale = false)
         {
             outW = outH = 0;
             byte[] FromB64(string b) => string.IsNullOrEmpty(b) ? null : Convert.FromBase64String(b);
@@ -633,7 +634,9 @@ namespace SpriteVariantCompressor.Editor
             var r = data.report;
             var ir = r.indexRect;
             var raw = k < data.sourcePaths.Length ? RawSource(data.sourcePaths[k]) : null;
-            int sw = raw != null ? raw.width : r.sourceWidth, sh = raw != null ? raw.height : r.sourceHeight;
+            // 縮小率 (古いファイルは 0 → 1)。元画像の座標 × 縮小率 = 縮小した画像の座標
+            float ds = workScale || r.downscale <= 0f || r.downscale >= 0.999f ? 1f : r.downscale;
+            int sw = raw != null ? raw.width : Mathf.RoundToInt(r.sourceWidth / ds), sh = raw != null ? raw.height : Mathf.RoundToInt(r.sourceHeight / ds);
             int ox = r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2 ? r.alignOffsets[k * 2] : 0;
             int oy = r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2 ? r.alignOffsets[k * 2 + 1] : 0;
             scale = Math.Max(1, scale);
@@ -645,7 +648,7 @@ namespace SpriteVariantCompressor.Editor
                     int i = (y * W + x) * 2;
                     pos[i] = -1;
                     // 作業用の画像の連続座標 (画素の中心 = 整数 + 0.5)
-                    float wxc = (x + 0.5f) / scale + ox - ir.x, wyc = (y + 0.5f) / scale + oy - ir.y;
+                    float wxc = (x + 0.5f) / scale * ds + ox - ir.x, wyc = (y + 0.5f) / scale * ds + oy - ir.y;
                     int wx = (int)Math.Floor(wxc), wy = (int)Math.Floor(wyc);
                     if (wx < 0 || wy < 0 || wx >= ir.width || wy >= ir.height) continue;
                     if (dice != null)
@@ -983,7 +986,7 @@ namespace SpriteVariantCompressor.Editor
             // メモリ (テクスチャ + マテリアルなど)。セットは色違いを全部まとめて読み込む
             // 1 画素あたりのテクスチャ読み込み: 標準 = バイリニア 1 回。
             // こちら = インデックス 4 (Load) + パレット 4
-            int taps = data.settings == null ? 4 : data.settings.filterMode == SVCFilter.Point ? 1 : data.settings.filterMode == SVCFilter.Triangle ? 3 : 4;
+            int taps = data.settings == null ? 4 : data.settings.filterMode == SVCFilter.Point ? 1 : 4;
             float reads = taps * (1 + (data.plain ? 0 : 1));
             if (taps == 4 && !data.plain)
             {

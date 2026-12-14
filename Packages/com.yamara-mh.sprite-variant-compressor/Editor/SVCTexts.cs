@@ -55,10 +55,10 @@
             "Everything gets softer (except magnified areas). The quality report compares against the downscaled image.");
 
         public static readonly LocText DownscaleMethod = S("縮小のしかた", "Downscale method",
-            "縮小率が 1 未満のときの縮小のしかたです。どれも、描くときに引き伸ばしても元に近く見えるものです。面積平均 = 無難、描き戻しに合わせる = バイリニアで引き伸ばしたときに元に一番近い (グラデーション・写真)、Lanczos = くっきり (線・文字)、最近傍 = 色を混ぜない (ドット絵)。自動調整では画像の特徴から決めます。",
+            "縮小率が 1 未満のときの縮小のしかたです。どれも、描くときに引き伸ばしても元に近く見えるものです。エリア平均法 (Area / Box) = 無難、描き戻しに合わせる = バイリニアで引き伸ばしたときに元に一番近い (グラデーション・写真)、Lanczos = くっきり (線・文字)、最近傍 = 色を混ぜない (ドット絵)。自動調整では画像の特徴から決めます。",
             "絵に合ったものを選ぶと、縮小してもぼやけ・にじみが目立ちにくくなります。",
             "合わないものを選ぶと、輪郭の縁取り (Lanczos) やギザギザ (最近傍) が出ることがあります。",
-            "How sources are downscaled when Downscale is below 1. All are chosen to look close to the original when stretched for drawing. Area average = safe; Fit to redraw = closest to the original when stretched bilinearly (gradients, photos); Lanczos = sharp (lines, text); Nearest = no color blending (pixel art). Auto-tune picks it from the image's features.",
+            "How sources are downscaled when Downscale is below 1. All are chosen to look close to the original when stretched for drawing. Area / Box average = safe; Fit to redraw = closest to the original when stretched bilinearly (gradients, photos); Lanczos = sharp (lines, text); Nearest = no color blending (pixel art). Auto-tune picks it from the image's features.",
             "Picking one that suits the image keeps the softening and bleeding less visible.",
             "A poor match can add halos (Lanczos) or jaggies (Nearest).");
 
@@ -96,11 +96,18 @@
             "Finds settings that suit the image without effort, so no variant falls below the reference easily. The settings tried and their results are kept in the report.",
             "Building takes longer by the number of trials (later builds are faster thanks to the cache). The reference is always measured.");
 
+        public static readonly LocText Precision = S("判定精度", "Judging precision",
+            "作る途中で「判定のためだけに作るもの」の速さと正確さです (0〜100、既定 100)。書き出す内容の圧縮品質は変えません。今は、拡大記録で崩れる所を見るために拡大なしで作る 1 回目を速く作ります: 100 未満で ASTC の圧縮品質を下げ、50 未満でパレットとインデックスの見直しも省きます。自動調整がオンのときは使わず、試行ごとに自動調整が決めます。",
+            "低いほど速く作れます (50 で 1 秒ほど、50 未満で 2〜3 秒ほど速い)。",
+            "1 回目の崩れが大きめに出て、拡大する所が増えがちです (50 で容量 +0〜2 %、50 未満で +3〜6 %)。試すときに下げ、仕上げは 100 がおすすめです。",
+            "How fast and accurate the builds made only for judging are (0–100, default 100). The compression quality of the output is unchanged. For now it speeds up the first pass built without magnifying to see what breaks: below 100 it lowers the ASTC compression quality, below 50 it also skips the palette/index refinement. Unused with auto-tune on: auto-tune decides it for each trial.",
+            "Lower builds faster (about 1 s at 50, 2–3 s below 50).",
+            "The first pass breaks more, so more blocks tend to get magnified (+0–2 % size at 50, +3–6 % below 50). Lower it while trying things; 100 is recommended for the final build.");
         public static readonly LocText AutoTuneMinutes = S("試行時間 (分)", "Trial time (min)",
-            "自動調整で試す時間です (分。小数も可、既定 1.0)。この時間に収まるだけビルドを試します (1 回目は必ず行い、次の 1 回が時間内に終わりそうなら続けます)。1 回目は画像の特徴から決めた設定で、最後の 1 回は結果を見てインデックスやパレットを変えます。拡大記録の「描き戻した誤差で選ぶ」がオンなら、選んだ設定で最後にもう一度作り直します。",
+            "自動調整で試す時間です (分。小数も可、既定 1.0)。この時間に収まるだけビルドを試します (1 回目は必ず行い、次の 1 回が時間内に終わりそうなら続けます)。1 回目は画像の特徴から決めた設定で、最後の 1 回は結果を見てインデックスやパレットを変えます。拡大記録がオンなら、選んだ設定で最後にもう一度作り直します (拡大する所を描き戻した誤差で選ぶため)。",
             "長いほど多くの設定を試せ、より良い設定が見つかりやすくなります。",
             "長いほどビルドに時間がかかります。",
-            "How long auto-tune tries settings (minutes, decimals allowed, default 1.0). It keeps building trials while the next one is likely to finish in time (the first trial always runs). The first trial uses settings guessed from the image's features; the last one changes the index or palette based on the results. With \"Choose by measured error\" on for magnifying, the chosen settings are built once more at the end.",
+            "How long auto-tune tries settings (minutes, decimals allowed, default 1.0). It keeps building trials while the next one is likely to finish in time (the first trial always runs). The first trial uses settings guessed from the image's features; the last one changes the index or palette based on the results. With magnifying on, the chosen settings are built once more at the end (magnified blocks are chosen by measured error).",
             "Longer tries more settings and is more likely to find better ones.",
             "Longer makes the build take longer.");
 
@@ -211,29 +218,15 @@
             "Smaller factors add less per block, so more areas can be magnified.",
             "Smaller factors reduce each magnified block's error less (about 70 % at 2×, 50 % at 1.5×).");
 
-        public static readonly LocText MagnifyMeasured = S("描き戻した誤差で選ぶ", "Choose by measured error",
-            "拡大なしで一度作って描き戻し (シェーダーと同じ計算)、ブロックごとの元画像との誤差から、誤差の減り ÷ 増える容量が大きいブロックを拡大して作り直します (縦横・横だけ・縦だけ)。作り直すときは、描き戻すと縮小記録の許容色変化量を超えた縮小の所 (区間の 2 % 以上の画素) を通常の記録にします。オフなら、情報量で拡大する所を決めます (1 回)。",
-            "実際の誤差で選ぶので、同じ容量でも画質が上がりやすく、縮小記録で崩れた所も直ります。2 回目はブロックの境目の探索を省きます。",
-            "ビルドを 2 回するので、時間が約 1.5〜2 倍になります。",
-            "Builds once without magnifying, draws it back (same math as the shader), and from each block's error against the original, rebuilds with the blocks magnified whose error reduction per added byte is largest (both axes, horizontal only or vertical only). In the rebuild, shrunk areas whose drawn-back color difference exceeds the shrink tolerance (2 % or more of a range's pixels) are recorded normally. Off picks magnified areas by detail (one build).",
-            "Choosing by the real error tends to give better quality for the same size, and fixes areas that shrinking broke. The second build skips the block grid search.",
-            "Builds twice, so it takes about 1.5–2× as long.");
 
         public static readonly LocText MagnifyLambda = S("拡大記録の基準", "Magnify criterion",
-            "拡大なしで作って描き戻したとき、元画像からの崩れが大きいブロックを拡大記録にするかの線引きです (0.005〜0.2。既定 0.02。「描き戻した誤差で選ぶ」のとき)。\nブロックごとに「拡大すると直りそうな崩れの量」と「拡大で増える容量 (バイト)」を比べ、崩れの量 ÷ 増えるバイト数 がこの値以上なら拡大します。つまり、小さいほど少しの崩れでも拡大し、大きいほどひどく崩れた所だけを拡大します。\n目安: 0.01 … 細かい所を広く拡大 / 0.02 … 目で分かる崩れ (線のにじみ・細かい模様のつぶれ) を拡大 / 0.05 以上 … ひどく崩れた所だけ。",
+            "拡大なしで作って描き戻したとき、元画像からの崩れが大きいブロックを拡大記録にするかの線引きです (0.005〜0.2。既定 0.02)。\nブロックごとに「拡大すると直りそうな崩れの量」と「拡大で増える容量 (バイト)」を比べ、崩れの量 ÷ 増えるバイト数 がこの値以上なら拡大します。つまり、小さいほど少しの崩れでも拡大し、大きいほどひどく崩れた所だけを拡大します。\n目安: 0.01 … 細かい所を広く拡大 / 0.02 … 目で分かる崩れ (線のにじみ・細かい模様のつぶれ) を拡大 / 0.05 以上 … ひどく崩れた所だけ。",
             "小さくするほど多くの所を拡大し、画質が上がります。",
             "小さくするほどインデックスが大きくなります。",
-            "The line that decides which blocks get magnified, based on how much they break when built without magnifying and drawn back (0.005–0.2, default 0.02; with \"Choose by measured error\").\nFor each block, the amount of breakage that magnifying should fix is compared with the bytes magnifying adds; the block is magnified when breakage ÷ added bytes is at least this value. Smaller values magnify even slight breakage; larger values magnify only badly broken areas.\nGuide: 0.01 … magnify fine detail widely / 0.02 … magnify visible breakage (blurred lines, crushed fine patterns) / 0.05+ … only badly broken areas.",
+            "The line that decides which blocks get magnified, based on how much they break when built without magnifying and drawn back (0.005–0.2, default 0.02).\nFor each block, the amount of breakage that magnifying should fix is compared with the bytes magnifying adds; the block is magnified when breakage ÷ added bytes is at least this value. Smaller values magnify even slight breakage; larger values magnify only badly broken areas.\nGuide: 0.01 … magnify fine detail widely / 0.02 … magnify visible breakage (blurred lines, crushed fine patterns) / 0.05+ … only badly broken areas.",
             "Lower values magnify more areas and improve quality.",
             "Lower values make the index larger.");
 
-        public static readonly LocText MagnifyThreshold = S("拡大記録にする情報量 (%)", "Detail to magnify (%)",
-            "「描き戻した誤差で選ぶ」がオフのとき、この値以上の情報量の向きを拡大記録の倍率で記録します。情報量はブロックの大きさによらないよう 16 px の升目で求めます: 升目の全画素 (透明な画素は 0) の、その向きのとなりの画素との色の差の平均 (白黒の市松模様のような色のノイズで 100 %。3 割が透明なら 70 % が上限)。それをまわりの升目と均し、ブロックが 16 px より大きければ重なる升目の平均で判定します。さらに、インデックスの圧縮 (ASTC) で崩れやすい所は情報量を多めに (最大 4 倍に) 見積もります: 限られたパレットで表しにくい珍しい色 (バッジ・小さな飾り)、ノイズ・細い線のような細かい変化 (2 次微分)、3 色以上が混ざって 2 色の間の直線に乗らない所。インデックスのブロックが大きいほど (8x8・12x12 など) 強めます。",
-            "小さくするほど多くの所が拡大され、細かい所の画質が上がります。",
-            "小さくするほどインデックスが大きくなります (拡大した所は 2〜4 倍)。",
-            "With \"Choose by measured error\" off, directions whose detail is at least this are recorded at the magnify factor. Detail is measured on a 16 px grid so it doesn't depend on the block size: the mean color difference to the neighboring pixel in that direction over all pixels of the cell (transparent pixels count as 0; a black-and-white checkerboard of color noise is 100 %, and 30 % transparency caps it at 70 %). It is then evened out with neighboring cells, and blocks larger than 16 px use the average of the cells they cover. Areas that index compression (ASTC) tends to break get a higher estimate (up to 4×): rare colors hard to express with the limited palette (badges, small ornaments), fine changes like noise and thin lines (second derivative), and mixes of 3+ colors that don't lie on a line between two colors. Larger index blocks (8x8, 12x12…) strengthen this.",
-            "Lower values magnify more areas and improve fine detail.",
-            "Lower values make the index larger (2–4× in magnified areas).");
 
         public static readonly LocText DiceBlockCustom = S("ブロックの一辺 (px)", "Block size (px)",
             "ダイシングのブロックの一辺を自由に指定します (8〜256)。実際の大きさは、インデックスの圧縮のブロック (ASTC 6x6 なら 6 px) の倍数からのりしろ 2 px を引いたものに切り上げます (圧縮のブロックをまたがないようにするため)。自動では、決まった候補を試したあと、一番良かった大きさのとなり (圧縮のブロック 1 つ分大きい・小さい) も試します。",
@@ -251,13 +244,6 @@
             "See where blocks are shrunk, magnified or shared before building.",
             "Quality isn't known yet (no below-reference cells). Layout calculation, such as the symmetry check, can take a few seconds.");
 
-        public static readonly LocText MagnifySpread = S("まわりも複雑とみなす度合い (%)", "Spread to neighbors (%)",
-            "情報量を 16 px の升目で均すときの度合いです。升目は情報量のうち (1 − この値²) をまわり 8 マスへ配り (小さいほど強く均し、1 マスだけの細かい所は拡大しにくい)、拡大する升目はまわりへ「8 × 拡大記録にする情報量 × この値」を配って足します (基準を超えたまわりのマスも拡大。連鎖はしない)。自分より透明なマスへは、その割合だけ少なく配ります。",
-            "拡大する所が点々と島にならず、解像度の差の境目が目立ちにくくなります。四角形もまとまりやすくなります。",
-            "大きくすると拡大する所が広がり、インデックスが大きくなります。",
-            "How detail is evened out on the 16 px grid. Each cell gives (1 − this²) of its detail to its 8 neighbors (smaller evens out more, so a single detailed cell is less likely to be magnified), and each magnified cell adds \"8 × detail to magnify × this\" spread over its neighbors (neighbors that reach the threshold are magnified too, without chaining). Cells more transparent than the giver receive less in proportion.",
-            "Magnified areas form larger patches instead of scattered islands, so resolution changes are less visible and quads merge more easily.",
-            "Larger values magnify more area, making the index larger.");
 
         public static readonly LocText SeamBlend = S("解像度の境目をなじませる度合い (%)", "Blend resolution seams (%)",
             "解像度が違うブロックの境目 (ふつうのブロックと縮小したブロックの間も) で、解像度が高い側の色を、となりのテクセル 1 つ分の幅でぼかした色に近づけます (境目で一番強く、度合い × ブロックの大きさ離れた所で 0)。不透明度は変えません。共有するブロックとその元・色違いごとのブロックは変えません。",
@@ -343,13 +329,6 @@
             "Larger values share more blocks, so the data shrinks.",
             "Larger values lose shading differences more easily.");
 
-        public static readonly LocText ShrinkIntoBlocks = S("縮小記録は既存のブロックの中から探す", "Shrink into existing blocks",
-            "縮小記録する単純な所は、新しいテクセルをアトラスに入れる前に、アトラスに入っている等倍のブロックの中から、引き伸ばして描いても「縮小記録の許容色変化量」以上変わらない所を探して指します。見つからなければ今までどおり新しく入れます。",
-            "インデックスが小さくなります (縮小した所のテクセルとのりしろの分)。",
-            "ビルドが少し遅くなります。",
-            "Before adding new texels for a simple area to be shrunk, searches the full-size blocks already in the atlas for a spot that, stretched, changes no pixel by \"Shrink tolerance\" or more, and points there. If none is found, new texels are added as before.",
-            "Smaller index (the shrunk texels and their padding).",
-            "Builds take a little longer.");
 
         public static readonly LocText FeatherAlongSurfaces = S("つなぎ目を面に沿ってなじませる", "Blend seams along surfaces",
             "共有したブロックとのつなぎ目をなじませるとき、色の近い画素どうしの間だけを伝わせます (線・色の境目を越えません。オリジナル維持度 100 未満でオン)。オフなら、なじませ幅の範囲をそのまま混ぜます。",
@@ -417,7 +396,7 @@
         public static readonly LocText NoPadding = S("のりしろを用いない (ポイント推奨)", "No padding (Point recommended)",
             "インデックスの区間のまわりに、となりの画素の色を入れた 1px ののりしろ (バイリニアでとなりの区間の色を拾わないためのもの) を作らず、区間を詰めて並べます。帯の高さも、のりしろの分だけ高くなります (圧縮のブロックの倍数)。補間しない (Point) では見た目は変わりません。",
             "インデックスが小さくなります (区間・帯ごとの 2px の分。目安 5〜10 %)。",
-            "バイリニア・三角形では、区間の境目でとなりの区間の色を半テクセル分拾い、境目に細い筋が出ることがあります (補間しない (Point) 向け)。追加の色違いではベースと同じです。",
+            "バイリニアでは、区間の境目でとなりの区間の色を半テクセル分拾い、境目に細い筋が出ることがあります (補間しない (Point) 向け)。追加の色違いではベースと同じです。",
             "Packs index areas without the 1 px padding of neighbor colors around each area (which keeps bilinear filtering from picking up a neighboring area). Bands also grow by the padding (a multiple of the compression block). No visual change with Point filtering.",
             "Smaller index (2 px per area and band; roughly 5–10 %).",
             "With bilinear/triangle filtering, area borders pick up half a texel of the neighboring area and may show thin lines (meant for Point). Additional variants use the base's setting.");
@@ -469,12 +448,12 @@
         public static readonly LocText SectionSprite = new LocText("描画用の Sprite (インポート設定)", "Drawing sprite (import settings)");
 
         public static readonly LocText FilterMode = S("フィルターモード", "Filter mode",
-            "このパッケージはインデックスを色にしてから混ぜるので、混ぜる画素の数だけインデックスとパレットを読みます (普通の画像のバイリニアは GPU が 4 画素をまとめて読むので 1 回)。バイリニア … 近くの 4 画素を混ぜる (読み込み 4 + 4) / 三角形 … 4 画素の正方形を対角線で 2 つの三角形に分け、点を含む方の 3 画素を混ぜる (3 + 3) / ポイント … 一番近い 1 画素をそのまま描く (1 + 1。ドット絵向け)。等倍で描くときはどれも同じ見た目です。",
-            "三角形は読み込みが 4 分の 3 で、拡大縮小してもほぼなめらかです。ポイントはドット絵がくっきりし、読み込みも 4 分の 1 です。",
-            "三角形は拡大したとき斜めの筋がわずかに見えることがあり、ポイントは画素の形が目立ちます。ポイントで縮小記録した所は粗い画素で描かれます。",
-            "Indices are turned into colors before blending, so the index and palette are read once per blended pixel (a normal bilinear image is one read, since the GPU reads the 4 pixels at once). Bilinear … blends the 4 nearest pixels (4 + 4 reads) / Triangle … splits the square of 4 pixels into two triangles along a diagonal and blends the 3 pixels of the one containing the point (3 + 3) / Point … draws the nearest pixel as is (1 + 1, for pixel art). All look the same at 1:1.",
-            "Triangle reads 3/4 as much and stays mostly smooth when scaled. Point keeps pixel art crisp with a quarter of the reads.",
-            "Triangle can show faint diagonal streaks when enlarged; Point shows pixels. Areas shrunk with Point are drawn as coarse pixels.");
+            "このパッケージはインデックスを色にしてから混ぜるので、混ぜる画素の数だけインデックスとパレットを読みます (普通の画像のバイリニアは GPU が 4 画素をまとめて読むので 1 回)。バイリニア … 近くの 4 画素を混ぜる (読み込み 4 + 4) / ポイント … 一番近い 1 画素をそのまま描く (1 + 1。ドット絵向け)。等倍で描くときはどれも同じ見た目です。",
+            "ポイントはドット絵がくっきりし、読み込みも 4 分の 1 です。",
+            "ポイントは画素の形が目立ちます。ポイントで縮小記録した所は粗い画素で描かれます。",
+            "Indices are turned into colors before blending, so the index and palette are read once per blended pixel (a normal bilinear image is one read, since the GPU reads the 4 pixels at once). Bilinear … blends the 4 nearest pixels (4 + 4 reads) / Point … draws the nearest pixel as is (1 + 1, for pixel art). All look the same at 1:1.",
+            "Point keeps pixel art crisp with a quarter of the reads.",
+            "Point shows pixels. Areas shrunk with Point are drawn as coarse pixels.");
 
         public static readonly LocText SnapPaletteCoords = S("パレットの位置を丸める", "Snap palette lookups",
             "インデックスが指すパレットの位置を、一番近いマスの中心に丸めて読みます。オフなら値どおりの位置で読み、マスの間の色も混ぜて使います (ASTC の誤差でわずかにずれた分も、となりのマスの色が少し混ざります)。",

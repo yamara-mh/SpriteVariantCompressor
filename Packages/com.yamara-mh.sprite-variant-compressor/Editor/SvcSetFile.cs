@@ -37,6 +37,9 @@ namespace SpriteVariantCompressor.Editor
         public int variantBlocks;
         public float buildSeconds;
         public float[] downscalePsnr = Array.Empty<float>(); // 縮小したとき: 縮小して描き戻した絵の、元画像との PSNR (色違いごと)
+        // 縮小率 (1 = 縮小しない。0 以下は古いファイルで 1)。縮小したら psnr・目安は元画像の大きさで描いて元画像と比べる
+        public float downscale = 1f;
+        public float[] psnrDownscaled = Array.Empty<float>(); // 縮小したとき: 縮小した画像と比べた PSNR (縮小で失われた分を含まない)
         public string notes;
         public string[] autoTune = Array.Empty<string>(); // 自動調整で試した設定と結果 (★ = 採用)
         public string mirror;      // 線対称・ブロックの境目の判定結果 (空 = 調べていない)

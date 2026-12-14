@@ -31,6 +31,9 @@ namespace SpriteVariantCompressor.Editor
             public bool[] noShrink;
             /// <summary>縮小したとき: 画素ごとの、縮小で失われた細かさ (拡大記録は元の解像度から作るので、これも取り戻せる)。</summary>
             public float[] detailLoss;
+            /// <summary>1 回目で最適加工した作業用の画像と、そのログ (2 回目はこれを使う)。</summary>
+            public Color32[][] optimized;
+            public string optimizedLog;
         }
 
         /// <summary>今のビルドの記録 (ビルドは 1 つずつ動く。並列のバッチでも混ざらないようにスレッドごと)。</summary>
@@ -55,7 +58,7 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>この設定で 2 回作るか。</summary>
         internal static bool Enabled(SpriteVariantBuildSettings s) =>
-            s.magnifyComplexAreas && s.magnifyMeasured && s.AllowsScaledAreas && s.diceBlockSize >= 0 &&
+            s.magnifyComplexAreas && s.AllowsScaledAreas && s.diceBlockSize >= 0 &&
             s.meshType != SVCMeshType.FullRect && !s.HasBase;
 
         /// <summary>拡大で減る誤差の割合の見積もり (倍率 m。2 倍で 7 割)。</summary>
@@ -90,7 +93,7 @@ namespace SpriteVariantCompressor.Editor
             var res = new Color32[K][];
             for (int k = 0; k < K; k++)
             {
-                var img = SVCInspectorGUI.RenderVariant(data, k, 1, out int W, out int H);
+                var img = SVCInspectorGUI.RenderVariant(data, k, 1, out int W, out int H, workScale: true);
                 if (img == null) continue;
                 int ox = r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2 ? r.alignOffsets[k * 2] : 0;
                 int oy = r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2 ? r.alignOffsets[k * 2 + 1] : 0;

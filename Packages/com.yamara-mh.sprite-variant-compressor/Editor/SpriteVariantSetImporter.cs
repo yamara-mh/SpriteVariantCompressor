@@ -104,7 +104,7 @@ namespace SpriteVariantCompressor.Editor
             set.gridSize = data.gridSize;
             set.variantNames = data.variantNames;
             set.plain = data.plain;
-            set.filter = data.settings == null ? 1 : (int)data.settings.filterMode;
+            set.filter = data.settings == null || data.settings.filterMode != SVCFilter.Point ? 1 : 0; // 2 (三角形) は撤去
             set.flags = data.settings == null ? 0 : data.settings.ShaderFlags;
             set.diced = data.IsDiced;
             set.spriteMesh = data.QuadRects.Length > 6;

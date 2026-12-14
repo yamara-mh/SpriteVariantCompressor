@@ -443,6 +443,48 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
+            // 共有の判定の詳細 (オリジナル維持度でまとめて決まる) と、パレットの学習の詳細 (自動調整で決まる)。ふだんは折りたたむ
+            s_shareDetailOpen = EditorGUILayout.Foldout(s_shareDetailOpen,
+                SVCLoc.T("共有の判定の詳細 (オリジナル維持度でまとめて決まる)", "Sharing check details (set by Original fidelity)"), true);
+            if (s_shareDetailOpen)
+            {
+                EditorGUI.indentLevel++;
+                using (new EditorGUI.DisabledScope(baseLocked || !s.reuseBlocks))
+                {
+                    using (Tint(Kind.Tradeoff)) s.shareCenterLooseness = EditorGUILayout.Slider(SVCTexts.ShareCenterLooseness, s.shareCenterLooseness, 0f, 3f);
+                    using (Tint(Kind.PerImage)) s.shiftShare = EditorGUILayout.Toggle(SVCTexts.ShiftShare, s.shiftShare);
+                    using var fidLock = new EditorGUI.DisabledScope(locked);
+                    using (Tint(Kind.Tradeoff)) s.shareByLines = EditorGUILayout.Toggle(SVCTexts.ShareByLines, s.shareByLines);
+                    using (new EditorGUI.DisabledScope(!s.shareByLines))
+                        using (Tint(Kind.Tradeoff)) s.shareClumpTolerance = Mathf.Round(EditorGUILayout.Slider(SVCTexts.ShareClumpTolerance, s.shareClumpTolerance, 0f, 1f) * 100f) / 100f;
+                    using (Tint(Kind.Tradeoff)) s.shareLooseness = Mathf.Round(EditorGUILayout.Slider(SVCTexts.ShareLooseness, s.shareLooseness, 0f, 1f) * 100f) / 100f;
+                    using (Tint(Kind.Quality)) s.featherAlongSurfaces = EditorGUILayout.Toggle(SVCTexts.FeatherAlongSurfaces, s.featherAlongSurfaces);
+                    using (new EditorGUI.DisabledScope(s.mirrorDeltaE <= 0))
+                        using (Tint(Kind.Tradeoff)) s.mirrorFlipExceptDiff = EditorGUILayout.Toggle(SVCTexts.MirrorFlipExceptDiff, s.mirrorFlipExceptDiff);
+                }
+                EditorGUI.indentLevel--;
+            }
+
+            s_somDetailOpen = EditorGUILayout.Foldout(s_somDetailOpen,
+                SVCLoc.T("パレットの学習の詳細 (自動調整で決まる)", "Palette training details (set by auto-tune)"), true);
+            if (s_somDetailOpen)
+            {
+                EditorGUI.indentLevel++;
+                using (new EditorGUI.DisabledScope(locked || baseLocked))
+                {
+                    using (Tint(Kind.PerImage)) s.smoothness = EditorGUILayout.FloatField(SVCTexts.Smoothness, s.smoothness);
+                    using (Tint(Kind.Quality)) s.smoothIterations = EditorGUILayout.IntSlider(SVCTexts.SmoothIterations, s.smoothIterations, 0, 100);
+                    using (Tint(Kind.Quality)) s.paletteRefinePasses = EditorGUILayout.IntSlider(SVCTexts.PaletteRefinePasses, s.paletteRefinePasses, 0, 3);
+                    using (Tint(Kind.Quality)) s.somBlendSamples = EditorGUILayout.Slider(SVCTexts.SomBlendSamples, s.somBlendSamples, 0f, 1f);
+                    using (Tint(Kind.PerImage)) s.somContrastWeight = EditorGUILayout.Slider(SVCTexts.SomContrastWeight, s.somContrastWeight, 0f, 64f);
+                    using (Tint(Kind.Quality)) s.somIterations = EditorGUILayout.IntSlider(SVCTexts.SomIterations, s.somIterations, 10, 100);
+                    using (Tint(Kind.Quality)) s.somSamples = EditorGUILayout.IntField(SVCTexts.SomSamples, s.somSamples);
+                    using (Tint(Kind.Quality)) s.somFinalSigma = EditorGUILayout.Slider(SVCTexts.SomSigma, s.somFinalSigma, 0.3f, 4f);
+                    s.seed = EditorGUILayout.IntField(SVCTexts.Seed, s.seed);
+                }
+                EditorGUI.indentLevel--;
+            }
+
             // 画像の特徴・バランス・維持度から値を決める (ビルドしない) と、おすすめの項目
             using (new EditorGUI.DisabledScope(sources.Count == 0 || sources.Any(x => x == null)))
             {
@@ -515,6 +557,9 @@ namespace SpriteVariantCompressor.Editor
 
             using (new EditorGUI.DisabledScope(locked))
                 using (Tint(Kind.Quality)) s.compressionQuality = EditorGUILayout.IntSlider(SVCTexts.Quality, s.compressionQuality, 0, 100);
+            // 判定精度: 自動調整では試行ごとに自動調整が決めるので使わない
+            using (new EditorGUI.DisabledScope(locked))
+                using (Tint(Kind.Tradeoff)) s.precision = EditorGUILayout.IntSlider(SVCTexts.Precision, s.precision, 0, 100);
 
             // 元画像の扱い
             Separator();
@@ -526,14 +571,14 @@ namespace SpriteVariantCompressor.Editor
                     using (Tint(Kind.PerImage)) s.downscaleMethod = (SVCDownscale)EditorGUILayout.IntPopup(SVCTexts.DownscaleMethod, (int)s.downscaleMethod,
                         new[]
                         {
-                            new GUIContent(SVCLoc.T("面積平均 (無難)", "Area average (safe)")), new GUIContent(SVCLoc.T("描き戻しに合わせる (グラデーション・写真)", "Fit to redraw (gradients, photos)")),
+                            new GUIContent(SVCLoc.T("エリア平均法 (Area / Box)", "Area / Box average")), new GUIContent(SVCLoc.T("描き戻しに合わせる (グラデーション・写真)", "Fit to redraw (gradients, photos)")),
                             new GUIContent(SVCLoc.T("Lanczos (くっきり。線・文字)", "Lanczos (sharp; lines, text)")), new GUIContent(SVCLoc.T("最近傍 (色を混ぜない。ドット絵)", "Nearest (no blending; pixel art)")),
                         },
                         new[] { (int)SVCDownscale.Area, (int)SVCDownscale.Fit, (int)SVCDownscale.Lanczos, (int)SVCDownscale.Nearest });
                 if (s.downscale < 1f)
                     EditorGUILayout.HelpBox(SVCLoc.T(
-                        $"{s.downscale:0.##} 倍に縮小して作り、表示の大きさが変わらないよう Pixels Per Unit も {s.downscale:0.##} 倍にします。拡大記録のブロックは元の解像度の画像から作るので、細かい所は拡大記録で取り戻せます (今の倍率 {s.EffectiveMagnifyFactor:0.##}。上限は元の解像度 = {Mathf.Min(4f, 1f / s.downscale):0.##} 倍で、それより細かい情報は元画像にも無いため超えません)。",
-                        $"Built at {s.downscale:0.##}x, with Pixels Per Unit scaled by {s.downscale:0.##} so the display size stays the same. Magnified blocks are made from the original-resolution image, so magnify recording restores fine detail (factor now {s.EffectiveMagnifyFactor:0.##}; capped at the original resolution, {Mathf.Min(4f, 1f / s.downscale):0.##}x, since the source has no finer detail)."), MessageType.None);
+                        $"{s.downscale:0.##} 倍に縮小して作り、表示の大きさが変わらないよう Pixels Per Unit も {s.downscale:0.##} 倍にします。拡大記録のブロックは元の解像度の画像から作るので、細かい所は拡大記録で取り戻せます (今の倍率 {s.EffectiveMagnifyFactor:0.##}。元の解像度は {1f / s.downscale:0.##} 倍)。画質は元画像の大きさで描いて元画像と比べるので、縮小しすぎると画質の判定が下がります。",
+                        $"Built at {s.downscale:0.##}x, with Pixels Per Unit scaled by {s.downscale:0.##} so the display size stays the same. Magnified blocks are made from the original-resolution image, so magnify recording restores fine detail (factor now {s.EffectiveMagnifyFactor:0.##}; the original resolution is {1f / s.downscale:0.##}x). Quality is measured by drawing at the original size against the original, so downscaling too far lowers it."), MessageType.None);
             }
 
             // 作るもの
@@ -627,18 +672,9 @@ namespace SpriteVariantCompressor.Editor
                         {
                             using (Tint(Kind.Tradeoff)) s.magnifyFactor = Mathf.Round(EditorGUILayout.Slider(SVCTexts.MagnifyFactor, Mathf.Min(s.magnifyFactor, s.MaxMagnifyFactor), 1.1f, s.MaxMagnifyFactor) * 1000f) / 1000f;
                             MagnifyFitInfo(s);
-                            using (Tint(Kind.Quality)) s.magnifyMeasured = EditorGUILayout.Toggle(SVCTexts.MagnifyMeasured, s.magnifyMeasured);
-                            using (new EditorGUI.IndentLevelScope())
-                            {
-                                if (s.magnifyMeasured)
-                                    using (new EditorGUI.DisabledScope(locked))
-                                    using (Tint(Kind.Tradeoff)) s.magnifyLambda = Mathf.Round(EditorGUILayout.Slider(SVCTexts.MagnifyLambda, s.magnifyLambda, 0.005f, 0.2f) * 1000f) / 1000f;
-                                else
-                                {
-                                    using (Tint(Kind.Tradeoff)) s.magnifyThreshold = PercentSlider(SVCTexts.MagnifyThreshold, s.magnifyThreshold, 50f);
-                                    using (Tint(Kind.Quality)) s.magnifySpread = PercentSlider(SVCTexts.MagnifySpread, s.magnifySpread, 100f);
-                                }
-                            }
+                            OriginalResolutionInfo(s);
+                            using (new EditorGUI.DisabledScope(locked))
+                            using (Tint(Kind.Tradeoff)) s.magnifyLambda = Mathf.Round(EditorGUILayout.Slider(SVCTexts.MagnifyLambda, s.magnifyLambda, 0.005f, 0.2f) * 1000f) / 1000f;
                         }
 
                         using (new EditorGUI.DisabledScope(!s.magnifyComplexAreas && !s.shrinkSimpleAreas))
@@ -684,35 +720,6 @@ namespace SpriteVariantCompressor.Editor
                     using (Tint(Kind.PerImage)) s.lz4AwareCost = EditorGUILayout.Toggle(SVCTexts.Lz4AwareCost, s.lz4AwareCost);
                 using (new EditorGUI.DisabledScope(locked))
                     using (Tint(Kind.PerImage)) s.paletteSmoothness = EditorGUILayout.FloatField(SVCTexts.PaletteSmoothness, s.paletteSmoothness);
-                using (new EditorGUI.DisabledScope(baseLocked || !s.reuseBlocks))
-                {
-                    using (Tint(Kind.Tradeoff)) s.shareCenterLooseness = EditorGUILayout.Slider(SVCTexts.ShareCenterLooseness, s.shareCenterLooseness, 0f, 3f);
-                    using (Tint(Kind.PerImage)) s.shiftShare = EditorGUILayout.Toggle(SVCTexts.ShiftShare, s.shiftShare);
-                    using (new EditorGUI.DisabledScope(!s.shrinkSimpleAreas))
-                        using (Tint(Kind.PerImage)) s.shrinkIntoBlocks = EditorGUILayout.Toggle(SVCTexts.ShrinkIntoBlocks, s.shrinkIntoBlocks);
-                    // 共有の判定 (自動調整の「オリジナル維持度」でまとめて決まる)
-                    EditorGUILayout.LabelField(SVCLoc.T("共有の判定 (オリジナル維持度でまとめて決まる)", "Sharing checks (set together by Original fidelity)"), EditorStyles.miniBoldLabel);
-                    using var fidLock = new EditorGUI.DisabledScope(locked);
-                    using (Tint(Kind.Tradeoff)) s.shareByLines = EditorGUILayout.Toggle(SVCTexts.ShareByLines, s.shareByLines);
-                    using (new EditorGUI.DisabledScope(!s.shareByLines))
-                        using (Tint(Kind.Tradeoff)) s.shareClumpTolerance = Mathf.Round(EditorGUILayout.Slider(SVCTexts.ShareClumpTolerance, s.shareClumpTolerance, 0f, 1f) * 100f) / 100f;
-                    using (Tint(Kind.Tradeoff)) s.shareLooseness = Mathf.Round(EditorGUILayout.Slider(SVCTexts.ShareLooseness, s.shareLooseness, 0f, 1f) * 100f) / 100f;
-                    using (Tint(Kind.Quality)) s.featherAlongSurfaces = EditorGUILayout.Toggle(SVCTexts.FeatherAlongSurfaces, s.featherAlongSurfaces);
-                    using (new EditorGUI.DisabledScope(s.mirrorDeltaE <= 0))
-                        using (Tint(Kind.Tradeoff)) s.mirrorFlipExceptDiff = EditorGUILayout.Toggle(SVCTexts.MirrorFlipExceptDiff, s.mirrorFlipExceptDiff);
-                }
-                using (new EditorGUI.DisabledScope(locked || baseLocked))
-                {
-                    using (Tint(Kind.PerImage)) s.smoothness = EditorGUILayout.FloatField(SVCTexts.Smoothness, s.smoothness);
-                    using (Tint(Kind.Quality)) s.smoothIterations = EditorGUILayout.IntSlider(SVCTexts.SmoothIterations, s.smoothIterations, 0, 100);
-                    using (Tint(Kind.Quality)) s.paletteRefinePasses = EditorGUILayout.IntSlider(SVCTexts.PaletteRefinePasses, s.paletteRefinePasses, 0, 3);
-                    using (Tint(Kind.Quality)) s.somBlendSamples = EditorGUILayout.Slider(SVCTexts.SomBlendSamples, s.somBlendSamples, 0f, 1f);
-                    using (Tint(Kind.PerImage)) s.somContrastWeight = EditorGUILayout.Slider(SVCTexts.SomContrastWeight, s.somContrastWeight, 0f, 64f);
-                    using (Tint(Kind.Quality)) s.somIterations = EditorGUILayout.IntSlider(SVCTexts.SomIterations, s.somIterations, 10, 100);
-                    using (Tint(Kind.Quality)) s.somSamples = EditorGUILayout.IntField(SVCTexts.SomSamples, s.somSamples);
-                    using (Tint(Kind.Quality)) s.somFinalSigma = EditorGUILayout.Slider(SVCTexts.SomSigma, s.somFinalSigma, 0.3f, 4f);
-                    s.seed = EditorGUILayout.IntField(SVCTexts.Seed, s.seed);
-                }
 
                 EditorGUI.indentLevel--;
             }
@@ -885,8 +892,8 @@ namespace SpriteVariantCompressor.Editor
             s.ApplyFilterDefaults(from, s.filterMode);
             if (s.noPadding && s.filterMode != SVCFilter.Point &&
                 EditorUtility.DisplayDialog(SVCLoc.T("のりしろを用いますか？", "Use padding?"),
-                    SVCLoc.T("補間する (バイリニア・三角形) ときは、のりしろを用いた方がよいです。「のりしろを用いない」のままだと、区間の境目でとなりの区間の色を拾い、細い筋が出ることがあります。",
-                        "With filtering (Bilinear/Triangle), padding is recommended. Without it, area borders may pick up the neighboring area's color and show thin lines."),
+                    SVCLoc.T("バイリニアで補間するときは、のりしろを用いた方がよいです。「のりしろを用いない」のままだと、区間の境目でとなりの区間の色を拾い、細い筋が出ることがあります。",
+                        "With Bilinear filtering, padding is recommended. Without it, area borders may pick up the neighboring area's color and show thin lines."),
                     SVCLoc.T("のりしろを用いる", "Use padding"), SVCLoc.T("そのまま", "Keep as is")))
                 s.noPadding = false;
         }
@@ -899,8 +906,8 @@ namespace SpriteVariantCompressor.Editor
             EditorGUILayout.HelpBox(point
                 ? SVCLoc.T("ポイント (補間なし) では、のりしろは要りません。「のりしろを用いない」をオンにすると、見た目は同じまま小さくなります (目安 5〜10 %)。",
                     "With Point (no filter), padding isn't needed. Turning on \"No padding\" makes it smaller with the same look (roughly 5-10 %).")
-                : SVCLoc.T("補間する (バイリニア・三角形) のに、のりしろを用いていません。区間の境目でとなりの区間の色を拾い、細い筋が出ることがあります。",
-                    "Filtering (Bilinear/Triangle) without padding: area borders may pick up the neighboring area's color and show thin lines."), MessageType.Info);
+                : SVCLoc.T("バイリニアで補間するのに、のりしろを用いていません。区間の境目でとなりの区間の色を拾い、細い筋が出ることがあります。",
+                    "Bilinear without padding: area borders may pick up the neighboring area's color and show thin lines."), MessageType.Info);
             using (new EditorGUILayout.HorizontalScope())
             {
                 GUILayout.Space(EditorGUIUtility.labelWidth);
@@ -979,17 +986,33 @@ namespace SpriteVariantCompressor.Editor
             return Mathf.Round(pct * 100f) / 10000f;
         }
 
+        /// <summary>縮小したセットで、拡大記録の倍率が元の解像度 (1 / 縮小率) を超えていれば知らせる (元の解像度に合わせるボタン付き)。</summary>
+        static void OriginalResolutionInfo(SpriteVariantBuildSettings s)
+        {
+            float o = s.OriginalMagnifyFactor;
+            if (o <= 0f || s.magnifyFactor <= o + 0.005f) return;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.HelpBox(SVCLoc.T(
+                    $"倍率 {s.magnifyFactor:0.##} は元の解像度 (縮小率 {s.downscale:0.##} → ×{o:0.##}) より細かく記録します。元画像に無い細かさは増えませんが、圧縮の誤差は減ります (容量は増えます)。",
+                    $"×{s.magnifyFactor:0.##} records finer than the original resolution (downscale {s.downscale:0.##} → ×{o:0.##}). It adds no detail the original lacks, but reduces compression error (at a size cost)."), MessageType.Info);
+                if (GUILayout.Button(SVCLoc.T($"×{o:0.##} にする", $"Set ×{o:0.##}"), GUILayout.Width(80), GUILayout.ExpandHeight(true)))
+                    s.magnifyFactor = Mathf.Round(o * 1000f) / 1000f;
+            }
+        }
+
         /// <summary>描画用の Sprite・テクスチャの設定 (画像のインポート設定に相当)。基本設定の中に描く。</summary>
         void DrawSpriteFields(SpriteVariantBuildSettings s, bool baseLocked)
         {
+            s.FixFilter();
             var oldFilter = s.filterMode;
             s.filterMode = (SVCFilter)EditorGUILayout.IntPopup(SVCTexts.FilterMode, (int)s.filterMode,
                 new[]
                 {
-                    new GUIContent(SVCLoc.T("バイリニア (4 画素を混ぜる)", "Bilinear (blend 4 pixels)")), new GUIContent(SVCLoc.T("三角形 (3 画素を混ぜる)", "Triangle (blend 3 pixels)")),
+                    new GUIContent(SVCLoc.T("バイリニア (4 画素を混ぜる)", "Bilinear (blend 4 pixels)")),
                     new GUIContent(SVCLoc.T("ポイント (補間なし)", "Point (no filter)")),
                 },
-                new[] { (int)SVCFilter.Bilinear, (int)SVCFilter.Triangle, (int)SVCFilter.Point });
+                new[] { (int)SVCFilter.Bilinear, (int)SVCFilter.Point });
             if (s.filterMode != oldFilter) OnFilterChanged(s, oldFilter);
             PaddingInfo(s);
             using (new EditorGUI.DisabledScope(s.noVariants))
@@ -1028,6 +1051,7 @@ namespace SpriteVariantCompressor.Editor
 
         // ---- 設定のタブ
         static bool s_tabMode;
+        static bool s_shareDetailOpen, s_somDetailOpen; // 自動調整のタブの折りたたみ (既定は閉じる)
         static readonly string[] TabKeys = { "basic", "autotune", "blocks", "advanced" };
 
         static string ActiveTab
