@@ -55,6 +55,15 @@ namespace SpriteVariantCompressor.Editor
         Triangle = 2,  // 近い 3 画素を混ぜる (3 + 3。4 画素の正方形を対角線で 2 つの三角形に分け、点を含む方の 3 頂点で混ぜる)
     }
 
+    /// <summary>縮小のしかた (基本設定の「縮小率」)。どれも、描くときに引き伸ばしても元に近く見えるもの。</summary>
+    public enum SVCDownscale
+    {
+        Area = 0,     // 面積平均: 覆う範囲を平均する (どんな絵にも無難)
+        Fit = 1,      // 描き戻しに合わせる: バイリニアで引き伸ばしたときに元に一番近くなるように (グラデーション・写真向け)
+        Lanczos = 2,  // Lanczos: くっきり (細い線・文字。単色の境目に少し縁が出ることがある)
+        Nearest = 3,  // 最近傍: 色を混ぜない (ドット絵・ポイント向け)
+    }
+
     /// <summary>ブロックのブロックの指定の種類。</summary>
     public enum SVCEditKind
     {
@@ -145,7 +154,7 @@ namespace SpriteVariantCompressor.Editor
         // 変わらない (ΔE。不透明度の差は × 100 で合わせる) 一番低い解像度にする
         public float shrinkDeltaE = 3f;
         // 縮小する区間は、まずアトラスに入る等倍の区間の中から引き伸ばして使える所を探し、なければ新しく入れる (上級者向け)
-        public bool shrinkIntoBlocks = true;
+        public bool shrinkIntoBlocks;
         // 複雑な箇所を拡大記録: 情報量 (となりの画素との色の差の平均。横・縦それぞれ) が多い所を、多いほど高い解像度 (2 倍まで) で
         // インデックスに入れる (圧縮のノイズが目立たなくなる)
         public bool magnifyComplexAreas = true;
@@ -178,6 +187,32 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>シェーダーに渡すフラグ (_IndexParams.w。SpriteVariantCompressor.hlsl の SVC_FLAG_*)。</summary>
         public int ShaderFlags => snapPaletteCoords ? 1 : 0;
         public float pixelsPerUnit;    // 0 = 先頭の元画像の Sprite と同じ
+        // 縮小率 (0.1〜1): 元画像をこの大きさに縮小してから作る。表示の大きさは変わらないよう Pixels Per Unit も同じ割合で小さくする
+        public float downscale = 1f;
+        public SVCDownscale downscaleMethod = SVCDownscale.Area;
+        /// <summary>縮小率に合わせた拡大記録の倍率の上限 (縮小したら元の解像度 (1 / 縮小率)。最大 4。縮小しないなら 2)。</summary>
+        public float MaxMagnifyFactor => downscale < 0.999f ? Mathf.Clamp(1f / Mathf.Max(0.1f, downscale), 1.1f, 4f) : 2f;
+        /// <summary>
+        /// 実際に使う拡大記録の倍率: 縮小したときは元の解像度 (1 / 縮小率) を超えない (それより細かい情報は元画像にも無いので、容量が増えるだけ)。
+        /// </summary>
+        public float EffectiveMagnifyFactor => downscale < 0.999f
+            ? Mathf.Clamp(magnifyFactor, 1.01f, Mathf.Min(4f, 1f / Mathf.Max(0.1f, downscale)))
+            : Mathf.Clamp(magnifyFactor, 1.1f, 2f);
+
+        /// <summary>補間のしかたごとの既定値: 縮小記録の許容色変化量 (ポイントは粗い画素がそのまま見えるので厳しく)。</summary>
+        public static float DefaultShrinkDeltaE(SVCFilter f) => f == SVCFilter.Point ? 1f : 3f;
+        /// <summary>補間のしかたごとの既定値: のりしろを用いない (ポイントならとなりの区間の色を拾わないので不要)。</summary>
+        public static bool DefaultNoPadding(SVCFilter f) => f == SVCFilter.Point;
+
+        /// <summary>補間のしかたを変えたとき: 既定値のままの項目を、新しい補間のしかたの既定値にする。</summary>
+        public void ApplyFilterDefaults(SVCFilter from, SVCFilter to)
+        {
+            if (Mathf.Approximately(shrinkDeltaE, DefaultShrinkDeltaE(from))) shrinkDeltaE = DefaultShrinkDeltaE(to);
+            if (noPadding == DefaultNoPadding(from)) noPadding = DefaultNoPadding(to);
+        }
+
+        /// <summary>のりしろの設定が補間のしかたと合っていない (ポイントなのに用いる / 補間するのに用いない)。</summary>
+        public bool PaddingMismatch => noPadding != DefaultNoPadding(filterMode);
         public SVCPivot pivot = SVCPivot.Source;
         public Vector2 customPivot = new Vector2(0.5f, 0.5f); // 元画像の範囲での位置 (0〜1)
         public bool generatePhysicsShape;

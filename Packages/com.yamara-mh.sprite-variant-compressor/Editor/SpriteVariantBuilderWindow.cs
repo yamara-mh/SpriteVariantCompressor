@@ -443,6 +443,32 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
+            // 画像の特徴・バランス・維持度から値を決める (ビルドしない) と、おすすめの項目
+            using (new EditorGUI.DisabledScope(sources.Count == 0 || sources.Any(x => x == null)))
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    GUILayout.Space(EditorGUIUtility.labelWidth);
+                    if (GUILayout.Button(SVCTexts.SuggestSettings)) SuggestSettings();
+                }
+
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    GUILayout.Space(EditorGUIUtility.labelWidth);
+                    if (GUILayout.Button(SVCTexts.RecommendQuality)) Recommend(true);
+                    if (GUILayout.Button(SVCTexts.RecommendSize)) Recommend(false);
+                }
+            }
+
+            if (_recommend != null)
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.HelpBox(_recommend, MessageType.Info);
+                    if (GUILayout.Button("×", GUILayout.Width(22))) _recommend = null;
+                }
+            }
+
             if (s.autoTune)
             {
                 float m = SpriteVariantAutoTuner.TargetMargin(s.autoTuneBalance);
@@ -495,6 +521,19 @@ namespace SpriteVariantCompressor.Editor
             using (new EditorGUI.DisabledScope(baseLocked))
             {
                 using (Tint(Kind.PerImage)) s.cropToContent = EditorGUILayout.Toggle(SVCTexts.Crop, s.cropToContent);
+                using (Tint(Kind.Tradeoff)) s.downscale = Mathf.Round(EditorGUILayout.Slider(SVCTexts.Downscale, s.downscale, 0.1f, 1f) * 100f) / 100f;
+                using (new EditorGUI.DisabledScope(locked))
+                    using (Tint(Kind.PerImage)) s.downscaleMethod = (SVCDownscale)EditorGUILayout.IntPopup(SVCTexts.DownscaleMethod, (int)s.downscaleMethod,
+                        new[]
+                        {
+                            new GUIContent(SVCLoc.T("面積平均 (無難)", "Area average (safe)")), new GUIContent(SVCLoc.T("描き戻しに合わせる (グラデーション・写真)", "Fit to redraw (gradients, photos)")),
+                            new GUIContent(SVCLoc.T("Lanczos (くっきり。線・文字)", "Lanczos (sharp; lines, text)")), new GUIContent(SVCLoc.T("最近傍 (色を混ぜない。ドット絵)", "Nearest (no blending; pixel art)")),
+                        },
+                        new[] { (int)SVCDownscale.Area, (int)SVCDownscale.Fit, (int)SVCDownscale.Lanczos, (int)SVCDownscale.Nearest });
+                if (s.downscale < 1f)
+                    EditorGUILayout.HelpBox(SVCLoc.T(
+                        $"{s.downscale:0.##} 倍に縮小して作り、表示の大きさが変わらないよう Pixels Per Unit も {s.downscale:0.##} 倍にします。拡大記録のブロックは元の解像度の画像から作るので、細かい所は拡大記録で取り戻せます (今の倍率 {s.EffectiveMagnifyFactor:0.##}。上限は元の解像度 = {Mathf.Min(4f, 1f / s.downscale):0.##} 倍で、それより細かい情報は元画像にも無いため超えません)。",
+                        $"Built at {s.downscale:0.##}x, with Pixels Per Unit scaled by {s.downscale:0.##} so the display size stays the same. Magnified blocks are made from the original-resolution image, so magnify recording restores fine detail (factor now {s.EffectiveMagnifyFactor:0.##}; capped at the original resolution, {Mathf.Min(4f, 1f / s.downscale):0.##}x, since the source has no finer detail)."), MessageType.None);
             }
 
             // 作るもの
@@ -586,7 +625,7 @@ namespace SpriteVariantCompressor.Editor
                         using (Tint(Kind.Quality)) s.magnifyComplexAreas = EditorGUILayout.Toggle(SVCTexts.MagnifyComplexAreas, s.magnifyComplexAreas);
                         using (new EditorGUI.DisabledScope(!s.magnifyComplexAreas))
                         {
-                            using (Tint(Kind.Tradeoff)) s.magnifyFactor = Mathf.Round(EditorGUILayout.Slider(SVCTexts.MagnifyFactor, s.magnifyFactor, 1.1f, 2f) * 1000f) / 1000f;
+                            using (Tint(Kind.Tradeoff)) s.magnifyFactor = Mathf.Round(EditorGUILayout.Slider(SVCTexts.MagnifyFactor, Mathf.Min(s.magnifyFactor, s.MaxMagnifyFactor), 1.1f, s.MaxMagnifyFactor) * 1000f) / 1000f;
                             MagnifyFitInfo(s);
                             using (Tint(Kind.Quality)) s.magnifyMeasured = EditorGUILayout.Toggle(SVCTexts.MagnifyMeasured, s.magnifyMeasured);
                             using (new EditorGUI.IndentLevelScope())
@@ -640,6 +679,7 @@ namespace SpriteVariantCompressor.Editor
                     using (Tint(Kind.Tradeoff)) s.rdoLz4 = EditorGUILayout.IntSlider(SVCTexts.RdoLz4, s.rdoLz4, 0, 100);
                 using (new EditorGUI.DisabledScope(baseLocked || locked))
                     using (Tint(s.filterMode == SVCFilter.Point ? Kind.PerImage : Kind.Tradeoff)) s.noPadding = EditorGUILayout.Toggle(SVCTexts.NoPadding, s.noPadding);
+                PaddingInfo(s);
                 using (new EditorGUI.DisabledScope(baseLocked))
                     using (Tint(Kind.PerImage)) s.lz4AwareCost = EditorGUILayout.Toggle(SVCTexts.Lz4AwareCost, s.lz4AwareCost);
                 using (new EditorGUI.DisabledScope(locked))
@@ -686,12 +726,47 @@ namespace SpriteVariantCompressor.Editor
             using (new EditorGUILayout.HorizontalScope())
             {
                 if (GUILayout.Button(SVCTexts.ResetDefaults, GUILayout.Width(160))) settings = new SpriteVariantBuildSettings();
-                using (new EditorGUI.DisabledScope(sources.Count == 0 || sources.Any(x => x == null)))
-                    if (GUILayout.Button(SVCTexts.SuggestSettings, GUILayout.Width(200))) SuggestSettings();
             }
         }
 
         bool PlainActive => settings.noVariants && sources.Count == 1 && !settings.HasBase;
+
+        /// <summary>おすすめの項目 (自動調整の中に出す。× で閉じる)。</summary>
+        string _recommend;
+
+        /// <summary>同じ元画像で前に作った結果 (無ければ null)。</summary>
+        SvcSetData PreviousResult()
+        {
+            if (OutFolder(sources) == null || string.IsNullOrWhiteSpace(setName)) return null;
+            string path = $"{OutFolder(sources)}/{setName.Trim()}.{SvcSetFile.Extension}";
+            var d = File.Exists(path) ? SvcSetFile.ReadCached(path) : null;
+            var paths = sources.Select(x => AssetDatabase.GetAssetPath(x)).ToArray();
+            return d?.sourcePaths != null && d.sourcePaths.SequenceEqual(paths) ? d : null;
+        }
+
+        /// <summary>「おすすめの品質向上項目」「おすすめの容量削減項目」: 画像の特徴・今の設定・前の結果から挙げる (値は変えない)。</summary>
+        void Recommend(bool quality)
+        {
+            try
+            {
+                var f = SpriteVariantAutoTuner.Analyze(sources);
+                var r = PreviousResult()?.report;
+                var items = quality ? SVCRecommend.Quality(settings, f, r) : SVCRecommend.Size(settings, f, r);
+                string head = quality
+                    ? SVCLoc.T("おすすめの品質向上項目 (◎ = 容量が増えない)", "Suggested quality improvements (◎ = no size increase)")
+                    : SVCLoc.T("おすすめの容量削減項目 (◎ = 画質に影響しない)", "Suggested size reductions (◎ = no quality impact)");
+                if (r == null) head += SVCLoc.T("。まだ作っていないので、画像の特徴と設定だけから", "; not built yet, so from features and settings only");
+                _recommend = items.Count == 0
+                    ? head + "\n" + SVCLoc.T("特にありません。", "Nothing in particular.")
+                    : head + "\n" + string.Join("\n", items.Select(x => (x.free ? "◎ " : "・ ") + x.text));
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+            }
+
+            GUIUtility.ExitGUI();
+        }
 
         /// <summary>
         /// 「画像の特徴から値を設定」: 自動調整の考え方で値を決めてウィンドウに入れる (ビルドはしない)。
@@ -701,16 +776,7 @@ namespace SpriteVariantCompressor.Editor
         {
             try
             {
-                SvcSetData previous = null;
-                if (OutFolder(sources) != null && !string.IsNullOrWhiteSpace(setName))
-                {
-                    string path = $"{OutFolder(sources)}/{setName.Trim()}.{SvcSetFile.Extension}";
-                    var d = File.Exists(path) ? SvcSetFile.ReadCached(path) : null;
-                    var paths = sources.Select(x => AssetDatabase.GetAssetPath(x)).ToArray();
-                    if (d?.sourcePaths != null && d.sourcePaths.SequenceEqual(paths) && d.settings != null) previous = d;
-                }
-
-                var s = SpriteVariantAutoTuner.Suggest(sources, settings, previous, out string message);
+                var s = SpriteVariantAutoTuner.Suggest(sources, settings, out string message);
                 settings = s;
                 ShowNotification(new GUIContent(message), 4);
                 Debug.Log("[SpriteVariantCompressor] " + message);
@@ -810,6 +876,40 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>ΔE のスライダー (0.1 刻み)。</summary>
         /// <summary>拡大記録の倍率のテクセルが、のりしろ込みで圧縮のブロックの倍数に切り上げられて無駄が出るなら、ぴったりの倍率を教える。</summary>
         /// <summary>
+        /// 補間のしかたを変えたとき: 既定値のままの項目 (縮小記録の許容色変化量・のりしろを用いない) を新しい既定値にする。
+        /// そのあとも のりしろを用いない のままで補間するなら、のりしろを用いるか尋ねる。
+        /// </summary>
+        void OnFilterChanged(SpriteVariantBuildSettings s, SVCFilter from)
+        {
+            if (s.HasBase) return; // のりしろはベースと同じ
+            s.ApplyFilterDefaults(from, s.filterMode);
+            if (s.noPadding && s.filterMode != SVCFilter.Point &&
+                EditorUtility.DisplayDialog(SVCLoc.T("のりしろを用いますか？", "Use padding?"),
+                    SVCLoc.T("補間する (バイリニア・三角形) ときは、のりしろを用いた方がよいです。「のりしろを用いない」のままだと、区間の境目でとなりの区間の色を拾い、細い筋が出ることがあります。",
+                        "With filtering (Bilinear/Triangle), padding is recommended. Without it, area borders may pick up the neighboring area's color and show thin lines."),
+                    SVCLoc.T("のりしろを用いる", "Use padding"), SVCLoc.T("そのまま", "Keep as is")))
+                s.noPadding = false;
+        }
+
+        /// <summary>のりしろの設定が補間のしかたと合っていないときのお知らせ (補間のしかた・のりしろを用いない の両方の下に出す)。</summary>
+        static void PaddingInfo(SpriteVariantBuildSettings s)
+        {
+            if (s.HasBase || !s.PaddingMismatch) return;
+            bool point = s.filterMode == SVCFilter.Point;
+            EditorGUILayout.HelpBox(point
+                ? SVCLoc.T("ポイント (補間なし) では、のりしろは要りません。「のりしろを用いない」をオンにすると、見た目は同じまま小さくなります (目安 5〜10 %)。",
+                    "With Point (no filter), padding isn't needed. Turning on \"No padding\" makes it smaller with the same look (roughly 5-10 %).")
+                : SVCLoc.T("補間する (バイリニア・三角形) のに、のりしろを用いていません。区間の境目でとなりの区間の色を拾い、細い筋が出ることがあります。",
+                    "Filtering (Bilinear/Triangle) without padding: area borders may pick up the neighboring area's color and show thin lines."), MessageType.Info);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Space(EditorGUIUtility.labelWidth);
+                if (GUILayout.Button(point ? SVCLoc.T("のりしろを用いない にする", "Turn on No padding") : SVCLoc.T("のりしろを用いる にする", "Use padding")))
+                    s.noPadding = point;
+            }
+        }
+
+        /// <summary>
         /// のりしろを用いないとき、ダイシングの大きさは圧縮のブロックの倍数に切り上げて使われる。倍数でなければ知らせ、
         /// 一番近い倍数にするボタンを出す (切り上げより近い倍数が小さい側のこともある)。
         /// </summary>
@@ -882,6 +982,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>描画用の Sprite・テクスチャの設定 (画像のインポート設定に相当)。基本設定の中に描く。</summary>
         void DrawSpriteFields(SpriteVariantBuildSettings s, bool baseLocked)
         {
+            var oldFilter = s.filterMode;
             s.filterMode = (SVCFilter)EditorGUILayout.IntPopup(SVCTexts.FilterMode, (int)s.filterMode,
                 new[]
                 {
@@ -889,6 +990,8 @@ namespace SpriteVariantCompressor.Editor
                     new GUIContent(SVCLoc.T("ポイント (補間なし)", "Point (no filter)")),
                 },
                 new[] { (int)SVCFilter.Bilinear, (int)SVCFilter.Triangle, (int)SVCFilter.Point });
+            if (s.filterMode != oldFilter) OnFilterChanged(s, oldFilter);
+            PaddingInfo(s);
             using (new EditorGUI.DisabledScope(s.noVariants))
                 using (Tint(Kind.Tradeoff)) s.snapPaletteCoords = EditorGUILayout.Toggle(SVCTexts.SnapPaletteCoords, s.snapPaletteCoords);
             using (new EditorGUI.DisabledScope(baseLocked))

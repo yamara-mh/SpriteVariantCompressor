@@ -114,6 +114,7 @@ namespace SpriteVariantCompressor.Editor
             to.indexBlock = from.indexBlock;
             to.gridSize = from.gridSize;
             to.paletteFormat = from.paletteFormat;
+            to.downscaleMethod = from.downscaleMethod;
             to.compressionQuality = from.compressionQuality;
             to.differenceThreshold = from.differenceThreshold;
             to.differenceMinPixels = from.differenceMinPixels;
@@ -290,9 +291,15 @@ namespace SpriteVariantCompressor.Editor
             // 共有の許容誤差: 写真調は細かな差が目立ちにくいので少し緩く
             s.shareDeltaE = Mathf.Round(Mathf.Lerp(3f, 4.5f, ph) * 2f) / 2f;
             // 縮小の許容色変化量: グラデーションが多いと縮小した所の段差 (バンディング) が目立つので厳しく
-            s.shrinkDeltaE = IsGradient(f) ? 2f : 3f;
+            // (ポイントは粗い画素がそのまま見えるので 1)
+            s.shrinkDeltaE = point ? SpriteVariantBuildSettings.DefaultShrinkDeltaE(SVCFilter.Point) : IsGradient(f) ? 2f : 3f;
+            // 縮小のしかた (縮小率が 1 でも決めておく): ドット絵・ポイントは色を混ぜない、グラデーション・写真調は描き戻しに合わせる、それ以外は面積平均
+            s.downscaleMethod = point || (f.distinctColors < 64 && f.gradientRatio < 0.1f) ? SVCDownscale.Nearest
+                : IsGradient(f) || ph >= 0.5f ? SVCDownscale.Fit : SVCDownscale.Area;
             // 拡大記録の基準: 写真調はどこも細かいので、拡大しすぎないよう厳しく。ベタ塗りは崩れた線だけ拡大されるよう緩く
-            s.magnifyLambda = IsFlat(f) ? 0.015f : Mathf.Round(Mathf.Lerp(0.02f, 0.03f, ph) * 1000f) / 1000f;
+            // さらに品質とサイズのバランスで: サイズ重視 (0) で 2 倍、画質重視 (1) で 1/2 倍 (検証用の 4 組で、半分にすると LZ4 後 +13〜30 %・+0.7〜1.6 dB)
+            float lam0 = IsFlat(f) ? 0.015f : Mathf.Lerp(0.02f, 0.03f, ph);
+            s.magnifyLambda = Mathf.Round(lam0 * Mathf.Pow(2f, (0.5f - bal) * 2f) * 1000f) / 1000f;
             // 共有の判定はオリジナル維持度から
             s.originalFidelity = baseSettings.originalFidelity;
             s.ApplyOriginalFidelity();
@@ -302,67 +309,16 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>
-        /// 「画像の特徴から値を設定」: ビルドせずに、自動調整と同じ考え方で値を決める (自動調整はオフにして返す)。
-        /// previous (同じ元画像で前に作った結果) があれば、その設定と結果 (目安との差) から 1 段階調整する。
+        /// 「画像の特徴から値を設定」: ビルドせずに、画像の特徴・品質とサイズのバランス・オリジナル維持度から各種の値を決める
+        /// (自動調整の最初の設定と同じ。前の結果からの微調整はしない)。自動調整はオフにして返す (決めた値でそのまま作れるように)。
         /// </summary>
-        public static SpriteVariantBuildSettings Suggest(IList<Texture2D> sources, SpriteVariantBuildSettings current,
-            SvcSetData previous, out string message)
+        public static SpriteVariantBuildSettings Suggest(IList<Texture2D> sources, SpriteVariantBuildSettings current, out string message)
         {
             var f = Analyze(sources);
-            float target = TargetMargin(current.autoTuneBalance);
-            bool plain = current.noVariants && sources.Count == 1 && !current.HasBase;
-            if (plain) target = Mathf.Min(target, -0.1f);
-            var r = previous?.report;
-            bool hasResult = r != null && r.measured && r.baselineMeasured && r.psnr.Length > 0 && r.baselinePsnr.Length == r.psnr.Length;
-            SpriteVariantBuildSettings s;
-            if (!hasResult)
-            {
-                s = InitialGuess(f, current);
-                message = SVCLoc.T($"画像の特徴から値を設定しました (色 {f.distinctColors:N0} 種、色の豊かさ {f.colorRichness:F2}、グラデーション {f.gradientRatio:P0}、対称 {f.mirrorScore:P0})。",
-                    $"Set values from the image's features ({f.distinctColors:N0} colors, richness {f.colorRichness:F2}, gradients {f.gradientRatio:P0}, symmetry {f.mirrorScore:P0}).");
-            }
-            else
-            {
-                // 前回の設定 (手で変えた値も含む) から出発する
-                s = current.Clone();
-                CopyTuned(previous.settings, s);
-                float worst = Enumerable.Range(0, r.psnr.Length).Min(k => r.psnr[k] - r.baselinePsnr[k]);
-                string what;
-                SVCFormat? Step(SVCFormat b, int dir)
-                {
-                    int i = Array.IndexOf(IndexBlockSizes, SVCFormats.Block(b)) + dir;
-                    return i >= 0 && i < IndexBlockSizes.Length ? SVCFormats.With(IndexBlockSizes[i], SVCFormats.IsHdr(b)) : (SVCFormat?)null;
-                }
-
-                if (worst >= target + 1.5f && Step(s.indexBlock, 1) is SVCFormat coarser)
-                {
-                    s.indexBlock = coarser;
-                    what = SVCLoc.T($"目標より十分きれいなので、インデックスを 1 段小さく ({coarser}) しました", $"well above the target, so the index is one step smaller ({coarser})");
-                }
-                else if (worst >= target)
-                {
-                    what = SVCLoc.T("目標を満たしているので、前回の値のままです", "the target is met, so the previous values are kept");
-                }
-                else if (worst >= target - 0.5f && !plain && s.gridSize < 64)
-                {
-                    s.gridSize += 16;
-                    what = SVCLoc.T($"目標に少し足りないので、パレットを大きく ({s.gridSize}) しました", $"slightly below the target, so the palette is larger ({s.gridSize})");
-                }
-                else if (Step(s.indexBlock, -1) is SVCFormat finer)
-                {
-                    s.indexBlock = finer;
-                    what = SVCLoc.T($"目標に足りないので、インデックスを 1 段きれい ({finer}) にしました", $"below the target, so the index is one step finer ({finer})");
-                }
-                else
-                {
-                    what = SVCLoc.T("これ以上きれいにできる値がありません", "no finer values are available");
-                }
-
-                message = SVCLoc.T($"前回の結果 (一番悪い色違い: 目安 {worst:+0.00;-0.00} dB、目標 {target:+0.00;-0.00} dB) から: {what}。",
-                    $"From the previous result (worst variant {worst:+0.00;-0.00} dB vs reference, target {target:+0.00;-0.00} dB): {what}.");
-            }
-
+            var s = InitialGuess(f, current);
             s.autoTune = false;
+            message = SVCLoc.T($"画像の特徴 (色 {f.distinctColors:N0} 種、色の豊かさ {f.colorRichness:F2}、グラデーション {f.gradientRatio:P0}、対称 {f.mirrorScore:P0})・バランス {current.autoTuneBalance:0.00}・維持度 {current.originalFidelity} から値を設定しました。",
+                $"Set values from the image's features ({f.distinctColors:N0} colors, richness {f.colorRichness:F2}, gradients {f.gradientRatio:P0}, symmetry {f.mirrorScore:P0}), balance {current.autoTuneBalance:0.00} and fidelity {current.originalFidelity}.");
             return s;
         }
 
@@ -578,9 +534,11 @@ namespace SpriteVariantCompressor.Editor
                         ("share tolerance ↑", true, s => !s.reuseBlocks || s.shareDeltaE >= 9f ? null : With(s, x => x.shareDeltaE = Mathf.Min(9f, s.shareDeltaE + 1.5f))),
                         ("shrink tolerance ↑", true, s => !s.shrinkSimpleAreas || s.shrinkDeltaE >= 6f ? null : With(s, x => x.shrinkDeltaE = Mathf.Min(6f, s.shrinkDeltaE + 1f))),
                         ("image optimization ↑", true, s => addOn || s.filterMode == SVCFilter.Point || s.optimizeImage >= 70 ? null : With(s, x => x.optimizeImage = Math.Min(70, s.optimizeImage + 15))),
+                        ("magnify criterion ↑", true, s => !s.magnifyComplexAreas || !s.magnifyMeasured || s.magnifyLambda >= 0.1f ? null : With(s, x => x.magnifyLambda = Mathf.Min(0.1f, Mathf.Round(s.magnifyLambda * 1.6f * 1000f) / 1000f))),
                         ("noise tolerance ↑", true, s => !s.reuseBlocks || s.noiseTolerance >= 0.9f ? null : With(s, x => x.noiseTolerance = Mathf.Min(0.9f, s.noiseTolerance + 0.15f))),
                         ("share tolerance ↓", false, s => !s.reuseBlocks || s.shareDeltaE <= 1f ? null : With(s, x => x.shareDeltaE = Mathf.Max(1f, s.shareDeltaE - 1f))),
                         ("shrink tolerance ↓", false, s => !s.shrinkSimpleAreas || s.shrinkDeltaE <= 1f ? null : With(s, x => x.shrinkDeltaE = Mathf.Max(1f, s.shrinkDeltaE - 1f))),
+                        ("magnify criterion ↓", false, s => !s.magnifyComplexAreas || !s.magnifyMeasured || s.magnifyLambda <= 0.006f ? null : With(s, x => x.magnifyLambda = Mathf.Max(0.005f, Mathf.Round(s.magnifyLambda * 0.6f * 1000f) / 1000f))),
                         ("palette size ↑", false, s => addOn || s.gridSize >= 64 ? null : With(s, x => x.gridSize += 16)),
                         ("image optimization ↓", false, s => addOn || s.optimizeImage <= 0 ? null : With(s, x => x.optimizeImage = Math.Max(0, s.optimizeImage - 15))),
                     };
@@ -631,7 +589,7 @@ namespace SpriteVariantCompressor.Editor
         static string Label(SpriteVariantBuildSettings s) =>
             $"index {Short(s.indexBlock)}, palette {s.gridSize}, diff {s.differenceThreshold:0.00}/{s.differenceMinPixels}, " +
             $"refine {s.paletteRefinePasses}, sigma {s.somFinalSigma:0.0#}, contrast {s.somContrastWeight:0}, smooth {s.smoothness:0e0}/{s.smoothIterations}, palSmooth {s.paletteSmoothness:0e0}, seed {s.seed}, " +
-            $"share {s.shareDeltaE:0.#}, shrink {s.shrinkDeltaE:0.#}, opt {s.optimizeImage}, noise {s.noiseTolerance:0.##}{(s.diceBlockSize > 0 ? $", dice {s.diceBlockSize}" : s.diceBlockSize < 0 ? ", no pack" : "")}{(s.reuseBlocks ? ", share" : "")}{(s.shrinkSimpleAreas ? ", shrink" : "")}{(s.noVariants ? ", plain" : "")}";
+            $"share {s.shareDeltaE:0.#}, shrink {s.shrinkDeltaE:0.#}, opt {s.optimizeImage}, noise {s.noiseTolerance:0.##}{(s.magnifyComplexAreas ? $", mag {s.magnifyLambda:0.###}" : "")}{(s.diceBlockSize > 0 ? $", dice {s.diceBlockSize}" : s.diceBlockSize < 0 ? ", no pack" : "")}{(s.reuseBlocks ? ", share" : "")}{(s.shrinkSimpleAreas ? ", shrink" : "")}{(s.noVariants ? ", plain" : "")}";
 
         static string FeatureLine(Features f, float target) => f == null ? "" :
             SVCLoc.T($"特徴: 色 {f.distinctColors:N0} 種、明るさのばらつき {f.lumStd:F2}、彩度 {f.satMean:F2}、色相の広がり {f.hueSpread:F2}、グラデーション {f.gradientRatio:P0}、色の豊かさ {f.colorRichness:F2}、対称 {f.mirrorScore:P0} / 目標: 目安 {target:+0.00;-0.00} dB 以上",
