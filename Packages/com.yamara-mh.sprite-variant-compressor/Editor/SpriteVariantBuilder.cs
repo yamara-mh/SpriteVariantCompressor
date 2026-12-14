@@ -3580,8 +3580,9 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
-                // 縮小したものと、しないもの (棚の余りで得にならないことがある) を比べる
-                if (shrink && bestHere.Shrunk > 0)
+                // 縮小したものと、しないもの (棚の余りで得にならないことがある) を比べる。
+                // 境目を選ぶときは候補ごとに両方作っているので、境目を決め打ちするとき (描き戻した誤差で選ぶ 2 回目) だけ
+                if (shrink && pinned && bestHere.Shrunk > 0)
                 {
                     p.gridX = bestHere.gridX;
                     p.gridY = bestHere.gridY;
