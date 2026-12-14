@@ -108,6 +108,7 @@ namespace SpriteVariantCompressor.Editor
         public int indexWidth;
         public int indexHeight;
         public float pixelsPerUnit = 100f;
+        public float edgeInset; // 描く四角形の UV を区間の内側へ寄せる量 (アトラスのテクセル。0 = 寄せない)
         public Vector2 pivot = new Vector2(0.5f, 0.5f);
 
         // ---- Physics Shape (切り取った範囲の画素座標、左下が原点。x, y の並びと、形ごとの点の数)

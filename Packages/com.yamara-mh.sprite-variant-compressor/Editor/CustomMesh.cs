@@ -288,7 +288,7 @@ namespace SpriteVariantCompressor.Editor
                     foreach (var (p, bc) in poly)
                     {
                         pos.Add(p);
-                        atlasPx.Add(SpriteVariantBuilder.DiceLayout.AtlasPoint(rects, q.r, p.x, p.y));
+                        atlasPx.Add(SpriteVariantBuilder.DiceLayout.AtlasPointInset(rects, q.r, p.x, p.y, d.edgeInset));
                         masks?.Add(d.diceMasks != null && q.r < d.diceMasks.Length ? d.diceMasks[q.r] : 0);
                         if (skinned) weights.Add(Blend(d, i0, i1, i2, bc));
                     }

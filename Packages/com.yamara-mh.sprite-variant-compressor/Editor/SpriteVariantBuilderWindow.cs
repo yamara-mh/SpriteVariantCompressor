@@ -508,6 +508,8 @@ namespace SpriteVariantCompressor.Editor
                 PaddingInfo(s);
                 using (new EditorGUI.DisabledScope(baseLocked))
                     using (Tint(Kind.PerImage)) s.lz4AwareCost = EditorGUILayout.Toggle(SVCTexts.Lz4AwareCost, s.lz4AwareCost);
+                using (new EditorGUI.DisabledScope(baseLocked || !(s.filterMode == SVCFilter.Point || s.noPadding)))
+                    using (Tint(Kind.Tradeoff)) s.edgeInset = EditorGUILayout.Slider(SVCTexts.EdgeInset, s.edgeInset, 0f, 0.5f);
                 EditorGUI.indentLevel--;
             }
 
