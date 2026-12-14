@@ -401,6 +401,13 @@
             "Smaller index (2 px per area and band; roughly 5–10 %).",
             "With bilinear/triangle filtering, area borders pick up half a texel of the neighboring area and may show thin lines (meant for Point). Additional variants use the base's setting.");
 
+        public static readonly LocText UniformBlockDeltaE = S("単色とみなす色の差 (ΔE)", "Uniform block tolerance (ΔE)",
+            "インデックスの ASTC のブロック (例: 8 × 8 画素) のうち、全部の色違いで描いた色が、ブロックの中のある画素の色からどれもこの差 (ΔE) 以内なら、そのブロックを単色にします (既定 1、0 でしない)。同じ色の単色ブロックはバイト列も同じになるので、LZ4 で縮みます。",
+            "上げるほど単色にするブロックが増え、LZ4 で圧縮したあとが小さくなります。",
+            "上げすぎると、なめらかなグラデーションが段になって見えることがあります。",
+            "Index ASTC blocks (e.g. 8 × 8 pixels) whose colors, drawn in every variant, are all within this ΔE of one pixel in the block become single-color blocks (default 1; 0 = off). Single-color blocks of the same color have identical bytes, so LZ4 shrinks them.",
+            "Higher makes more blocks single-color and the LZ4-compressed size smaller.",
+            "Too high can make smooth gradients look banded.");
         public static readonly LocText RdoLz4 = S("RDO (LZ4 向け)", "RDO (for LZ4)",
             "レート歪み最適化の度合いです (0〜100)。インデックスの ASTC のブロックを、少し前の同じようなブロックと同じバイト列に置き換えて、LZ4 (AssetBundle の圧縮) で縮みやすくします。置き換えで増える色の誤差 (ブロックの RMS) が度合いに応じた幅 (100 で 3 %) 以内のときだけ置き換えます。モバイル向け (ASTC) のデータだけに効きます。",
             "配布サイズ (LZ4 で圧縮したアセットバンドル) が小さくなります。",

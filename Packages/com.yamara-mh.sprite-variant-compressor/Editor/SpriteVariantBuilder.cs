@@ -54,13 +54,106 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。t に比例して 1 → 2。</summary>
         const float NaturalLooseness = 2f;
 
-        public const string BuilderVersion = "0.59.0";
+        public const string BuilderVersion = "0.61.0";
 
         /// <summary>
         /// RDO: ASTC のブロック (16 バイト) を、ラスタ順で前にある似たブロック (左・上・左上・右上・最近の別のブロック) のバイト列に置き換える。
         /// ASTC のブロックは位置によらず同じ色に展開されるので、置き換え後の展開結果はコピー元の展開結果そのもの。
         /// 目標 (圧縮前のインデックス) との RMS の増え幅が maxIncrease 以内のときだけ置き換える。dec は置き換え後の展開結果に書き換える。
         /// </summary>
+        /// <summary>
+        /// ほぼ単色のブロックを単色 (ASTC の void-extent) にする: ブロックの画素を全部の色違いで描いた色が、ブロックの中のある画素の色から
+        /// どれも maxDeltaE 以内なら、ブロックをその画素の値だけの単色ブロックにする。同じ値の単色ブロックはバイト列も同じなので LZ4 で縮む。
+        /// dec (展開結果) も書き換える。端のはみ出すブロックはそのまま。palette = null ならインデックスが色そのもの。
+        /// </summary>
+        static byte[] UniformBlocks(byte[] raw, Color32[] dec, int w, int h, int bs, Color32[] palette, int G, int KR, bool snap, float maxDeltaE, out int replaced)
+        {
+            replaced = 0;
+            int bx = (w + bs - 1) / bs, by = (h + bs - 1) / bs;
+            if (raw.Length != bx * by * 16 || maxDeltaE <= 0) return raw;
+            var outRaw = (byte[])raw.Clone();
+            int K = palette == null ? 1 : KR, n = bs * bs;
+            var pick = new int[bx * by];
+            System.Threading.Tasks.Parallel.For(0, bx * by, b =>
+            {
+                pick[b] = -1;
+                int x0 = b % bx * bs, y0 = b / bx * bs;
+                if (x0 + bs > w || y0 + bs > h) return;
+                // 乗算済みの色 (画素 × 色違い)
+                var col = new float[n * K * 4];
+                bool allSame = true;
+                var first = dec[y0 * w + x0];
+                for (int y = 0; y < bs; y++)
+                    for (int x = 0; x < bs; x++)
+                    {
+                        var c = dec[(y0 + y) * w + x0 + x];
+                        if (c.r != first.r || c.a != first.a || (palette == null && (c.g != first.g || c.b != first.b))) allSame = false;
+                        int i = y * bs + x;
+                        for (int k = 0; k < K; k++)
+                        {
+                            Quality.Recon(c, palette, G, k, out float r, out float g, out float bb, out float a, snap);
+                            int o = (i * K + k) * 4;
+                            col[o] = r; col[o + 1] = g; col[o + 2] = bb; col[o + 3] = a;
+                        }
+                    }
+
+                bool IsVoid() => (outRaw[b * 16] == 0xFC) && (outRaw[b * 16 + 1] & 0x0F) == 0x0D;
+                if (allSame && IsVoid()) return;
+                float Max(int ci, float limit)
+                {
+                    float m = 0;
+                    for (int i = 0; i < n && m <= limit; i++)
+                        for (int k = 0; k < K; k++)
+                        {
+                            int o = (i * K + k) * 4, q = (ci * K + k) * 4;
+                            m = Math.Max(m, DiceLayout.PremulDE(col[o], col[o + 1], col[o + 2], col[o + 3], col[q], col[q + 1], col[q + 2], col[q + 3]));
+                        }
+
+                    return m;
+                }
+
+                // 大まかに: 左上の画素から 2 倍を超えて離れた画素があれば単色にできない
+                if (Max(0, maxDeltaE * 2) > maxDeltaE * 2) return;
+                float best = float.MaxValue;
+                int bi = -1;
+                var seen = new HashSet<int>();
+                for (int i = 0; i < n; i++)
+                {
+                    var c = dec[(y0 + i / bs) * w + x0 + i % bs];
+                    int key = palette == null ? (c.r | c.g << 8 | c.b << 16 | c.a << 24) : (c.r | c.a << 8);
+                    if (!seen.Add(key)) continue;
+                    float m = Max(i, Math.Min(best, maxDeltaE));
+                    if (m <= maxDeltaE && m < best) { best = m; bi = i; }
+                }
+
+                pick[b] = bi;
+            });
+            for (int b = 0; b < bx * by; b++)
+            {
+                if (pick[b] < 0) continue;
+                int x0 = b % bx * bs, y0 = b / bx * bs;
+                var c = dec[(y0 + pick[b] / bs) * w + x0 + pick[b] % bs];
+                if (palette != null) c = new Color32(c.r, c.r, c.r, c.a);
+                // 2D・LDR の void-extent: 先頭 12 ビット 0xDFC、範囲の座標はすべて 1 (範囲なし)、RGBA を UNORM16 で
+                int o = b * 16;
+                outRaw[o] = 0xFC;
+                outRaw[o + 1] = 0xFD;
+                for (int i = 2; i < 8; i++) outRaw[o + i] = 0xFF;
+                byte[] ch = { c.r, c.g, c.b, c.a };
+                for (int i = 0; i < 4; i++)
+                {
+                    outRaw[o + 8 + i * 2] = ch[i];
+                    outRaw[o + 9 + i * 2] = ch[i];
+                }
+
+                for (int y = 0; y < bs; y++)
+                    for (int x = 0; x < bs; x++) dec[(y0 + y) * w + x0 + x] = c;
+                replaced++;
+            }
+
+            return outRaw;
+        }
+
         static byte[] RdoAstc(byte[] raw, Color32[] dec, Color32[] target, int w, int h, int bs, float maxIncrease, out int replaced)
         {
             replaced = 0;
@@ -97,47 +190,62 @@ namespace SpriteVariantCompressor.Editor
                 for (int i = 0; i < 16; i++) if (outRaw[a * 16 + i] != outRaw[b * 16 + i]) return false;
                 return true;
             }
-            var recent = new List<int>(); // 最近の別の内容のブロック (新しい順)
-            const int RecentMax = 24;
-            var cands = new List<int>(32);
+            // ブロックの平均 (4 チャンネル): 誤差 (RMS) は平均の差より小さくならないので、候補を素早く外せる
+            double[] Mean(Color32[] p)
+            {
+                double r = 0, g = 0, b2 = 0, a = 0;
+                foreach (var c in p) { r += c.r; g += c.g; b2 += c.b; a += c.a; }
+                return new[] { r / p.Length, g / p.Length, b2 / p.Length, a / p.Length };
+            }
+            var tMean = new double[bx * by][];
+            var dMean = new double[bx * by][];
             for (int b = 0; b < bx * by; b++)
             {
-                int cx = b % bx, cy = b / bx;
-                if (blockPx[b] != null)
+                if (blockPx[b] == null) continue;
+                dMean[b] = Mean(blockPx[b]);
+                int x0 = b % bx * bs, y0 = b / bx * bs;
+                var tp = new Color32[bs * bs];
+                for (int y = 0; y < bs; y++)
+                for (int x = 0; x < bs; x++) tp[y * bs + x] = target[(y0 + y) * w + x0 + x];
+                tMean[b] = Mean(tp);
+            }
+            // 候補: LZ4 の窓 (64 KB = 4096 ブロック) の中の、前の別の内容のブロック (同じ内容は一番新しいものだけ)
+            const int Window = 4000;
+            var lastOf = new Dictionary<(ulong, ulong), int>();
+            (ulong, ulong) Key(int b) => (BitConverter.ToUInt64(outRaw, b * 16), BitConverter.ToUInt64(outRaw, b * 16 + 8));
+            var recent = new List<int>(); // 窓の中の別の内容のブロック (古い順。外れたもの・置き換わったものは使うときに外す)
+            for (int b = 0; b < bx * by; b++)
+            {
+                if (blockPx[b] != null && !(lastOf.TryGetValue(Key(b), out int last) && last >= b - Window))
                 {
-                    cands.Clear();
-                    if (cx > 0) cands.Add(b - 1);
-                    if (cy > 0) { cands.Add(b - bx); if (cx > 0) cands.Add(b - bx - 1); if (cx + 1 < bx) cands.Add(b - bx + 1); }
-                    cands.AddRange(recent);
-                    bool already = false;
-                    foreach (int c in cands) if (Same(b, c)) { already = true; break; }
-                    if (!already)
+                    double e0 = Err(b, blockPx[b]);
+                    int best = -1;
+                    double bestE = e0 + maxIncrease;
+                    var tm = tMean[b];
+                    for (int ri = recent.Count - 1; ri >= 0; ri--)
                     {
-                        double e0 = Err(b, blockPx[b]);
-                        int best = -1;
-                        double bestE = e0 + maxIncrease;
-                        foreach (int c in cands)
-                        {
-                            if (blockPx[c] == null) continue;
-                            double e = Err(b, blockPx[c]);
-                            if (e <= bestE) { bestE = e; best = c; }
-                        }
-                        if (best >= 0)
-                        {
-                            Buffer.BlockCopy(outRaw, best * 16, outRaw, b * 16, 16);
-                            blockPx[b] = blockPx[best];
-                            int x0 = cx * bs, y0 = cy * bs;
-                            for (int y = 0; y < bs; y++)
-                            for (int x = 0; x < bs; x++) dec[(y0 + y) * w + x0 + x] = blockPx[b][y * bs + x];
-                            replaced++;
-                        }
+                        int c = recent[ri];
+                        if (c < b - Window) break;
+                        if (blockPx[c] == null || lastOf[Key(c)] != c) continue;
+                        var dm = dMean[c];
+                        double lb = Math.Sqrt(((tm[0] - dm[0]) * (tm[0] - dm[0]) + (tm[1] - dm[1]) * (tm[1] - dm[1]) + (tm[2] - dm[2]) * (tm[2] - dm[2]) + (tm[3] - dm[3]) * (tm[3] - dm[3])) / 4);
+                        if (lb > bestE) continue;
+                        double e = Err(b, blockPx[c]);
+                        if (e <= bestE) { bestE = e; best = c; }
+                    }
+                    if (best >= 0)
+                    {
+                        Buffer.BlockCopy(outRaw, best * 16, outRaw, b * 16, 16);
+                        blockPx[b] = blockPx[best];
+                        dMean[b] = dMean[best];
+                        int x0 = b % bx * bs, y0 = b / bx * bs;
+                        for (int y = 0; y < bs; y++)
+                        for (int x = 0; x < bs; x++) dec[(y0 + y) * w + x0 + x] = blockPx[b][y * bs + x];
+                        replaced++;
                     }
                 }
-                // 最近リストの更新 (同じ内容は 1 つだけ)
-                int dup = recent.FindIndex(r => Same(r, b));
-                if (dup >= 0) recent.RemoveAt(dup);
-                recent.Insert(0, b);
-                if (recent.Count > RecentMax) recent.RemoveAt(recent.Count - 1);
+                lastOf[Key(b)] = b;
+                recent.Add(b);
             }
             return outRaw;
         }
@@ -2327,16 +2435,44 @@ namespace SpriteVariantCompressor.Editor
                     if (raw0 != null)
                     {
                         lz4Before = TextureUtil.Lz4Size(raw0);
+                        // ほぼ単色のブロックを単色にする (同じ色の単色ブロックはバイト列も同じになり、LZ4 で縮む)
+                        if (settings.uniformBlockDeltaE > 0)
+                        {
+                            var dec1 = (Color32[])decodedF.Clone();
+                            var u = UniformBlocks(raw0, dec1, cw, ch, SVCFormats.Block(ifmt), paletteF, G, KR, settings.snapPaletteCoords, settings.uniformBlockDeltaE, out int uniformN);
+                            if (uniformN > 0)
+                            {
+                                raw0 = u;
+                                rdoRaw = u;
+                                decodedF = dec1;
+                            }
+
+                            log.AppendLine($"  uniform blocks: {uniformN} (ΔE {settings.uniformBlockDeltaE:0.#}), lz4 {lz4Before} -> {TextureUtil.Lz4Size(raw0)}");
+                            Lap("uniform blocks");
+                        }
+
                         if (settings.rdoLz4 > 0)
                         {
+                            // LZ4 で実際に縮んだときだけ使う
                             var dec2 = (Color32[])decodedF.Clone();
-                            rdoRaw = RdoAstc(raw0, dec2, indexF, cw, ch, SVCFormats.Block(ifmt), settings.rdoLz4 / 100f * 0.03f * 255f, out rdoReplaced);
-                            decodedF = dec2;
-                            lz4After = TextureUtil.Lz4Size(rdoRaw);
-                            log.AppendLine($"  rdo: replaced {rdoReplaced} blocks, lz4 {lz4Before} -> {lz4After}");
+                            var r2 = RdoAstc(raw0, dec2, indexF, cw, ch, SVCFormats.Block(ifmt), settings.rdoLz4 / 100f * 0.03f * 255f, out rdoReplaced);
+                            long l0 = TextureUtil.Lz4Size(raw0), l2 = TextureUtil.Lz4Size(r2);
+                            if (rdoReplaced > 0 && l2 < l0)
+                            {
+                                rdoRaw = r2;
+                                decodedF = dec2;
+                                lz4After = l2;
+                            }
+                            else
+                            {
+                                rdoReplaced = 0;
+                                lz4After = l0;
+                            }
+
+                            log.AppendLine($"  rdo: replaced {rdoReplaced} blocks, lz4 {l0} -> {l2}{(l2 < l0 ? "" : " (not used)")}");
                             Lap("rdo");
                         }
-                        else lz4After = lz4Before;
+                        else lz4After = TextureUtil.Lz4Size(raw0);
                     }
                 }
 

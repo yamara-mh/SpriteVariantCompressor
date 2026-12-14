@@ -713,6 +713,8 @@ namespace SpriteVariantCompressor.Editor
                     using (Tint(Kind.Tradeoff)) s.optimizeImage = EditorGUILayout.IntSlider(SVCTexts.OptimizeImage, s.optimizeImage, 0, 100);
                 using (new EditorGUI.DisabledScope(locked))
                     using (Tint(Kind.Tradeoff)) s.rdoLz4 = EditorGUILayout.IntSlider(SVCTexts.RdoLz4, s.rdoLz4, 0, 100);
+                using (new EditorGUI.DisabledScope(baseLocked))
+                    using (Tint(Kind.Tradeoff)) s.uniformBlockDeltaE = DeltaESlider(SVCTexts.UniformBlockDeltaE, s.uniformBlockDeltaE, 5f);
                 using (new EditorGUI.DisabledScope(baseLocked || locked))
                     using (Tint(s.filterMode == SVCFilter.Point ? Kind.PerImage : Kind.Tradeoff)) s.noPadding = EditorGUILayout.Toggle(SVCTexts.NoPadding, s.noPadding);
                 PaddingInfo(s);

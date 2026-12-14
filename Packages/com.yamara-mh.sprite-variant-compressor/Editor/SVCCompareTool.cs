@@ -171,7 +171,7 @@ namespace SpriteVariantCompressor.Editor
 
             var r = res.data.report;
             row.indexBytes = r.indexBytes;
-            row.indexLz4 = r.lz4BeforeRdo > 0 ? r.lz4BeforeRdo : r.indexBytes;
+            row.indexLz4 = r.lz4AfterRdo > 0 ? r.lz4AfterRdo : r.indexBytes; // 単色ブロック・RDO の後 (書き出すもの)
             row.spriteBytes = r.spriteBytes;
             row.paletteBytes = r.paletteBytes;
             row.quads = r.indexQuads;

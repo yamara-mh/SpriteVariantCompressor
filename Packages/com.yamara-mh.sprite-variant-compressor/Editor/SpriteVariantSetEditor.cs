@@ -775,8 +775,8 @@ namespace SpriteVariantCompressor.Editor
                         SVCLoc.T("「類似ブロックを共有する」で共有したブロックの面積の割合 (共通の区間の面積に対して)", "Share of the area covered by shared blocks (of the shared spans' area)")),
                     new GUIContent(Pct(r.reusedAreaRatio)));
                 if (r.lz4BeforeRdo > 0)
-                    EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("RDO (LZ4 向け)", "RDO (for LZ4)"),
-                            SVCLoc.T("インデックスの ASTC を LZ4 で圧縮した大きさの目安 (RDO の前 → 後) と、置き換えたブロックの数", "Estimated LZ4 size of the index ASTC (before → after RDO) and the number of replaced blocks")),
+                    EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("インデックスの LZ4 後", "Index after LZ4"),
+                            SVCLoc.T("インデックスの ASTC を LZ4 で圧縮した大きさの目安 (単色ブロック・RDO の前 → 後) と、RDO で置き換えたブロックの数", "Estimated LZ4 size of the index ASTC (before → after uniform blocks and RDO) and the number of blocks replaced by RDO")),
                         new GUIContent($"{r.lz4BeforeRdo / 1024f:F1} KB → {r.lz4AfterRdo / 1024f:F1} KB  ({r.rdoBlocks})"));
                 if (r.variantBlocks > 0)
                     EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("色違いごとのブロック", "Per-variant blocks"),
