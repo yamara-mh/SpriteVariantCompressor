@@ -116,9 +116,12 @@ namespace SpriteVariantCompressor.Editor
         public bool autoTune;
         public float autoTuneMinutes = 1f;   // 試行時間 (分)。この時間に収まるだけ試す (最低 1 回)
         public float autoTuneBalance = 0.5f;
-        // 判定精度 (0〜100、既定 50): 低いほど自動調整の試行を速く (ASTC の圧縮品質・境目探索・学習回数を下げる。大きい画像は見直しを半分の大きさで試す)。
-        // 判定を誤ることが増える。選んだ設定は最後に精度 100 で作り直す
-        public int autoTunePrecision = 50;
+        // 判定精度 (0〜100、既定 100): 作るときの「判定のための作り」を速くする。低いほど判定を誤ることが増える (書き出す内容の圧縮品質は変えない)。
+        // 今は、拡大記録を描き戻した誤差で選ぶときの 1 回目 (崩れを見るためだけに作る) を速く作る: 100 未満で ASTC の圧縮品質を下げ、
+        // 50 未満でパレットとインデックスの見直しも省く。自動調整では使わない (試行ごとに自動調整が決める)
+        public int precision = 100;
+        /// <summary>判定のために作るときの ASTC の圧縮品質 (判定精度 100 なら通常の圧縮品質。50 以下でないと速くならない)。</summary>
+        public int JudgeCompressionQuality(int prec) => prec >= 100 ? compressionQuality : System.Math.Min(compressionQuality, Mathf.RoundToInt(Mathf.Lerp(30f, 50f, Mathf.Clamp01(prec / 50f))));
         /// <summary>画質を作業用の画像 (縮小した画像) と比べる (自動調整の半分の大きさの試行用。保存しない)。</summary>
         [System.NonSerialized] internal bool measureAtWorkScale;
         // オリジナル維持度 (0〜100): 元の見た目を保つか、多少違ってもきれいなら許すか。動かすと RDO と上級者向けの共有の判定

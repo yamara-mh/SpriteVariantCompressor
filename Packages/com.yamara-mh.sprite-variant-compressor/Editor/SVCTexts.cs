@@ -96,13 +96,13 @@
             "Finds settings that suit the image without effort, so no variant falls below the reference easily. The settings tried and their results are kept in the report.",
             "Building takes longer by the number of trials (later builds are faster thanks to the cache). The reference is always measured.");
 
-        public static readonly LocText AutoTunePrecision = S("判定精度", "Judging precision",
-            "自動調整の試行の速さと正確さです (0〜100、既定 50)。低いほど、試行の ASTC の圧縮品質・ブロックの境目探索・学習回数を下げて速く試し、大きい画像 (1 枚 512 × 512 画素以上) は 75 未満なら見直し (パレットの大きさ・学習など) を半分の大きさで試し、一番良かったものを元の大きさで作ります (半分の大きさの結果は 1 回目との差だけで比べます)。25 以上なら、最初の設定を精度 100 でも作り、試行の画質のずれを補正します。選んだ設定は最後に精度 100 で作り直します。100 = 試行もすべて通常の精度。",
-            "低いほど同じ時間で多くの設定を試せます。",
-            "低いほど試行の判定を誤ることが増えます (試行の画質は通常より低めに出るので、補正しない 25 未満では細かいインデックスを選びやすい)。",
-            "How fast and accurate auto-tune trials are (0–100, default 50). Lower runs trials with lower ASTC compression quality, grid search and training, and below 75, for large images (512 × 512 px or more each), tries the adjustments (palette size, training, …) at half size and builds the best of them at full size (half-size results are compared only relative to the first trial). At 25 or more, the first settings are also built at precision 100 to correct the trials' quality offset. The chosen settings are always rebuilt at precision 100 at the end. 100 = all trials at normal precision.",
-            "Lower tries more settings in the same time.",
-            "Lower misjudges trials more often (trial quality reads lower than normal, so below 25, without correction, finer index blocks get picked more).");
+        public static readonly LocText Precision = S("判定精度", "Judging precision",
+            "作る途中で「判定のためだけに作るもの」の速さと正確さです (0〜100、既定 100)。書き出す内容の圧縮品質は変えません。今は、拡大記録で崩れる所を見るために拡大なしで作る 1 回目を速く作ります: 100 未満で ASTC の圧縮品質を下げ、50 未満でパレットとインデックスの見直しも省きます。自動調整がオンのときは使わず、試行ごとに自動調整が決めます。",
+            "低いほど速く作れます (50 で 1 秒ほど、50 未満で 2〜3 秒ほど速い)。",
+            "1 回目の崩れが大きめに出て、拡大する所が増えがちです (50 で容量 +0〜2 %、50 未満で +3〜6 %)。試すときに下げ、仕上げは 100 がおすすめです。",
+            "How fast and accurate the builds made only for judging are (0–100, default 100). The compression quality of the output is unchanged. For now it speeds up the first pass built without magnifying to see what breaks: below 100 it lowers the ASTC compression quality, below 50 it also skips the palette/index refinement. Unused with auto-tune on: auto-tune decides it for each trial.",
+            "Lower builds faster (about 1 s at 50, 2–3 s below 50).",
+            "The first pass breaks more, so more blocks tend to get magnified (+0–2 % size at 50, +3–6 % below 50). Lower it while trying things; 100 is recommended for the final build.");
         public static readonly LocText AutoTuneMinutes = S("試行時間 (分)", "Trial time (min)",
             "自動調整で試す時間です (分。小数も可、既定 1.0)。この時間に収まるだけビルドを試します (1 回目は必ず行い、次の 1 回が時間内に終わりそうなら続けます)。1 回目は画像の特徴から決めた設定で、最後の 1 回は結果を見てインデックスやパレットを変えます。拡大記録がオンなら、選んだ設定で最後にもう一度作り直します (拡大する所を描き戻した誤差で選ぶため)。",
             "長いほど多くの設定を試せ、より良い設定が見つかりやすくなります。",

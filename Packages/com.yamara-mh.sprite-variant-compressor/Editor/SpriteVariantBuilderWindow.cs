@@ -416,7 +416,6 @@ namespace SpriteVariantCompressor.Editor
             {
                 using (Tint(Kind.Quality))
                     s.autoTuneMinutes = Mathf.Max(0.05f, Mathf.Round(EditorGUILayout.FloatField(SVCTexts.AutoTuneMinutes, s.autoTuneMinutes) * 100f) / 100f);
-                using (Tint(Kind.Tradeoff)) s.autoTunePrecision = EditorGUILayout.IntSlider(SVCTexts.AutoTunePrecision, s.autoTunePrecision, 0, 100);
                 using (Tint(Kind.Tradeoff)) s.autoTuneBalance = EditorGUILayout.Slider(SVCTexts.AutoTuneBalance, s.autoTuneBalance, 0f, 1f);
                 using (new EditorGUILayout.HorizontalScope())
                 {
@@ -558,6 +557,9 @@ namespace SpriteVariantCompressor.Editor
 
             using (new EditorGUI.DisabledScope(locked))
                 using (Tint(Kind.Quality)) s.compressionQuality = EditorGUILayout.IntSlider(SVCTexts.Quality, s.compressionQuality, 0, 100);
+            // 判定精度: 自動調整では試行ごとに自動調整が決めるので使わない
+            using (new EditorGUI.DisabledScope(locked))
+                using (Tint(Kind.Tradeoff)) s.precision = EditorGUILayout.IntSlider(SVCTexts.Precision, s.precision, 0, 100);
 
             // 元画像の扱い
             Separator();

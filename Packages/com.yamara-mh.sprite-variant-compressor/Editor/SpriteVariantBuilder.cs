@@ -54,7 +54,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。t に比例して 1 → 2。</summary>
         const float NaturalLooseness = 2f;
 
-        public const string BuilderVersion = "0.58.0";
+        public const string BuilderVersion = "0.59.0";
 
         /// <summary>
         /// RDO: ASTC のブロック (16 バイト) を、ラスタ順で前にある似たブロック (左・上・左上・右上・最近の別のブロック) のバイト列に置き換える。
@@ -1247,17 +1247,19 @@ namespace SpriteVariantCompressor.Editor
                 if (MeasuredRefine.Enabled(settings))
                 {
                     // 描き戻した誤差で拡大を選ぶときは 2 回作る (試すときは拡大なし)。選んだ設定で作り直す
+                    // 拡大を選ぶ 1 回目は、自動調整が決めた判定精度で (ウィンドウの判定精度は使わない)
                     var auto = data.report.autoTune;
-                    var best = settings;
+                    var best = settings.Clone();
+                    best.precision = tune.judgePrecision;
                     string lg = null;
                     data = MeasuredRefine.Build(best, () => BuildData(sources, sourcePaths, best, variantNames, out lg));
-                    data.settings = best;
+                    data.settings = settings;
                     data.report.autoTune = auto;
                     log = SVCLoc.T("自動調整:\n", "Auto-tune:\n") + string.Join("\n", auto) + "\n" + lg;
                 }
                 else if (tune.fast)
                 {
-                    // 試行は速い設定 (判定精度 100 未満) なので、選んだ設定を通常の精度で作り直す
+                    // 一番良かったのが速い試行 (ASTC の圧縮品質を下げた) なので、書き出す品質で作り直す
                     var auto = data.report.autoTune;
                     data = BuildData(sources, sourcePaths, settings, variantNames, out string lg);
                     data.settings = settings;
@@ -1313,6 +1315,20 @@ namespace SpriteVariantCompressor.Editor
         {
             int K = sources.Count;
             int D = 4 * K;
+            // 拡大記録を描き戻した誤差で選ぶときの 1 回目は、崩れを見るためだけに作る: 画質は測らない。
+            // 判定精度 100 未満なら ASTC の圧縮品質を下げ、50 未満ならパレットとインデックスの見直しと、圧縮し直しての確かめも省いて速くする
+            // (どちらも 1 回目の崩れが大きく出て拡大が増える: 50 で quad sticker +1.7 %、見直しも省くと +6 %)
+            bool judgeOnly = MeasuredRefine.Current != null && MeasuredRefine.Current.pass1;
+            bool quickJudge = judgeOnly && settings.precision < 50;
+            if (judgeOnly)
+            {
+                settings = settings.Clone();
+                settings.compressionQuality = settings.JudgeCompressionQuality(settings.precision);
+                if (quickJudge) settings.paletteRefinePasses = 0;
+                settings.measureQuality = false;
+                settings.measureBaseline = false;
+            }
+
             // のりしろ: 追加の色違いはベースの区間をそのまま使うので関係しない
             DiceLayout.Pad = settings.noPadding ? 0 : 2;
             s_quadCostScale = settings.lz4AwareCost ? Lz4QuadRatio / Lz4IndexRatio : 1;
@@ -1497,6 +1513,7 @@ namespace SpriteVariantCompressor.Editor
                 byte[][] processedPng = null;
                 void MakeProcessedPng()
                 {
+                    if (MeasuredRefine.Current != null && MeasuredRefine.Current.pass1) return; // 1 回目は書き出さない
                     // 区画のマップで見比べる用: 元画像の大きさに戻したもの
                     processedPng = new byte[K][];
                     for (int k = 0; k < K; k++)
@@ -1513,8 +1530,19 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
-                if (settings.optimizeImage > 0 && bi == null)
+                // 最適加工は、拡大を描き戻した誤差で選ぶときの 2 回目では 1 回目の結果を使う (同じ設定・同じ画像なので同じになる)
+                var fbOpt = MeasuredRefine.Current;
+                if (settings.optimizeImage > 0 && bi == null && fbOpt != null && !fbOpt.pass1 && fbOpt.optimized != null &&
+                    fbOpt.optimized.Length == src.Length && fbOpt.optimized.Select(a => a.Length).SequenceEqual(src.Select(a => a.Length)))
                 {
+                    src = fbOpt.optimized.Select(a => (Color32[])a.Clone()).ToArray();
+                    log.Append(fbOpt.optimizedLog);
+                    MakeProcessedPng();
+                    Lap("optimize images (reused)");
+                }
+                else if (settings.optimizeImage > 0 && bi == null)
+                {
+                    int logAt = log.Length;
                     Progress(SVCLoc.T("画像を最適加工中", "Optimizing images"), 0.02f);
                     src = OptimizeImages(src, cwW, chW, Mathf.Clamp(settings.optimizeImage, 0, 100) / 100f, settings.reuseBlocks && settings.meshType != SVCMeshType.FullRect);
                     {
@@ -1524,7 +1552,13 @@ namespace SpriteVariantCompressor.Editor
 
                     int flatPx = SmoothFlatNoise(src, cwW, chW, Mathf.Clamp(settings.optimizeImage, 0, 100) / 100f);
                     log.AppendLine(SVCLoc.T($"  最適加工: わずかなノイズを均した画素 {flatPx}", $"  optimization: smoothed faint noise in {flatPx} pixels"));
-                    MakeProcessedPng();
+                    if (fbOpt != null && fbOpt.pass1)
+                    {
+                        // 1 回目は書き出さないので、加工後の PNG は作らない
+                        fbOpt.optimized = src.Select(a => (Color32[])a.Clone()).ToArray();
+                        fbOpt.optimizedLog = log.ToString(logAt, log.Length - logAt);
+                    }
+                    else MakeProcessedPng();
                     Lap("optimize images");
                 }
 
@@ -2257,8 +2291,8 @@ namespace SpriteVariantCompressor.Editor
                     log.AppendLine($"  refine pass {pass}: error {before:F1} -> {after:F1}");
                 }
 
-                // 組み合わせた画像を圧縮し直して、ブロックが独立に圧縮されていることを確かめる
-                if (decoded != index)
+                // 組み合わせた画像を圧縮し直して、ブロックが独立に圧縮されていることを確かめる (判定のためだけに速く作るときは省く)
+                if (decoded != index && !quickJudge)
                 {
                     var check = CompressIdx(index, out _);
                     if (check != null)

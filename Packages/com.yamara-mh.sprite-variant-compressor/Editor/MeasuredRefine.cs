@@ -31,6 +31,9 @@ namespace SpriteVariantCompressor.Editor
             public bool[] noShrink;
             /// <summary>縮小したとき: 画素ごとの、縮小で失われた細かさ (拡大記録は元の解像度から作るので、これも取り戻せる)。</summary>
             public float[] detailLoss;
+            /// <summary>1 回目で最適加工した作業用の画像と、そのログ (2 回目はこれを使う)。</summary>
+            public Color32[][] optimized;
+            public string optimizedLog;
         }
 
         /// <summary>今のビルドの記録 (ビルドは 1 つずつ動く。並列のバッチでも混ざらないようにスレッドごと)。</summary>

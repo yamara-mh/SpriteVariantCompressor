@@ -48,6 +48,11 @@ namespace SpriteVariantCompressor.Editor
             public bool best;
             /// <summary>比べない試行 (半分の大きさで傾向を見たもの・精度 100 で補正に使ったもの)。</summary>
             public bool aside;
+            /// <summary>速い試行 (ASTC の圧縮品質を下げた) で作った: 書き出すには作り直す。</summary>
+            public bool fastRun;
+            // 精度 100 で補正に作った試行だけ: 以後を精度 100 で試すときに 1 回目として使う
+            internal SvcSetData data;
+            internal string log;
         }
 
         /// <summary>自動調整で許す、小さくても目立つ点 (色の差が 25 % を超える画素) の割合 (1 万画素に 1 つ)。</summary>
@@ -63,13 +68,18 @@ namespace SpriteVariantCompressor.Editor
 
             public string bestLog;
             public float target;
-            /// <summary>速い試行 (判定精度 100 未満) で選んだ: bestData は速い試行のものなので、精度 100 で作り直す。</summary>
+            /// <summary>一番良かったのが速い試行: bestData は書き出す品質ではないので作り直す。</summary>
             public bool fast;
+            /// <summary>自動調整が決めた判定精度 (最後に作るときの、拡大を選ぶ 1 回目に使う)。</summary>
+            public int judgePrecision = 100;
             public List<Trial> trials = new List<Trial>();
             public Features features;
 
             /// <summary>試行の一覧 (レポート用の文字列)。</summary>
-            public string[] Summary() => new[] { FeatureLine(features, target) }.Concat(trials.Select(Describe)).ToArray();
+            /// <summary>自動調整が試行に使った判定精度。</summary>
+            public int trialPrecision = 50;
+            public string[] Summary() => new[] { FeatureLine(features, target) }.Concat(trials.Select(Describe))
+                .Append(SVCLoc.T($"判定精度 (自動): 試行 {trialPrecision}・最後のビルド {judgePrecision}", $"Judging precision (auto): trials {trialPrecision}, final build {judgePrecision}")).ToArray();
         }
 
         /// <summary>画像の特徴 (最初の設定を決めるのに使う)。</summary>
@@ -426,10 +436,10 @@ namespace SpriteVariantCompressor.Editor
                 return Score(a) > Score(b) + 0.005f || (Mathf.Abs(Score(a) - Score(b)) <= 0.005f && a.bytes < b.bytes);
             }
 
-            // 判定精度: 低いほど試行を速く (ASTC の圧縮品質・境目探索・学習回数を下げる)。選んだ設定は最後に精度 100 で作り直す
-            int prec = Mathf.Clamp(settings.autoTunePrecision, 0, 100);
-            bool fast = prec < 100;
-            result.fast = fast;
+            // 判定精度は自動調整が決める (ウィンドウの判定精度は使わない): 最初は 50 (ASTC の圧縮品質・境目探索・学習回数を下げた速い試行) で作り、
+            // 同じ設定を精度 100 でも作ってずれを補正する。時間に余裕があれば (精度 100 で 8 回以上作れる) 以後は精度 100 で試す
+            int prec = 50;
+            bool fast = true;
             float pf = prec / 100f;
             // 速い試行の補正 (最初の設定を精度 100 でも作って求める): 目安との差に足す dB・容量に掛ける割合
             float diffOffset = 0f, byteScale = 1f, spotOffset = 0f;
@@ -482,6 +492,9 @@ namespace SpriteVariantCompressor.Editor
                     spots = r.spotRatio != null && r.spotRatio.Length > 0 ? r.spotRatio.Max() : 0f,
                     seconds = (float)sw.Elapsed.TotalSeconds,
                     aside = mode != 0,
+                    fastRun = mode == 0 && fast,
+                    data = mode == 2 ? data : null,
+                    log = mode == 2 ? log : null,
                 };
                 if (mode == 0 && fast)
                 {
@@ -546,6 +559,21 @@ namespace SpriteVariantCompressor.Editor
                         t1.worstDiff += diffOffset;
                         t1.meanDiff += diffOffset;
                         t1.bytes = (long)Math.Round(t1.bytes * byteScale);
+                        // 時間に余裕がある: 以後は精度 100 で試す (補正した速い 1 回目の代わりに、精度 100 の 1 回目を比べる)
+                        double left = budgetSec - clock.Elapsed.TotalSeconds;
+                        if (left >= exact.seconds * 8)
+                        {
+                            fast = false;
+                            prec = 100;
+                            exact.aside = false;
+                            exact.reason = "features (precision 100)";
+                            result.trials.Remove(t1);
+                            tried.Remove(Label(first));
+                            best = exact;
+                            result.bestData = exact.data;
+                            result.bestLog = exact.log;
+                            exact.data = null;
+                        }
                     }
                 }
 
@@ -668,6 +696,13 @@ namespace SpriteVariantCompressor.Editor
 
             best.best = true;
             result.best = best.settings.Clone();
+            result.fast = best.fastRun;
+            // 最後に作るとき (拡大を選ぶ 1 回目) の判定精度: 時間が残っていれば 100、なければ試行と同じ
+            {
+                double slowest = result.trials.Count > 0 ? result.trials.Max(x => x.seconds) : 0;
+                result.trialPrecision = prec;
+                result.judgePrecision = budgetSec - clock.Elapsed.TotalSeconds >= slowest * 2 ? 100 : prec;
+            }
             return result;
         }
 
