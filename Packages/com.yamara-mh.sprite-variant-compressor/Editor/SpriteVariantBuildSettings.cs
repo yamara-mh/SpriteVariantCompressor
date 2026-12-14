@@ -187,6 +187,9 @@ namespace SpriteVariantCompressor.Editor
         // 単色とみなす色の差 (ΔE、0 = しない): インデックスの ASTC のブロックのうち、全色違いで描いた色がブロックの中のある画素の色から
         // どれもこの差以内なら、そのブロックを単色 (void-extent) にする。同じ色の単色ブロックはバイト列も同じなので LZ4 で縮む
         public float uniformBlockDeltaE = 1f;
+        // ブロックの境目の内寄せ (アトラスのテクセル): 描く四角形の UV を区間の内側へこれだけ寄せる。補間しない (ポイント) とき・のりしろが無いときだけ使う。
+        // 区間の端の画素で UV の計算の誤差がとなりの区間のテクセルを読み、ブロックの境目に線が出るのを防ぐ。大きいほど誤差に強いが、端のテクセルが細くなる
+        public float edgeInset = 0.05f;
         public bool lz4AwareCost = true; // 縮小・共有などの損得を、LZ4 (AssetBundle) で圧縮したあとの大きさで判断する
         public bool noPadding;  // 区間のまわりののりしろ (1px) を使わない。補間しない (Point) 向け。バイリニアでは区間の境目でとなりの色を少し拾う
         public bool noVariants;        // 単純描画 (パレット不使用。元画像が 1 枚のときだけ): パレットを使わず素直に描く

@@ -415,6 +415,13 @@
             "What measures closeness to the originals in the quality report, auto-tune judging and palette compression choice (default SSIM). Both are in dB (SSIM as −10 log10 (1 − value)). PSNR is per-pixel error, SSIM compares brightness, contrast and structure (closer to how people see).",
             "SSIM weighs blur and broken patterns more than PSNR.",
             "Changing the metric also changes what the target (dB above the reference) means.");
+        public static readonly LocText EdgeInset = S("ブロックの境目の内寄せ (テクセル)", "Block edge inset (texels)",
+            "補間しない (ポイント) とき・のりしろを使わないとき、描く四角形の UV を区間の内側へこれだけ寄せます (既定 0.05)。区間の端の画素では、UV の計算のわずかな誤差でとなりの区間のテクセルを読むことがあり、ブロックの境目に 1 画素の線 (ノイズ) が出ます。寄せておくと誤差があっても区間の中を読みます。",
+            "大きいほど誤差に強くなります (位置を画素に合わせるカメラ・大きなアトラス・色違いごとのブロック)。容量・描く負荷は変わりません。",
+            "区間の端のテクセルがこの分だけ細く描かれます (0.05 なら 5 %。ほぼ見えない。0.5 では端のテクセルが半分)。バイリニアでのりしろを使うときは使いません。",
+            "With Point filtering or without padding, moves the quads' UVs this far inside each area (default 0.05). At the edge pixels of an area a tiny UV error can read the neighboring area's texel and draw a 1-pixel noise line on block borders; the inset keeps reads inside the area.",
+            "Larger is more robust (pixel-snapping cameras, large atlases, per-variant blocks). No cost in size or draw load.",
+            "Edge texels are drawn this much thinner (5 % at 0.05, hardly visible; half at 0.5). Not used for bilinear with padding.");
         public static readonly LocText UniformBlockDeltaE = S("単色とみなす色の差 (ΔE)", "Uniform block tolerance (ΔE)",
             "インデックスの ASTC のブロック (例: 8 × 8 画素) のうち、全部の色違いで描いた色が、ブロックの中のある画素の色からどれもこの差 (ΔE) 以内なら、そのブロックを単色にします (既定 1、0 でしない)。同じ色の単色ブロックはバイト列も同じになるので、LZ4 で縮みます。",
             "上げるほど単色にするブロックが増え、LZ4 で圧縮したあとが小さくなります。",

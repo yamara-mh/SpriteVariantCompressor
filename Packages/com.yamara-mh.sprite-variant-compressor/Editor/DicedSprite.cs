@@ -78,7 +78,7 @@ namespace SpriteVariantCompressor.Editor
                 {
                     pos.Add(new Vector2(x, y));
                     // 共有するブロックは、元のブロックを反転・回転した向きで指す
-                    atlas.Add(SpriteVariantBuilder.DiceLayout.AtlasPoint(rects, q.r, x, y));
+                    atlas.Add(SpriteVariantBuilder.DiceLayout.AtlasPointInset(rects, q.r, x, y, d.edgeInset));
                     masks.Add(d.diceMasks != null && q.r < d.diceMasks.Length ? d.diceMasks[q.r] : 0);
                 }
 

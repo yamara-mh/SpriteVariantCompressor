@@ -203,6 +203,27 @@ namespace SpriteVariantCompressor.Editor
                 return p + new Vector2(rects[o + 4], rects[o + 5]);
             }
 
+            /// <summary>
+            /// 描く四角形の頂点の UV 用: AtlasPoint を区間のアトラスの範囲の内側へ inset (テクセル) だけ寄せたもの (範囲の中を線形に縮める)。
+            /// ポイント・のりしろ無しで、区間の端の画素が計算の誤差でとなりの区間を読まないように。
+            /// </summary>
+            public static Vector2 AtlasPointInset(int[] rects, int r, float x, float y, float inset)
+            {
+                var p = AtlasPoint(rects, r, x, y);
+                if (inset <= 0) return p;
+                int o = r * Stride;
+                var a = AtlasPoint(rects, r, rects[o], rects[o + 1]);
+                var b = AtlasPoint(rects, r, rects[o] + rects[o + 2], rects[o + 1] + rects[o + 3]);
+                float Fit(float v, float lo, float hi)
+                {
+                    if (hi < lo) (lo, hi) = (hi, lo);
+                    float w = hi - lo, e = Mathf.Min(inset, w * 0.25f);
+                    return w <= 0 ? v : lo + e + (v - lo) * (w - 2 * e) / w;
+                }
+
+                return new Vector2(Fit(p.x, a.x, b.x), Fit(p.y, a.y, b.y));
+            }
+
             /// <summary>どれかの色違いで不透明な画素。</summary>
             public static bool[] Occupancy(Color32[][] work, int w, int h)
             {

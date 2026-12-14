@@ -54,7 +54,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。t に比例して 1 → 2。</summary>
         const float NaturalLooseness = 2f;
 
-        public const string BuilderVersion = "0.64.0";
+        public const string BuilderVersion = "0.65.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -1695,6 +1695,7 @@ namespace SpriteVariantCompressor.Editor
                     baseSetGuid = bi?.guid,
                     baseInputHash = bi?.data.inputHash,
                     gridSize = G,
+                    edgeInset = bi != null ? bi.data.edgeInset : settings.filterMode == SVCFilter.Point || settings.noPadding ? Mathf.Clamp(settings.edgeInset, 0f, 0.5f) : 0f,
                     variantNames = variantNames.ToArray(),
                     indexWidth = cw,
                     indexHeight = ch,
