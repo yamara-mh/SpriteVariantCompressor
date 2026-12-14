@@ -98,7 +98,7 @@ namespace SpriteVariantCompressor.Editor
             var res = new Color32[K][];
             for (int k = 0; k < K; k++)
             {
-                var img = SVCInspectorGUI.RenderVariant(data, k, 1, out int W, out int H, workScale: true);
+                var img = SVCRender.RenderVariant(data, k, 1, out int W, out int H, workScale: true);
                 if (img == null) continue;
                 int ox = r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2 ? r.alignOffsets[k * 2] : 0;
                 int oy = r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2 ? r.alignOffsets[k * 2 + 1] : 0;

@@ -192,11 +192,11 @@ namespace SpriteVariantCompressor.Editor
                     files.Add(WritePng(Path.Combine(outDir, name + "_original.png"), src, sw, sh));
                 }
 
-                var px = SVCInspectorGUI.RenderVariant(d, k, Math.Max(1, scale), out int rw, out int rh);
+                var px = SVCRender.RenderVariant(d, k, Math.Max(1, scale), out int rw, out int rh);
                 if (px != null) files.Add(WritePng(Path.Combine(outDir, name + "_rendered.png"), px, rw, rh));
                 if (src != null)
                 {
-                    var one = Math.Max(1, scale) == 1 ? px : SVCInspectorGUI.RenderVariant(d, k, 1, out _, out _);
+                    var one = Math.Max(1, scale) == 1 ? px : SVCRender.RenderVariant(d, k, 1, out _, out _);
                     if (one != null && one.Length == src.Length) files.Add(WritePng(Path.Combine(outDir, name + "_diff.png"), Diff(src, one), sw, sh));
                     files.Add(WritePng(Path.Combine(outDir, name + "_map.png"), MapImage(d, blocks, src, sw, sh, k), sw, sh));
                 }
