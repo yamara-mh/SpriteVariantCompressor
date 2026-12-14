@@ -288,10 +288,10 @@
 
 
         public static readonly LocText ShareNatural = S("オリジナル維持度", "Original fidelity",
-            "元の見た目を保つか、多少違ってもきれいなら許すかを決めます (0〜100。既定 100)。動かすと、上級者向けの共有の判定 (線の途切れ・まとまった差で判定、まとまった差の許容度、ずれ・陰影の緩さ、つなぎ目を面に沿ってなじませる、線対称は共有を前提とする) をまとめて設定します。\n100 … つなぎ目も中身も元画像に近いブロックだけを共有します。\n下げるほど … 陰影や色味のわずかな違い・細かなノイズは無視し、まとまった差のあるブロックと、つなぎ目で線や輪郭が途切れるブロックだけは共有しません。つなぎ目は面に沿ってなじませます。50 以下なら「線対称は共有を前提とする」もオンにします。",
+            "元の見た目を保つか、多少違ってもきれいなら許すかを決めます (0〜100。既定 100)。動かすと、上級者向けの共有の判定 (線の途切れ・まとまった差で判定、まとまった差の許容度、ずれ・陰影の緩さ、つなぎ目を面に沿ってなじませる、線対称は共有を前提とする) をまとめて設定します。\n100 … つなぎ目も中身も元画像に近いブロックだけを共有します。\n下げるほど … 陰影や色味のわずかな違い・細かなノイズは無視し、まとまった差のあるブロックと、つなぎ目で線や輪郭が途切れるブロックだけは共有しません。つなぎ目は面に沿ってなじませます。50 以下なら「線対称は共有を前提とする」もオンにします。99 未満なら RDO (LZ4 向け) も少しずつ使います ((100 − 維持度) / 2。50 で 25)。",
             "下げるほど共有されるブロックが増え、容量が減ります。つなぎ目は面に沿ってなじむので、境目が目立ちにくいです。",
             "下げるほど、陰影・色味の細かな違いなど、元画像の細部の一部が失われます (元画像との差は大きくなります)。",
-            "Whether to keep the original's look, or accept a slightly different result if it looks clean (0–100, default 100). Moving it sets the advanced sharing checks together (judge by broken lines and clumps, clump tolerance, shift/shading looseness, blend seams along surfaces, assume mirror sharing).\n100 … only blocks whose seams and contents are close to the original are shared.\nLower … slight shading/tint differences and fine noise are ignored; only blocks with a clump of differences or where lines/outlines would break at the seam are not shared. Seams blend along surfaces. At 50 or less, \"Assume mirror sharing\" is turned on too.",
+            "Whether to keep the original's look, or accept a slightly different result if it looks clean (0–100, default 100). Moving it sets the advanced sharing checks together (judge by broken lines and clumps, clump tolerance, shift/shading looseness, blend seams along surfaces, assume mirror sharing).\n100 … only blocks whose seams and contents are close to the original are shared.\nLower … slight shading/tint differences and fine noise are ignored; only blocks with a clump of differences or where lines/outlines would break at the seam are not shared. Seams blend along surfaces. At 50 or less, \"Assume mirror sharing\" is turned on too. Below 99, RDO (for LZ4) is used a little too ((100 − fidelity) / 2; 25 at 50).",
             "Lower shares more blocks, so the data shrinks. Seams blend along surfaces and are hard to see.",
             "Lower loses more details of the original (slight shading/tint differences; the difference from the original grows).");
 
@@ -318,6 +318,14 @@
             "Loosens the limits on a block's overall error and surface shift (shading difference) in the sharing check, up to 2× (0–1; set from Original fidelity as 1 − fidelity / 100). Surface shifts are hidden by seam blending.",
             "Larger values share more blocks, so the data shrinks.",
             "Larger values lose shading differences more easily.");
+
+        public static readonly LocText ShrinkIntoBlocks = S("縮小記録は既存のブロックの中から探す", "Shrink into existing blocks",
+            "縮小記録する単純な所は、新しいテクセルをアトラスに入れる前に、アトラスに入っている等倍のブロックの中から、引き伸ばして描いても「縮小記録の許容色変化量」以上変わらない所を探して指します。見つからなければ今までどおり新しく入れます。",
+            "インデックスが小さくなります (縮小した所のテクセルとのりしろの分)。",
+            "ビルドが少し遅くなります。",
+            "Before adding new texels for a simple area to be shrunk, searches the full-size blocks already in the atlas for a spot that, stretched, changes no pixel by \"Shrink tolerance\" or more, and points there. If none is found, new texels are added as before.",
+            "Smaller index (the shrunk texels and their padding).",
+            "Builds take a little longer.");
 
         public static readonly LocText FeatherAlongSurfaces = S("つなぎ目を面に沿ってなじませる", "Blend seams along surfaces",
             "共有したブロックとのつなぎ目をなじませるとき、色の近い画素どうしの間だけを伝わせます (線・色の境目を越えません。オリジナル維持度 100 未満でオン)。オフなら、なじませ幅の範囲をそのまま混ぜます。",

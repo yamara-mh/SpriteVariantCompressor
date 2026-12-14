@@ -648,6 +648,8 @@ namespace SpriteVariantCompressor.Editor
                 {
                     using (Tint(Kind.Tradeoff)) s.shareCenterLooseness = EditorGUILayout.Slider(SVCTexts.ShareCenterLooseness, s.shareCenterLooseness, 0f, 3f);
                     using (Tint(Kind.PerImage)) s.shiftShare = EditorGUILayout.Toggle(SVCTexts.ShiftShare, s.shiftShare);
+                    using (new EditorGUI.DisabledScope(!s.shrinkSimpleAreas))
+                        using (Tint(Kind.PerImage)) s.shrinkIntoBlocks = EditorGUILayout.Toggle(SVCTexts.ShrinkIntoBlocks, s.shrinkIntoBlocks);
                     // 共有の判定 (自動調整の「オリジナル維持度」でまとめて決まる)
                     EditorGUILayout.LabelField(SVCLoc.T("共有の判定 (オリジナル維持度でまとめて決まる)", "Sharing checks (set together by Original fidelity)"), EditorStyles.miniBoldLabel);
                     using var fidLock = new EditorGUI.DisabledScope(locked);

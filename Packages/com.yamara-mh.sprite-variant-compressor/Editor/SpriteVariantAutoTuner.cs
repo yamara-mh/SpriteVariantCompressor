@@ -280,7 +280,7 @@ namespace SpriteVariantCompressor.Editor
             int opt0 = point ? 0 : IsFlat(f) ? 15 : Mathf.RoundToInt(Mathf.Lerp(25, 40, ph));
             s.optimizeImage = point ? 0 : Mathf.Clamp(opt0 + Mathf.RoundToInt((0.5f - bal) * 30f), 0, 70);
             // RDO (LZ4 向け): サイズ重視ほど強く (0 → 50)。バランス 0.5 以上では使わない (画質を少し下げるため)
-            s.rdoLz4 = Mathf.RoundToInt(Mathf.Clamp01(1f - bal * 2f) * 50f);
+            int balRdo = Mathf.RoundToInt(Mathf.Clamp01(1f - bal * 2f) * 50f);
             // のりしろ: 補間しない (Point) なら用いない (となりの区間の色を拾わない)。バイリニア・三角形では用いる
             s.noPadding = baseSettings.HasBase ? baseSettings.noPadding : point; // 追加の色違いはベースと同じ
             // のりしろを用いないときは、ダイシングの大きさを圧縮のブロックの倍数に (切り上げて使われるので、一番近い倍数に)
@@ -296,6 +296,8 @@ namespace SpriteVariantCompressor.Editor
             // 共有の判定はオリジナル維持度から
             s.originalFidelity = baseSettings.originalFidelity;
             s.ApplyOriginalFidelity();
+            // RDO はバランスとオリジナル維持度の大きい方
+            s.rdoLz4 = Math.Max(balRdo, s.FidelityRdo);
             return s;
         }
 
