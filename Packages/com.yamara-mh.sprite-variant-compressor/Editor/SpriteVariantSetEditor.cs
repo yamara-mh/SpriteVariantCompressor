@@ -473,7 +473,7 @@ namespace SpriteVariantCompressor.Editor
                     why.Add(data.IsAddOn
                         ? SVCLoc.T("追加の色違いのセットは画像を加工しない (インデックスはベースのもの) ため、加工後の画像はありません。",
                             "Add-on variant sets don't process images (the index is the base's), so there is no optimized image.")
-                        : SVCLoc.T("「画像の最適加工度」(上級者向け) が 0 なので加工後の画像はありません (1 以上にして作り直すと出ます)。",
+                        : SVCLoc.T("「画像の最適加工度」(自動調整の「その他の詳細」) が 0 なので加工後の画像はありません (1 以上にして作り直すと出ます)。",
                             "\"Image optimization\" (advanced) is 0, so there is no optimized image (set it to 1 or more and rebuild)."));
                 if (!renderable)
                     why.Add(SVCLoc.T("このセットは描画結果・差を作れません (追加の色違いのセットはベースのセットで見てください)。",

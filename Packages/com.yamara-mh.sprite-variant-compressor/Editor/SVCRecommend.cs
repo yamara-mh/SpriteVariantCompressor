@@ -24,7 +24,7 @@ namespace SpriteVariantCompressor.Editor
             float margin = Margin(r);
             bool point = s.filterMode == SVCFilter.Point;
             // 容量を増やさないもの (時間だけ)
-            if (!s.alignVariants && (f?.variants ?? 2) >= 2) list.Add(I(true, "上級者向け「位置ズレを確認・補正」をオン (ずれた色違いが崩れなくなる)", "Turn on \"Check and fix misalignment\" (advanced): misaligned variants stop breaking"));
+            if (!s.alignVariants && (f?.variants ?? 2) >= 2) list.Add(I(true, "自動調整の「その他の詳細」で「位置ズレを確認・補正」をオン (ずれた色違いが崩れなくなる)", "Turn on \"Check and fix misalignment\" (advanced): misaligned variants stop breaking"));
             if (s.compressionQuality < 100) list.Add(I(true, $"「ASTC 圧縮の丁寧さ」を 100 に (今 {s.compressionQuality}。時間だけ延びる)", $"Raise \"ASTC compression effort\" to 100 (now {s.compressionQuality}; only takes longer)"));
             if (s.gridSearch < 30 && s.diceBlockSize >= 0) list.Add(I(true, $"「ブロックの境目探索品質」を 30 ほどに (今 {s.gridSearch}。時間だけ延びる)", $"Raise \"Block grid search\" to about 30 (now {s.gridSearch}; only takes longer)"));
             if (s.paletteRefinePasses < 2) list.Add(I(true, "自動調整の「パレットの学習の詳細」で「パレットとインデックスの見直し回数」を 2 回に (時間だけ延びる)", "Set palette refine passes to 2 (advanced; only takes longer)"));
@@ -53,7 +53,7 @@ namespace SpriteVariantCompressor.Editor
             bool point = s.filterMode == SVCFilter.Point;
             // 品質に影響しないもの
             if (point && !s.noPadding) list.Add(I(true, "「のりしろを用いない」をオン (ポイントなら見た目は同じ。目安 5〜10 % 小さく)", "Turn on \"No padding\" (same look with Point; roughly 5-10 % smaller)"));
-            if (!s.lz4AwareCost) list.Add(I(true, "上級者向け「LZ4 で圧縮したあとの大きさで損得を判断」をオン", "Turn on \"Judge costs after LZ4\" (advanced)"));
+            if (!s.lz4AwareCost) list.Add(I(true, "自動調整の「その他の詳細」で「LZ4 で圧縮したあとの大きさで損得を判断」をオン", "Turn on \"Judge costs after LZ4\" (advanced)"));
             if (!s.cropToContent) list.Add(I(true, "「透明な外側を切り取る」をオン (まわりの透明な所を入れない)", "Turn on cropping (drops the transparent margin)"));
             if (s.diceBlockSize < 0) list.Add(I(true, "「インデックスを詰める (ダイシング)」を「自動」に (透明な所・同じ所を詰める)", "Set dicing to Auto (packs out transparent and repeated areas)"));
             if (!s.reuseBlocks && s.diceBlockSize >= 0) list.Add(I(true, "「類似ブロックを共有する」をオン (同じ絵のブロックを 1 つに)", "Turn on block sharing (identical blocks stored once)"));
