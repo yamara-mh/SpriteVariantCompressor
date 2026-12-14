@@ -54,7 +54,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。t に比例して 1 → 2。</summary>
         const float NaturalLooseness = 2f;
 
-        public const string BuilderVersion = "0.54.0";
+        public const string BuilderVersion = "0.55.0";
 
         /// <summary>
         /// RDO: ASTC のブロック (16 バイト) を、ラスタ順で前にある似たブロック (左・上・左上・右上・最近の別のブロック) のバイト列に置き換える。
@@ -7443,24 +7443,43 @@ namespace SpriteVariantCompressor.Editor
                         continue;
                     }
 
-                    // 元が分かれてしまった (ふつうは起きない): ブロックごとにする
+                    // 元がアトラスで分かれた (元の列の途中を拡大・縮小したなど): 1 つの区間に収まる一番長い続きごとに分ける
+                    // (ブロックごとに分けると、列の長さだけ四角形が増える)
                     bool forward = (sh.t & 7) == 0 || (sh.t & 7) == 6 || (sh.t & 1) != 0;
-                    for (int k = 0; k < sh.m; k++)
+                    int SrcX(int k0, int len) => forward ? sh.sx + k0 * B : sh.sx + (sh.m - k0 - len) * B;
+                    for (int k = 0; k < sh.m;)
                     {
-                        int sx = forward ? sh.sx + k * B : sh.sx + (sh.m - 1 - k) * B;
+                        int len = 1;
+                        int pr = -1;
+                        for (int L = sh.m - k; L >= 2 && pr < 0; L--)
+                        {
+                            pr = FindPiece(SrcX(k, L), sh.sy, L * B);
+                            if (pr >= 0) len = L;
+                        }
+
+                        if (pr >= 0)
+                        {
+                            int sxr = SrcX(k, len);
+                            dupRects.Add((sh.x0 + k * B, sh.y0, len * B, pr, sxr - pieces[pr].x0, sh.sy - pieces[pr].y0, sh.t, sh.exc));
+                            k += len;
+                            continue;
+                        }
+
+                        int sx = SrcX(k, 1);
                         int pk = FindPiece(sx, sh.sy, B);
+                        int kb = k++;
                         if (pk < 0)
                         {
                             // 元がアトラスにそのまま無い (ブロックの指定で元が縮小・色違い特有になったなど): 共有をやめて、共有先をアトラスに入れる
                             int allV = (1 << Math.Max(1, p.pm.Length)) - 1;
-                            pieces.Add((sh.x0 + k * B, sh.y0, B, B));
+                            pieces.Add((sh.x0 + kb * B, sh.y0, B, B));
                             tex.Add((B, B));
                             masks.Add(sh.exc == 0 ? 0 : allV & ~sh.exc);
                             droppedShares++;
                             continue;
                         }
 
-                        dupRects.Add((sh.x0 + k * B, sh.y0, B, pk, sx - pieces[pk].x0, sh.sy - pieces[pk].y0, sh.t, sh.exc));
+                        dupRects.Add((sh.x0 + kb * B, sh.y0, B, pk, sx - pieces[pk].x0, sh.sy - pieces[pk].y0, sh.t, sh.exc));
                     }
                 }
 

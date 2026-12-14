@@ -39,10 +39,16 @@ namespace SpriteVariantCompressor.Editor
         internal static Feedback Current => s_current;
 
         /// <summary>縮小の所を通常の記録に戻す: 描き戻した色の差が縮小の許容誤差を超える画素が、区間のこの割合以上。</summary>
-        const double ShrinkFallbackRatio = 0.02;
+        internal static double ShrinkFallbackRatio = 0.1; // 0.02 では、検証用の衣装で −0.38 dB・quad sticker で +6 % と、戻さない方が良かった
 
         /// <summary>共有先の誤差を共有の元の得に足す (検証用。足すと、共有の元を拡大しても共有先が付いてこない所まで拡大し、quad sticker で LZ4 後 +25 %・−0.5 dB だったので既定はオフ)。</summary>
         internal static bool ShareCredit = false;
+
+        /// <summary>拡大で、そのブロックを指す共有が分かれる分 (共有先 1 つにつき四角形 1 つ) を損に数える。</summary>
+        internal static bool CountSharedSplits = true;
+
+        /// <summary>共有先 1 つが分かれて増える四角形の数 (続いた共有の真ん中で分かれると 2 つ増える)。</summary>
+        internal static double SharedSplitQuads = 2;
 
         /// <summary>縮小で失われた分のうち、画像全体の平均のこの倍を超える分だけを、拡大記録で取り戻す得として数える。</summary>
         internal static double DetailFloor = 6;
@@ -185,7 +191,7 @@ namespace SpriteVariantCompressor.Editor
             }
 
             // ---- 拡大: 1 回目の境目のブロックごとに、そのまま記録した画素の誤差 × 減る割合 (得) と、増えるインデックスの容量 (損)
-            int magX = 0, magY = 0, magXY = 0;
+            int magX = 0, magY = 0, magXY = 0, splitDests = 0, totalShares = 0, maxIn = 0;
             if (s.magnifyComplexAreas)
             {
                 int B = f.block;
@@ -260,6 +266,49 @@ namespace SpriteVariantCompressor.Editor
                         gy[c] = ey;
                     }
 
+                // 共有されているブロック: 拡大すると、そこを指す共有先は拡大した区間を別の四角形で指すことになり、
+                // 続いていた共有 (区間の共有・列) がそこで分かれる。共有先 1 つにつき四角形 SharedSplitQuads 個分の損として数える
+                var sharedIn = new int[nx * ny];
+                if (CountSharedSplits)
+                {
+                    var lastDest = new int[nx * ny];
+                    for (int c = 0; c < lastDest.Length; c++) lastDest[c] = -1;
+                    for (int i = 0; i < R; i++)
+                    {
+                        int o = i * DL.Stride;
+                        int t = f.rects1[o + 6];
+                        if ((t & DL.ReuseFlag) == 0) continue;
+                        totalShares++;
+                        int tw = DL.TexW(t, f.rects1[o + 2]), th = DL.TexH(t, f.rects1[o + 3]);
+                        if ((t & 1) != 0) (tw, th) = (th, tw); // 縦横を入れ替える向き
+                        int ax0 = f.rects1[o + 4], ay0 = f.rects1[o + 5], ax1 = ax0 + tw, ay1 = ay0 + th;
+                        for (int j = 0; j < R; j++)
+                        {
+                            int oj = j * DL.Stride;
+                            int tj = f.rects1[oj + 6];
+                            if ((tj & DL.ReuseFlag) != 0) continue;
+                            int sw = f.rects1[oj + 2], sh = f.rects1[oj + 3];
+                            int stw = DL.TexW(tj, sw), sth = DL.TexH(tj, sh);
+                            int bx0 = Math.Max(ax0, f.rects1[oj + 4]), bx1 = Math.Min(ax1, f.rects1[oj + 4] + stw);
+                            int by0 = Math.Max(ay0, f.rects1[oj + 5]), by1 = Math.Min(ay1, f.rects1[oj + 5] + sth);
+                            if (bx0 >= bx1 || by0 >= by1) continue;
+                            // 重なったアトラスの範囲を、元の区間の作業用の画像の座標に
+                            int wx0 = f.rects1[oj] + (int)((long)(bx0 - f.rects1[oj + 4]) * sw / stw), wx1 = f.rects1[oj] + (int)((long)(bx1 - f.rects1[oj + 4]) * sw / stw);
+                            int wy0 = f.rects1[oj + 1] + (int)((long)(by0 - f.rects1[oj + 5]) * sh / sth), wy1 = f.rects1[oj + 1] + (int)((long)(by1 - f.rects1[oj + 5]) * sh / sth);
+                            for (int y = Math.Max(0, wy0); y < Math.Min(h, wy1); y += Math.Max(1, Math.Min(B, wy1 - y)))
+                                for (int x = Math.Max(0, wx0); x < Math.Min(w, wx1); x += Math.Max(1, Math.Min(B, wx1 - x)))
+                                {
+                                    int c = Cell(x, y);
+                                    if (c < 0 || c >= sharedIn.Length || lastDest[c] == i) continue;
+                                    lastDest[c] = i;
+                                    sharedIn[c]++;
+                                }
+                        }
+                    }
+                }
+
+                foreach (int v in sharedIn) maxIn = Math.Max(maxIn, v);
+
                 // 共有先の誤差は、共有の元のブロックの得に足す (元を拡大すると、共有先も同じテクセルを指して良くなる)
                 for (int i = 0; i < R && ShareCredit; i++)
                 {
@@ -315,7 +364,7 @@ namespace SpriteVariantCompressor.Editor
                             double g = err[c] * rho * gainBytes;
                             double fx = gx[c] + gy[c] > 0 ? gx[c] / (gx[c] + gy[c]) : 0.5;
                             // 境目の分: 左と違えば 1 つ、拡大するなら右も (まだ決まっていないので、しないとみなして) 1 つ
-                            double Seams(byte m) => ((m != left) ? quadHalf : 0) + (m != 0 ? quadHalf : 0);
+                            double Seams(byte m) => ((m != left) ? quadHalf : 0) + (m != 0 ? quadHalf + sharedIn[c] * SharedSplitQuads * 2 * quadHalf : 0);
                             double best = -Seams(0);
                             double vXY = g - (Bytes(mw, mh) - baseB) - Seams(3);
                             double vX = g * fx - (Bytes(mw, ch) - baseB) - Seams(1);
@@ -327,6 +376,7 @@ namespace SpriteVariantCompressor.Editor
 
                         left = pick;
                         if (pick == 0) continue;
+                        splitDests += sharedIn[c];
                         if (pick == 3) magXY++;
                         else if (pick == 1) magX++;
                         else magY++;
@@ -337,7 +387,7 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            log?.AppendLine($"  layout: measured refine (block {f.block}, grid {f.gridX},{f.gridY}): magnify {magXY} both + {magX} x + {magY} y blocks (×{s.EffectiveMagnifyFactor:0.##}, λ {s.magnifyLambda:0.###}), shrink fallback {fallback}/{shrunk}");
+            log?.AppendLine($"  layout: measured refine (block {f.block}, grid {f.gridX},{f.gridY}): magnify {magXY} both + {magX} x + {magY} y blocks (×{s.EffectiveMagnifyFactor:0.##}, λ {s.magnifyLambda:0.###}), shrink fallback {fallback}/{shrunk}, shares split {splitDests} of {totalShares} (max into one block {maxIn})");
         }
     }
 }
