@@ -34,6 +34,9 @@ namespace SpriteVariantCompressor.Editor
             /// <summary>1 回目で最適加工した作業用の画像と、そのログ (2 回目はこれを使う)。</summary>
             public Color32[][] optimized;
             public string optimizedLog;
+            /// <summary>1 回目の段階ごとの時間 (ログ用) と、1 回目のあとの描き戻し・指定作りの時間。</summary>
+            public string pass1Times;
+            public double betweenSeconds;
         }
 
         /// <summary>今のビルドの記録 (ビルドは 1 つずつ動く。並列のバッチでも混ざらないようにスレッドごと)。</summary>
@@ -74,7 +77,9 @@ namespace SpriteVariantCompressor.Editor
             {
                 var d0 = build();
                 if (d0 == null || !d0.IsDiced || fb.block <= 0 || fb.rects1 == null) return d0;
+                var sw = System.Diagnostics.Stopwatch.StartNew();
                 fb.rendered = RenderWork(d0);
+                fb.betweenSeconds = sw.Elapsed.TotalSeconds;
                 fb.pass1 = false;
                 return build();
             }
@@ -93,7 +98,7 @@ namespace SpriteVariantCompressor.Editor
             var res = new Color32[K][];
             for (int k = 0; k < K; k++)
             {
-                var img = SVCInspectorGUI.RenderVariant(data, k, 1, out int W, out int H, workScale: true);
+                var img = SVCRender.RenderVariant(data, k, 1, out int W, out int H, workScale: true);
                 if (img == null) continue;
                 int ox = r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2 ? r.alignOffsets[k * 2] : 0;
                 int oy = r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2 ? r.alignOffsets[k * 2 + 1] : 0;

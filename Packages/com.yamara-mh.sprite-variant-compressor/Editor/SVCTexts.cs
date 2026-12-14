@@ -111,6 +111,13 @@
             "Longer tries more settings and is more likely to find better ones.",
             "Longer makes the build take longer.");
 
+        public static readonly LocText AutoTuneDownscale = S("縮小も試す", "Try downscaling",
+            "自動調整で、基本設定の縮小率も見直します (既定オフ)。目標を満たしていれば縮小率を下げ (×0.85 ずつ、0.5 まで)、満たさなければ上げます (1 まで)。画質は元画像の大きさで描いて元画像と比べるので、縮小しすぎれば目標を満たさず選ばれません。",
+            "目標を満たしたまま縮小できれば、大きく小さくなります。",
+            "試す回数が 1〜2 回増えます。画質は元の大きさの ASTC (目安) と比べるので、縮小はほとんど通りません (2 倍に引き伸ばした画像でも、0.5 倍で −7.8 dB)。目標を満たさないときは、決めた縮小率を上げることがあります。",
+            "Auto-tune also revisits the downscale ratio in the basic settings (default off). When the target is met it lowers the ratio (×0.85 at a time, down to 0.5); when not, it raises it (up to 1). Quality is measured by drawing at the original size against the original, so downscaling too far misses the target and is not chosen.",
+            "When the target still holds after downscaling, the size drops a lot.",
+            "Adds one or two trials. Quality is compared against ASTC at the original size, so downscaling rarely passes (even a 2× upscaled image loses 7.8 dB at 0.5). When the target is missed it may raise the ratio you set.");
         public static readonly LocText AutoTuneBalance = S("品質とサイズのバランス", "Quality / size balance",
             "どれくらい目安を上回れば良しとするかです。0 → 目安より 1 dB 劣ってもよい (容量優先)、0.5 → 目安より 0.25 dB 以上 (少し上回る)、1 → 目安より 1.5 dB 以上 (画質優先)。目標を満たした設定の中で一番小さいものが選ばれます。画像の最適加工度・RDO (LZ4 向け)・拡大記録の基準もこの値で決まります (サイズ重視ほど加工・RDO は強く、基準は大きく。RDO は 0.5 未満のときだけ)。",
             "用途 (容量を削りたい / きれいさを保ちたい) に合わせて、スライダー 1 本で方針を決められます。",

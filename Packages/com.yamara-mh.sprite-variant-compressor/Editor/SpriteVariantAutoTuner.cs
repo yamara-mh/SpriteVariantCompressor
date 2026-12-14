@@ -481,7 +481,7 @@ namespace SpriteVariantCompressor.Editor
                     .Select(k => k < r.baselinePsnr.Length && !float.IsNaN(r.baselinePsnr[k]) ? r.psnr[k] - r.baselinePsnr[k] : 0f).ToArray();
                 var t = new Trial
                 {
-                    number = result.trials.Count + 1,
+                    number = result.trials.Count > 0 ? result.trials.Max(x => x.number) + 1 : 1,
                     label = key,
                     reason = reason,
                     settings = s.Clone(),
@@ -644,6 +644,8 @@ namespace SpriteVariantCompressor.Editor
                 {
                     var tweaks = new List<(string reason, bool forOk, Func<SpriteVariantBuildSettings, SpriteVariantBuildSettings> apply)>
                     {
+                        ("downscale ↓", true, s => addOn || s.HasBase || !s.autoTuneDownscale || s.downscale <= 0.5f ? null
+                            : With(s, x => x.downscale = Mathf.Max(0.5f, Mathf.Round(s.downscale * 0.85f * 20f) / 20f))),
                         ("share tolerance ↑", true, s => !s.reuseBlocks || s.shareDeltaE >= 9f ? null : With(s, x => x.shareDeltaE = Mathf.Min(9f, s.shareDeltaE + 1.5f))),
                         ("shrink tolerance ↑", true, s => !s.shrinkSimpleAreas || s.shrinkDeltaE >= 6f ? null : With(s, x => x.shrinkDeltaE = Mathf.Min(6f, s.shrinkDeltaE + 1f))),
                         ("image optimization ↑", true, s => addOn || s.filterMode == SVCFilter.Point || s.optimizeImage >= 70 ? null : With(s, x => x.optimizeImage = Math.Min(70, s.optimizeImage + 15))),
@@ -653,6 +655,8 @@ namespace SpriteVariantCompressor.Editor
                         ("shrink tolerance ↓", false, s => !s.shrinkSimpleAreas || s.shrinkDeltaE <= 1f ? null : With(s, x => x.shrinkDeltaE = Mathf.Max(1f, s.shrinkDeltaE - 1f))),
                         ("magnify criterion ↓", false, s => !s.magnifyComplexAreas || s.magnifyLambda <= 0.006f ? null : With(s, x => x.magnifyLambda = Mathf.Max(0.005f, Mathf.Round(s.magnifyLambda * 0.6f * 1000f) / 1000f))),
                         ("palette size ↑", false, s => addOn || s.gridSize >= 64 ? null : With(s, x => x.gridSize += 16)),
+                        ("downscale ↑", false, s => addOn || s.HasBase || !s.autoTuneDownscale || s.downscale >= 1f ? null
+                            : With(s, x => x.downscale = Mathf.Min(1f, Mathf.Round(s.downscale / 0.85f * 20f) / 20f))),
                         ("image optimization ↓", false, s => addOn || s.optimizeImage <= 0 ? null : With(s, x => x.optimizeImage = Math.Max(0, s.optimizeImage - 15))),
                     };
                     var failed = new HashSet<string>(); // 試して良くならなかった見直し (一番良いものが変わるまで飛ばす)
@@ -709,7 +713,7 @@ namespace SpriteVariantCompressor.Editor
         static string Label(SpriteVariantBuildSettings s) =>
             $"index {Short(s.indexBlock)}, palette {s.gridSize}, diff {s.differenceThreshold:0.00}/{s.differenceMinPixels}, " +
             $"refine {s.paletteRefinePasses}, sigma {s.somFinalSigma:0.0#}, contrast {s.somContrastWeight:0}, smooth {s.smoothness:0e0}/{s.smoothIterations}, palSmooth {s.paletteSmoothness:0e0}, seed {s.seed}, " +
-            $"share {s.shareDeltaE:0.#}, shrink {s.shrinkDeltaE:0.#}, opt {s.optimizeImage}, noise {s.noiseTolerance:0.##}{(s.magnifyComplexAreas ? $", mag {s.magnifyLambda:0.###}" : "")}{(s.diceBlockSize > 0 ? $", dice {s.diceBlockSize}" : s.diceBlockSize < 0 ? ", no pack" : "")}{(s.reuseBlocks ? ", share" : "")}{(s.shrinkSimpleAreas ? ", shrink" : "")}{(s.noVariants ? ", plain" : "")}";
+            $"share {s.shareDeltaE:0.#}, shrink {s.shrinkDeltaE:0.#}, opt {s.optimizeImage}, noise {s.noiseTolerance:0.##}{(s.magnifyComplexAreas ? $", mag {s.magnifyLambda:0.###}" : "")}{(s.diceBlockSize > 0 ? $", dice {s.diceBlockSize}" : s.diceBlockSize < 0 ? ", no pack" : "")}{(s.reuseBlocks ? ", share" : "")}{(s.shrinkSimpleAreas ? ", shrink" : "")}{(s.noVariants ? ", plain" : "")}{(s.downscale < 1f ? $", ×{s.downscale:0.##}" : "")}";
 
         static string FeatureLine(Features f, float target) => f == null ? "" :
             SVCLoc.T($"特徴: 色 {f.distinctColors:N0} 種、明るさのばらつき {f.lumStd:F2}、彩度 {f.satMean:F2}、色相の広がり {f.hueSpread:F2}、グラデーション {f.gradientRatio:P0}、色の豊かさ {f.colorRichness:F2}、対称 {f.mirrorScore:P0} / 目標: 目安 {target:+0.00;-0.00} dB 以上",
