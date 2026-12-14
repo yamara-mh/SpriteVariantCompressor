@@ -54,7 +54,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。t に比例して 1 → 2。</summary>
         const float NaturalLooseness = 2f;
 
-        public const string BuilderVersion = "0.55.0";
+        public const string BuilderVersion = "0.56.0";
 
         /// <summary>
         /// RDO: ASTC のブロック (16 バイト) を、ラスタ順で前にある似たブロック (左・上・左上・右上・最近の別のブロック) のバイト列に置き換える。
@@ -3539,12 +3539,15 @@ namespace SpriteVariantCompressor.Editor
                 };
                 // 境目の位置の候補はそれぞれ別に作れるので、並列に作る (結果は候補の順に比べるので、並列でなくても同じ)。
                 // 診断を取るときは順に作る
+                // 縮小するときは、縮小しないものも同じ境目の候補で試す (縮小すると共有の列が分かれて、別の境目で縮小しない方が小さいことがある)
                 var trials = offs.SelectMany(o => o.mir ? pinned ? new[] { (o.gx, o.gy, true, mfb.mirrorStrict) } : new[] { (o.gx, o.gy, true, true), (o.gx, o.gy, true, false) }
-                    : new[] { (o.gx, o.gy, false, false) }).ToList();
+                        : new[] { (o.gx, o.gy, false, false) })
+                    .SelectMany(tr => shrink && !pinned ? new[] { (tr.Item1, tr.Item2, tr.Item3, tr.Item4, true), (tr.Item1, tr.Item2, tr.Item3, tr.Item4, false) }
+                        : new[] { (tr.Item1, tr.Item2, tr.Item3, tr.Item4, shrink) }).ToList();
                 var made = new DiceLayout[trials.Count];
                 void MakeTrial(int i)
                 {
-                    var (gx, gy, mir, strict) = trials[i];
+                    var (gx, gy, mir, strict, sh) = trials[i];
                     var q = p.Clone();
                     q.gridX = gx;
                     q.gridY = gy;
@@ -3552,7 +3555,7 @@ namespace SpriteVariantCompressor.Editor
                     // 対称線に合わせた並びでは、対称な位置のブロックを先に共有の候補にする
                     q.mirrorX = mir ? fixX : -1;
                     q.mirrorY = mir ? fixY : -1;
-                    q.shrinkTolerance = shrink ? 0f : -1f;
+                    q.shrinkTolerance = sh ? 0f : -1f;
                     made[i] = DiceLayout.Create(work, w, h, q);
                 }
 
@@ -3562,7 +3565,7 @@ namespace SpriteVariantCompressor.Editor
                     System.Threading.Tasks.Parallel.For(0, trials.Count, MakeTrial);
                 for (int ti = 0; ti < trials.Count; ti++)
                 {
-                    var (gx, gy, mir, strict) = trials[ti];
+                    var (gx, gy, mir, strict, _) = trials[ti];
                     var d = made[ti];
                     double c = Cost(SVCFormats.Bytes(fmt, d.atlasWidth, d.atlasHeight), d.Count, Area(d.rects));
                     notes.Add($"{d.block}@{gx},{gy}{(mir ? strict ? "M" : "m" : "")}{(d.Shrunk > 0 ? $"+{d.Shrunk}s" : "")}{(d.Magnified > 0 ? $"+{d.Magnified}x" : "")}{(d.Reused > 0 ? $"+{d.Reused}r" : "")} {c:F0}");

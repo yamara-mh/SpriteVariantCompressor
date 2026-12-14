@@ -297,7 +297,9 @@ namespace SpriteVariantCompressor.Editor
             s.downscaleMethod = point || (f.distinctColors < 64 && f.gradientRatio < 0.1f) ? SVCDownscale.Nearest
                 : IsGradient(f) || ph >= 0.5f ? SVCDownscale.Fit : SVCDownscale.Area;
             // 拡大記録の基準: 写真調はどこも細かいので、拡大しすぎないよう厳しく。ベタ塗りは崩れた線だけ拡大されるよう緩く
-            s.magnifyLambda = IsFlat(f) ? 0.015f : Mathf.Round(Mathf.Lerp(0.02f, 0.03f, ph) * 1000f) / 1000f;
+            // さらに品質とサイズのバランスで: サイズ重視 (0) で 2 倍、画質重視 (1) で 1/2 倍 (検証用の 4 組で、半分にすると LZ4 後 +13〜30 %・+0.7〜1.6 dB)
+            float lam0 = IsFlat(f) ? 0.015f : Mathf.Lerp(0.02f, 0.03f, ph);
+            s.magnifyLambda = Mathf.Round(lam0 * Mathf.Pow(2f, (0.5f - bal) * 2f) * 1000f) / 1000f;
             // 共有の判定はオリジナル維持度から
             s.originalFidelity = baseSettings.originalFidelity;
             s.ApplyOriginalFidelity();

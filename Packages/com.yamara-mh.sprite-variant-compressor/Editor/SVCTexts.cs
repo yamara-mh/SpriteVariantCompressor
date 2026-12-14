@@ -105,10 +105,10 @@
             "Longer makes the build take longer.");
 
         public static readonly LocText AutoTuneBalance = S("品質とサイズのバランス", "Quality / size balance",
-            "どれくらい目安を上回れば良しとするかです。0 → 目安より 1 dB 劣ってもよい (容量優先)、0.5 → 目安より 0.25 dB 以上 (少し上回る)、1 → 目安より 1.5 dB 以上 (画質優先)。目標を満たした設定の中で一番小さいものが選ばれます。画像の最適加工度と RDO (LZ4 向け) もこの値で決まります (サイズ重視ほど強く。RDO は 0.5 未満のときだけ)。",
+            "どれくらい目安を上回れば良しとするかです。0 → 目安より 1 dB 劣ってもよい (容量優先)、0.5 → 目安より 0.25 dB 以上 (少し上回る)、1 → 目安より 1.5 dB 以上 (画質優先)。目標を満たした設定の中で一番小さいものが選ばれます。画像の最適加工度・RDO (LZ4 向け)・拡大記録の基準もこの値で決まります (サイズ重視ほど加工・RDO は強く、基準は大きく。RDO は 0.5 未満のときだけ)。",
             "用途 (容量を削りたい / きれいさを保ちたい) に合わせて、スライダー 1 本で方針を決められます。",
             "画質優先にするほどインデックスが細かくなりやすく、容量が増えます。",
-            "How far above the reference counts as good enough. 0 → may be 1 dB worse than the reference (size first), 0.5 → at least 0.25 dB better (slightly better), 1 → at least 1.5 dB better (quality first). The smallest settings that meet the target are chosen. Image optimization and RDO (for LZ4) also follow it (stronger toward size; RDO only below 0.5).",
+            "How far above the reference counts as good enough. 0 → may be 1 dB worse than the reference (size first), 0.5 → at least 0.25 dB better (slightly better), 1 → at least 1.5 dB better (quality first). The smallest settings that meet the target are chosen. Image optimization, RDO (for LZ4) and the magnify criterion also follow it (toward size: stronger optimization and RDO, a higher criterion; RDO only below 0.5).",
             "One slider sets the direction to match your needs (save space / keep quality).",
             "Favoring quality tends to pick a finer index and more data.");
 
