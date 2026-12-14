@@ -4595,7 +4595,6 @@ namespace SpriteVariantCompressor.Editor
 
                 (int x0, int y0, int x1, int y1) Clip(int x, int y, int cw, int ch) =>
                     (Math.Max(0, x), Math.Max(0, y), Math.Min(w, x + cw), Math.Min(h, y + ch));
-                double Sum(double[] pre, int a0, int b0, int a1, int b1) => pre[b1 * pw + a1] - pre[b0 * pw + a1] - pre[b1 * pw + a0] + pre[b0 * pw + a0];
                 int SumI(int[] pre, int a0, int b0, int a1, int b1) => pre[b1 * pw + a1] - pre[b0 * pw + a1] - pre[b1 * pw + a0] + pre[b0 * pw + a0];
                 // 範囲にその向きの急な色の変わり目が無い (単色・なめらかなグラデーション)
                 bool SmoothIn(int[] pre, int x, int y, int cw, int ch)

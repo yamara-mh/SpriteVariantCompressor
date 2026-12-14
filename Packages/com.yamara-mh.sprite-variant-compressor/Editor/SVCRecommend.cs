@@ -27,8 +27,8 @@ namespace SpriteVariantCompressor.Editor
             if (!s.alignVariants && (f?.variants ?? 2) >= 2) list.Add(I(true, "上級者向け「位置ズレを確認・補正」をオン (ずれた色違いが崩れなくなる)", "Turn on \"Check and fix misalignment\" (advanced): misaligned variants stop breaking"));
             if (s.compressionQuality < 100) list.Add(I(true, $"「ASTC 圧縮の丁寧さ」を 100 に (今 {s.compressionQuality}。時間だけ延びる)", $"Raise \"ASTC compression effort\" to 100 (now {s.compressionQuality}; only takes longer)"));
             if (s.gridSearch < 30 && s.diceBlockSize >= 0) list.Add(I(true, $"「ブロックの境目探索品質」を 30 ほどに (今 {s.gridSearch}。時間だけ延びる)", $"Raise \"Block grid search\" to about 30 (now {s.gridSearch}; only takes longer)"));
-            if (s.paletteRefinePasses < 2) list.Add(I(true, "上級者向け「パレットとインデックスの見直し回数」を 2 回に (時間だけ延びる)", "Set palette refine passes to 2 (advanced; only takes longer)"));
-            if (!s.featherAlongSurfaces && s.reuseBlocks) list.Add(I(true, "上級者向け「つなぎ目を面に沿ってなじませる」をオン (共有の境目が目立ちにくく)", "Turn on \"Feather along surfaces\" (advanced): shared seams are less visible"));
+            if (s.paletteRefinePasses < 2) list.Add(I(true, "自動調整の「パレットの学習の詳細」で「パレットとインデックスの見直し回数」を 2 回に (時間だけ延びる)", "Set palette refine passes to 2 (advanced; only takes longer)"));
+            if (!s.featherAlongSurfaces && s.reuseBlocks) list.Add(I(true, "自動調整の「共有の判定の詳細」で「つなぎ目を面に沿ってなじませる」をオン (共有の境目が目立ちにくく)", "Turn on \"Feather along surfaces\" (advanced): shared seams are less visible"));
             if (point && !s.noPadding) list.Add(I(true, "ポイントなら「のりしろを用いない」をオン (画質は同じで、小さくなる)", "With Point, turn on \"No padding\" (same quality, smaller)"));
             if (!point && s.noPadding) list.Add(I(true, "補間するなら「のりしろを用いない」をオフ (区間の境目の細い筋が消える)", "With filtering, turn off \"No padding\" (removes thin lines at area borders)"));
             // 容量が増えるもの

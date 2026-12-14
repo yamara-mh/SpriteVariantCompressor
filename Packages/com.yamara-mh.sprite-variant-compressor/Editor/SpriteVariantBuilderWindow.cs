@@ -444,6 +444,48 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
+            // 共有の判定の詳細 (オリジナル維持度でまとめて決まる) と、パレットの学習の詳細 (自動調整で決まる)。ふだんは折りたたむ
+            s_shareDetailOpen = EditorGUILayout.Foldout(s_shareDetailOpen,
+                SVCLoc.T("共有の判定の詳細 (オリジナル維持度でまとめて決まる)", "Sharing check details (set by Original fidelity)"), true);
+            if (s_shareDetailOpen)
+            {
+                EditorGUI.indentLevel++;
+                using (new EditorGUI.DisabledScope(baseLocked || !s.reuseBlocks))
+                {
+                    using (Tint(Kind.Tradeoff)) s.shareCenterLooseness = EditorGUILayout.Slider(SVCTexts.ShareCenterLooseness, s.shareCenterLooseness, 0f, 3f);
+                    using (Tint(Kind.PerImage)) s.shiftShare = EditorGUILayout.Toggle(SVCTexts.ShiftShare, s.shiftShare);
+                    using var fidLock = new EditorGUI.DisabledScope(locked);
+                    using (Tint(Kind.Tradeoff)) s.shareByLines = EditorGUILayout.Toggle(SVCTexts.ShareByLines, s.shareByLines);
+                    using (new EditorGUI.DisabledScope(!s.shareByLines))
+                        using (Tint(Kind.Tradeoff)) s.shareClumpTolerance = Mathf.Round(EditorGUILayout.Slider(SVCTexts.ShareClumpTolerance, s.shareClumpTolerance, 0f, 1f) * 100f) / 100f;
+                    using (Tint(Kind.Tradeoff)) s.shareLooseness = Mathf.Round(EditorGUILayout.Slider(SVCTexts.ShareLooseness, s.shareLooseness, 0f, 1f) * 100f) / 100f;
+                    using (Tint(Kind.Quality)) s.featherAlongSurfaces = EditorGUILayout.Toggle(SVCTexts.FeatherAlongSurfaces, s.featherAlongSurfaces);
+                    using (new EditorGUI.DisabledScope(s.mirrorDeltaE <= 0))
+                        using (Tint(Kind.Tradeoff)) s.mirrorFlipExceptDiff = EditorGUILayout.Toggle(SVCTexts.MirrorFlipExceptDiff, s.mirrorFlipExceptDiff);
+                }
+                EditorGUI.indentLevel--;
+            }
+
+            s_somDetailOpen = EditorGUILayout.Foldout(s_somDetailOpen,
+                SVCLoc.T("パレットの学習の詳細 (自動調整で決まる)", "Palette training details (set by auto-tune)"), true);
+            if (s_somDetailOpen)
+            {
+                EditorGUI.indentLevel++;
+                using (new EditorGUI.DisabledScope(locked || baseLocked))
+                {
+                    using (Tint(Kind.PerImage)) s.smoothness = EditorGUILayout.FloatField(SVCTexts.Smoothness, s.smoothness);
+                    using (Tint(Kind.Quality)) s.smoothIterations = EditorGUILayout.IntSlider(SVCTexts.SmoothIterations, s.smoothIterations, 0, 100);
+                    using (Tint(Kind.Quality)) s.paletteRefinePasses = EditorGUILayout.IntSlider(SVCTexts.PaletteRefinePasses, s.paletteRefinePasses, 0, 3);
+                    using (Tint(Kind.Quality)) s.somBlendSamples = EditorGUILayout.Slider(SVCTexts.SomBlendSamples, s.somBlendSamples, 0f, 1f);
+                    using (Tint(Kind.PerImage)) s.somContrastWeight = EditorGUILayout.Slider(SVCTexts.SomContrastWeight, s.somContrastWeight, 0f, 64f);
+                    using (Tint(Kind.Quality)) s.somIterations = EditorGUILayout.IntSlider(SVCTexts.SomIterations, s.somIterations, 10, 100);
+                    using (Tint(Kind.Quality)) s.somSamples = EditorGUILayout.IntField(SVCTexts.SomSamples, s.somSamples);
+                    using (Tint(Kind.Quality)) s.somFinalSigma = EditorGUILayout.Slider(SVCTexts.SomSigma, s.somFinalSigma, 0.3f, 4f);
+                    s.seed = EditorGUILayout.IntField(SVCTexts.Seed, s.seed);
+                }
+                EditorGUI.indentLevel--;
+            }
+
             // 画像の特徴・バランス・維持度から値を決める (ビルドしない) と、おすすめの項目
             using (new EditorGUI.DisabledScope(sources.Count == 0 || sources.Any(x => x == null)))
             {
@@ -676,33 +718,6 @@ namespace SpriteVariantCompressor.Editor
                     using (Tint(Kind.PerImage)) s.lz4AwareCost = EditorGUILayout.Toggle(SVCTexts.Lz4AwareCost, s.lz4AwareCost);
                 using (new EditorGUI.DisabledScope(locked))
                     using (Tint(Kind.PerImage)) s.paletteSmoothness = EditorGUILayout.FloatField(SVCTexts.PaletteSmoothness, s.paletteSmoothness);
-                using (new EditorGUI.DisabledScope(baseLocked || !s.reuseBlocks))
-                {
-                    using (Tint(Kind.Tradeoff)) s.shareCenterLooseness = EditorGUILayout.Slider(SVCTexts.ShareCenterLooseness, s.shareCenterLooseness, 0f, 3f);
-                    using (Tint(Kind.PerImage)) s.shiftShare = EditorGUILayout.Toggle(SVCTexts.ShiftShare, s.shiftShare);
-                    // 共有の判定 (自動調整の「オリジナル維持度」でまとめて決まる)
-                    EditorGUILayout.LabelField(SVCLoc.T("共有の判定 (オリジナル維持度でまとめて決まる)", "Sharing checks (set together by Original fidelity)"), EditorStyles.miniBoldLabel);
-                    using var fidLock = new EditorGUI.DisabledScope(locked);
-                    using (Tint(Kind.Tradeoff)) s.shareByLines = EditorGUILayout.Toggle(SVCTexts.ShareByLines, s.shareByLines);
-                    using (new EditorGUI.DisabledScope(!s.shareByLines))
-                        using (Tint(Kind.Tradeoff)) s.shareClumpTolerance = Mathf.Round(EditorGUILayout.Slider(SVCTexts.ShareClumpTolerance, s.shareClumpTolerance, 0f, 1f) * 100f) / 100f;
-                    using (Tint(Kind.Tradeoff)) s.shareLooseness = Mathf.Round(EditorGUILayout.Slider(SVCTexts.ShareLooseness, s.shareLooseness, 0f, 1f) * 100f) / 100f;
-                    using (Tint(Kind.Quality)) s.featherAlongSurfaces = EditorGUILayout.Toggle(SVCTexts.FeatherAlongSurfaces, s.featherAlongSurfaces);
-                    using (new EditorGUI.DisabledScope(s.mirrorDeltaE <= 0))
-                        using (Tint(Kind.Tradeoff)) s.mirrorFlipExceptDiff = EditorGUILayout.Toggle(SVCTexts.MirrorFlipExceptDiff, s.mirrorFlipExceptDiff);
-                }
-                using (new EditorGUI.DisabledScope(locked || baseLocked))
-                {
-                    using (Tint(Kind.PerImage)) s.smoothness = EditorGUILayout.FloatField(SVCTexts.Smoothness, s.smoothness);
-                    using (Tint(Kind.Quality)) s.smoothIterations = EditorGUILayout.IntSlider(SVCTexts.SmoothIterations, s.smoothIterations, 0, 100);
-                    using (Tint(Kind.Quality)) s.paletteRefinePasses = EditorGUILayout.IntSlider(SVCTexts.PaletteRefinePasses, s.paletteRefinePasses, 0, 3);
-                    using (Tint(Kind.Quality)) s.somBlendSamples = EditorGUILayout.Slider(SVCTexts.SomBlendSamples, s.somBlendSamples, 0f, 1f);
-                    using (Tint(Kind.PerImage)) s.somContrastWeight = EditorGUILayout.Slider(SVCTexts.SomContrastWeight, s.somContrastWeight, 0f, 64f);
-                    using (Tint(Kind.Quality)) s.somIterations = EditorGUILayout.IntSlider(SVCTexts.SomIterations, s.somIterations, 10, 100);
-                    using (Tint(Kind.Quality)) s.somSamples = EditorGUILayout.IntField(SVCTexts.SomSamples, s.somSamples);
-                    using (Tint(Kind.Quality)) s.somFinalSigma = EditorGUILayout.Slider(SVCTexts.SomSigma, s.somFinalSigma, 0.3f, 4f);
-                    s.seed = EditorGUILayout.IntField(SVCTexts.Seed, s.seed);
-                }
 
                 EditorGUI.indentLevel--;
             }
@@ -1034,6 +1049,7 @@ namespace SpriteVariantCompressor.Editor
 
         // ---- 設定のタブ
         static bool s_tabMode;
+        static bool s_shareDetailOpen, s_somDetailOpen; // 自動調整のタブの折りたたみ (既定は閉じる)
         static readonly string[] TabKeys = { "basic", "autotune", "blocks", "advanced" };
 
         static string ActiveTab
