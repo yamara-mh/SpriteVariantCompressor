@@ -8,9 +8,16 @@ namespace SpriteVariantCompressor.Editor
     /// 画質評価。乗算済みアルファで黒・灰・白の背景に合成した結果の PSNR (3 背景の平均) を、
     /// 元画像か再構成画像のどちらかが不透明な画素の範囲で計算する。
     /// </summary>
-    public static class Quality
+    public static partial class Quality
     {
         static readonly float[] Backgrounds = { 0f, 0.5f, 1f };
+
+        /// <summary>
+        /// 今のビルドの画質の測り方 (ビルドの最初に決める。ビルドは 1 つずつ動く)。PSNR 以外でも値は dB、区画ごとの値も同じ測り方
+        /// (VMAF の区画は SSIM)。VMAF が使えなければ SSIM にする (UsedMetric)。
+        /// </summary>
+        public static SVCMetric Metric = SVCMetric.Psnr;
+        public static SVCMetric UsedMetric => Metric == SVCMetric.Vmaf && Vmaf.FfmpegPath == null ? SVCMetric.Ssim : Metric;
 
         /// <summary>区画: 元画像の範囲 (ox, oy, w, h) を N × N に分けたもの。</summary>
         public readonly struct Grid
@@ -88,8 +95,13 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>元画像を直接圧縮したもの (ストレートアルファ) の PSNR。cells は区画ごとの PSNR。</summary>
-        public static float PsnrStraight(Color32[] original, Color32[] decoded, Grid grid, out float[] cells)
+        public static float PsnrStraight(Color32[] original, Color32[] decoded, Grid grid, out float[] cells) =>
+            PsnrStraight(original, decoded, grid, out cells, out _);
+
+        /// <summary>同上。spots = 色の差が大きい画素の割合 (PsnrReconstruction と同じ決め方)。</summary>
+        public static float PsnrStraight(Color32[] original, Color32[] decoded, Grid grid, out float[] cells, out float spots)
         {
+            long spot = 0;
             var acc = new double[3];
             var d3 = new double[3];
             var cs = new Cells(grid);
@@ -101,11 +113,36 @@ namespace SpriteVariantCompressor.Editor
                 if (o.a == 0 && d.a == 0) continue;
                 Accumulate(acc, o, d.r / 255f * (d.a / 255f), d.g / 255f * (d.a / 255f), d.b / 255f * (d.a / 255f), d.a / 255f, d3);
                 count++;
+                if (Math.Max(d3[0], Math.Max(d3[1], d3[2])) > 0.25 * 0.25) spot++;
                 cs.Add(i % grid.Width, i / grid.Width, d3);
             }
 
             cells = cs.Result();
+            spots = count > 0 ? spot / (float)count : 0;
+            if (UsedMetric != SVCMetric.Psnr && count > 0)
+            {
+                int W = grid.Width, H = original.Length / Math.Max(1, W);
+                var oP = new float[W * H * 4];
+                var dP = new float[W * H * 4];
+                for (int i = 0; i < W * H; i++)
+                {
+                    Premul(original[i], oP, i);
+                    Premul(decoded[i], dP, i);
+                }
+
+                return OtherMetric(oP, dP, W, H, grid, out cells);
+            }
+
             return ToPsnr(acc, count);
+        }
+
+        static void Premul(Color32 c, float[] f, int i)
+        {
+            float a = c.a / 255f;
+            f[i * 4] = c.r / 255f * a;
+            f[i * 4 + 1] = c.g / 255f * a;
+            f[i * 4 + 2] = c.b / 255f * a;
+            f[i * 4 + 3] = a;
         }
 
         /// <summary>再構成に使うもの: 元画像の画素の中心 → インデックス画像の連続座標 (x, y の組。x &lt; 0 = 描かれない)、インデックス・パレット。</summary>
@@ -144,10 +181,19 @@ namespace SpriteVariantCompressor.Editor
             var d3 = new double[3];
             var cs = new Cells(grid);
             long count = 0;
+            bool other = UsedMetric != SVCMetric.Psnr;
+            var oP = other ? new float[W * H * 4] : null;
+            var dP = other ? new float[W * H * 4] : null;
             for (int i = 0; i < W * H; i++)
             {
                 SampleAt(src, i, variant, out float r, out float g, out float b, out float a);
                 var o = original[i];
+                if (other)
+                {
+                    Premul(o, oP, i);
+                    dP[i * 4] = r; dP[i * 4 + 1] = g; dP[i * 4 + 2] = b; dP[i * 4 + 3] = a;
+                }
+
                 if (o.a == 0 && a <= 0) continue;
                 Accumulate(acc, o, r, g, b, a, d3);
                 count++;
@@ -157,6 +203,7 @@ namespace SpriteVariantCompressor.Editor
 
             spots = count > 0 ? spot / (float)count : 0;
             cells = cs.Result();
+            if (other && count > 0) return OtherMetric(oP, dP, W, H, grid, out cells);
             return ToPsnr(acc, count);
         }
 
