@@ -81,10 +81,10 @@
             "Longer makes the build take longer.");
 
         public static readonly LocText AutoTuneBalance = S("品質とサイズのバランス", "Quality / size balance",
-            "どれくらい目安を上回れば良しとするかです。0 → 目安より 1 dB 劣ってもよい (容量優先)、0.5 → 目安より 0.25 dB 以上 (少し上回る)、1 → 目安より 1.5 dB 以上 (画質優先)。目標を満たした設定の中で一番小さいものが選ばれます。",
+            "どれくらい目安を上回れば良しとするかです。0 → 目安より 1 dB 劣ってもよい (容量優先)、0.5 → 目安より 0.25 dB 以上 (少し上回る)、1 → 目安より 1.5 dB 以上 (画質優先)。目標を満たした設定の中で一番小さいものが選ばれます。画像の最適加工度と RDO (LZ4 向け) もこの値で決まります (サイズ重視ほど強く。RDO は 0.5 未満のときだけ)。",
             "用途 (容量を削りたい / きれいさを保ちたい) に合わせて、スライダー 1 本で方針を決められます。",
             "画質優先にするほどインデックスが細かくなりやすく、容量が増えます。",
-            "How far above the reference counts as good enough. 0 → may be 1 dB worse than the reference (size first), 0.5 → at least 0.25 dB better (slightly better), 1 → at least 1.5 dB better (quality first). The smallest settings that meet the target are chosen.",
+            "How far above the reference counts as good enough. 0 → may be 1 dB worse than the reference (size first), 0.5 → at least 0.25 dB better (slightly better), 1 → at least 1.5 dB better (quality first). The smallest settings that meet the target are chosen. Image optimization and RDO (for LZ4) also follow it (stronger toward size; RDO only below 0.5).",
             "One slider sets the direction to match your needs (save space / keep quality).",
             "Favoring quality tends to pick a finer index and more data.");
 
@@ -196,10 +196,10 @@
             "Builds twice, so it takes about 1.5–2× as long.");
 
         public static readonly LocText MagnifyLambda = S("拡大記録の基準", "Magnify criterion",
-            "誤差の減り (乗算済み RGBA の 2 乗の和) ÷ 増えるバイト数 がこれ以上のブロックを拡大します (0.005〜0.2。既定 0.02。描き戻した誤差で選ぶとき)。",
+            "拡大なしで作って描き戻したとき、元画像からの崩れが大きいブロックを拡大記録にするかの線引きです (0.005〜0.2。既定 0.02。「描き戻した誤差で選ぶ」のとき)。\nブロックごとに「拡大すると直りそうな崩れの量」と「拡大で増える容量 (バイト)」を比べ、崩れの量 ÷ 増えるバイト数 がこの値以上なら拡大します。つまり、小さいほど少しの崩れでも拡大し、大きいほどひどく崩れた所だけを拡大します。\n目安: 0.01 … 細かい所を広く拡大 / 0.02 … 目で分かる崩れ (線のにじみ・細かい模様のつぶれ) を拡大 / 0.05 以上 … ひどく崩れた所だけ。",
             "小さくするほど多くの所を拡大し、画質が上がります。",
             "小さくするほどインデックスが大きくなります。",
-            "Blocks whose error reduction (sum of squared premultiplied RGBA) per added byte is at least this are magnified (0.005–0.2, default 0.02; with Choose by measured error).",
+            "The line that decides which blocks get magnified, based on how much they break when built without magnifying and drawn back (0.005–0.2, default 0.02; with \"Choose by measured error\").\nFor each block, the amount of breakage that magnifying should fix is compared with the bytes magnifying adds; the block is magnified when breakage ÷ added bytes is at least this value. Smaller values magnify even slight breakage; larger values magnify only badly broken areas.\nGuide: 0.01 … magnify fine detail widely / 0.02 … magnify visible breakage (blurred lines, crushed fine patterns) / 0.05+ … only badly broken areas.",
             "Lower values magnify more areas and improve quality.",
             "Lower values make the index larger.");
 
@@ -401,10 +401,6 @@
         public static readonly LocText FollowSelection = new LocText("選択中の svcset に切替", "Follow selected svcset",
             "オンなら、Project で .svcset を選ぶたびに、そのビルド設定 (色違い画像・名前・出力フォルダ・設定) をこのウィンドウに読み込みます。",
             "When on, selecting a .svcset in the Project window loads its build setup (images, name, output folder, settings) into this window.");
-
-        public static readonly LocText Diagram = new LocText("図解", "Diagrams",
-            "オンなら、ウィンドウの下に図解の枠を出します。項目にカーソルを合わせると、ヒントと挙動のイメージ (絵・短いアニメーション) が出ます。枠の上の縁をつかんで上下に動かすと大きさが変わります。",
-            "When on, a diagram panel is shown at the bottom of the window. Hover over an item to see its hint and an illustration (picture or short animation). Drag the top edge of the panel to resize it.");
 
         public static readonly LocText BatchSection = new LocText("正規表現でまとめて作る", "Batch build with regex",
             "フォルダの中の画像を、正規表現で「一緒に作る組」に分け、組ごとに .svcset を作ります (設定はこのウィンドウの設定)。大量の衣装をまとめて作るとき用。このタブを選んでいると、ビルドボタンが「正規表現で一括ビルド」になります。",
