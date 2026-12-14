@@ -629,18 +629,8 @@ namespace SpriteVariantCompressor.Editor
                             using (Tint(Kind.Tradeoff)) s.magnifyFactor = Mathf.Round(EditorGUILayout.Slider(SVCTexts.MagnifyFactor, Mathf.Min(s.magnifyFactor, s.MaxMagnifyFactor), 1.1f, s.MaxMagnifyFactor) * 1000f) / 1000f;
                             MagnifyFitInfo(s);
                             OriginalResolutionInfo(s);
-                            using (Tint(Kind.Quality)) s.magnifyMeasured = EditorGUILayout.Toggle(SVCTexts.MagnifyMeasured, s.magnifyMeasured);
-                            using (new EditorGUI.IndentLevelScope())
-                            {
-                                if (s.magnifyMeasured)
-                                    using (new EditorGUI.DisabledScope(locked))
-                                    using (Tint(Kind.Tradeoff)) s.magnifyLambda = Mathf.Round(EditorGUILayout.Slider(SVCTexts.MagnifyLambda, s.magnifyLambda, 0.005f, 0.2f) * 1000f) / 1000f;
-                                else
-                                {
-                                    using (Tint(Kind.Tradeoff)) s.magnifyThreshold = PercentSlider(SVCTexts.MagnifyThreshold, s.magnifyThreshold, 50f);
-                                    using (Tint(Kind.Quality)) s.magnifySpread = PercentSlider(SVCTexts.MagnifySpread, s.magnifySpread, 100f);
-                                }
-                            }
+                            using (new EditorGUI.DisabledScope(locked))
+                            using (Tint(Kind.Tradeoff)) s.magnifyLambda = Mathf.Round(EditorGUILayout.Slider(SVCTexts.MagnifyLambda, s.magnifyLambda, 0.005f, 0.2f) * 1000f) / 1000f;
                         }
 
                         using (new EditorGUI.DisabledScope(!s.magnifyComplexAreas && !s.shrinkSimpleAreas))
@@ -690,8 +680,6 @@ namespace SpriteVariantCompressor.Editor
                 {
                     using (Tint(Kind.Tradeoff)) s.shareCenterLooseness = EditorGUILayout.Slider(SVCTexts.ShareCenterLooseness, s.shareCenterLooseness, 0f, 3f);
                     using (Tint(Kind.PerImage)) s.shiftShare = EditorGUILayout.Toggle(SVCTexts.ShiftShare, s.shiftShare);
-                    using (new EditorGUI.DisabledScope(!s.shrinkSimpleAreas))
-                        using (Tint(Kind.PerImage)) s.shrinkIntoBlocks = EditorGUILayout.Toggle(SVCTexts.ShrinkIntoBlocks, s.shrinkIntoBlocks);
                     // 共有の判定 (自動調整の「オリジナル維持度」でまとめて決まる)
                     EditorGUILayout.LabelField(SVCLoc.T("共有の判定 (オリジナル維持度でまとめて決まる)", "Sharing checks (set together by Original fidelity)"), EditorStyles.miniBoldLabel);
                     using var fidLock = new EditorGUI.DisabledScope(locked);

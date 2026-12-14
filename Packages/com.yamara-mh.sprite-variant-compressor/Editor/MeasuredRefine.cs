@@ -55,7 +55,7 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>この設定で 2 回作るか。</summary>
         internal static bool Enabled(SpriteVariantBuildSettings s) =>
-            s.magnifyComplexAreas && s.magnifyMeasured && s.AllowsScaledAreas && s.diceBlockSize >= 0 &&
+            s.magnifyComplexAreas && s.AllowsScaledAreas && s.diceBlockSize >= 0 &&
             s.meshType != SVCMeshType.FullRect && !s.HasBase;
 
         /// <summary>拡大で減る誤差の割合の見積もり (倍率 m。2 倍で 7 割)。</summary>

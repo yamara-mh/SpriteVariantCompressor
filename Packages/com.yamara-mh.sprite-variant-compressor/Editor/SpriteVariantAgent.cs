@@ -374,7 +374,7 @@ namespace SpriteVariantCompressor.Editor
         // ------------------------------------------------------------------ 作る
 
         /// <summary>
-        /// セットを作り直す。overridesJson (設定の一部の JSON。例 {"magnifyThreshold":0.12,"snapPaletteCoords":true}) を今の設定に上書きする。
+        /// セットを作り直す。overridesJson (設定の一部の JSON。例 {"magnifyLambda":0.012,"snapPaletteCoords":true}) を今の設定に上書きする。
         /// 元画像・色違いの名前は .svcset のもの。戻り値は Describe (ブロックなし)。
         /// </summary>
         public static string Build(string svcsetPath, string overridesJson = null)
