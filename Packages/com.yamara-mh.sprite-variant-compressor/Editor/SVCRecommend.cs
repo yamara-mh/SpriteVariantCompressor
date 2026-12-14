@@ -61,6 +61,8 @@ namespace SpriteVariantCompressor.Editor
             if (s.shrinkSimpleAreas && !s.shrinkIntoBlocks) list.Add(I(true, "上級者向け「縮小記録は既存のブロックの中から探す」をオン (見つかる所は少ない。時間が少し延びる)", "Turn on \"Shrink into existing blocks\" (advanced; few hits, a little slower)"));
             if (s.gridSearch < 30 && s.diceBlockSize >= 0) list.Add(I(true, $"「ブロックの境目探索品質」を上げる (今 {s.gridSearch}。時間だけ延びる)", $"Raise \"Block grid search\" (now {s.gridSearch}; only takes longer)"));
             // 品質が少し下がるもの (目安より余裕があるほど先に)
+            if (s.magnifyComplexAreas && !s.magnifyMeasured)
+                list.Add(I(false, "「描き戻した誤差で選ぶ」をオン (情報量で選ぶと、拡大で共有が分かれる分を数えないので大きくなりやすい。quad sticker で LZ4 後 −56 %)", "Turn on \"Choose by measured error\" (choosing by detail ignores shares split by magnifying; −56 % after LZ4 on the quad sticker)"));
             if (!float.IsNaN(margin) && margin >= 1.5f) list.Add(I(false, $"インデックスの圧縮のブロックを 1 段粗く (目安より {margin:0.0} dB 余裕がある)", $"Use a coarser index block ({margin:0.0} dB above the reference)"));
             if (s.rdoLz4 < 50) list.Add(I(false, $"「RDO (LZ4 向け)」を上げる (今 {s.rdoLz4} → {Mathf.Min(100, s.rdoLz4 + 25)})", $"Raise \"RDO (for LZ4)\" (now {s.rdoLz4} -> {Mathf.Min(100, s.rdoLz4 + 25)})"));
             if (s.magnifyComplexAreas && s.magnifyMeasured && s.magnifyLambda < 0.05f) list.Add(I(false, $"「拡大記録の基準」を上げる (今 {s.magnifyLambda:0.###} → {s.magnifyLambda * 1.6f:0.###})", $"Raise \"Magnify criterion\" (now {s.magnifyLambda:0.###} -> {s.magnifyLambda * 1.6f:0.###})"));
