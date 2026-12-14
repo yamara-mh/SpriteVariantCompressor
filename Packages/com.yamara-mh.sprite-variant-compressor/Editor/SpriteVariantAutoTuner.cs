@@ -534,9 +534,11 @@ namespace SpriteVariantCompressor.Editor
                         ("share tolerance ↑", true, s => !s.reuseBlocks || s.shareDeltaE >= 9f ? null : With(s, x => x.shareDeltaE = Mathf.Min(9f, s.shareDeltaE + 1.5f))),
                         ("shrink tolerance ↑", true, s => !s.shrinkSimpleAreas || s.shrinkDeltaE >= 6f ? null : With(s, x => x.shrinkDeltaE = Mathf.Min(6f, s.shrinkDeltaE + 1f))),
                         ("image optimization ↑", true, s => addOn || s.filterMode == SVCFilter.Point || s.optimizeImage >= 70 ? null : With(s, x => x.optimizeImage = Math.Min(70, s.optimizeImage + 15))),
+                        ("magnify criterion ↑", true, s => !s.magnifyComplexAreas || !s.magnifyMeasured || s.magnifyLambda >= 0.1f ? null : With(s, x => x.magnifyLambda = Mathf.Min(0.1f, Mathf.Round(s.magnifyLambda * 1.6f * 1000f) / 1000f))),
                         ("noise tolerance ↑", true, s => !s.reuseBlocks || s.noiseTolerance >= 0.9f ? null : With(s, x => x.noiseTolerance = Mathf.Min(0.9f, s.noiseTolerance + 0.15f))),
                         ("share tolerance ↓", false, s => !s.reuseBlocks || s.shareDeltaE <= 1f ? null : With(s, x => x.shareDeltaE = Mathf.Max(1f, s.shareDeltaE - 1f))),
                         ("shrink tolerance ↓", false, s => !s.shrinkSimpleAreas || s.shrinkDeltaE <= 1f ? null : With(s, x => x.shrinkDeltaE = Mathf.Max(1f, s.shrinkDeltaE - 1f))),
+                        ("magnify criterion ↓", false, s => !s.magnifyComplexAreas || !s.magnifyMeasured || s.magnifyLambda <= 0.006f ? null : With(s, x => x.magnifyLambda = Mathf.Max(0.005f, Mathf.Round(s.magnifyLambda * 0.6f * 1000f) / 1000f))),
                         ("palette size ↑", false, s => addOn || s.gridSize >= 64 ? null : With(s, x => x.gridSize += 16)),
                         ("image optimization ↓", false, s => addOn || s.optimizeImage <= 0 ? null : With(s, x => x.optimizeImage = Math.Max(0, s.optimizeImage - 15))),
                     };
@@ -587,7 +589,7 @@ namespace SpriteVariantCompressor.Editor
         static string Label(SpriteVariantBuildSettings s) =>
             $"index {Short(s.indexBlock)}, palette {s.gridSize}, diff {s.differenceThreshold:0.00}/{s.differenceMinPixels}, " +
             $"refine {s.paletteRefinePasses}, sigma {s.somFinalSigma:0.0#}, contrast {s.somContrastWeight:0}, smooth {s.smoothness:0e0}/{s.smoothIterations}, palSmooth {s.paletteSmoothness:0e0}, seed {s.seed}, " +
-            $"share {s.shareDeltaE:0.#}, shrink {s.shrinkDeltaE:0.#}, opt {s.optimizeImage}, noise {s.noiseTolerance:0.##}{(s.diceBlockSize > 0 ? $", dice {s.diceBlockSize}" : s.diceBlockSize < 0 ? ", no pack" : "")}{(s.reuseBlocks ? ", share" : "")}{(s.shrinkSimpleAreas ? ", shrink" : "")}{(s.noVariants ? ", plain" : "")}";
+            $"share {s.shareDeltaE:0.#}, shrink {s.shrinkDeltaE:0.#}, opt {s.optimizeImage}, noise {s.noiseTolerance:0.##}{(s.magnifyComplexAreas ? $", mag {s.magnifyLambda:0.###}" : "")}{(s.diceBlockSize > 0 ? $", dice {s.diceBlockSize}" : s.diceBlockSize < 0 ? ", no pack" : "")}{(s.reuseBlocks ? ", share" : "")}{(s.shrinkSimpleAreas ? ", shrink" : "")}{(s.noVariants ? ", plain" : "")}";
 
         static string FeatureLine(Features f, float target) => f == null ? "" :
             SVCLoc.T($"特徴: 色 {f.distinctColors:N0} 種、明るさのばらつき {f.lumStd:F2}、彩度 {f.satMean:F2}、色相の広がり {f.hueSpread:F2}、グラデーション {f.gradientRatio:P0}、色の豊かさ {f.colorRichness:F2}、対称 {f.mirrorScore:P0} / 目標: 目安 {target:+0.00;-0.00} dB 以上",
