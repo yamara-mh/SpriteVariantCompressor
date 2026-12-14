@@ -473,7 +473,7 @@ namespace SpriteVariantCompressor.Editor
                     why.Add(data.IsAddOn
                         ? SVCLoc.T("追加の色違いのセットは画像を加工しない (インデックスはベースのもの) ため、加工後の画像はありません。",
                             "Add-on variant sets don't process images (the index is the base's), so there is no optimized image.")
-                        : SVCLoc.T("「画像の最適加工度」(上級者向け) が 0 なので加工後の画像はありません (1 以上にして作り直すと出ます)。",
+                        : SVCLoc.T("「画像の最適加工度」(自動調整の「その他の詳細」) が 0 なので加工後の画像はありません (1 以上にして作り直すと出ます)。",
                             "\"Image optimization\" (advanced) is 0, so there is no optimized image (set it to 1 or more and rebuild)."));
                 if (!renderable)
                     why.Add(SVCLoc.T("このセットは描画結果・差を作れません (追加の色違いのセットはベースのセットで見てください)。",
@@ -507,6 +507,9 @@ namespace SpriteVariantCompressor.Editor
         /// 区画のマップに出す元画像: インポート設定 (圧縮・縮小・フィルター) を通さず、ファイルの画素そのままを補間なし (Point) で。
         /// 読めない形式 (PSD など) はインポートしたテクスチャ。
         /// </summary>
+        /// <summary>品質レポートの画質の測り方の名前。</summary>
+        internal static string MetricName(int m) => m >= 1 ? "SSIM" : "PSNR";
+
         internal static Texture2D RawSource(string path)
         {
             if (string.IsNullOrEmpty(path)) return null;
@@ -758,7 +761,8 @@ namespace SpriteVariantCompressor.Editor
                 using (new EditorGUILayout.HorizontalScope())
                 {
                     GUILayout.Label(SVCLoc.T("色違い", "Variant"), EditorStyles.miniBoldLabel, GUILayout.MinWidth(80));
-                    GUILayout.Label(new GUIContent("PSNR", SVCLoc.T("全体の PSNR", "Overall PSNR")), EditorStyles.miniBoldLabel, GUILayout.Width(64));
+                    string mn = MetricName(r.metric);
+                    GUILayout.Label(new GUIContent(mn, SVCLoc.T($"全体の {mn} (dB)", $"Overall {mn} (dB)")), EditorStyles.miniBoldLabel, GUILayout.Width(64));
                     GUILayout.Label(new GUIContent(SVCLoc.T("区画の中央値", "Cell median"),
                         SVCLoc.T("元画像を 6 × 6 の区画に分けて区画ごとに測った PSNR の中央値 (画素がほとんど無い区画は除く)",
                             "Median PSNR over a 6 × 6 grid of cells of the original (cells with hardly any pixels are skipped)")),
@@ -829,6 +833,10 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 DrawBelowCells(data);
+                if (r.metric != 0)
+                    EditorGUILayout.HelpBox(SVCLoc.T(
+                        $"画質は {MetricName(r.metric)} で測り、dB (−10 log10 (1 − 値)) で表しています。差の読み方は PSNR と同じで、大きいほど元画像に近いです (区画ごとの値は SSIM)。",
+                        $"Quality is measured with {MetricName(r.metric)} and shown in dB (−10 log10 (1 − value)); read differences as with PSNR, higher is closer (per-cell values use SSIM)."), MessageType.None);
                 EditorGUILayout.HelpBox(SVCLoc.T(
                     "PSNR は「元画像とどれくらい同じか」を表す数字で、大きいほど元画像に近いです (30 dB 以上でほぼ見分けがつかない程度)。黒・灰・白の背景に重ねた結果の平均です。",
                     "PSNR tells how close the result is to the original; higher is closer (above ~30 dB is hard to tell apart). Averaged over black, gray and white backgrounds."),

@@ -54,7 +54,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。t に比例して 1 → 2。</summary>
         const float NaturalLooseness = 2f;
 
-        public const string BuilderVersion = "0.63.0";
+        public const string BuilderVersion = "0.64.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -396,6 +396,7 @@ namespace SpriteVariantCompressor.Editor
         {
             int K = sources.Count;
             int D = 4 * K;
+            Quality.Metric = settings.qualityMetric;
             // 拡大記録を描き戻した誤差で選ぶときの 1 回目は、崩れを見るためだけに作る: 画質は測らない。
             // 判定精度 100 未満なら ASTC の圧縮品質を下げ、50 未満ならパレットとインデックスの見直しと、圧縮し直しての確かめも省いて速くする
             // (どちらも 1 回目の崩れが大きく出て拡大が増える: 50 で quad sticker +1.7 %、見直しも省くと +6 %)
@@ -1511,7 +1512,9 @@ namespace SpriteVariantCompressor.Editor
                     var refE = Eval(SVCPaletteFormat.Uncompressed);
                     if (refE != null)
                     {
-                        float spotLim = Math.Max(SpriteVariantAutoTuner.SpotLimit, refE.Value.spots * 1.2f);
+                        float baseSpots = 0;
+                        for (int k = 0; k < K0; k++) baseSpots = Math.Max(baseSpots, BaselineSpots(sourcePaths[k], rawSrc[k], Ws, Hs, baseFmt0, settings.compressionQuality));
+                        float spotLim = Math.Max(SpriteVariantAutoTuner.SpotLimitFor(baseSpots), refE.Value.spots * 1.2f);
                         bool Ok(SVCPaletteFormat f) => Eval(f) is var e && e != null && e.Value.worst >= target && e.Value.spots <= spotLim;
                         int i = Math.Max(0, Array.IndexOf(steps, settings.paletteFormat));
                         if (Ok(steps[i]))
@@ -1616,6 +1619,7 @@ namespace SpriteVariantCompressor.Editor
                     Progress(SVCLoc.T("画質を計測中", "Measuring quality"), 0.8f);
                     report.measured = true;
                     report.psnr = new float[K0];
+                    report.metric = (int)Quality.UsedMetric;
                     ourCells = new float[K0][];
                     var cellsOut = ourCells;
                     report.spotRatio = new float[K0];
@@ -1634,6 +1638,7 @@ namespace SpriteVariantCompressor.Editor
                 {
                     report.baselineMeasured = true;
                     report.baselinePsnr = new float[K0];
+                    report.baselineSpotRatio = new float[K0];
                     report.diffCellMedian = new float[K0];
                     report.cellsBelowBaseline = new float[K0];
                     const int NC = Quality.Grid.N * Quality.Grid.N;
@@ -1642,6 +1647,7 @@ namespace SpriteVariantCompressor.Editor
                     for (int k = 0; k < K0; k++)
                     {
                         report.baselinePsnr[k] = BaselinePsnr(sourcePaths[k], rawSrc[k], Ws, Hs, baseFmt, settings.compressionQuality, out long bd, out var baseCells);
+                        report.baselineSpotRatio[k] = BaselineSpots(sourcePaths[k], rawSrc[k], Ws, Hs, baseFmt, settings.compressionQuality);
                         report.baselineDistTextureBytes += bd;
                         // 区画ごとの差 (このセット − 目安) の中央値・最低
                         if (ourCells != null && ourCells[k] != null && baseCells != null)
@@ -2052,7 +2058,7 @@ namespace SpriteVariantCompressor.Editor
             {
                 float a = r.measured && k < r.psnr.Length ? r.psnr[k] : float.NaN;
                 float b = r.baselineMeasured && k < r.baselinePsnr.Length ? r.baselinePsnr[k] : float.NaN;
-                sb.AppendLine($"  {d.variantNames[k]}: PSNR {a:F2} dB  ({r.baselineFormat}: {b:F2} dB, {a - b:+0.00;-0.00} dB)");
+                sb.AppendLine($"  {d.variantNames[k]}: {SVCInspectorGUI.MetricName(r.metric)} {a:F2} dB  ({r.baselineFormat}: {b:F2} dB, {a - b:+0.00;-0.00} dB)");
             }
 
             return sb.ToString();
@@ -2080,7 +2086,8 @@ namespace SpriteVariantCompressor.Editor
                 {
                     var img = SVCRender.RenderVariant(data, k, 1, out int w, out int h);
                     if (img == null || w != Whi || h != Hhi) continue;
-                    r.psnr[k] = Quality.PsnrStraight(hi[k], img, grid, out ours[k]);
+                    r.psnr[k] = Quality.PsnrStraight(hi[k], img, grid, out ours[k], out float sp);
+                    if (r.spotRatio != null && k < r.spotRatio.Length) r.spotRatio[k] = sp;
                     if (r.psnrCellMedian != null && k < r.psnrCellMedian.Length) r.psnrCellMedian[k] = Quality.Median(ours[k]);
                 }
 
@@ -2091,6 +2098,7 @@ namespace SpriteVariantCompressor.Editor
             const int NC = Quality.Grid.N * Quality.Grid.N;
             r.baselineMeasured = true;
             r.baselinePsnr = new float[K0];
+            r.baselineSpotRatio = new float[K0];
             r.diffCellMedian = new float[K0];
             r.cellsBelowBaseline = new float[K0];
             r.cellDiff = Enumerable.Repeat(float.NaN, K0 * NC).ToArray();
@@ -2099,6 +2107,7 @@ namespace SpriteVariantCompressor.Editor
             for (int k = 0; k < K0 && k < hi.Length; k++)
             {
                 r.baselinePsnr[k] = BaselinePsnr(sourcePaths[k], hi[k], Whi, Hhi, baseFmt, settings.compressionQuality, out long bd, out var baseCells);
+                r.baselineSpotRatio[k] = BaselineSpots(sourcePaths[k], hi[k], Whi, Hhi, baseFmt, settings.compressionQuality);
                 r.baselineDistTextureBytes += bd;
                 if (ours[k] != null && baseCells != null)
                 {
@@ -2112,9 +2121,19 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
+        static readonly Dictionary<string, float> s_baselineSpots = new Dictionary<string, float>();
+
+        /// <summary>目安の、色の差が大きい画素の割合 (BaselinePsnr と同じものを測る。測れなければ 0)。</summary>
+        static float BaselineSpots(string sourcePath, Color32[] px, int w, int h, TextureFormat fmt, int quality)
+        {
+            BaselinePsnr(sourcePath, px, w, h, fmt, quality, out _, out _);
+            string key = $"{AssetDatabase.GetAssetDependencyHash(sourcePath)}|{fmt}|{quality}|{w}x{h}|{Quality.UsedMetric}";
+            return s_baselineSpots.TryGetValue(key, out float s) ? s : 0f;
+        }
+
         static float BaselinePsnr(string sourcePath, Color32[] px, int w, int h, TextureFormat fmt, int quality, out long deflated, out float[] cells)
         {
-            string key = $"{AssetDatabase.GetAssetDependencyHash(sourcePath)}|{fmt}|{quality}|{w}x{h}";
+            string key = $"{AssetDatabase.GetAssetDependencyHash(sourcePath)}|{fmt}|{quality}|{w}x{h}|{Quality.UsedMetric}";
             if (s_baselineCache.TryGetValue(key, out var hit))
             {
                 deflated = hit.deflated;
@@ -2131,9 +2150,15 @@ namespace SpriteVariantCompressor.Editor
                 return float.NaN;
             }
 
-            float v = Quality.PsnrStraight(px, b, new Quality.Grid(0, 0, w, h), out cells);
+            float v = Quality.PsnrStraight(px, b, new Quality.Grid(0, 0, w, h), out cells, out float spots);
+            s_baselineSpots[key] = spots;
             deflated = TextureUtil.DeflatedSize(raw);
-            if (s_baselineCache.Count > 4096) s_baselineCache.Clear();
+            if (s_baselineCache.Count > 4096)
+            {
+                s_baselineCache.Clear();
+                s_baselineSpots.Clear();
+                s_baselineSpots[key] = spots;
+            }
             s_baselineCache[key] = (v, deflated, cells);
             return v;
         }

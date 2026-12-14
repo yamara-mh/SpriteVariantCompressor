@@ -188,7 +188,7 @@ namespace SpriteVariantCompressor.Editor
             sb.AppendLine();
             sb.AppendLine("LZ4 後の合計 = インデックスの ASTC を LZ4 で圧縮した大きさ + Sprite × 0.55 (目安) + パレット");
             sb.AppendLine();
-            sb.AppendLine("| 画像 | 作り方 | インデックス | インデックス (LZ4) | Sprite | 四角形 | 圧縮前の合計 | LZ4 後の合計 | PSNR | 時間 |");
+            sb.AppendLine("| 画像 | 作り方 | インデックス | インデックス (LZ4) | Sprite | 四角形 | 圧縮前の合計 | LZ4 後の合計 | 画質 (dB) | 時間 |");
             sb.AppendLine("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|");
             foreach (var r in rows)
             {

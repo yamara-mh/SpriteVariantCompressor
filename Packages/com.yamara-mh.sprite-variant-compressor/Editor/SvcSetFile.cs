@@ -18,7 +18,8 @@ namespace SpriteVariantCompressor.Editor
         public long indexBytes;
         public long paletteBytes;
         public bool measured;
-        public float[] psnr = Array.Empty<float>();
+        public float[] psnr = Array.Empty<float>(); // 画質 (dB)。測り方は metric
+        public int metric; // SVCMetric (0 = PSNR、1 = SSIM)
         public bool baselineMeasured;
         public string baselineFormat;
         public long baselineBytesTotal;
@@ -31,6 +32,7 @@ namespace SpriteVariantCompressor.Editor
         public float[] cellDiff = Array.Empty<float>();
         // 小さくても目立つ点: 色の差 (黒・白・灰の背景のどれかで RGB の 2 乗平均の平方根) が 25 % を超える画素の割合 (色違いごと)
         public float[] spotRatio = Array.Empty<float>();
+        public float[] baselineSpotRatio = Array.Empty<float>(); // 目安 (元画像をそのまま圧縮) の、色の差が大きい画素の割合
         // インデックスの内訳: 描く四角形の数、縮小・共有・色違いごとのブロックの面積の割合 (共通の区間の面積に対して)
         public int indexQuads;
         public float shrunkAreaRatio, reusedAreaRatio, variantBlockAreaRatio, magnifiedAreaRatio;

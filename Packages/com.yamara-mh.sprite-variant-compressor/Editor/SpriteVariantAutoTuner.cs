@@ -50,6 +50,8 @@ namespace SpriteVariantCompressor.Editor
             public bool aside;
             /// <summary>速い試行 (ASTC の圧縮品質を下げた) で作った: 書き出すには作り直す。</summary>
             public bool fastRun;
+            /// <summary>目立つ点の上限 (目安の点の多さから)。</summary>
+            public float spotLimit = SpotLimit;
             // 精度 100 で補正に作った試行だけ: 以後を精度 100 で試すときに 1 回目として使う
             internal SvcSetData data;
             internal string log;
@@ -57,6 +59,12 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>自動調整で許す、小さくても目立つ点 (色の差が 25 % を超える画素) の割合 (1 万画素に 1 つ)。</summary>
         public const float SpotLimit = 1e-4f;
+
+        /// <summary>
+        /// 目立つ点の上限: 1 万画素に 1 つか、目安 (元画像をそのまま圧縮) にもある点の 1.5 倍の多い方。
+        /// 目安でも点が出る絵 (硬い輪郭・細かい模様) で、点を減らすために容量を大きく払わないように。
+        /// </summary>
+        public static float SpotLimitFor(float baselineSpots) => Mathf.Max(SpotLimit, baselineSpots * 1.5f);
 
         public sealed class TuneResult
         {
@@ -423,7 +431,7 @@ namespace SpriteVariantCompressor.Editor
 
             // 目標の画質に加え、小さくても目立つ点 (1 ドットの白い点など) が 1 万画素に 1 つ以下
             bool Ok(Trial t) => OkFor(t, target);
-            bool OkFor(Trial t, float tg) => t.worstDiff >= tg && t.spots <= SpotLimit;
+            bool OkFor(Trial t, float tg) => t.worstDiff >= tg && t.spots <= t.spotLimit;
             bool Better(Trial a, Trial b) => BetterFor(a, b, target);
             bool BetterFor(Trial a, Trial b, float tg)
             {
@@ -432,7 +440,7 @@ namespace SpriteVariantCompressor.Editor
                 if (Ok(a) && Ok(b)) return a.bytes < b.bytes || (a.bytes == b.bytes && a.worstDiff > b.worstDiff);
                 if (Ok(a) != Ok(b)) return Ok(a);
                 // どちらも満たさない: 目立つ点の多さを画質の差に換算 (目安を超えた 0.01 % ごとに −0.5 dB) して比べる
-                float Score(Trial t) => t.worstDiff - Mathf.Max(0, t.spots - SpotLimit) * 5000f;
+                float Score(Trial t) => t.worstDiff - Mathf.Max(0, t.spots - t.spotLimit) * 5000f;
                 return Score(a) > Score(b) + 0.005f || (Mathf.Abs(Score(a) - Score(b)) <= 0.005f && a.bytes < b.bytes);
             }
 
@@ -490,6 +498,7 @@ namespace SpriteVariantCompressor.Editor
                     worstDiff = diffs.Length > 0 ? diffs.Min() : 0f,
                     meanDiff = diffs.Length > 0 ? diffs.Average() : 0f,
                     spots = r.spotRatio != null && r.spotRatio.Length > 0 ? r.spotRatio.Max() : 0f,
+                    spotLimit = SpotLimitFor(r.baselineSpotRatio != null && r.baselineSpotRatio.Length > 0 ? r.baselineSpotRatio.Max() : 0f),
                     seconds = (float)sw.Elapsed.TotalSeconds,
                     aside = mode != 0,
                     fastRun = mode == 0 && fast,
@@ -607,7 +616,7 @@ namespace SpriteVariantCompressor.Editor
                 {
                     // 小さくても目立つ点 (色の差が激しい 1 ドットのノイズ) が多ければ、先に色の並べ方を丁寧にする
                     // (明暗差の大きい境目を重視 +4、学習回数 +10。パレット上で目立つ色に広い場所を割り当てる)
-                    if (!plain && best.spots > SpotLimit && best.settings.somIterations < 100 && spotTries < 2)
+                    if (!plain && best.spots > best.spotLimit && best.settings.somIterations < 100 && spotTries < 2)
                     {
                         spotTries++;
                         Evaluate(With(best.settings, x =>

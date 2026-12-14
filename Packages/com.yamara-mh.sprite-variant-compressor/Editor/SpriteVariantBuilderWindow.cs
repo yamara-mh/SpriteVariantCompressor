@@ -484,7 +484,30 @@ namespace SpriteVariantCompressor.Editor
                     using (Tint(Kind.Quality)) s.somSamples = EditorGUILayout.IntField(SVCTexts.SomSamples, s.somSamples);
                     using (Tint(Kind.Quality)) s.somFinalSigma = EditorGUILayout.Slider(SVCTexts.SomSigma, s.somFinalSigma, 0.3f, 4f);
                     s.seed = EditorGUILayout.IntField(SVCTexts.Seed, s.seed);
+                    using (Tint(Kind.PerImage)) s.paletteSmoothness = EditorGUILayout.FloatField(SVCTexts.PaletteSmoothness, s.paletteSmoothness);
                 }
+                EditorGUI.indentLevel--;
+            }
+
+            // その他の詳細 (元は上級者向け): 灰色の項目は自動調整で決まる
+            s_otherDetailOpen = EditorGUILayout.Foldout(s_otherDetailOpen,
+                SVCLoc.T("その他の詳細 (位置ズレ・最適加工・RDO・単色ブロック・のりしろ・LZ4)", "Other details (alignment, optimization, RDO, uniform blocks, padding, LZ4)"), true);
+            if (s_otherDetailOpen)
+            {
+                EditorGUI.indentLevel++;
+                using (new EditorGUI.DisabledScope(baseLocked))
+                    using (Tint(Kind.Quality)) s.alignVariants = EditorGUILayout.Toggle(SVCTexts.AlignVariants, s.alignVariants);
+                using (new EditorGUI.DisabledScope(s.HasBase || locked))
+                    using (Tint(Kind.Tradeoff)) s.optimizeImage = EditorGUILayout.IntSlider(SVCTexts.OptimizeImage, s.optimizeImage, 0, 100);
+                using (new EditorGUI.DisabledScope(locked))
+                    using (Tint(Kind.Tradeoff)) s.rdoLz4 = EditorGUILayout.IntSlider(SVCTexts.RdoLz4, s.rdoLz4, 0, 100);
+                using (new EditorGUI.DisabledScope(baseLocked))
+                    using (Tint(Kind.Tradeoff)) s.uniformBlockDeltaE = DeltaESlider(SVCTexts.UniformBlockDeltaE, s.uniformBlockDeltaE, 5f);
+                using (new EditorGUI.DisabledScope(baseLocked || locked))
+                    using (Tint(s.filterMode == SVCFilter.Point ? Kind.PerImage : Kind.Tradeoff)) s.noPadding = EditorGUILayout.Toggle(SVCTexts.NoPadding, s.noPadding);
+                PaddingInfo(s);
+                using (new EditorGUI.DisabledScope(baseLocked))
+                    using (Tint(Kind.PerImage)) s.lz4AwareCost = EditorGUILayout.Toggle(SVCTexts.Lz4AwareCost, s.lz4AwareCost);
                 EditorGUI.indentLevel--;
             }
 
@@ -601,9 +624,12 @@ namespace SpriteVariantCompressor.Editor
                 s.measureBaseline = EditorGUILayout.Toggle(SVCTexts.MeasureBaseline, s.measureBaseline || locked);
             using (new EditorGUI.DisabledScope(!s.measureBaseline))
                 s.baselineBlock = FormatPopup(SVCTexts.BaselineBlock, s.baselineBlock);
+            s.qualityMetric = (SVCMetric)EditorGUILayout.IntPopup(SVCTexts.QualityMetric, (int)s.qualityMetric,
+                new[] { new GUIContent("PSNR"), new GUIContent(SVCLoc.T("SSIM (既定)", "SSIM (default)")) },
+                new[] { 0, 1 });
             }
 
-            // ---- ブロック設定 (詰める・共有・ブロックごとの解像度・色違いごとのブロック)
+            // ---- ダイシング設定 (詰める・共有・ブロックごとの解像度・色違いごとのブロック)
             if (Section("blocks", SVCTexts.SectionBlocks, true, null))
             {
             using (new EditorGUI.DisabledScope(baseLocked || s.meshType == SVCMeshType.FullRect))
@@ -693,7 +719,7 @@ namespace SpriteVariantCompressor.Editor
             EditorGUILayout.Space();
             if (Section("blocks", SVCTexts.SectionDifference, true, null))
             {
-                // ブロック設定のタブの続き: 色違いごとのブロック (違う所を見つける設定)
+                // ダイシング設定のタブの続き: 色違いごとのブロック (違う所を見つける設定)
                 Separator();
                 EditorGUILayout.LabelField(SVCTexts.SectionDifference, EditorStyles.miniBoldLabel);
                 EditorGUILayout.HelpBox(SVCTexts.DifferenceTuningHelp.Text, MessageType.None);
@@ -706,28 +732,6 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            // ---- 上級者向け
-            if (Section("advanced", SVCTexts.SectionAdvanced, true, null))
-            {
-                EditorGUI.indentLevel++;
-                using (new EditorGUI.DisabledScope(baseLocked))
-                    using (Tint(Kind.Quality)) s.alignVariants = EditorGUILayout.Toggle(SVCTexts.AlignVariants, s.alignVariants);
-                using (new EditorGUI.DisabledScope(s.HasBase || locked))
-                    using (Tint(Kind.Tradeoff)) s.optimizeImage = EditorGUILayout.IntSlider(SVCTexts.OptimizeImage, s.optimizeImage, 0, 100);
-                using (new EditorGUI.DisabledScope(locked))
-                    using (Tint(Kind.Tradeoff)) s.rdoLz4 = EditorGUILayout.IntSlider(SVCTexts.RdoLz4, s.rdoLz4, 0, 100);
-                using (new EditorGUI.DisabledScope(baseLocked))
-                    using (Tint(Kind.Tradeoff)) s.uniformBlockDeltaE = DeltaESlider(SVCTexts.UniformBlockDeltaE, s.uniformBlockDeltaE, 5f);
-                using (new EditorGUI.DisabledScope(baseLocked || locked))
-                    using (Tint(s.filterMode == SVCFilter.Point ? Kind.PerImage : Kind.Tradeoff)) s.noPadding = EditorGUILayout.Toggle(SVCTexts.NoPadding, s.noPadding);
-                PaddingInfo(s);
-                using (new EditorGUI.DisabledScope(baseLocked))
-                    using (Tint(Kind.PerImage)) s.lz4AwareCost = EditorGUILayout.Toggle(SVCTexts.Lz4AwareCost, s.lz4AwareCost);
-                using (new EditorGUI.DisabledScope(locked))
-                    using (Tint(Kind.PerImage)) s.paletteSmoothness = EditorGUILayout.FloatField(SVCTexts.PaletteSmoothness, s.paletteSmoothness);
-
-                EditorGUI.indentLevel--;
-            }
             }
             finally
             {
@@ -1056,8 +1060,8 @@ namespace SpriteVariantCompressor.Editor
 
         // ---- 設定のタブ
         static bool s_tabMode;
-        static bool s_shareDetailOpen, s_somDetailOpen; // 自動調整のタブの折りたたみ (既定は閉じる)
-        static readonly string[] TabKeys = { "basic", "autotune", "blocks", "advanced" };
+        static bool s_shareDetailOpen, s_somDetailOpen, s_otherDetailOpen; // 自動調整のタブの折りたたみ (既定は閉じる)
+        static readonly string[] TabKeys = { "basic", "autotune", "blocks" };
 
         static string ActiveTab
         {
@@ -1065,15 +1069,14 @@ namespace SpriteVariantCompressor.Editor
             set => EditorPrefs.SetString("SpriteVariantCompressor.Tab", value);
         }
 
-        /// <summary>設定のタブ (基本設定・自動調整・ブロック設定・上級者向け)。狭いときは 2 段。</summary>
+        /// <summary>設定のタブ (基本設定・自動調整・ダイシング設定)。狭いときは 1 列。</summary>
         static void DrawTabs(SpriteVariantBuildSettings s)
         {
             var labels = new[]
             {
                 new GUIContent(SVCLoc.T("基本設定", "Basic"), SVCTexts.SectionBasic.Tooltip),
                 new GUIContent((s.autoTune ? "◉ " : "◯ ") + SVCLoc.T("自動調整", "Auto-tune"), SVCTexts.SectionAutoTune.Tooltip),
-                new GUIContent(SVCLoc.T("ブロック設定", "Blocks"), SVCTexts.SectionBlocks.Tooltip),
-                new GUIContent(SVCLoc.T("上級者向け", "Advanced"), SVCTexts.SectionAdvanced.Tooltip),
+                new GUIContent(SVCLoc.T("ダイシング設定", "Dicing"), SVCTexts.SectionBlocks.Tooltip),
             };
             int cur = Array.IndexOf(TabKeys, ActiveTab);
             if (cur < 0)
@@ -1082,7 +1085,7 @@ namespace SpriteVariantCompressor.Editor
                 ActiveTab = TabKeys[0];
             }
 
-            int cols = ViewWidth < 420 ? 2 : 4;
+            int cols = ViewWidth < 320 ? 1 : 3;
             int sel = GUILayout.SelectionGrid(cur, labels, cols, EditorStyles.miniButton);
             if (sel != cur) ActiveTab = TabKeys[sel];
             GUILayout.Space(4);
