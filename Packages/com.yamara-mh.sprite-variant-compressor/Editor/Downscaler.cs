@@ -121,8 +121,15 @@ namespace SpriteVariantCompressor.Editor
 
         static float[] Separable(float[] f, int W, int H, int nw, int nh, Weights weights)
         {
-            var wx = weights(W, nw);
-            var wy = weights(H, nh);
+            var res = Apply(f, W, nw, nh, weights(W, nw), weights(H, nh));
+            for (int i = 0; i < res.Length; i++) res[i] = Mathf.Clamp01(res[i]);
+            return res;
+        }
+
+        /// <summary>横・縦の重みを順に掛ける (幅 W の入力 → nw × nh。値は切り詰めない)。</summary>
+        static float[] Apply(float[] f, int W, int nw, int nh, (int[] idx, float[] wt)[] wx, (int[] idx, float[] wt)[] wy)
+        {
+            int H = f.Length / 4 / W;
             var tmp = new float[nw * H * 4];
             System.Threading.Tasks.Parallel.For(0, H, y =>
             {
@@ -147,8 +154,6 @@ namespace SpriteVariantCompressor.Editor
                         for (int c = 0; c < 4; c++) res[d + c] += tmp[s + c] * v;
                     }
                 }
-
-                for (int x = 0; x < nw * 4; x++) res[y * nw * 4 + x] = Mathf.Clamp01(res[y * nw * 4 + x]);
             });
             return res;
         }
@@ -171,41 +176,130 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>
-        /// 描き戻しに合わせる: エリア平均法から始め、バイリニアで元の大きさに引き伸ばしたときの差を縮小して足し戻す (3 回)。
-        /// 描くときにバイリニアで引き伸ばされても、元の絵に一番近く見える縮小。
+        /// エリア平均法からの離れにくさ。小さいほど縮小だけの復元は良いが、強調が強いほど圧縮・パレット・左右の共有の誤差が増えるので、
+        /// 作り終わりの画質では 0.3 がよかった (0.1 だとズボンで PSNR −0.5 dB。README の表)。
+        /// </summary>
+        const float FitKeep = 0.3f;
+        const int FitIterations = 12;
+        /// <summary>元の絵の近く (3 × 3) の色の範囲から、はみ出してよい量 (0〜1)。</summary>
+        const float FitOver = 0.05f;
+
+        /// <summary>
+        /// 復元に合わせて強調: バイリニアで元の大きさに引き伸ばしたときに元に一番近くなるテクセルを、最小二乗で求める
+        /// (Interpolation-Dependent Image Downsampling, Zhang ほか 2011 の考え方)。引き伸ばすとぼける輪郭・細い線を、その分だけ先に強調した絵になる。
+        /// |U d − 元|² + FitKeep |d − エリア平均|² を、色 ≤ 不透明度 ≤ 1、色は元の絵の近くの色の範囲 ± FitOver の中で小さくする (加速つき射影勾配法)。U は縦・横に分かれるので、
+        /// UᵀU は縦・横それぞれ 3 画素分の重みで済む。不透明な所・透明な所の不透明度は変えない (外側に出さない・内側を透かさない)。
         /// </summary>
         static float[] FitBilinear(float[] f, int W, int H, int nw, int nh)
         {
-            var d = Separable(f, W, H, nw, nh, AreaWeights);
-            for (int it = 0; it < 3; it++)
+            var d0 = Separable(f, W, H, nw, nh, AreaWeights);
+            var tx = Transposed(W, nw);
+            var ty = Transposed(H, nh);
+            var gx = Gram(tx, W);
+            var gy = Gram(ty, H);
+            var b = Apply(f, W, nw, nh, tx, ty);
+            float lam = FitKeep * (W / (float)nw) * (H / (float)nh);
+            float step = 1f / (gx.Max(g => g.wt.Sum()) * gy.Max(g => g.wt.Sum()) + lam);
+            var (lo, hi) = LocalRange(f, W, H, nw, nh);
+            var d = (float[])d0.Clone();
+            var y = (float[])d0.Clone();
+            float t = 1;
+            for (int it = 0; it < FitIterations; it++)
             {
-                var up = Bilinear(d, nw, nh, W, H);
-                for (int i = 0; i < up.Length; i++) up[i] = f[i] - up[i];
-                var corr = SeparableSigned(up, W, H, nw, nh);
-                // 不透明な所の色だけ直す (輪郭・半透明の所はエリア平均法のまま。不透明度を直すと外側ににじみ、半透明の色が乱れる)
-                for (int i = 0; i < d.Length; i += 4)
+                var g = Apply(y, nw, nw, nh, gx, gy);
+                float t2 = (1 + Mathf.Sqrt(1 + 4 * t * t)) * 0.5f, m = (t - 1) / t2;
+                System.Threading.Tasks.Parallel.For(0, nh, row =>
                 {
-                    if (d[i + 3] < 0.999f) continue;
-                    for (int c = 0; c < 3; c++) d[i + c] = Mathf.Clamp01(d[i + c] + corr[i + c]);
-                }
+                    for (int i = row * nw * 4; i < (row + 1) * nw * 4; i += 4)
+                    {
+                        float a0 = d0[i + 3];
+                        float a = a0 < 0.5f / 255f ? 0 : a0 >= 0.999f ? 1 : Mathf.Clamp01(y[i + 3] - step * (g[i + 3] - b[i + 3] + lam * (y[i + 3] - a0)));
+                        for (int c = 0; c < 4; c++)
+                        {
+                            float v = c == 3 ? a : Mathf.Clamp(Mathf.Clamp(y[i + c] - step * (g[i + c] - b[i + c] + lam * (y[i + c] - d0[i + c])), lo[i + c] - FitOver, hi[i + c] + FitOver), 0, a);
+                            y[i + c] = v + m * (v - d[i + c]);
+                            d[i + c] = v;
+                        }
+                    }
+                });
+                t = t2;
             }
 
             return d;
         }
 
-        static float[] SeparableSigned(float[] f, int W, int H, int nw, int nh)
+        /// <summary>テクセルごとの、元の絵の近く (真ん中の画素のまわり 3 × 3) の値の範囲。</summary>
+        static (float[] lo, float[] hi) LocalRange(float[] f, int W, int H, int nw, int nh)
         {
-            var wx = AreaWeights(W, nw);
-            var wy = AreaWeights(H, nh);
-            var tmp = new float[nw * H * 4];
-            for (int y = 0; y < H; y++)
+            var lo = new float[nw * nh * 4];
+            var hi = new float[nw * nh * 4];
+            System.Threading.Tasks.Parallel.For(0, nh, y =>
+            {
+                int cy = Math.Min(H - 1, (int)((y + 0.5) * H / nh));
                 for (int x = 0; x < nw; x++)
-                    for (int k = 0; k < wx[x].idx.Length; k++)
-                        for (int c = 0; c < 4; c++) tmp[(y * nw + x) * 4 + c] += f[(y * W + wx[x].idx[k]) * 4 + c] * wx[x].wt[k];
-            var res = new float[nw * nh * 4];
-            for (int y = 0; y < nh; y++)
-                for (int k = 0; k < wy[y].idx.Length; k++)
-                    for (int x = 0; x < nw * 4; x++) res[y * nw * 4 + x] += tmp[wy[y].idx[k] * nw * 4 + x] * wy[y].wt[k];
+                {
+                    int cx = Math.Min(W - 1, (int)((x + 0.5) * W / nw)), o = (y * nw + x) * 4;
+                    for (int c = 0; c < 4; c++) (lo[o + c], hi[o + c]) = (1, 0);
+                    for (int py = Math.Max(0, cy - 1); py <= Math.Min(H - 1, cy + 1); py++)
+                        for (int px = Math.Max(0, cx - 1); px <= Math.Min(W - 1, cx + 1); px++)
+                            for (int c = 0; c < 4; c++)
+                            {
+                                float v = f[(py * W + px) * 4 + c];
+                                if (v < lo[o + c]) lo[o + c] = v;
+                                if (v > hi[o + c]) hi[o + c] = v;
+                            }
+                }
+            });
+            return (lo, hi);
+        }
+
+        /// <summary>バイリニアの引き伸ばし (m テクセル → n 画素) の転置: テクセルごとの、それを使う画素と重み。</summary>
+        static (int[] idx, float[] wt)[] Transposed(int n, int m)
+        {
+            var map = Enumerable.Range(0, m).Select(_ => new System.Collections.Generic.SortedDictionary<int, float>()).ToArray();
+            for (int x = 0; x < n; x++)
+            {
+                double s = (x + 0.5) * m / n - 0.5;
+                int i = (int)Math.Floor(s);
+                float f = (float)(s - i);
+                void Add(int j, float w)
+                {
+                    var q = map[Math.Min(Math.Max(j, 0), m - 1)];
+                    q.TryGetValue(x, out float o);
+                    q[x] = o + w;
+                }
+
+                Add(i, 1 - f);
+                Add(i + 1, f);
+            }
+
+            return map.Select(q => (q.Keys.ToArray(), q.Values.ToArray())).ToArray();
+        }
+
+        /// <summary>UᵀU (テクセルどうしの重なり。となりのテクセルまで)。</summary>
+        static (int[] idx, float[] wt)[] Gram((int[] idx, float[] wt)[] t, int n)
+        {
+            int m = t.Length;
+            var res = new (int[], float[])[m];
+            var row = new float[n];
+            for (int i = 0; i < m; i++)
+            {
+                for (int k = 0; k < t[i].idx.Length; k++) row[t[i].idx[k]] = t[i].wt[k];
+                var idx = new System.Collections.Generic.List<int>();
+                var wt = new System.Collections.Generic.List<float>();
+                for (int j = Math.Max(0, i - 2); j <= Math.Min(m - 1, i + 2); j++)
+                {
+                    float s = 0;
+                    for (int k = 0; k < t[j].idx.Length; k++) s += row[t[j].idx[k]] * t[j].wt[k];
+                    if (s == 0) continue;
+                    idx.Add(j);
+                    wt.Add(s);
+                }
+
+                foreach (int x in t[i].idx) row[x] = 0;
+                res[i] = (idx.ToArray(), wt.ToArray());
+            }
+
             return res;
         }
 
@@ -300,14 +394,14 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>
         /// テクセルを、バイリニアで描き戻したときに元の解像度の画素に一番近くなるように直す (差をテクセルに配って足し戻す)。
-        /// 覆う範囲の平均だけだと、元の画素とテクセルの位置が合わない分だけぼける。不透明な所の色だけ直す (FitBilinear と同じ理由)。
+        /// 覆う範囲の平均だけだと、元の画素とテクセルの位置が合わない分だけぼける。不透明な所・透明な所の不透明度は変えない (FitBilinear と同じ)。
         /// (ox, oy) = 範囲の左下 (元の解像度の画素)、ux・uy = 元の 1 画素あたりのテクセル数。t は周り 1 テクセル込み。
         /// </summary>
         void Fit(float[] f, float[] t, int TW, int TH, double ox, double oy, double ux, double uy)
         {
             int px0 = Math.Max(0, (int)Math.Floor(ox - 1 / ux)), px1 = Math.Min(hw, (int)Math.Ceiling(ox + (TW - 1) / ux) + 1);
             int py0 = Math.Max(0, (int)Math.Floor(oy - 1 / uy)), py1 = Math.Min(hh, (int)Math.Ceiling(oy + (TH - 1) / uy) + 1);
-            var corr = new float[TW * TH * 3];
+            var corr = new float[TW * TH * 4];
             var wsum = new float[TW * TH];
             for (int it = 0; it < 6; it++)
             {
@@ -331,21 +425,23 @@ namespace SpriteVariantCompressor.Editor
                         wsum[q + 1] += b;
                         wsum[q + TW] += c;
                         wsum[q + TW + 1] += d;
-                        for (int ch = 0; ch < 3; ch++)
+                        for (int ch = 0; ch < 4; ch++)
                         {
                             float e = f[s + ch] - (t[q * 4 + ch] * a + t[(q + 1) * 4 + ch] * b + t[(q + TW) * 4 + ch] * c + t[(q + TW + 1) * 4 + ch] * d);
-                            corr[q * 3 + ch] += e * a;
-                            corr[(q + 1) * 3 + ch] += e * b;
-                            corr[(q + TW) * 3 + ch] += e * c;
-                            corr[(q + TW + 1) * 3 + ch] += e * d;
+                            corr[q * 4 + ch] += e * a;
+                            corr[(q + 1) * 4 + ch] += e * b;
+                            corr[(q + TW) * 4 + ch] += e * c;
+                            corr[(q + TW + 1) * 4 + ch] += e * d;
                         }
                     }
                 }
 
                 for (int q = 0; q < TW * TH; q++)
                 {
-                    if (wsum[q] < 1e-3f || t[q * 4 + 3] < 0.999f) continue;
-                    for (int ch = 0; ch < 3; ch++) t[q * 4 + ch] = Mathf.Clamp01(t[q * 4 + ch] + corr[q * 3 + ch] / wsum[q]);
+                    float a0 = t[q * 4 + 3];
+                    if (wsum[q] < 1e-3f || a0 < 0.5f / 255f) continue;
+                    if (a0 < 0.999f) t[q * 4 + 3] = Mathf.Clamp(a0 + corr[q * 4 + 3] / wsum[q], 1f / 255f, 0.998f);
+                    for (int ch = 0; ch < 3; ch++) t[q * 4 + ch] = Mathf.Clamp(t[q * 4 + ch] + corr[q * 4 + ch] / wsum[q], 0, t[q * 4 + 3]);
                 }
             }
         }

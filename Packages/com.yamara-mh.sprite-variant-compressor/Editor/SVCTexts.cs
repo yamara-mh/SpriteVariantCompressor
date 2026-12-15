@@ -55,12 +55,12 @@
             "Everything gets softer (except magnified areas). The quality report compares against the downscaled image.");
 
         public static readonly LocText DownscaleMethod = S("縮小のしかた", "Downscale method",
-            "縮小率が 1 未満のときの縮小のしかたです。どれも、描くときに引き伸ばしても元に近く見えるものです。エリア平均法 (Area / Box) = 無難、描き戻しに合わせる = バイリニアで引き伸ばしたときに元に一番近い (グラデーション・写真)、Lanczos = くっきり (線・文字)、最近傍 = 色を混ぜない (ドット絵)。自動調整では画像の特徴から決めます。",
+            "縮小率が 1 未満のときの縮小のしかたです。復元に合わせて強調 (既定) = 描くときにバイリニアで引き伸ばすとぼける輪郭・細い線を、その分だけ先に強調して縮小する (引き伸ばしたときに元に一番近い)。エリア平均法 = 覆う範囲の平均 (やわらかい)、Lanczos = くっきり (線・文字)、最近傍 = 色を混ぜない (ドット絵)。自動調整では画像の特徴から決めます。",
             "絵に合ったものを選ぶと、縮小してもぼやけ・にじみが目立ちにくくなります。",
-            "合わないものを選ぶと、輪郭の縁取り (Lanczos) やギザギザ (最近傍) が出ることがあります。",
-            "How sources are downscaled when Downscale is below 1. All are chosen to look close to the original when stretched for drawing. Area / Box average = safe; Fit to redraw = closest to the original when stretched bilinearly (gradients, photos); Lanczos = sharp (lines, text); Nearest = no color blending (pixel art). Auto-tune picks it from the image's features.",
+            "合わないものを選ぶと、ギザギザ (最近傍) などが出ます。復元に合わせて強調・Lanczos は、大きく拡大して表示すると輪郭に薄い縁取りが見えることがあります。",
+            "How sources are downscaled when Downscale is below 1. Emphasize for restoring (default) = pre-sharpens outlines and thin lines by the amount bilinear stretching will blur them, so the stretched result is closest to the original. Area average = average of the covered area (soft); Lanczos = sharp (lines, text); Nearest = no color blending (pixel art). Auto-tune picks it from the image's features.",
             "Picking one that suits the image keeps the softening and bleeding less visible.",
-            "A poor match can add halos (Lanczos) or jaggies (Nearest).");
+            "A poor match can add jaggies (Nearest). Emphasize and Lanczos can show faint halos along outlines when displayed much larger than the original.");
 
         // ------------------------------------------------------------------ 設定の説明 (説明 / メリット / デメリット)
         static LocText S(string ja, string en, string descJa, string proJa, string conJa, string descEn, string proEn, string conEn,
@@ -217,11 +217,19 @@
             "Improves quality where there are fine patterns, text or many outlines.",
             "The index takes more space in magnified areas (4× at 2× in each direction). Splitting spans adds quads. With Point filtering, magnified areas are built EPX (Scale2x) style (almost the original colors at 1:1, smoother diagonal edges when enlarged). Not available without packing or with Full Rect.");
 
+        public static readonly LocText MagnifyMode = S("倍率の決め方", "Factor mode",
+            "拡大記録するブロックのテクセルの倍率の決め方です。\nブロック基準 (既定) = テクセルの数がのりしろ込みで圧縮のブロックの倍数にちょうど収まる倍率のうち、1.2 倍以上で一番小さいもの (縮小率が 1 未満なら、元の解像度も入るもの)。\n容量優先 = 縮小率が 1 未満なら元の解像度がちょうど入る倍率 (0.9 なら約 1.11 倍)。縮小率が 1 ならブロック基準と同じ。\n手動入力 = スライダーで指定。",
+            "ブロック基準は圧縮のブロックに無駄が出ません。容量優先は、縮小で失われた細かさだけを取り戻し、増える容量を抑えます。",
+            "ブロック基準は容量優先より大きくなります。容量優先は圧縮の誤差があまり減りません。",
+            "How the texel scale of magnified blocks is decided.\nFit the block (default) = among factors whose texel count plus margin is exactly a multiple of the compression block, the smallest one of at least 1.2x (when Downscale is below 1, one that also holds the original resolution).\nSize first = when Downscale is below 1, the factor that just holds the original resolution (about 1.11x at 0.9); at 1, same as Fit the block.\nManual = set with the slider.",
+            "Fit the block wastes no compression-block space. Size first restores only what downscaling lost and adds less data.",
+            "Fit the block is larger than Size first. Size first reduces compression error only a little.");
+
         public static readonly LocText MagnifyFactor = S("拡大記録の倍率", "Magnify factor",
-            "拡大記録するブロックのテクセルの倍率です (1.1〜2。既定 1.5)。テクセルの数がのりしろ込みで圧縮のブロックの倍数になる倍率は無駄がありません (一辺 22 px・ASTC 8x8 なら 1.36・1.73)。無駄の多い倍率なら、近い推奨の倍率にするボタンが出ます。",
+            "「倍率の決め方」が手動入力のときの、拡大記録するブロックのテクセルの倍率です (1.1〜2)。テクセルの数がのりしろ込みで圧縮のブロックの倍数になる倍率は無駄がありません (一辺 22 px・ASTC 8x8 なら 1.36・1.73)。無駄の多い倍率なら、近い推奨の倍率にするボタンが出ます。",
             "小さいほど 1 ブロックあたりの増え方が小さく、多くの所を拡大できます。",
             "小さいほど、拡大したブロックの誤差の減り方が小さくなります (2 倍で約 70 %、1.5 倍で約 50 %)。",
-            "Texel scale of magnified blocks (1.1–2, default 1.5). Factors whose texel count plus margin is a multiple of the compression block waste nothing (1.36 or 1.73 for 22 px blocks with ASTC 8x8). For a wasteful factor, a button to switch to the nearest recommended one appears.",
+            "Texel scale of magnified blocks when \"Factor mode\" is Manual (1.1–2). Factors whose texel count plus margin is a multiple of the compression block waste nothing (1.36 or 1.73 for 22 px blocks with ASTC 8x8). For a wasteful factor, a button to switch to the nearest recommended one appears.",
             "Smaller factors add less per block, so more areas can be magnified.",
             "Smaller factors reduce each magnified block's error less (about 70 % at 2×, 50 % at 1.5×).");
 
@@ -253,12 +261,12 @@
 
 
         public static readonly LocText SeamBlend = S("解像度の境目をなじませる度合い (%)", "Blend resolution seams (%)",
-            "解像度が違うブロックの境目 (ふつうのブロックと縮小したブロックの間も) で、解像度が高い側の色を、となりのテクセル 1 つ分の幅でぼかした色に近づけます (境目で一番強く、度合い × ブロックの大きさ離れた所で 0)。不透明度は変えません。共有するブロックとその元・色違いごとのブロックは変えません。",
+            "解像度が違うブロックの境目 (ふつうのブロックと縮小したブロックの間も) で、解像度が高い側の色を、となりのテクセル 1 つ分の幅でぼかした色に近づけます (境目で一番強く、度合い × ブロックの大きさ離れた所で 0)。混ぜるのは色の近い画素 (縮小記録の許容色変化量の 2 倍まで) だけなので、線・輪郭は滲みません。不透明度は変えません。共有するブロックとその元・色違いごとのブロックは変えません。",
             "くっきりした所とぼやけた所がいきなり切り替わる段差が目立たなくなります。",
-            "境目の近くが元の絵より少しぼやけ、品質レポートの画質は少し下がります。",
-            "At the boundary between blocks of different resolution (including between a normal block and a shrunk one), the higher-resolution side's color is moved toward its blur over one neighbor texel (strongest at the boundary, zero at this value × the block size). Opacity is unchanged. Shared blocks, their sources and per-variant blocks are left unchanged.",
+            "境目の近くの単純な面が元の絵より少しなだらかになり、品質レポートの画質は少し下がります。",
+            "At the boundary between blocks of different resolution (including between a normal block and a shrunk one), the higher-resolution side's color is moved toward its blur over one neighbor texel (strongest at the boundary, zero at this value × the block size). Only pixels of similar color (within twice the shrink tolerance) are mixed, so lines and outlines don't bleed. Opacity is unchanged. Shared blocks, their sources and per-variant blocks are left unchanged.",
             "Sudden switches between sharp and blurry areas become less visible.",
-            "Near boundaries the picture becomes slightly blurrier than the original, so the reported quality drops a little.");
+            "Plain areas near boundaries become slightly smoother than the original, so the reported quality drops a little.");
 
         public static readonly LocText NoiseTolerance = S("ノイズ許容度 (%)", "Noise tolerance (%)",
             "共有の判定で、見た目に影響しにくい細かな違いをどれだけ無視するかです (0〜100 %)。手描きの左右や拡縮した絵では、線や色の変わり目が所々 1 画素ずれていて、見た目は同じでも画素ごとの差が大きくなります。画素ごとの差を、この割合だけ「3x3 でぼかした絵どうしの差」に寄せ、さらに孤立した 1 画素の誤差 (まわり 8 画素の最大を超える分) をこの割合だけ差し引いてから、許容誤差と比べます。ずれの平均 (陰影の違い) はぼかさずに比べます。",
