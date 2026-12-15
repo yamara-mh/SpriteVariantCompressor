@@ -508,7 +508,7 @@ namespace SpriteVariantCompressor.Editor
         /// 読めない形式 (PSD など) はインポートしたテクスチャ。
         /// </summary>
         /// <summary>品質レポートの画質の測り方の名前。</summary>
-        internal static string MetricName(int m) => m >= 1 ? "SSIM" : "PSNR";
+        internal static string MetricName(int m) => m == 0 ? "PSNR" : m == 3 ? "FLIP" : "SSIM";
 
         internal static Texture2D RawSource(string path)
         {
@@ -835,8 +835,8 @@ namespace SpriteVariantCompressor.Editor
                 DrawBelowCells(data);
                 if (r.metric != 0)
                     EditorGUILayout.HelpBox(SVCLoc.T(
-                        $"画質は {MetricName(r.metric)} で測り、dB (−10 log10 (1 − 値)) で表しています。差の読み方は PSNR と同じで、大きいほど元画像に近いです (区画ごとの値は SSIM)。",
-                        $"Quality is measured with {MetricName(r.metric)} and shown in dB (−10 log10 (1 − value)); read differences as with PSNR, higher is closer (per-cell values use SSIM)."), MessageType.None);
+                        $"画質は {MetricName(r.metric)} で測り、dB ({(r.metric == 3 ? "−20 log10 値" : "−10 log10 (1 − 値)")}) で表しています。差の読み方は PSNR と同じで、大きいほど元画像に近いです。",
+                        $"Quality is measured with {MetricName(r.metric)} and shown in dB ({(r.metric == 3 ? "−20 log10 value" : "−10 log10 (1 − value)")}); read differences as with PSNR, higher is closer."), MessageType.None);
                 EditorGUILayout.HelpBox(SVCLoc.T(
                     "PSNR は「元画像とどれくらい同じか」を表す数字で、大きいほど元画像に近いです (30 dB 以上でほぼ見分けがつかない程度)。黒・灰・白の背景に重ねた結果の平均です。",
                     "PSNR tells how close the result is to the original; higher is closer (above ~30 dB is hard to tell apart). Averaged over black, gray and white backgrounds."),

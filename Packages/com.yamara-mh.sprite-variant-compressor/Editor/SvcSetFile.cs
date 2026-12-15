@@ -19,7 +19,7 @@ namespace SpriteVariantCompressor.Editor
         public long paletteBytes;
         public bool measured;
         public float[] psnr = Array.Empty<float>(); // 画質 (dB)。測り方は metric
-        public int metric; // SVCMetric (0 = PSNR、1 = SSIM)
+        public int metric; // SVCMetric (0 = PSNR、1 = SSIM、3 = FLIP)
         public bool baselineMeasured;
         public string baselineFormat;
         public long baselineBytesTotal;
@@ -108,6 +108,7 @@ namespace SpriteVariantCompressor.Editor
         public int indexWidth;
         public int indexHeight;
         public float pixelsPerUnit = 100f;
+        public float heightScale; // 縮小したときの、縦の倍率 / 横の倍率 (画素数を整数に丸めるのでわずかに違う。0 = 1)。Pixels Per Unit は横に合わせ、縦はこれで割る
         public float edgeInset; // 描く四角形の UV を区間の内側へ寄せる量 (アトラスのテクセル。0 = 寄せない)
         public Vector2 pivot = new Vector2(0.5f, 0.5f);
 

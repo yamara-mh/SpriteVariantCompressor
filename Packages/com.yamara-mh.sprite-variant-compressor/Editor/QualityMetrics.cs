@@ -7,15 +7,20 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>SSIM の値 (0〜1) → dB (−10 log10 (1 − 値)。上限 60)。</summary>
         public static float ToDb(double v) => (float)Math.Min(MaxCellPsnr, -10.0 * Math.Log10(Math.Max(1e-6, 1.0 - v)));
 
+        /// <summary>FLIP の平均 (0〜1。見た目の差の大きさ) → dB (−20 log10 値。上限 60)。PSNR が RMS 誤差を dB にするのと同じ形。</summary>
+        public static float FlipToDb(double v) => (float)Math.Min(MaxCellPsnr, -20.0 * Math.Log10(Math.Max(1e-6, v)));
+
         /// <summary>
-        /// SSIM (dB): 乗算済み RGBA の 2 枚 (W × H) を、黒と白の背景に合成した RGB で比べる。
-        /// 元画像か比べる画像のどちらかが不透明な画素の範囲で平均する。区画は SSIM の平均。
+        /// SSIM・FLIP (dB): 乗算済み RGBA の 2 枚 (W × H) を、黒と白の背景に合成した RGB で比べる。
+        /// 元画像か比べる画像のどちらかが不透明な画素の範囲で平均する。区画も同じ。
         /// </summary>
         static float OtherMetric(float[] o, float[] d, int W, int H, Grid grid, out float[] cells)
         {
             var mask = new bool[W * H];
             for (int i = 0; i < W * H; i++) mask[i] = o[i * 4 + 3] > 0 || d[i * 4 + 3] > 0;
-            var map = SsimMap(o, d, W, H);
+            bool flip = UsedMetric == SVCMetric.Flip;
+            var map = flip ? Flip.Map(o, d, W, H) : SsimMap(o, d, W, H);
+            float Db(double v) => flip ? FlipToDb(v) : ToDb(v);
             int nc = Grid.N * Grid.N;
             var sum = new double[nc];
             var cnt = new long[nc];
@@ -34,9 +39,9 @@ namespace SpriteVariantCompressor.Editor
 
             cells = new float[nc];
             long min = Math.Max(16, grid.Area / 20);
-            for (int c = 0; c < nc; c++) cells[c] = cnt[c] < min ? float.NaN : ToDb(sum[c] / cnt[c]);
+            for (int c = 0; c < nc; c++) cells[c] = cnt[c] < min ? float.NaN : Db(sum[c] / cnt[c]);
             if (n == 0) return float.PositiveInfinity;
-            return ToDb(all / n);
+            return Db(all / n);
         }
 
         /// <summary>画素ごとの SSIM (7 × 7 の窓、黒・白の背景 × RGB の 6 つの平均)。</summary>

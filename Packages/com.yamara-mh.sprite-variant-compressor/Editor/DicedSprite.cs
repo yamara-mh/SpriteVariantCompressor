@@ -129,7 +129,9 @@ namespace SpriteVariantCompressor.Editor
             float px = d.pivot.x * ww, py = d.pivot.y * wh;
             bool bones = d.HasBones;
             var g = Geometry(d, bones);
-            var pos = g.pos.Select(p => new Vector3((p.x - px) / ppu, (p.y - py) / ppu, 0)).ToList();
+            // 縮小したとき、縦の倍率は横とわずかに違う (画素数を整数に丸めるため)。元画像と同じ高さになるように合わせる (ボーンがあるときは骨の位置とそろえて何もしない)
+            float ppuY = !bones && d.heightScale > 0 ? ppu * d.heightScale : ppu;
+            var pos = g.pos.Select(p => new Vector3((p.x - px) / ppu, (p.y - py) / ppuY, 0)).ToList();
             // 色違いごとのブロック: 描く色違いのビットを UV の整数部に入れる (u に 0〜9 番、v に 10〜19 番。シェーダーが読んで描かない色違いでは消す)
             var uv = g.atlas.Select((p, i) =>
             {

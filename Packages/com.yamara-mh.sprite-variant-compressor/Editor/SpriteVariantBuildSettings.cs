@@ -52,6 +52,7 @@ namespace SpriteVariantCompressor.Editor
     {
         Psnr = 0,  // 画素ごとの誤差の大きさ
         Ssim = 1,  // 構造の似かた (明るさ・コントラスト・模様。7 × 7 の窓)
+        Flip = 3,  // 2 枚を切り替えて見たときに気づく差 (見えない細かさは落とす)。2 は 0.64.0 にあった VMAF
     }
 
     /// <summary>描くときの補間 (インデックスを色にしてから混ぜる)。</summary>
@@ -261,8 +262,8 @@ namespace SpriteVariantCompressor.Editor
         public bool measureQuality = true;
         public bool measureBaseline = true;
         public SVCFormat baselineBlock = SVCFormat.ASTC_8x8;
-        // 画質の測り方 (品質レポート・自動調整の判定・パレットの圧縮の選び方に使う)。既定 SSIM
-        public SVCMetric qualityMetric = SVCMetric.Ssim;
+        // 画質の測り方 (品質レポート・自動調整の判定・パレットの圧縮の選び方に使う)。既定 FLIP
+        public SVCMetric qualityMetric = SVCMetric.Flip;
 
         // ---- 速度
         public bool useGpu = true;

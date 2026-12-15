@@ -627,8 +627,8 @@ namespace SpriteVariantCompressor.Editor
             using (new EditorGUI.DisabledScope(!s.measureBaseline))
                 s.baselineBlock = FormatPopup(SVCTexts.BaselineBlock, s.baselineBlock);
             s.qualityMetric = (SVCMetric)EditorGUILayout.IntPopup(SVCTexts.QualityMetric, (int)s.qualityMetric,
-                new[] { new GUIContent("PSNR"), new GUIContent(SVCLoc.T("SSIM (既定)", "SSIM (default)")) },
-                new[] { 0, 1 });
+                new[] { new GUIContent("PSNR"), new GUIContent("SSIM"), new GUIContent(SVCLoc.T("FLIP (既定。見た目の差)", "FLIP (default; visible difference)")) },
+                new[] { 0, 1, 3 });
             }
 
             // ---- ダイシング設定 (詰める・共有・ブロックごとの解像度・色違いごとのブロック)
