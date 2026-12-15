@@ -14,6 +14,14 @@ namespace SpriteVariantCompressor.Editor
         public static Color32[] ReadSourcePixels(Texture2D tex, out int width, out int height)
         {
             string path = AssetDatabase.GetAssetPath(tex);
+            if (string.IsNullOrEmpty(path))
+            {
+                // アセットでない画像 (サブアセットを 1 枚にまとめたもの)
+                width = tex.width;
+                height = tex.height;
+                return tex.GetPixels32();
+            }
+
             string key = BuildCache.Key("src", path, AssetDatabase.GetAssetDependencyHash(path), File.Exists(path) ? File.GetLastWriteTimeUtc(path).Ticks : 0);
             if (BuildCache.TryGet(key, out (Color32[] px, int w, int h) hit))
             {

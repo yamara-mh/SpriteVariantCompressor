@@ -23,6 +23,11 @@ namespace SpriteVariantCompressor
 
         // 各項目の説明はインスペクタ (SpriteVariantSetEditor) に日英で表示する
         public Sprite sprite;
+        /// <summary>
+        /// 複数の Sprite (サブアセット) を入れたときの全部 (1 つだけのセットでは空。先頭は sprite と同じ)。
+        /// インデックス・パレット・マテリアルは共通なので、SpriteRenderer にどれを入れても同じマテリアルで描ける。
+        /// </summary>
+        public Sprite[] sprites = Array.Empty<Sprite>();
         public Texture2D palette;
         public int gridSize = 32;
         public string[] variantNames = Array.Empty<string>();
@@ -45,6 +50,27 @@ namespace SpriteVariantCompressor
         public Material uiMaterial;
 
         public int VariantCount => variantNames != null ? variantNames.Length : 0;
+
+        /// <summary>入っている Sprite の数 (普通のセットは 1)。</summary>
+        public int SpriteCount => sprites != null && sprites.Length > 0 ? sprites.Length : 1;
+
+        /// <summary>index 番の Sprite (範囲外なら端のもの)。</summary>
+        public Sprite GetSprite(int index) => sprites != null && sprites.Length > 0 ? sprites[Mathf.Clamp(index, 0, sprites.Length - 1)] : sprite;
+
+        /// <summary>名前で Sprite の番号を探す (無ければ -1)。</summary>
+        public int IndexOfSprite(string spriteName)
+        {
+            for (int i = 0; i < SpriteCount; i++)
+            {
+                var s = GetSprite(i);
+                if (s != null && s.name == spriteName) return i;
+            }
+
+            return -1;
+        }
+
+        /// <summary>このセットの Sprite か。</summary>
+        public bool Contains(Sprite s) => s != null && (s == sprite || (sprites != null && Array.IndexOf(sprites, s) >= 0));
 
         /// <summary>範囲内に収めた色違いの番号 (シェーダーに渡す段の番号: Renderer Shader User Value / UI の uv1)。</summary>
         public int ClampVariant(int variant) => Mathf.Clamp(variant, 0, Mathf.Max(1, VariantCount) - 1);
@@ -119,11 +145,12 @@ namespace SpriteVariantCompressor
         /// マテリアルは共通で、色違いは Renderer Shader User Value で渡す
         /// (SRP Batcher が効く。MaterialPropertyBlock は使わない)。
         /// Renderer Shader User Value は保存されないので、読み込んだあと (OnEnable など) に毎回呼ぶこと。
+        /// 複数の Sprite を入れたセットで、すでにこのセットの Sprite が入っていれば、それをそのまま使う。
         /// </summary>
         public void ApplyTo(SpriteRenderer renderer, int variant)
         {
             if (renderer == null) return;
-            if (renderer.sprite != sprite) renderer.sprite = sprite;
+            if (!Contains(renderer.sprite)) renderer.sprite = sprite;
             variant = ClampVariant(variant);
             var mat = VariantMaterial(variant); // 作っておいたマテリアル
             if (mat != null) TrySetUserValue(renderer, 0u);

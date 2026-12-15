@@ -51,10 +51,10 @@ namespace SpriteVariantCompressor.Editor
         /// 描くメッシュ (作業用の画像の画素座標・アトラスの画素座標・三角形・ウェイト)。
         /// 取り込んだメッシュ (Custom Outline / Skinning) があれば、それをブロックの四角形で切ったもの、無ければブロックの四角形。
         /// </summary>
-        public static (List<Vector2> pos, List<Vector2> atlas, List<int> idx, List<BoneWeight> weights, List<int> masks) Geometry(SvcSetData d, bool withWeights)
+        public static (List<Vector2> pos, List<Vector2> atlas, List<int> idx, List<BoneWeight> weights, List<int> masks) Geometry(SvcSetData d, bool withWeights, int part = -1)
         {
             var quads = new List<(float x0, float y0, float x1, float y1, int r)>();
-            ForEachQuad(d, (x0, y0, x1, y1, r) => quads.Add((x0, y0, x1, y1, r)));
+            ForEachQuad(d, (x0, y0, x1, y1, r) => quads.Add((x0, y0, x1, y1, r)), part);
             // 下の行から順に、行の中は左から (ラスタ順)。となりの頂点どうしで同じ座標の値が近くに並び、
             // AssetBundle の LZ4 圧縮で頂点のデータが縮みやすくなる (見た目・描く負荷は変わらない)
             quads.Sort((a, b) => a.y0 != b.y0 ? a.y0.CompareTo(b.y0) : a.x0 != b.x0 ? a.x0.CompareTo(b.x0) : a.r.CompareTo(b.r));
@@ -97,8 +97,18 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>描く四角形ごとに (x0, y0, x1, y1, 区間の番号) を渡す (切り取った範囲の画素座標)。</summary>
-        static void ForEachQuad(SvcSetData d, Action<float, float, float, float, int> f)
+        /// <remarks>複数の Sprite (サブアセット) があれば、四角形をサブアセットの範囲で分けて渡す (part = そのサブアセットだけ、-1 = 全部)。</remarks>
+        static void ForEachQuad(SvcSetData d, Action<float, float, float, float, int> f, int part = -1)
         {
+            var cells = new List<Rect>();
+            if (d.HasParts)
+                for (int i = 0; i < d.parts.Length; i++)
+                    if (part < 0 || part == i)
+                    {
+                        SubAssets.WorkRect(d, i, out var cell);
+                        cells.Add(cell);
+                    }
+
             var rects = d.QuadRects;
             const int S = SpriteVariantBuilder.DiceLayout.Stride;
             int n = rects.Length / S;
@@ -107,28 +117,50 @@ namespace SpriteVariantCompressor.Editor
                 int rx = rects[i * S], ry = rects[i * S + 1];
                 float x0 = rx, y0 = ry, x1 = rx + rects[i * S + 2], y1 = ry + rects[i * S + 3];
                 if (x1 <= x0 || y1 <= y0) continue;
-                f(x0, y0, x1, y1, i);
+                if (!d.HasParts)
+                {
+                    f(x0, y0, x1, y1, i);
+                    continue;
+                }
+
+                foreach (var c in cells)
+                {
+                    float cx0 = Mathf.Max(x0, c.xMin), cy0 = Mathf.Max(y0, c.yMin), cx1 = Mathf.Min(x1, c.xMax), cy1 = Mathf.Min(y1, c.yMax);
+                    if (cx1 - cx0 > 0.01f && cy1 - cy0 > 0.01f) f(cx0, cy0, cx1, cy1, i);
+                }
             }
         }
 
-        public static Sprite Create(Texture2D atlas, SvcSetData d, string name)
+        /// <summary>Sprite を作る。part = サブアセットの番号 (サブアセットが無ければ -1)。</summary>
+        public static Sprite Create(Texture2D atlas, SvcSetData d, string name, int part = -1)
         {
             var ir = d.report.indexRect;
-            int ww = ir.width, wh = ir.height;
-            int aw = atlas.width, ah = atlas.height;
-            float scale = Mathf.Min(aw / (float)ww, ah / (float)wh);
+            float ww = ir.width, wh = ir.height;
+            // サブアセット: 範囲・ピボット・Pixels Per Unit はその Sprite のもの
+            var pt = part >= 0 ? d.parts[part] : null;
+            var origin = Vector2.zero;
+            var pivot = d.pivot;
             float ppu = Mathf.Max(1e-3f, d.pixelsPerUnit);
+            if (pt != null)
+            {
+                var wr = SubAssets.WorkRect(d, part, out _);
+                (ww, wh, origin, pivot) = (wr.width, wr.height, wr.position, pt.pivot);
+                ppu = Mathf.Max(1e-3f, pt.ppu * wr.width / Mathf.Max(1, pt.w));
+            }
+
+            int aw = atlas.width, ah = atlas.height;
+            float scale = Mathf.Min(aw / ww, ah / wh);
             // 浮動小数の丸めでテクスチャからわずかにはみ出すと Sprite.Create が失敗するので、テクスチャの大きさに収める
             // (例: 幅 564 を 432 に縮めると 564 × (432 / 564) = 432.00003)
             var rect = new Rect(0, 0, Mathf.Min(aw, ww * scale), Mathf.Min(ah, wh * scale));
             var border = d.spriteBorder != null && d.spriteBorder.Length == 4
                 ? new Vector4(d.spriteBorder[0], d.spriteBorder[1], d.spriteBorder[2], d.spriteBorder[3]) * scale : Vector4.zero;
-            var sprite = Sprite.Create(atlas, rect, d.pivot, ppu * scale, 0, SpriteMeshType.FullRect, border, false);
+            var sprite = Sprite.Create(atlas, rect, pivot, ppu * scale, 0, SpriteMeshType.FullRect, border, false);
             sprite.name = name;
 
-            float px = d.pivot.x * ww, py = d.pivot.y * wh;
+            float px = origin.x + pivot.x * ww, py = origin.y + pivot.y * wh;
             bool bones = d.HasBones;
-            var g = Geometry(d, bones);
+            var g = Geometry(d, bones, part);
             // 縮小したとき、縦の倍率は横とわずかに違う (画素数を整数に丸めるため)。元画像と同じ高さになるように合わせる (ボーンがあるときは骨の位置とそろえて何もしない)
             float ppuY = !bones && d.heightScale > 0 ? ppu * d.heightScale : ppu;
             var pos = g.pos.Select(p => new Vector3((p.x - px) / ppu, (p.y - py) / ppuY, 0)).ToList();
@@ -172,7 +204,10 @@ namespace SpriteVariantCompressor.Editor
             // Physics Shape (切り取った範囲の画素座標、左下が原点)。Sprite の範囲の外の点は端に寄せる
             {
                 var shapes = new List<Vector2[]>();
-                foreach (var poly in SpriteVariantBuilder.GetPhysicsShape(d))
+                // サブアセットのものは元画像の画素座標なので、縮小した分を合わせる
+                var polys = pt == null ? SpriteVariantBuilder.GetPhysicsShape(d)
+                    : SpriteVariantBuilder.ReadShape(pt.shape, pt.shapeCounts).Select(q => q.Select(v => new Vector2(v.x * ww / pt.w, v.y * wh / pt.h)).ToArray()).ToList();
+                foreach (var poly in polys)
                 {
                     if (poly.Length < 3) continue;
                     shapes.Add(poly.Select(v => new Vector2(Mathf.Clamp(v.x, 0, ww) * scale, Mathf.Clamp(v.y, 0, wh) * scale)).ToArray());

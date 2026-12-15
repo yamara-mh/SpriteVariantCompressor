@@ -147,7 +147,7 @@ namespace SpriteVariantCompressor.Editor
             BuildCache.Clear();
             return SpriteVariantBuilder.Build(new SpriteVariantBuilder.BuildRequest
             {
-                sourcePaths = d.sourcePaths, outputPath = outputPath, settings = s, variantNames = d.variantNames,
+                sourcePaths = d.InputPaths, outputPath = outputPath, settings = s, variantNames = d.InputNames,
             }, new SpriteVariantBuilder.BuildOptions { skipIfUpToDate = false, showProgress = false, logResult = false, throwOnError = false });
         }
 

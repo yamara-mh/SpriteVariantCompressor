@@ -15,6 +15,7 @@ namespace SpriteVariantCompressor
     {
         [SerializeField] SpriteVariantSet variantSet;
         [SerializeField, Min(0)] int variant;
+        [SerializeField, Min(0), Tooltip("複数の Sprite を入れたセットで、どれを描くか (0 から)。 / Which sprite to draw in a set with several sprites (0-based).")] int spriteIndex;
 
         SpriteRenderer _renderer;
 
@@ -36,6 +37,26 @@ namespace SpriteVariantCompressor
                 variant = value;
                 Apply();
             }
+        }
+
+        /// <summary>複数の Sprite (サブアセット) を入れたセットで、どれを描くか。</summary>
+        public int SpriteIndex
+        {
+            get => spriteIndex;
+            set
+            {
+                spriteIndex = value;
+                Apply();
+            }
+        }
+
+        /// <summary>サブアセットの名前で Sprite を選ぶ。</summary>
+        public bool SetSprite(string spriteName)
+        {
+            int i = variantSet != null ? variantSet.IndexOfSprite(spriteName) : -1;
+            if (i < 0) return false;
+            SpriteIndex = i;
+            return true;
         }
 
         public void SetVariant(int index) => Variant = index;
@@ -66,6 +87,8 @@ namespace SpriteVariantCompressor
         {
             if (_renderer == null) _renderer = GetComponent<SpriteRenderer>();
             if (_renderer == null || variantSet == null) return;
+            var s = variantSet.GetSprite(spriteIndex);
+            if (_renderer.sprite != s) _renderer.sprite = s;
             variantSet.ApplyTo(_renderer, variant);
         }
     }

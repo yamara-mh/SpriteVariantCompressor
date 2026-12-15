@@ -54,7 +54,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。t に比例して 1 → 2。</summary>
         const float NaturalLooseness = 2f;
 
-        public const string BuilderVersion = "0.66.0";
+        public const string BuilderVersion = "0.67.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -295,6 +295,31 @@ namespace SpriteVariantCompressor.Editor
                 return;
             }
 
+            if (string.IsNullOrEmpty(settings.subAssetPattern))
+            {
+                BuildResolved(res, options, sources, sourcePaths, settings, variantNames, inputHash, sw, null);
+                return;
+            }
+
+            // ---- 複数の Sprite: 組ごとにサブアセットを 1 枚にまとめて、それを色違い画像として作る
+            var baseData = settings.HasBase ? SvcSetFile.ReadHeaderOnly(AssetDatabase.GUIDToAssetPath(settings.baseSetGuid)) : null;
+            var parts = SubAssets.Compose(sources, sourcePaths, settings, baseData);
+            try
+            {
+                var names = parts.table.groups.Select(g => g.Length > 0 ? g : Path.GetFileNameWithoutExtension(path)).ToArray();
+                BuildResolved(res, options, parts.textures, parts.paths, settings, names, inputHash, sw, parts);
+            }
+            finally
+            {
+                parts.Dispose();
+            }
+        }
+
+        /// <summary>入力が決まったあとのビルドと書き出し。parts = 複数の Sprite を入れるとき (sources はまとめた画像)。</summary>
+        static void BuildResolved(Result res, BuildOptions options, IList<Texture2D> sources, IList<string> sourcePaths, SpriteVariantBuildSettings settings,
+            string[] variantNames, Hash128 inputHash, System.Diagnostics.Stopwatch sw, SubAssets.Composite parts)
+        {
+            string path = res.path;
             SvcSetData data;
             string log;
             if (options.layoutOnly)
@@ -310,6 +335,7 @@ namespace SpriteVariantCompressor.Editor
                     s_layoutOnly = false;
                 }
 
+                AttachParts(data, parts);
                 res.data = data;
                 res.log = log;
                 res.skipped = true;
@@ -355,6 +381,7 @@ namespace SpriteVariantCompressor.Editor
                 log = lg;
             }
 
+            AttachParts(data, parts);
             data.inputHash = inputHash.ToString();
             data.report.buildSeconds = (float)sw.Elapsed.TotalSeconds;
             data.buildTime = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
@@ -372,6 +399,45 @@ namespace SpriteVariantCompressor.Editor
             res.log = log + Describe(data);
             if (options.logResult)
                 Debug.Log($"[SpriteVariantCompressor] {Path.GetFileName(path)} ({sw.Elapsed.TotalSeconds:F1}s)\n{res.log}");
+        }
+
+        /// <summary>できたデータにサブアセットの情報を入れて、四角形の数・容量の内訳・比べる相手を Sprite ごとに数え直す。</summary>
+        static void AttachParts(SvcSetData data, SubAssets.Composite parts)
+        {
+            if (parts == null) return;
+            data.parts = parts.parts;
+            data.partsWidth = parts.width;
+            data.partsHeight = parts.height;
+            data.partSourcePaths = parts.sourcePaths.ToArray();
+            data.partSourceGuids = parts.sourcePaths.Select(AssetDatabase.AssetPathToGUID).ToArray();
+            data.physicsShape = null; // まとめた画像のものは使わない (Sprite ごとに parts に入っている)
+            data.physicsShapeCounts = null;
+            if (data.isPreview) return;
+            var r = data.report;
+            // 目安は元画像を 1 枚ずつ圧縮したもの (まとめた画像のすき間を含めない)
+            r.baselineBytesTotal = data.VariantCount * data.parts.Sum(p => (long)SVCFormats.Bytes(data.settings.baselineBlock, p.w, p.h));
+            r.baselineDrawPixels = parts.sources.Sum(SpriteMeshPixels) / Math.Max(1, data.VariantCount);
+            r.indexQuads = DicedSprite.QuadCount(data);
+            RefreshMeshStats(data);
+        }
+
+        /// <summary>サブアセットの Pixels Per Unit・ピボット・Physics Shape (元画像の Sprite とウィンドウの設定から)。</summary>
+        internal static void PartSpriteInfo(Texture2D tex, SvcPart p, SpriteVariantBuildSettings s, Color32[][] variants)
+        {
+            GetSpriteInfo(tex, p.w, p.h, out var pivotPx, out float ppu);
+            p.ppu = s.pixelsPerUnit > 0 ? s.pixelsPerUnit : ppu;
+            p.pivot = s.pivot != SVCPivot.Source ? PivotFraction(s.pivot, s.customPivot) : new Vector2(pivotPx.x / p.w, pivotPx.y / p.h);
+            if (!s.generatePhysicsShape) return;
+            var shape = GetSourcePhysicsShape(tex, p.w, p.h);
+            if (shape == null || shape.Count == 0)
+            {
+                var half = new Vector2(p.w * 0.5f, p.h * 0.5f);
+                shape = TextureUtil.GenerateOutline(UnionAlpha(variants, new RectInt(0, 0, p.w, p.h), p.w), p.w, p.h)?.Select(q => q.Select(v => v + half).ToArray()).ToList();
+            }
+
+            if (shape == null) return;
+            p.shapeCounts = shape.Select(q => q.Length).ToArray();
+            p.shape = shape.SelectMany(q => q.SelectMany(v => new[] { v.x, v.y })).ToArray();
         }
 
         [ThreadStatic] static bool s_layoutOnly;
@@ -495,7 +561,7 @@ namespace SpriteVariantCompressor.Editor
                     alignOx = Enumerable.Repeat(bx, K).ToArray();
                     alignOy = Enumerable.Repeat(by, K).ToArray();
                 }
-                else if (bi == null && settings.alignVariants && K >= 2)
+                else if (bi == null && settings.alignVariants && K >= 2 && !SubAssets.IsComposite(sourcePaths[0])) // サブアセットをまとめた画像は、全体を一度にはずらせない
                 {
                     Progress(SVCLoc.T("位置ズレを確認中", "Checking alignment"), 0.025f);
                     VariantAligner.Detect(src, W, H, out var dx, out var dy);
@@ -1875,7 +1941,7 @@ namespace SpriteVariantCompressor.Editor
                 if (d.plain)
                     throw new InvalidOperationException(SVCLoc.T("「色違いを作る予定がない」で作ったセットはベースにできません",
                         "A set built with \"No color variants planned\" cannot be a base"));
-                if (d.diceMasks != null)
+                if (d.diceMasks != null && d.diceMasks.Any(m => m != 0)) // JSON から読むと、無いときも空の配列になる
                     throw new InvalidOperationException(SVCLoc.T("「色違いごとのブロックを持つ」で作ったセットはベースにできません", "A set built with \"Per-variant blocks\" can't be used as a base"));
                 // 位置ズレを補正したベースは、補正前の元画像の大きさと比べる
                 int bw = d.report.alignSourceWidth > 0 ? d.report.alignSourceWidth : d.report.sourceWidth;
@@ -2007,9 +2073,10 @@ namespace SpriteVariantCompressor.Editor
             {
                 // 頂点 1 つ約 43 B (四角形 1 つ = 4 頂点で約 172 B)。ボーンのウェイトは頂点 1 つ 32 B、ボーン 1 本約 120 B
                 int bonesN = d.HasBones ? d.boneData.Length / 13 : 0;
-                r.spriteBytes = SpriteBaseBytes + (long)SpriteVertexBytes * DicedSprite.VertexCount(d)
+                r.spriteBytes = SpriteBaseBytes * (d.HasParts ? d.parts.Length : 1) + (long)SpriteVertexBytes * DicedSprite.VertexCount(d)
                                 + (bonesN > 0 ? (long)32 * DicedSprite.VertexCount(d) + 120L * bonesN : 0);
-                r.physicsShapeBytes = PhysicsShapeSize(d.physicsShapeCounts);
+                r.physicsShapeBytes = PhysicsShapeSize(d.HasParts
+                    ? d.parts.Where(p => p.shapeCounts != null).SelectMany(p => p.shapeCounts).ToArray() : d.physicsShapeCounts);
             }
 
             int textures = (d.IsAddOn ? 0 : 1) + (d.plain ? 0 : 1);
@@ -2129,13 +2196,13 @@ namespace SpriteVariantCompressor.Editor
         static float BaselineSpots(string sourcePath, Color32[] px, int w, int h, TextureFormat fmt, int quality)
         {
             BaselinePsnr(sourcePath, px, w, h, fmt, quality, out _, out _);
-            string key = $"{AssetDatabase.GetAssetDependencyHash(sourcePath)}|{fmt}|{quality}|{w}x{h}|{Quality.UsedMetric}";
+            string key = $"{SubAssets.SourceKey(sourcePath)}|{fmt}|{quality}|{w}x{h}|{Quality.UsedMetric}";
             return s_baselineSpots.TryGetValue(key, out float s) ? s : 0f;
         }
 
         static float BaselinePsnr(string sourcePath, Color32[] px, int w, int h, TextureFormat fmt, int quality, out long deflated, out float[] cells)
         {
-            string key = $"{AssetDatabase.GetAssetDependencyHash(sourcePath)}|{fmt}|{quality}|{w}x{h}|{Quality.UsedMetric}";
+            string key = $"{SubAssets.SourceKey(sourcePath)}|{fmt}|{quality}|{w}x{h}|{Quality.UsedMetric}";
             if (s_baselineCache.TryGetValue(key, out var hit))
             {
                 deflated = hit.deflated;
@@ -2360,16 +2427,19 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>Physics Shape を読み出す (切り取った範囲の画素座標)。</summary>
-        public static List<Vector2[]> GetPhysicsShape(SvcSetData data)
+        public static List<Vector2[]> GetPhysicsShape(SvcSetData data) => ReadShape(data.physicsShape, data.physicsShapeCounts);
+
+        /// <summary>x, y の並びと形ごとの点の数 → 形の一覧。</summary>
+        internal static List<Vector2[]> ReadShape(float[] pts, int[] counts)
         {
             var r = new List<Vector2[]>();
-            if (data.physicsShape == null || data.physicsShapeCounts == null) return r;
+            if (pts == null || counts == null) return r;
             int o = 0;
-            foreach (int c in data.physicsShapeCounts)
+            foreach (int c in counts)
             {
                 var p = new Vector2[c];
-                for (int j = 0; j < c && o * 2 + 1 < data.physicsShape.Length; j++, o++)
-                    p[j] = new Vector2(data.physicsShape[o * 2], data.physicsShape[o * 2 + 1]);
+                for (int j = 0; j < c && o * 2 + 1 < pts.Length; j++, o++)
+                    p[j] = new Vector2(pts[o * 2], pts[o * 2 + 1]);
                 r.Add(p);
             }
 
@@ -2389,7 +2459,7 @@ namespace SpriteVariantCompressor.Editor
                 return;
             }
 
-            if (old == null || data.IsAddOn) return;
+            if (old == null || data.IsAddOn || data.HasParts || old.HasParts) return;
             var oldRect = old.report.indexRect;
             var newRect = data.report.indexRect;
             // 位置ズレの補正で余白が変わったら、1 枚目の元画像の位置がそろうようにずらす

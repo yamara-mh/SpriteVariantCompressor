@@ -63,6 +63,38 @@ sv.SetVariant("jacket_teal");      // 名前で
 set.ApplyTo(spriteRenderer, 2);    // sprite と、バリアント 2 を描く設定を割り当てる
 ```
 
+### 1 つのセットに複数の Sprite を入れる (サブアセット)
+
+頭・体・髪のような別々の絵を、1 つの `.svcset` (インデックス 1 枚・パレット 1 枚・マテリアル共通) にまとめられます。色違い画像の一覧に全部の画像を入れ、「**サブアセットの正規表現**」で名前 (拡張子なし) を 2 つに分けます。
+
+- `(?<group>…)` … 組 = 色違い
+- `(?<sub>…)` … サブアセット = Sprite。この文字が Sprite の名前になります
+
+| 画像 | 正規表現 | 結果 |
+| --- | --- | --- |
+| `abc_1` `abc_2` `abc_3` `def_1` `def_2` `def_3` | `^(?<sub>.+)_(?<group>\d+)$` | 色違い 1, 2, 3 × Sprite abc, def |
+| `BoyHead` `BoyBody` `BoyHair` `GirlHead` `GirlBody` `GirlHair` | `^(?<group>Girl\|Boy)(?<sub>Body\|Hair\|Head)$` | 色違い Boy, Girl × Sprite Head, Body, Hair |
+| `head` `body` `leg` | `^(?<sub>.+)$` | 色違いなし × Sprite 3 つ |
+
+- 「**サブアセット正規表現を自動入力**」で、画像の名前から推測して入れます。組とサブアセットのどちらが色違いかは、画像の大きさ・形が似ている方で決めます。逆だったら「組と入れ替え」。分けた結果は下の表で確かめられます。単体の画像の色違いのようなら空欄にします。空欄なら今までどおりです。
+- どの組にも同じサブアセットがそろっている必要があります (足りないものは警告に出ます)。同じサブアセットの画像は、どの組でも同じ大きさにしてください。サブアセットどうしは違う大きさで構いません。
+- ピボット・Pixels Per Unit・Physics Shape は、Sprite ごとに元画像 (最初の組) のものを使います。
+- 使えないもの: 位置ズレの補正 (自動で飛ばします)・編集用の画像・元画像の Skinning のボーンと Custom Outline。
+- 画質は、組ごとに全部のサブアセットをまとめて 1 つの値で出ます。容量はほとんど変わりません (帽子 + ズボン 5 色で、別々 136,080 B・まとめて 135,523 B)。まとめる利点は、ファイル・テクスチャ・マテリアルが 1 つになることです。パレットは全部の Sprite で分け合うので、色の傾向が違う絵を多くまとめると画質が下がりやすくなります。
+- 追加の色違いを作るときは、ベースと同じサブアセットがそろっている必要があります。
+
+```csharp
+sv.SetSprite("Head");        // サブアセットの名前で (SpriteVariantRenderer / SpriteVariantImage)
+sv.SpriteIndex = 1;          // 番号で
+
+// コンポーネントを使わないとき: 先に Sprite を入れておけば、ApplyTo はそれを変えない
+renderer.sprite = set.GetSprite(set.IndexOfSprite("Head"));
+set.ApplyTo(renderer, 2);
+
+// ビルド
+new SpriteVariantBuildSettings { subAssetPattern = @"^(?<sub>.+)_(?<group>\d+)$" };
+```
+
 ### インスペクタ
 
 - ウィンドウ・インスペクタの各項目にカーソルを当てると、詳しい説明が出ます。

@@ -214,6 +214,7 @@ namespace SpriteVariantCompressor.Editor
         static Color32[] ReadSource(string path, out int w, out int h)
         {
             w = h = 0;
+            if (SubAssets.IsComposite(path)) return SubAssets.ReadComposite(path, out w, out h);
             var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             try
             {
@@ -474,10 +475,10 @@ namespace SpriteVariantCompressor.Editor
         {
             var req = new SpriteVariantBuilder.BuildRequest
             {
-                sourcePaths = d.sourcePaths,
+                sourcePaths = d.InputPaths,
                 outputPath = svcsetPath,
                 settings = s,
-                variantNames = d.variantNames,
+                variantNames = d.InputNames,
             };
             SpriteVariantBuilder.Build(req, new SpriteVariantBuilder.BuildOptions { skipIfUpToDate = false, showProgress = true, logResult = true });
             // 開いているビルダーウィンドウにも反映する

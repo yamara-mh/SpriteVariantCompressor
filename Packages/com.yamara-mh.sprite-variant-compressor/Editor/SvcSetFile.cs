@@ -172,6 +172,17 @@ namespace SpriteVariantCompressor.Editor
         // ---- エディタ専用
         public string[] sourceGuids = Array.Empty<string>();
         public string[] sourcePaths = Array.Empty<string>();
+        // ---- 複数の Sprite (サブアセット。SubAssets)。sourcePaths は組ごとにまとめた画像の仮のパスになり、元画像はこちらに入る
+        public SvcPart[] parts;
+        public int partsWidth, partsHeight; // まとめた画像の大きさ (縮小する前)
+        public string[] partSourceGuids;    // 元画像 (ビルドに渡した順)
+        public string[] partSourcePaths;
+        public bool HasParts => parts != null && parts.Length > 0;
+        /// <summary>ビルドに渡した元画像 (作り直すときはこれを渡す)。</summary>
+        public string[] InputPaths => HasParts ? partSourcePaths : sourcePaths;
+        public string[] InputGuids => HasParts ? partSourceGuids : sourceGuids;
+        /// <summary>作り直すときに渡す色違いの名前 (サブアセットがあるときは正規表現で決まるので null)。</summary>
+        public string[] InputNames => HasParts ? null : variantNames;
         public SpriteVariantBuildSettings settings = new SpriteVariantBuildSettings();
         public SpriteVariantReport report = new SpriteVariantReport();
         public string builderVersion;

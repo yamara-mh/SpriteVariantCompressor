@@ -415,6 +415,16 @@
             "What measures closeness to the originals in the quality report, auto-tune judging and palette compression choice (default FLIP). All are in dB; higher is closer.\n- FLIP: the difference you notice when flipping between the two images; detail the eye cannot resolve is filtered out first.\n- SSIM: similarity of brightness, contrast and structure (7 × 7 window).\n- PSNR: per-pixel error.",
             "FLIP does not punish barely visible edge changes, such as a slight downscale, as hard as PSNR and SSIM.",
             "Changing the metric also changes what the target (dB above the reference) means. FLIP takes a little longer to compute.");
+        public static readonly LocText SubAssetPattern = new LocText("サブアセットの正規表現", "Sub-asset regex",
+            "1 枚の画像 (1 つの .svcset) に複数の Sprite を入れるときに使います。画像の名前 (拡張子なし) に当てて、(?<group>…) を組 (色違い)、(?<sub>…) をサブアセット (Sprite) の名前にします。\n例: abc_1, abc_2, def_1, def_2 → ^(?<sub>.+)_(?<group>\\d+)$ で、色違い 2 つ・Sprite 2 つ (abc, def)。\n同じサブアセットの画像は、どの組でも同じ大きさにしてください。(?<group>…) を書かなければ、全部が別々の Sprite (色違いなし) です。空欄なら、今までどおり単体の画像の色違いとして作ります。",
+            "Puts several sprites into one image (one .svcset). The regex is matched against each image name (no extension): (?<group>…) is the group (color variant) and (?<sub>…) the sub-asset (sprite) name.\nExample: abc_1, abc_2, def_1, def_2 with ^(?<sub>.+)_(?<group>\\d+)$ gives 2 variants and 2 sprites (abc, def).\nImages of the same sub-asset must have the same size in every group. Without (?<group>…) every image is a separate sprite. Leave empty for color variants of a single image, as before.");
+        public static readonly LocText SubAssetGuess = new LocText("サブアセット正規表現を自動入力", "Guess the sub-asset regex",
+            "画像の名前から、組 (色違い) とサブアセット (Sprite) に分ける正規表現を推測して入れます。どちらが色違いかは、画像の大きさ・形が似ている方で決めます。単体の画像の色違いなら空欄にします。",
+            "Guesses the regex that splits the names into groups (color variants) and sub-assets (sprites). Images alike in size and shape are taken as color variants. Left empty if they are variants of one image.");
+        public static readonly LocText SubAssetSwap = new LocText("組と入れ替え", "Swap with group",
+            "正規表現の (?<group>…) と (?<sub>…) を入れ替えます。", "Swaps (?<group>…) and (?<sub>…) in the regex.");
+        public static readonly LocText SetSprites = new LocText("Sprite (全部)", "Sprites (all)",
+            "このセットに入っている Sprite (サブアセット)。どれも同じインデックス・パレット・マテリアルを使います。", "Sprites (sub-assets) in this set. They share the index, palette and material.");
         public static readonly LocText EdgeInset = S("ブロックの境目の内寄せ (テクセル)", "Block edge inset (texels)",
             "補間しない (ポイント) とき・のりしろを使わないとき、描く四角形の UV を区間の内側へこれだけ寄せます (既定 0.05)。区間の端の画素では、UV の計算のわずかな誤差でとなりの区間のテクセルを読むことがあり、ブロックの境目に 1 画素の線 (ノイズ) が出ます。寄せておくと誤差があっても区間の中を読みます。",
             "大きいほど誤差に強くなります (位置を画素に合わせるカメラ・大きなアトラス・色違いごとのブロック)。容量・描く負荷は変わりません。",
