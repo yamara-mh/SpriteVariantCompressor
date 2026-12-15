@@ -65,10 +65,19 @@ namespace SpriteVariantCompressor.Editor
     /// <summary>縮小のしかた (基本設定の「縮小率」)。どれも、描くときに引き伸ばしても元に近く見えるもの。</summary>
     public enum SVCDownscale
     {
-        Area = 0,     // エリア平均法: 覆う範囲を平均する (どんな絵にも無難)
-        Fit = 1,      // 描き戻しに合わせる: バイリニアで引き伸ばしたときに元に一番近くなるように (グラデーション・写真向け)
+        Area = 0,     // エリア平均法: 覆う範囲を平均する (やわらかい)
+        Fit = 1,      // 復元に合わせて強調: バイリニアで引き伸ばしたときに元に一番近くなるように、ぼける分を先に強調する (既定)
         Lanczos = 2,  // Lanczos: くっきり (細い線・文字。単色の境目に少し縁が出ることがある)
         Nearest = 3,  // 最近傍: 色を混ぜない (ドット絵・ポイント向け)
+    }
+
+    /// <summary>拡大記録の倍率の決め方。</summary>
+    public enum SVCMagnifyMode
+    {
+        Unset = -1,  // 0.67.0 までの設定 (この項目が無い): 倍率が前の既定 (1.5) ならブロック基準、変えてあれば手動
+        Block = 0,   // ブロック基準: テクセルの数がのりしろ込みで圧縮のブロックの倍数にちょうど収まる倍率 (品質優先)
+        Size = 1,    // 容量優先: 縮小したときは元の解像度がちょうど入る倍率。縮小しないならブロック基準
+        Manual = 2,  // 手動: magnifyFactor
     }
 
     /// <summary>ブロックのブロックの指定の種類。</summary>
@@ -175,7 +184,9 @@ namespace SpriteVariantCompressor.Editor
         // 複雑な箇所を拡大記録: 情報量 (となりの画素との色の差の平均。横・縦それぞれ) が多い所を、多いほど高い解像度 (2 倍まで) で
         // インデックスに入れる (圧縮のノイズが目立たなくなる)
         public bool magnifyComplexAreas = true;
-        public float magnifyFactor = 1.5f;  // 拡大記録の倍率 (1.1〜2。テクセルの数 = 画素の数 × これ)
+        public SVCMagnifyMode magnifyMode = SVCMagnifyMode.Unset; // 拡大記録の倍率の決め方 (Unset は MagnifyMode で読み替える)
+        public float magnifyFactor = DefaultMagnifyFactor;  // 手動のときの拡大記録の倍率 (1.1〜2。テクセルの数 = 画素の数 × これ)
+        const float DefaultMagnifyFactor = 1.5f, BlockFitMin = 1.2f;
         // 描き戻した誤差で選ぶ: 拡大なしで一度作って描き戻し、誤差の減り ÷ 増える容量が大きいブロックを拡大して作り直す (2 回作る)。
         // 描き戻すと縮小記録の許容色変化量を超えた縮小の所は、作り直すときに通常の記録にする。オフなら情報量で選ぶ (1 回)
         public float magnifyLambda = 0.02f; // 描き戻した誤差で選ぶときの基準 (0.005〜0.2): 誤差の減り ÷ 増える容量がこれ以上のブロックを拡大する。小さいほど拡大する
@@ -213,19 +224,40 @@ namespace SpriteVariantCompressor.Editor
         public float pixelsPerUnit;    // 0 = 先頭の元画像の Sprite と同じ
         // 縮小率 (0.1〜1): 元画像をこの大きさに縮小してから作る。表示の大きさは変わらないよう Pixels Per Unit も同じ割合で小さくする
         public float downscale = 1f;
-        public SVCDownscale downscaleMethod = SVCDownscale.Area;
+        public SVCDownscale downscaleMethod = SVCDownscale.Fit;
         /// <summary>拡大記録の倍率の上限 (縮小したら 4。元の解像度 (1 / 縮小率) を超えてもよい。縮小しないなら 2)。</summary>
         public float MaxMagnifyFactor => downscale < 0.999f ? 4f : 2f;
         /// <summary>縮小したときの元の解像度に当たる拡大記録の倍率 (1 / 縮小率。縮小しないなら 0)。</summary>
         public float OriginalMagnifyFactor => downscale < 0.999f ? 1f / Mathf.Max(0.1f, downscale) : 0f;
+        /// <summary>拡大記録の倍率の決め方 (Unset を読み替えたもの)。</summary>
+        public SVCMagnifyMode MagnifyMode => magnifyMode != SVCMagnifyMode.Unset ? magnifyMode
+            : Mathf.Approximately(magnifyFactor, DefaultMagnifyFactor) ? SVCMagnifyMode.Block : SVCMagnifyMode.Manual;
+
+        /// <summary>ダイシングの大きさ・インデックスの形式から決めた、実際に使う拡大記録の倍率 (block = ブロックの実際の一辺)。</summary>
+        public float MagnifyFactorFor(int block)
+        {
+            var mode = MagnifyMode;
+            if (mode == SVCMagnifyMode.Manual || block <= 0) return ManualMagnifyFactor;
+            // 元の解像度 (縮小しないなら 1 倍) が入るテクセルの数
+            int orig = Mathf.CeilToInt(block * Mathf.Max(1f, OriginalMagnifyFactor) - 1e-3f);
+            if (mode == SVCMagnifyMode.Size && orig > block) return (float)orig / block;
+            // のりしろ込みで圧縮のブロックの倍数になる数のうち、元の解像度が入り、1.2 倍以上で一番小さいもの。
+            // 帽子 (6x6) で 1.27 倍と 1.55 倍は PSNR 33.0 / 33.1 dB なのに合計は 113 / 127 KB、8x8 では 1.36 倍が 1.5・1.73 倍より容量あたりで良かった
+            int fb = Math.Max(1, SVCFormats.Block(indexBlock)), pad = noPadding ? 0 : 2;
+            int texels = Math.Max(orig, Mathf.CeilToInt(block * BlockFitMin - 1e-3f));
+            return (float)((texels + pad + fb - 1) / fb * fb - pad) / block;
+        }
+
         /// <summary>
-        /// 実際に使う拡大記録の倍率。縮小したときは元の解像度 (1 / 縮小率) を超えてもよい (元画像に無い細かさは増えないが、
+        /// 手動のときに使う拡大記録の倍率。縮小したときは元の解像度 (1 / 縮小率) を超えてもよい (元画像に無い細かさは増えないが、
         /// 圧縮の誤差は減る。ウィンドウに情報を出す)。
         /// </summary>
-        public float EffectiveMagnifyFactor => Mathf.Clamp(magnifyFactor, downscale < 0.999f ? 1.01f : 1.1f, MaxMagnifyFactor);
+        float ManualMagnifyFactor => Mathf.Clamp(magnifyFactor, downscale < 0.999f ? 1.01f : 1.1f, MaxMagnifyFactor);
 
         /// <summary>補間のしかたごとの既定値: 縮小記録の許容色変化量 (ポイントは粗い画素がそのまま見えるので厳しく)。</summary>
         public static float DefaultShrinkDeltaE(SVCFilter f) => f == SVCFilter.Point ? 1f : 3f;
+        /// <summary>補間のしかたごとの既定値: 縮小のしかた (ポイントは引き伸ばすときに混ざらないので、強調すると縁が見える)。</summary>
+        public static SVCDownscale DefaultDownscaleMethod(SVCFilter f) => f == SVCFilter.Point ? SVCDownscale.Nearest : SVCDownscale.Fit;
         /// <summary>補間のしかたごとの既定値: のりしろを用いない (ポイントならとなりの区間の色を拾わないので不要)。</summary>
         public static bool DefaultNoPadding(SVCFilter f) => f == SVCFilter.Point;
 
@@ -234,6 +266,7 @@ namespace SpriteVariantCompressor.Editor
         {
             if (Mathf.Approximately(shrinkDeltaE, DefaultShrinkDeltaE(from))) shrinkDeltaE = DefaultShrinkDeltaE(to);
             if (noPadding == DefaultNoPadding(from)) noPadding = DefaultNoPadding(to);
+            if (downscaleMethod == DefaultDownscaleMethod(from)) downscaleMethod = DefaultDownscaleMethod(to);
         }
 
         /// <summary>のりしろの設定が補間のしかたと合っていない (ポイントなのに用いる / 補間するのに用いない)。</summary>

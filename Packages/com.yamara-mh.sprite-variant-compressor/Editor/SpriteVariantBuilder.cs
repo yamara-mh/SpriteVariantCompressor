@@ -54,7 +54,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。t に比例して 1 → 2。</summary>
         const float NaturalLooseness = 2f;
 
-        public const string BuilderVersion = "0.67.0";
+        public const string BuilderVersion = "0.68.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -863,7 +863,7 @@ namespace SpriteVariantCompressor.Editor
                             : dice.FeatherShareSeams(src, cwW, chW, settings.mirrorBlendWidth);
                     dice.PointMagnify = settings.filterMode == SVCFilter.Point;
                     dice.Detail = detail;
-                    src = dice.ToAtlas(src, cwW, chW, settings.seamBlend);
+                    src = dice.ToAtlas(src, cwW, chW, settings.seamBlend, settings.shrinkDeltaE);
 
                     canvasW = dice.atlasWidth;
                     canvasH = dice.atlasHeight;

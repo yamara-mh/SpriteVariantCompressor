@@ -315,9 +315,9 @@ namespace SpriteVariantCompressor.Editor
             // 縮小の許容色変化量: グラデーションが多いと縮小した所の段差 (バンディング) が目立つので厳しく
             // (ポイントは粗い画素がそのまま見えるので 1)
             s.shrinkDeltaE = point ? SpriteVariantBuildSettings.DefaultShrinkDeltaE(SVCFilter.Point) : IsGradient(f) ? 2f : 3f;
-            // 縮小のしかた (縮小率が 1 でも決めておく): ドット絵・ポイントは色を混ぜない、グラデーション・写真調は描き戻しに合わせる、それ以外は面積平均
+            // 縮小のしかた (縮小率が 1 でも決めておく): ドット絵・ポイントは色を混ぜない、それ以外は復元に合わせて強調
             s.downscaleMethod = point || (f.distinctColors < 64 && f.gradientRatio < 0.1f) ? SVCDownscale.Nearest
-                : IsGradient(f) || ph >= 0.5f ? SVCDownscale.Fit : SVCDownscale.Area;
+                : SVCDownscale.Fit;
             // 拡大記録の基準: 写真調はどこも細かいので、拡大しすぎないよう厳しく。ベタ塗りは崩れた線だけ拡大されるよう緩く
             // さらに品質とサイズのバランスで: サイズ重視 (0) で 2 倍、画質重視 (1) で 1/2 倍 (検証用の 4 組で、半分にすると LZ4 後 +13〜30 %・+0.7〜1.6 dB)
             float lam0 = IsFlat(f) ? 0.015f : Mathf.Lerp(0.02f, 0.03f, ph);

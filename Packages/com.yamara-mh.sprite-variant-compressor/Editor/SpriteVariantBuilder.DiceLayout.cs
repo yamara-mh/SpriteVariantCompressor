@@ -4024,7 +4024,7 @@ namespace SpriteVariantCompressor.Editor
                 return res;
             }
 
-            public Color32[][] ToAtlas(Color32[][] work, int w, int h, float seamBlend = 0)
+            public Color32[][] ToAtlas(Color32[][] work, int w, int h, float seamBlend = 0, float seamDeltaE = 3f)
             {
                 float[][] pm = null;
                 bool anyResized = false;
@@ -4033,7 +4033,7 @@ namespace SpriteVariantCompressor.Editor
                 var src = work;
                 if (anyResized && seamBlend > 0)
                 {
-                    var blended = BlendSeams(pm, w, h, seamBlend);
+                    var blended = BlendSeams(pm, w, h, seamBlend, Math.Max(1f, seamDeltaE));
                     if (blended != null)
                     {
                         // 変わった画素だけ色にもどす (変わらない所は元の値のまま)
@@ -4178,9 +4178,11 @@ namespace SpriteVariantCompressor.Editor
             /// 解像度が違う区間の境目をなめらかにつなぐ: 境目から strength × ブロックの大きさ (ただし、となりのテクセル 1 つ分の幅まで) の所までの、
             /// 解像度が高い側の画素の色を、となりの区間のテクセルの幅 (境目からの距離の 2 倍 + 1 まで) の平均 (ぼかし) に近づける
             /// (境目で 1、離れるほど 0 へ。不透明度は変えない)。
+            /// ぼかすのに使うのは、その画素と色の近い画素だけ (どの色違いでも ΔE が tolDE の 2 倍未満。近いほど重い)。縮小したブロックは単純な所なので、
+            /// なじませたいのも単純な面だけ。となりに線・輪郭があるとき、それまで混ぜると線が滲んで薄くなる (リボンの縁の黒い線が消えていた)。
             /// 共有の元・共有するブロックは変えない (同じ絵を別の場所でも使うため)。変える所が無ければ null。
             /// </summary>
-            float[][] BlendSeams(float[][] pm, int w, int h, float strength)
+            float[][] BlendSeams(float[][] pm, int w, int h, float strength, float tolDE)
             {
                 int L = Math.Max(1, (int)Math.Round(strength * block));
                 // 共有の元 (共有するブロックがアトラスで指す区間)
@@ -4245,72 +4247,49 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 if (!any) return null;
-                // ぼかしの大きさごとに、全体をぼかした画像 (端は端の画素) を作って混ぜる
+                // 画素ごとに、まわりの色の近い画素だけの平均を作って混ぜる
+                int K = pm.Length;
                 var res = pm.Select(f => (float[])f.Clone()).ToArray();
-                var kinds = new HashSet<(int, int)>();
-                for (int i = 0; i < w * h; i++)
-                    if (weight[i] > 0)
-                        kinds.Add((kx[i], ky[i]));
-                foreach (var (bx, by) in kinds)
+                var lab = new float[K][];
+                System.Threading.Tasks.Parallel.For(0, K, k => lab[k] = LabPremulImage(pm[k]));
+                System.Threading.Tasks.Parallel.For(0, h, y =>
                 {
-                    System.Threading.Tasks.Parallel.For(0, pm.Length, k =>
+                    var sum = new float[K * 4];
+                    for (int x = 0; x < w; x++)
                     {
-                        var blur = BoxBlur(pm[k], w, h, bx, by);
-                        var dst = res[k];
-                        for (int i = 0; i < w * h; i++)
+                        int i = y * w + x;
+                        if (weight[i] <= 0) continue;
+                        Array.Clear(sum, 0, sum.Length);
+                        int rx = kx[i] / 2, ry = ky[i] / 2;
+                        float tot = 0;
+                        for (int yy = Math.Max(0, y - ry); yy <= Math.Min(h - 1, y + ry); yy++)
+                            for (int xx = Math.Max(0, x - rx); xx <= Math.Min(w - 1, x + rx); xx++)
+                            {
+                                int j = yy * w + xx;
+                                float de = 0;
+                                for (int k = 0; k < K && de < 2 * tolDE; k++) de = Math.Max(de, LabDE(lab[k], i * 4, lab[k], j * 4));
+                                float v = 1f - de / (2 * tolDE);
+                                if (v <= 0) continue;
+                                tot += v;
+                                for (int k = 0; k < K; k++)
+                                    for (int c = 0; c < 4; c++) sum[k * 4 + c] += pm[k][j * 4 + c] * v;
+                            }
+
+                        if (tot <= 0) continue;
+                        for (int k = 0; k < K; k++)
                         {
-                            if (weight[i] <= 0 || kx[i] != bx || ky[i] != by) continue;
                             // 不透明度は変えず (輪郭をぼかさない・透明な所に色を出さない)、色だけをぼかした色に近づける
-                            float a = pm[k][i * 4 + 3], ba = blur[i * 4 + 3];
+                            float a = pm[k][i * 4 + 3], ba = sum[k * 4 + 3];
                             if (a <= 0 || ba <= 0) continue;
-                            float wt = weight[i];
                             for (int c = 0; c < 3; c++)
                             {
-                                float col = pm[k][i * 4 + c] / a, bc = Mathf.Clamp01(blur[i * 4 + c] / ba);
-                                dst[i * 4 + c] = (col + (bc - col) * wt) * a;
+                                float col = pm[k][i * 4 + c] / a, bc = Mathf.Clamp01(sum[k * 4 + c] / ba);
+                                res[k][i * 4 + c] = (col + (bc - col) * weight[i]) * a;
                             }
                         }
-                    });
-                }
-
-                return res;
-            }
-
-            /// <summary>乗算済み RGBA を、横 bx・縦 by 画素の範囲の平均にする (偶数なら両端は半分の重み。画像の外は端の画素)。</summary>
-            static float[] BoxBlur(float[] f, int w, int h, int bx, int by)
-            {
-                float[] Pass(float[] src, int n, int count, int stride, int lineStride, int size)
-                {
-                    var dst = new float[src.Length];
-                    if (size <= 1)
-                    {
-                        Array.Copy(src, dst, src.Length);
-                        return dst;
                     }
-
-                    int rad = size / 2;
-                    bool even = size % 2 == 0;
-                    var pre = new double[n + 2 * rad + 2];
-                    for (int line = 0; line < count; line++)
-                        for (int c = 0; c < 4; c++)
-                        {
-                            float V(int j) => src[(line * lineStride + Math.Min(Math.Max(j, 0), n - 1) * stride) * 4 + c];
-                            // pre[t] = 値 (j = t − rad − 1 まで) の和
-                            pre[0] = 0;
-                            for (int t2 = 1; t2 < pre.Length; t2++) pre[t2] = pre[t2 - 1] + V(t2 - rad - 1);
-                            for (int i = 0; i < n; i++)
-                            {
-                                double sum = pre[i + 2 * rad + 1] - pre[i];
-                                if (even) sum -= 0.5 * (V(i - rad) + V(i + rad));
-                                dst[(line * lineStride + i * stride) * 4 + c] = (float)(sum / size);
-                            }
-                        }
-
-                    return dst;
-                }
-
-                var t = Pass(f, w, h, 1, w, bx);
-                return Pass(t, h, w, w, 1, by);
+                });
+                return res;
             }
 
             /// <summary>色違いごとの乗算済み RGBA (0〜1、画素 × 4)。</summary>

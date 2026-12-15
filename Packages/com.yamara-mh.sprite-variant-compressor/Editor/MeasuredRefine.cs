@@ -203,7 +203,7 @@ namespace SpriteVariantCompressor.Editor
             if (s.magnifyComplexAreas)
             {
                 int B = f.block;
-                double mf = s.EffectiveMagnifyFactor;
+                double mf = s.MagnifyFactorFor(B);
                 // 縮小したときに、拡大で取り戻せる細かさの割合 (元の解像度 1 / 縮小率 まで拡大すれば全部)
                 double ds = Mathf.Clamp(s.downscale, 0.1f, 1f);
                 double recover = f.detailLoss != null && ds < 0.999 ? Math.Min(1, (mf - 1) / (1 / ds - 1)) : 0;
@@ -395,7 +395,7 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            log?.AppendLine($"  layout: measured refine (block {f.block}, grid {f.gridX},{f.gridY}): magnify {magXY} both + {magX} x + {magY} y blocks (×{s.EffectiveMagnifyFactor:0.##}, λ {s.magnifyLambda:0.###}), shrink fallback {fallback}/{shrunk}, shares split {splitDests} of {totalShares} (max into one block {maxIn})");
+            log?.AppendLine($"  layout: measured refine (block {f.block}, grid {f.gridX},{f.gridY}): magnify {magXY} both + {magX} x + {magY} y blocks (×{s.MagnifyFactorFor(f.block):0.###}, λ {s.magnifyLambda:0.###}), shrink fallback {fallback}/{shrunk}, shares split {splitDests} of {totalShares} (max into one block {maxIn})");
         }
     }
 }

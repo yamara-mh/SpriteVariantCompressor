@@ -668,14 +668,14 @@ namespace SpriteVariantCompressor.Editor
                     using (Tint(Kind.PerImage)) s.downscaleMethod = (SVCDownscale)EditorGUILayout.IntPopup(SVCTexts.DownscaleMethod, (int)s.downscaleMethod,
                         new[]
                         {
-                            new GUIContent(SVCLoc.T("エリア平均法 (Area / Box)", "Area / Box average")), new GUIContent(SVCLoc.T("描き戻しに合わせる (グラデーション・写真)", "Fit to redraw (gradients, photos)")),
+                            new GUIContent(SVCLoc.T("復元に合わせて強調 (既定)", "Emphasize for restoring (default)")), new GUIContent(SVCLoc.T("エリア平均法", "Area average")),
                             new GUIContent(SVCLoc.T("Lanczos (くっきり。線・文字)", "Lanczos (sharp; lines, text)")), new GUIContent(SVCLoc.T("最近傍 (色を混ぜない。ドット絵)", "Nearest (no blending; pixel art)")),
                         },
-                        new[] { (int)SVCDownscale.Area, (int)SVCDownscale.Fit, (int)SVCDownscale.Lanczos, (int)SVCDownscale.Nearest });
+                        new[] { (int)SVCDownscale.Fit, (int)SVCDownscale.Area, (int)SVCDownscale.Lanczos, (int)SVCDownscale.Nearest });
                 if (s.downscale < 1f)
                     EditorGUILayout.HelpBox(SVCLoc.T(
-                        $"{s.downscale:0.##} 倍に縮小して作り、表示の大きさが変わらないよう Pixels Per Unit も {s.downscale:0.##} 倍にします。拡大記録のブロックは元の解像度の画像から作るので、細かい所は拡大記録で取り戻せます (今の倍率 {s.EffectiveMagnifyFactor:0.##}。元の解像度は {1f / s.downscale:0.##} 倍)。画質は元画像の大きさで描いて元画像と比べるので、縮小しすぎると画質の判定が下がります。",
-                        $"Built at {s.downscale:0.##}x, with Pixels Per Unit scaled by {s.downscale:0.##} so the display size stays the same. Magnified blocks are made from the original-resolution image, so magnify recording restores fine detail (factor now {s.EffectiveMagnifyFactor:0.##}; the original resolution is {1f / s.downscale:0.##}x). Quality is measured by drawing at the original size against the original, so downscaling too far lowers it."), MessageType.None);
+                        $"{s.downscale:0.##} 倍に縮小して作り、表示の大きさが変わらないよう Pixels Per Unit も {s.downscale:0.##} 倍にします。拡大記録のブロックは元の解像度の画像から作るので、細かい所は拡大記録で取り戻せます (今の倍率 {s.MagnifyFactorFor(BlockSide(s)):0.##}。元の解像度は {1f / s.downscale:0.##} 倍)。画質は元画像の大きさで描いて元画像と比べるので、縮小しすぎると画質の判定が下がります。",
+                        $"Built at {s.downscale:0.##}x, with Pixels Per Unit scaled by {s.downscale:0.##} so the display size stays the same. Magnified blocks are made from the original-resolution image, so magnify recording restores fine detail (factor now {s.MagnifyFactorFor(BlockSide(s)):0.##}; the original resolution is {1f / s.downscale:0.##}x). Quality is measured by drawing at the original size against the original, so downscaling too far lowers it."), MessageType.None);
             }
 
             // 作るもの
@@ -770,9 +770,15 @@ namespace SpriteVariantCompressor.Editor
                         using (Tint(Kind.Quality)) s.magnifyComplexAreas = EditorGUILayout.Toggle(SVCTexts.MagnifyComplexAreas, s.magnifyComplexAreas);
                         using (new EditorGUI.DisabledScope(!s.magnifyComplexAreas))
                         {
+                            using (Tint(Kind.Tradeoff)) MagnifyModePopup(s);
+                            if (s.MagnifyMode == SVCMagnifyMode.Manual)
+                            {
                             using (Tint(Kind.Tradeoff)) s.magnifyFactor = Mathf.Round(EditorGUILayout.Slider(SVCTexts.MagnifyFactor, Mathf.Min(s.magnifyFactor, s.MaxMagnifyFactor), 1.1f, s.MaxMagnifyFactor) * 1000f) / 1000f;
                             MagnifyFitInfo(s);
                             OriginalResolutionInfo(s);
+                            }
+                            else MagnifyModeInfo(s);
+
                             using (new EditorGUI.DisabledScope(locked))
                             using (Tint(Kind.Tradeoff)) s.magnifyLambda = Mathf.Round(EditorGUILayout.Slider(SVCTexts.MagnifyLambda, s.magnifyLambda, 0.005f, 0.2f) * 1000f) / 1000f;
                         }
@@ -1024,6 +1030,35 @@ namespace SpriteVariantCompressor.Editor
         {
             int c = Math.Max(fb, (T + pad + fb - 1) / fb * fb);
             return (double)(c - T - pad) / c;
+        }
+
+        /// <summary>ダイシングのブロックの実際の一辺 (自動なら 16 のときの値)。</summary>
+        static int BlockSide(SpriteVariantBuildSettings s) =>
+            SpriteVariantBuilder.DiceBlockActual(s.diceBlockSize > 0 ? s.diceBlockSize : 16, Math.Max(1, SVCFormats.Block(s.indexBlock)), s.noPadding);
+
+        static void MagnifyModePopup(SpriteVariantBuildSettings s)
+        {
+            var now = s.MagnifyMode;
+            var next = (SVCMagnifyMode)EditorGUILayout.IntPopup(SVCTexts.MagnifyMode, (int)now,
+                new[]
+                {
+                    new GUIContent(SVCLoc.T("ブロック基準 (既定。品質優先)", "Fit the block (default; quality first)")),
+                    new GUIContent(SVCLoc.T("容量優先", "Size first")),
+                    new GUIContent(SVCLoc.T("手動入力", "Manual")),
+                }, new[] { (int)SVCMagnifyMode.Block, (int)SVCMagnifyMode.Size, (int)SVCMagnifyMode.Manual });
+            if (next == now) return;
+            // 手動に変えたら、今まで使っていた倍率から始める
+            if (next == SVCMagnifyMode.Manual) s.magnifyFactor = Mathf.Round(s.MagnifyFactorFor(BlockSide(s)) * 1000f) / 1000f;
+            s.magnifyMode = next;
+        }
+
+        /// <summary>自動で決まる倍率を出す (ダイシングの大きさが自動なら、決まった大きさに合わせて変わる)。</summary>
+        static void MagnifyModeInfo(SpriteVariantBuildSettings s)
+        {
+            int B = BlockSide(s);
+            float f = s.MagnifyFactorFor(B);
+            string size = s.diceBlockSize > 0 ? "" : SVCLoc.T(" (ダイシングが自動なので、決まった大きさに合わせて変わります)", " (dicing is Auto, so it follows the size that is picked)");
+            EditorGUILayout.LabelField(" ", SVCLoc.T($"× {f:0.###}: ブロック {B} px → {Mathf.RoundToInt(B * f)} テクセル{size}", $"× {f:0.###}: block {B} px → {Mathf.RoundToInt(B * f)} texels{size}"), EditorStyles.miniLabel);
         }
 
         /// <summary>無駄の多い倍率なら知らせ、一番近い推奨の倍率 (無駄 10 % 未満) にするボタンを出す。</summary>
