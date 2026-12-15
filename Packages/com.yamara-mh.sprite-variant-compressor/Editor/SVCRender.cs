@@ -53,6 +53,8 @@ namespace SpriteVariantCompressor.Editor
             int sw = raw != null ? raw.width : Mathf.RoundToInt(r.sourceWidth / ds), sh = raw != null ? raw.height : Mathf.RoundToInt(r.sourceHeight / ds);
             int ox = r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2 ? r.alignOffsets[k * 2] : 0;
             int oy = r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2 ? r.alignOffsets[k * 2 + 1] : 0;
+            // 実際の倍率は画素数を整数に丸めた分だけ設定と違い、縦と横でも違う (設定の値で描くと端でずれ、輪郭の誤差になる)
+            float dx = Downscaler.Ratio(sw, ds), dy = Downscaler.Ratio(sh, ds);
             scale = Math.Max(1, scale);
             int W = sw * scale, H = sh * scale;
             var pos = new float[W * H * 2];
@@ -62,7 +64,7 @@ namespace SpriteVariantCompressor.Editor
                     int i = (y * W + x) * 2;
                     pos[i] = -1;
                     // 作業用の画像の連続座標 (画素の中心 = 整数 + 0.5)
-                    float wxc = (x + 0.5f) / scale * ds + ox - ir.x, wyc = (y + 0.5f) / scale * ds + oy - ir.y;
+                    float wxc = (x + 0.5f) / scale * dx + ox - ir.x, wyc = (y + 0.5f) / scale * dy + oy - ir.y;
                     int wx = (int)Math.Floor(wxc), wy = (int)Math.Floor(wyc);
                     if (wx < 0 || wy < 0 || wx >= ir.width || wy >= ir.height) continue;
                     if (dice != null)

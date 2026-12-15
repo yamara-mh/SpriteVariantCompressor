@@ -12,8 +12,8 @@ namespace SpriteVariantCompressor.Editor
     {
         public static Color32[][] Apply(Color32[][] src, int W, int H, float scale, SVCDownscale method, out int nw, out int nh)
         {
-            nw = Math.Max(1, (int)Math.Round(W * scale));
-            nh = Math.Max(1, (int)Math.Round(H * scale));
+            nw = Size(W, scale);
+            nh = Size(H, scale);
             int w2 = nw, h2 = nh;
             return src.Select(img =>
             {
@@ -28,6 +28,15 @@ namespace SpriteVariantCompressor.Editor
                 return Unpremul(small);
             }).ToArray();
         }
+
+        /// <summary>縮小したあとの画素数。</summary>
+        public static int Size(int n, float scale) => Math.Max(1, (int)Math.Round(n * scale));
+
+        /// <summary>
+        /// 実際の倍率 (縮小したあとの画素数 / 元の画素数)。画素数は整数に丸めるので、設定の縮小率とはわずかに違い、縦と横でも違う
+        /// (512 × 429 の 0.95 倍は 486 × 408 = 0.9492 倍 × 0.9510 倍)。設定の値で位置を計算すると、端で 0.4 画素ほどずれる。
+        /// </summary>
+        public static float Ratio(int n, float scale) => scale >= 0.999f || scale <= 0f ? 1f : Size(n, scale) / (float)Math.Max(1, n);
 
         internal static float[] Premul(Color32[] img)
         {
@@ -282,9 +291,63 @@ namespace SpriteVariantCompressor.Editor
                             for (int c = 0; c < 4; c++) t[d + c] = (float)(t[d + c] / sum);
                     }
                 }
+
+                if (!nearest) Fit(f, t, TW, TH, (x0 + offX[k]) * sx, (y0 + offY[k]) * sy, nx / (rw * sx), ny / (rh * sy));
             }
 
             return res;
+        }
+
+        /// <summary>
+        /// テクセルを、バイリニアで描き戻したときに元の解像度の画素に一番近くなるように直す (差をテクセルに配って足し戻す)。
+        /// 覆う範囲の平均だけだと、元の画素とテクセルの位置が合わない分だけぼける。不透明な所の色だけ直す (FitBilinear と同じ理由)。
+        /// (ox, oy) = 範囲の左下 (元の解像度の画素)、ux・uy = 元の 1 画素あたりのテクセル数。t は周り 1 テクセル込み。
+        /// </summary>
+        void Fit(float[] f, float[] t, int TW, int TH, double ox, double oy, double ux, double uy)
+        {
+            int px0 = Math.Max(0, (int)Math.Floor(ox - 1 / ux)), px1 = Math.Min(hw, (int)Math.Ceiling(ox + (TW - 1) / ux) + 1);
+            int py0 = Math.Max(0, (int)Math.Floor(oy - 1 / uy)), py1 = Math.Min(hh, (int)Math.Ceiling(oy + (TH - 1) / uy) + 1);
+            var corr = new float[TW * TH * 3];
+            var wsum = new float[TW * TH];
+            for (int it = 0; it < 6; it++)
+            {
+                Array.Clear(corr, 0, corr.Length);
+                Array.Clear(wsum, 0, wsum.Length);
+                for (int py = py0; py < py1; py++)
+                {
+                    double v = (py + 0.5 - oy) * uy + 0.5; // 周りの 1 テクセルの分 (+1) と中心 (−0.5)
+                    int j = (int)Math.Floor(v);
+                    if (j < 0 || j + 1 >= TH) continue;
+                    float fv = (float)(v - j);
+                    for (int px = px0; px < px1; px++)
+                    {
+                        double u = (px + 0.5 - ox) * ux + 0.5;
+                        int i = (int)Math.Floor(u);
+                        if (i < 0 || i + 1 >= TW) continue;
+                        float fu = (float)(u - i);
+                        int q = j * TW + i, s = (py * hw + px) * 4;
+                        float a = (1 - fu) * (1 - fv), b = fu * (1 - fv), c = (1 - fu) * fv, d = fu * fv;
+                        wsum[q] += a;
+                        wsum[q + 1] += b;
+                        wsum[q + TW] += c;
+                        wsum[q + TW + 1] += d;
+                        for (int ch = 0; ch < 3; ch++)
+                        {
+                            float e = f[s + ch] - (t[q * 4 + ch] * a + t[(q + 1) * 4 + ch] * b + t[(q + TW) * 4 + ch] * c + t[(q + TW + 1) * 4 + ch] * d);
+                            corr[q * 3 + ch] += e * a;
+                            corr[(q + 1) * 3 + ch] += e * b;
+                            corr[(q + TW) * 3 + ch] += e * c;
+                            corr[(q + TW + 1) * 3 + ch] += e * d;
+                        }
+                    }
+                }
+
+                for (int q = 0; q < TW * TH; q++)
+                {
+                    if (wsum[q] < 1e-3f || t[q * 4 + 3] < 0.999f) continue;
+                    for (int ch = 0; ch < 3; ch++) t[q * 4 + ch] = Mathf.Clamp01(t[q * 4 + ch] + corr[q * 3 + ch] / wsum[q]);
+                }
+            }
         }
 
         /// <summary>色違いごと、元の解像度の画素ごとの、縮小して描き戻した絵と元の差 (乗算済み RGBA の 2 乗の和)。</summary>

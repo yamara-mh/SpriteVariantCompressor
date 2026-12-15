@@ -409,12 +409,12 @@
             "With bilinear/triangle filtering, area borders pick up half a texel of the neighboring area and may show thin lines (meant for Point). Additional variants use the base's setting.");
 
         public static readonly LocText QualityMetric = S("画質の測り方", "Quality metric",
-            "品質レポート・自動調整の判定・パレットの圧縮の選び方で、元画像との近さを何で測るかです (既定 SSIM)。どちらも dB で表します (SSIM は −10 log10 (1 − 値))。PSNR は画素ごとの誤差の大きさ、SSIM は明るさ・コントラスト・模様の似かた (人の見え方に近い)。",
-            "SSIM は、ぼけ・模様の崩れを PSNR より重く見ます。",
-            "測り方を変えると、目標 (目安より何 dB 上) の意味も変わります。",
-            "What measures closeness to the originals in the quality report, auto-tune judging and palette compression choice (default SSIM). Both are in dB (SSIM as −10 log10 (1 − value)). PSNR is per-pixel error, SSIM compares brightness, contrast and structure (closer to how people see).",
-            "SSIM weighs blur and broken patterns more than PSNR.",
-            "Changing the metric also changes what the target (dB above the reference) means.");
+            "品質レポート・自動調整の判定・パレットの圧縮の選び方で、元画像との近さを何で測るかです (既定 FLIP)。どれも dB で表し、大きいほど近いです。\n・FLIP: 2 枚を同じ場所で切り替えて見たときに気づく差。目の解像度で見えない細かさを落としてから比べます。\n・SSIM: 明るさ・コントラスト・模様の似かた (7 × 7 の窓)。\n・PSNR: 画素ごとの誤差の大きさ。",
+            "FLIP は、わずかに縮小したときのような、見た目ではほとんど分からない輪郭の変化を PSNR・SSIM ほど重く見ません。",
+            "測り方を変えると、目標 (目安より何 dB 上) の意味も変わります。FLIP は計算が少し重めです。",
+            "What measures closeness to the originals in the quality report, auto-tune judging and palette compression choice (default FLIP). All are in dB; higher is closer.\n- FLIP: the difference you notice when flipping between the two images; detail the eye cannot resolve is filtered out first.\n- SSIM: similarity of brightness, contrast and structure (7 × 7 window).\n- PSNR: per-pixel error.",
+            "FLIP does not punish barely visible edge changes, such as a slight downscale, as hard as PSNR and SSIM.",
+            "Changing the metric also changes what the target (dB above the reference) means. FLIP takes a little longer to compute.");
         public static readonly LocText EdgeInset = S("ブロックの境目の内寄せ (テクセル)", "Block edge inset (texels)",
             "補間しない (ポイント) とき・のりしろを使わないとき、描く四角形の UV を区間の内側へこれだけ寄せます (既定 0.05)。区間の端の画素では、UV の計算のわずかな誤差でとなりの区間のテクセルを読むことがあり、ブロックの境目に 1 画素の線 (ノイズ) が出ます。寄せておくと誤差があっても区間の中を読みます。",
             "大きいほど誤差に強くなります (位置を画素に合わせるカメラ・大きなアトラス・色違いごとのブロック)。容量・描く負荷は変わりません。",

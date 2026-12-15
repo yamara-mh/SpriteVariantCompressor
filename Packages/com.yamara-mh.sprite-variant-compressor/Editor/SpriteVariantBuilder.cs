@@ -54,7 +54,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。t に比例して 1 → 2。</summary>
         const float NaturalLooseness = 2f;
 
-        public const string BuilderVersion = "0.65.0";
+        public const string BuilderVersion = "0.66.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -1680,7 +1680,7 @@ namespace SpriteVariantCompressor.Editor
                 // ---------------------------------------------------------- 書き出す内容
                 GetSpriteInfo(sources[0], Ws, Hs, out Vector2 pivotPx, out float ppu);
                 // ウィンドウの設定で上書き (画像のインポート設定の Pixels Per Unit・Pivot に相当)
-                if (settings.pixelsPerUnit > 0) ppu = settings.pixelsPerUnit * ds; // 縮小したら、表示の大きさが変わらないように
+                if (settings.pixelsPerUnit > 0) ppu = settings.pixelsPerUnit * Ws / Whi; // 縮小したら、表示の大きさが変わらないように
                 if (settings.pivot != SVCPivot.Source) pivotPx = Vector2.Scale(PivotFraction(settings.pivot, settings.customPivot), new Vector2(Ws, Hs));
                 pivotPx += alignShift0; // 位置ズレを補正したら、1 枚目の元画像の位置に合わせる
                 var pivot = new Vector2((pivotPx.x - indexRect.x) / indexRect.width, (pivotPx.y - indexRect.y) / indexRect.height);
@@ -1700,6 +1700,7 @@ namespace SpriteVariantCompressor.Editor
                     indexWidth = cw,
                     indexHeight = ch,
                     pixelsPerUnit = ppu,
+                    heightScale = bi != null ? bi.data.heightScale : Hs / (float)Hhi * Whi / Ws,
                     pivot = pivot,
                     indexBlock = ifmt,
                     compressionQuality = settings.compressionQuality,
