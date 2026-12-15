@@ -54,7 +54,9 @@ namespace SpriteVariantCompressor.Editor
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField(SVCTexts.EditorOnly, EditorStyles.boldLabel);
-            SVCInspectorGUI.DrawSources(data.sourceGuids, data.sourcePaths, data.variantNames);
+            SVCInspectorGUI.DrawSources(data.InputGuids, data.InputPaths, data.HasParts ? data.InputPaths.Select(Path.GetFileNameWithoutExtension).ToArray() : data.variantNames);
+            if (data.HasParts)
+                EditorGUILayout.LabelField(SVCLoc.T($"サブアセット {data.parts.Length}: ", $"{data.parts.Length} sub-assets: ") + string.Join(", ", data.parts.Select(p => p.name)), EditorStyles.wordWrappedMiniLabel);
             EditorGUILayout.Space();
             SVCInspectorGUI.DrawReport(data);
         }
@@ -63,6 +65,12 @@ namespace SpriteVariantCompressor.Editor
         static void DrawEditImage(string path, SvcSetData data)
         {
             EditorGUILayout.Space(2);
+            if (data.HasParts)
+            {
+                EditorGUILayout.LabelField(SVCTexts.EditImage, new GUIContent(SVCLoc.T("複数の Sprite を入れたセットでは使えません", "not available for sets with several sprites")));
+                return;
+            }
+
             string from = data.physicsShapeFrom == "edit" ? SVCLoc.T("編集用の画像から取り込み", "imported from the edit image")
                 : data.physicsShapeFrom == "source" ? SVCLoc.T("先頭の元画像の Sprite", "first source sprite")
                 : data.physicsShapeFrom == "alpha" ? SVCLoc.T("元画像の形から自動", "auto from source alpha") : "-";
@@ -122,6 +130,7 @@ namespace SpriteVariantCompressor.Editor
             using (new EditorGUI.DisabledScope(imported)) // .svcset から作られたものは読み取り専用 (作り直しはビルダーで)
             {
                 Field("sprite", SVCTexts.SetSprite);
+                if (((SpriteVariantSet)target).SpriteCount > 1) Field("sprites", SVCTexts.SetSprites);
                 Field("palette", SVCTexts.SetPalette);
                 Field("gridSize", SVCTexts.SetGridSize);
                 Field("variantNames", SVCTexts.SetVariantNames);
@@ -515,10 +524,17 @@ namespace SpriteVariantCompressor.Editor
             if (string.IsNullOrEmpty(path)) return null;
             try
             {
-                var t = File.GetLastWriteTimeUtc(path);
+                var t = SubAssets.WriteTime(path);
                 if (RawCache.TryGetValue(path, out var e) && e.time == t && e.tex != null) return e.tex;
                 var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
-                if (!tex.LoadImage(File.ReadAllBytes(path), false))
+                if (SubAssets.IsComposite(path))
+                {
+                    var px = SubAssets.ReadComposite(path, out int cw, out int ch);
+                    tex.Reinitialize(cw, ch);
+                    tex.SetPixels32(px);
+                    tex.Apply(false, false);
+                }
+                else if (!tex.LoadImage(File.ReadAllBytes(path), false))
                 {
                     UnityEngine.Object.DestroyImmediate(tex);
                     return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
@@ -640,7 +656,7 @@ namespace SpriteVariantCompressor.Editor
             {
                 var s = data.settings.Clone();
                 s.autoTune = false;
-                var req = new SpriteVariantBuilder.BuildRequest { sourcePaths = data.sourcePaths, outputPath = "Temp/svc_remake." + SvcSetFile.Extension, settings = s, variantNames = data.variantNames };
+                var req = new SpriteVariantBuilder.BuildRequest { sourcePaths = data.InputPaths, outputPath = "Temp/svc_remake." + SvcSetFile.Extension, settings = s, variantNames = data.InputNames };
                 var res = SpriteVariantBuilder.Build(req, new SpriteVariantBuilder.BuildOptions { skipIfUpToDate = false, layoutOnly = true, logResult = false });
                 if (res.data?.processedPng != null) SVCProcessedCache.Save(data.inputHash, res.data.processedPng);
                 ProcessedCache.Remove(data.inputHash ?? "");
@@ -992,15 +1008,24 @@ namespace SpriteVariantCompressor.Editor
             if (set == null || set.sprite == null) return;
             var root = new GameObject(set.name + " Preview");
             Undo.RegisterCreatedObjectUndo(root, "Create Sprite Variant Preview");
-            float width = set.sprite.bounds.size.x * 1.05f;
-            for (int k = 0; k < set.VariantCount; k++)
+            // 横 = 色違い、縦 = サブアセット (複数の Sprite を入れたとき)
+            float width = Enumerable.Range(0, set.SpriteCount).Max(i => set.GetSprite(i).bounds.size.x) * 1.05f, top = 0;
+            for (int i = 0; i < set.SpriteCount; i++)
             {
-                var go = new GameObject(set.variantNames[k], typeof(SpriteRenderer));
-                go.transform.SetParent(root.transform, false);
-                go.transform.localPosition = new Vector3((k - (set.VariantCount - 1) * 0.5f) * width, 0, 0);
-                var sv = go.AddComponent<SpriteVariantRenderer>();
-                sv.VariantSet = set;
-                sv.Variant = k;
+                var sp = set.GetSprite(i);
+                var b = sp.bounds;
+                float y = set.SpriteCount > 1 ? top - b.max.y : 0;
+                top -= b.size.y * 1.05f;
+                for (int k = 0; k < set.VariantCount; k++)
+                {
+                    var go = new GameObject(set.SpriteCount > 1 ? $"{sp.name} {set.variantNames[k]}" : set.variantNames[k], typeof(SpriteRenderer));
+                    go.transform.SetParent(root.transform, false);
+                    go.transform.localPosition = new Vector3((k - (set.VariantCount - 1) * 0.5f) * width, y, 0);
+                    var sv = go.AddComponent<SpriteVariantRenderer>();
+                    sv.VariantSet = set;
+                    sv.SpriteIndex = i;
+                    sv.Variant = k;
+                }
             }
 
             Selection.activeGameObject = root;

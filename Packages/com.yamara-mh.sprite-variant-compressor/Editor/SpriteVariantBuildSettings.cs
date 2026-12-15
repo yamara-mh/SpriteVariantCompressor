@@ -188,6 +188,8 @@ namespace SpriteVariantCompressor.Editor
         // 単色とみなす色の差 (ΔE、0 = しない): インデックスの ASTC のブロックのうち、全色違いで描いた色がブロックの中のある画素の色から
         // どれもこの差以内なら、そのブロックを単色 (void-extent) にする。同じ色の単色ブロックはバイト列も同じなので LZ4 で縮む
         public float uniformBlockDeltaE = 1f;
+        // 1 セットに複数の Sprite を入れるとき: 画像の名前を組 (色違い。(?<group>…)) とサブアセット ((?<sub>…)) に分ける正規表現。空なら単体の画像 (SubAssets)
+        public string subAssetPattern = "";
         // ブロックの境目の内寄せ (アトラスのテクセル): 描く四角形の UV を区間の内側へこれだけ寄せる。補間しない (ポイント) とき・のりしろが無いときだけ使う。
         // 区間の端の画素で UV の計算の誤差がとなりの区間のテクセルを読み、ブロックの境目に線が出るのを防ぐ。大きいほど誤差に強いが、端のテクセルが細くなる
         public float edgeInset = 0.05f;

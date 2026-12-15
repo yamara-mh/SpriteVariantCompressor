@@ -14,7 +14,7 @@ namespace SpriteVariantCompressor.Editor
     [ScriptedImporter(Version, SvcSetFile.Extension)]
     public sealed class SpriteVariantSetImporter : ScriptedImporter
     {
-        public const int Version = 15;
+        public const int Version = 16;
 
         public override void OnImportAsset(AssetImportContext ctx)
         {
@@ -35,6 +35,7 @@ namespace SpriteVariantCompressor.Editor
             // ---- インデックス (.svcset の中)。ビルダーが品質を測ったのと同じ圧縮済みデータをそのまま使う (PC は BC7 に圧縮)。
             // 元の大きさで描く Sprite もここで作る (ダイシングしていれば区間ごとの四角形)
             Sprite sprite = null;
+            Sprite[] sprites = null; // 複数の Sprite (サブアセット) を入れたとき
             if (data.IsAddOn)
             {
                 // 追加の色違い: ベースのセットのインデックス (Sprite) を使う
@@ -43,7 +44,11 @@ namespace SpriteVariantCompressor.Editor
                 {
                     ctx.DependsOnArtifact(basePath);
                     var baseSet = AssetDatabase.LoadAssetAtPath<SpriteVariantSet>(basePath);
-                    if (baseSet != null) sprite = baseSet.sprite;
+                    if (baseSet != null)
+                    {
+                        sprite = baseSet.sprite;
+                        sprites = baseSet.sprites;
+                    }
                 }
 
                 if (sprite == null)
@@ -55,8 +60,22 @@ namespace SpriteVariantCompressor.Editor
                     data.indexBlock, pc, data.compressionQuality,
                     FilterMode.Point, baseName + "_Index", data.indexPacked);
                 ctx.AddObjectToAsset("index", indexTex);
-                sprite = DicedSprite.Create(indexTex, data, baseName + "_Sprite");
-                ctx.AddObjectToAsset("sprite", sprite);
+                if (data.HasParts)
+                {
+                    sprites = new Sprite[data.parts.Length];
+                    for (int i = 0; i < sprites.Length; i++)
+                    {
+                        sprites[i] = DicedSprite.Create(indexTex, data, data.parts[i].name, i);
+                        ctx.AddObjectToAsset("sprite_" + data.parts[i].name, sprites[i]);
+                    }
+
+                    sprite = sprites[0];
+                }
+                else
+                {
+                    sprite = DicedSprite.Create(indexTex, data, baseName + "_Sprite");
+                    ctx.AddObjectToAsset("sprite", sprite);
+                }
             }
             else
             {
@@ -100,6 +119,7 @@ namespace SpriteVariantCompressor.Editor
             var set = ScriptableObject.CreateInstance<SpriteVariantSet>();
             set.name = baseName;
             set.sprite = sprite;
+            set.sprites = sprites ?? Array.Empty<Sprite>();
             set.palette = palette;
             set.gridSize = data.gridSize;
             set.variantNames = data.variantNames;

@@ -17,6 +17,7 @@ namespace SpriteVariantCompressor
     {
         [SerializeField] SpriteVariantSet variantSet;
         [SerializeField, Min(0)] int variant;
+        [SerializeField, Min(0), Tooltip("複数の Sprite を入れたセットで、どれを描くか (0 から)。 / Which sprite to draw in a set with several sprites (0-based).")] int spriteIndex;
 
         Image _image;
 
@@ -38,6 +39,26 @@ namespace SpriteVariantCompressor
                 variant = value;
                 Apply();
             }
+        }
+
+        /// <summary>複数の Sprite (サブアセット) を入れたセットで、どれを描くか。</summary>
+        public int SpriteIndex
+        {
+            get => spriteIndex;
+            set
+            {
+                spriteIndex = value;
+                Apply();
+            }
+        }
+
+        /// <summary>サブアセットの名前で Sprite を選ぶ。</summary>
+        public bool SetSprite(string spriteName)
+        {
+            int i = variantSet != null ? variantSet.IndexOfSprite(spriteName) : -1;
+            if (i < 0) return false;
+            SpriteIndex = i;
+            return true;
         }
 
         public void SetVariant(int index) => Variant = index;
@@ -75,7 +96,8 @@ namespace SpriteVariantCompressor
 
             if (variantSet != null)
             {
-                if (_image.sprite != variantSet.sprite) _image.sprite = variantSet.sprite;
+                var s = variantSet.GetSprite(spriteIndex);
+                if (_image.sprite != s) _image.sprite = s;
                 // ダイシングした Sprite はブロックごとの四角形なので、Sprite のメッシュで描く必要がある。
                 // ダイシングしていなくても、Sprite のメッシュで描くと透明な所を描かずに済む
                 if ((variantSet.diced || variantSet.spriteMesh) && !_image.useSpriteMesh) _image.useSpriteMesh = true;

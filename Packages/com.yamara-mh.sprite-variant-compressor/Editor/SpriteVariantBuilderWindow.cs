@@ -78,7 +78,7 @@ namespace SpriteVariantCompressor.Editor
         {
             var data = SvcSetFile.ReadCached(svcsetPath);
             if (data == null) return;
-            Load(data.sourceGuids, data.sourcePaths, data.settings, Path.GetFileNameWithoutExtension(svcsetPath),
+            Load(data.InputGuids, data.InputPaths, data.settings, Path.GetFileNameWithoutExtension(svcsetPath),
                 Path.GetDirectoryName(svcsetPath), svcsetPath);
         }
 
@@ -131,10 +131,10 @@ namespace SpriteVariantCompressor.Editor
             if (data == null) return;
             _followedPath = path;
             sources = new List<Texture2D>();
-            for (int i = 0; i < (data.sourceGuids?.Length ?? 0); i++)
+            for (int i = 0; i < (data.InputGuids?.Length ?? 0); i++)
             {
-                string p = AssetDatabase.GUIDToAssetPath(data.sourceGuids[i]);
-                if (string.IsNullOrEmpty(p) && data.sourcePaths != null && i < data.sourcePaths.Length) p = data.sourcePaths[i];
+                string p = AssetDatabase.GUIDToAssetPath(data.InputGuids[i]);
+                if (string.IsNullOrEmpty(p) && data.InputPaths != null && i < data.InputPaths.Length) p = data.InputPaths[i];
                 var t = string.IsNullOrEmpty(p) ? null : AssetDatabase.LoadAssetAtPath<Texture2D>(p);
                 if (t != null) sources.Add(t);
             }
@@ -299,6 +299,7 @@ namespace SpriteVariantCompressor.Editor
             }
 
             _so.ApplyModifiedProperties();
+            DrawSubAssets();
 
             EditorGUILayout.Space();
             GUI.SetNextControlName(NameControl);
@@ -375,6 +376,74 @@ namespace SpriteVariantCompressor.Editor
                 GUI.FocusControl(null);
                 Repaint();
             }
+        }
+
+        bool _subOpen = true;
+        string _subMessage;
+        SubAssets.Table _subTable;
+        string _subTableKey;
+
+        /// <summary>今の画像と正規表現での、組 × サブアセットの表 (正規表現が空なら null)。</summary>
+        SubAssets.Table SubTable()
+        {
+            if (string.IsNullOrEmpty(settings.subAssetPattern)) return null;
+            var srcs = BuildSources;
+            if (srcs.Count == 0 || srcs.Any(x => x == null)) return null;
+            string key = settings.subAssetPattern + "\n" + string.Join("\n", srcs.Select(x => x.name));
+            if (_subTable == null || key != _subTableKey)
+            {
+                _subTable = SubAssets.Parse(srcs.Select(x => x.name).ToList(), settings.subAssetPattern);
+                _subTableKey = key;
+            }
+
+            return _subTable;
+        }
+
+        /// <summary>1 セットに複数の Sprite を入れる: 正規表現・自動入力・分け方の表。</summary>
+        void DrawSubAssets()
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUI.BeginChangeCheck();
+                settings.subAssetPattern = EditorGUILayout.TextField(SVCTexts.SubAssetPattern, settings.subAssetPattern ?? "");
+                if (EditorGUI.EndChangeCheck()) _subMessage = null;
+                using (new EditorGUI.DisabledScope(!settings.subAssetPattern.Contains("(?<group>")))
+                    if (GUILayout.Button(SVCTexts.SubAssetSwap, GUILayout.Width(100)))
+                    {
+                        settings.subAssetPattern = settings.subAssetPattern.Replace("(?<group>", "(?<_>").Replace("(?<sub>", "(?<group>").Replace("(?<_>", "(?<sub>");
+                        _subMessage = null;
+                        GUI.FocusControl(null);
+                    }
+            }
+
+            var srcs = BuildSources;
+            using (new EditorGUI.DisabledScope(srcs.Count < 2 || srcs.Any(x => x == null)))
+                if (GUILayout.Button(SVCTexts.SubAssetGuess))
+                {
+                    GUI.FocusControl(null);
+                    try
+                    {
+                        settings.subAssetPattern = SubAssets.Guess(srcs, out _subMessage);
+                    }
+                    catch (Exception e)
+                    {
+                        Debug.LogException(e);
+                        _subMessage = e.Message;
+                    }
+
+                    GUIUtility.ExitGUI();
+                }
+
+            var t = SubTable();
+            if (_subMessage != null && t?.error == null) EditorGUILayout.LabelField(_subMessage, EditorStyles.wordWrappedMiniLabel);
+            if (t == null || t.error != null) return; // 間違いは下の警告に出す
+            _subOpen = EditorGUILayout.Foldout(_subOpen, SVCLoc.T($"色違い {t.groups.Length} × Sprite {t.subs.Length}", $"{t.groups.Length} variants × {t.subs.Length} sprites"), true);
+            if (!_subOpen) return;
+            EditorGUI.indentLevel++;
+            for (int s = 0; s < Mathf.Min(20, t.subs.Length); s++)
+                EditorGUILayout.LabelField(t.subs[s], string.Join(", ", t.images.Select(g => srcs[g[s]].name)), EditorStyles.miniLabel);
+            if (t.subs.Length > 20) EditorGUILayout.LabelField($"… (+{t.subs.Length - 20})", EditorStyles.miniLabel);
+            EditorGUI.indentLevel--;
         }
 
         /// <summary>名前欄が空のままフォーカスが外れたら、元画像名の共通部分を入れる。</summary>
@@ -743,7 +812,7 @@ namespace SpriteVariantCompressor.Editor
             EditorGUILayout.Space();
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (GUILayout.Button(SVCTexts.ResetDefaults, GUILayout.Width(160))) settings = new SpriteVariantBuildSettings();
+                if (GUILayout.Button(SVCTexts.ResetDefaults, GUILayout.Width(160))) settings = new SpriteVariantBuildSettings { subAssetPattern = settings.subAssetPattern };
             }
         }
 
@@ -759,7 +828,7 @@ namespace SpriteVariantCompressor.Editor
             string path = $"{OutFolder(sources)}/{setName.Trim()}.{SvcSetFile.Extension}";
             var d = File.Exists(path) ? SvcSetFile.ReadCached(path) : null;
             var paths = sources.Select(x => AssetDatabase.GetAssetPath(x)).ToArray();
-            return d?.sourcePaths != null && d.sourcePaths.SequenceEqual(paths) ? d : null;
+            return d?.InputPaths != null && d.InputPaths.SequenceEqual(paths) ? d : null;
         }
 
         /// <summary>「おすすめの品質向上項目」「おすすめの容量削減項目」: 画像の特徴・今の設定・前の結果から挙げる (値は変えない)。</summary>
@@ -767,7 +836,7 @@ namespace SpriteVariantCompressor.Editor
         {
             try
             {
-                var f = SpriteVariantAutoTuner.Analyze(sources);
+                var f = SubAssets.WithEffective(sources, settings, x => SpriteVariantAutoTuner.Analyze(x));
                 var r = PreviousResult()?.report;
                 var items = quality ? SVCRecommend.Quality(settings, f, r) : SVCRecommend.Size(settings, f, r);
                 string head = quality
@@ -794,7 +863,8 @@ namespace SpriteVariantCompressor.Editor
         {
             try
             {
-                var s = SpriteVariantAutoTuner.Suggest(sources, settings, out string message);
+                string message = null;
+                var s = SubAssets.WithEffective(sources, settings, x => SpriteVariantAutoTuner.Suggest(x, settings, out message));
                 settings = s;
                 ShowNotification(new GUIContent(message), 4);
                 Debug.Log("[SpriteVariantCompressor] " + message);
@@ -1317,6 +1387,8 @@ namespace SpriteVariantCompressor.Editor
             var srcs = BuildSources;
             if (srcs.Count == 0 || srcs.Any(s => s == null))
                 return SVCLoc.T("色違い画像を 1 枚以上指定するか、Project で画像を選んでください。", "Add at least one color variant image, or select images in the Project window.");
+            string subError = SubTable()?.error;
+            if (subError != null) return subError;
             string name = NameFor(srcs);
             if (string.IsNullOrWhiteSpace(name)) return SVCLoc.T("名前を入力してください。", "Enter a name.");
             if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
