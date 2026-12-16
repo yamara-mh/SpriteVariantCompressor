@@ -54,7 +54,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。t に比例して 1 → 2。</summary>
         const float NaturalLooseness = 2f;
 
-        public const string BuilderVersion = "0.69.0";
+        public const string BuilderVersion = "0.70.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -1475,6 +1475,19 @@ namespace SpriteVariantCompressor.Editor
                 if (bi == null && usedDecodedF && indexF != null)
                 {
                     SVCFormats.CompressIndex(indexF, cw, ch, ifmt, settings.compressionQuality, out _, out var raw0);
+                    // パレットで色にしたあとの誤差を直接小さくする、インデックス専用の圧縮 (セルへの丸めが前提)
+                    bool byColor = raw0 != null && paletteF != null && settings.snapPaletteCoords;
+                    if (byColor && !judgeOnly)
+                        foreach (float effort in new[] { 1f, 0.3f }) // 2 回目は、合わせ直したパレットでの仕上げなので軽く
+                        {
+                            var r0 = RefineIndex(raw0, decodedF, cw, ch, ifmt, G, CellErrors(paletteF, G, KR, X, gw, piece), effort, log);
+                            if (r0 == null) break;
+                            raw0 = rdoRaw = r0;
+                            decodedF = indexF = TextureUtil.DecodeRaw(r0, cw, ch, ifmt);
+                            paletteF = ResolvePalettes(decodedF, paletteF, G, KR, X, N, gw, piece, settings);
+                            Lap("index encoder");
+                        }
+
                     if (raw0 != null)
                     {
                         lz4Before = TextureUtil.Lz4Size(raw0);
@@ -1494,12 +1507,23 @@ namespace SpriteVariantCompressor.Editor
                             Lap("uniform blocks");
                         }
 
-                        if (settings.rdoLz4 > 0)
+                        if (settings.rdoLz4 > 0 || byColor)
                         {
                             // LZ4 で実際に縮んだときだけ使う
                             var dec2 = (Color32[])decodedF.Clone();
-                            var r2 = RdoAstc(raw0, dec2, indexF, cw, ch, SVCFormats.Block(ifmt), settings.rdoLz4 / 100f * 0.03f * 255f, out rdoReplaced);
+                            byte[] r2;
+                            string grow = "";
+                            if (byColor)
+                            {
+                                // 色にしたあとの誤差で選ぶ。度合い 0 でも、誤差がほとんど増えない置き換えはする
+                                float limit = Mathf.Max(0.00003f, 0.002f * Mathf.Pow(settings.rdoLz4 / 100f, 2)) * KR;
+                                r2 = AstcIndexEncoder.Rdo(raw0, dec2, cw, ch, SVCFormats.Block(ifmt), G, CellErrors(paletteF, G, KR, X, gw, piece), limit, out rdoReplaced, out double inc);
+                                grow = $", error +{inc:F2}";
+                            }
+                            else r2 = RdoAstc(raw0, dec2, indexF, cw, ch, SVCFormats.Block(ifmt), settings.rdoLz4 / 100f * 0.03f * 255f, out rdoReplaced);
+
                             long l0 = TextureUtil.Lz4Size(raw0), l2 = TextureUtil.Lz4Size(r2);
+                            log.AppendLine($"  rdo: replaced {rdoReplaced} blocks, lz4 {l0} -> {l2}{grow}{(l2 < l0 ? "" : " (not used)")}");
                             if (rdoReplaced > 0 && l2 < l0)
                             {
                                 rdoRaw = r2;
@@ -1512,10 +1536,12 @@ namespace SpriteVariantCompressor.Editor
                                 lz4After = l0;
                             }
 
-                            log.AppendLine($"  rdo: replaced {rdoReplaced} blocks, lz4 {l0} -> {l2}{(l2 < l0 ? "" : " (not used)")}");
                             Lap("rdo");
                         }
                         else lz4After = TextureUtil.Lz4Size(raw0);
+
+                        // ブロックを入れ替えたので、パレットを合わせ直す
+                        if (byColor && rdoRaw != null && !judgeOnly) paletteF = ResolvePalettes(decodedF, paletteF, G, KR, X, N, gw, piece, settings);
                     }
                 }
 
@@ -1982,6 +2008,105 @@ namespace SpriteVariantCompressor.Editor
             throw new InvalidOperationException(SVCLoc.T("ベースのセットのたどりが深すぎます", "Base set chain is too deep"));
         }
 
+        /// <summary>画素が各マスを指したときの、色にしたあとの誤差 (2 乗和) を表に書く関数を作る (アトラスの使わない場所は全部 0)。</summary>
+        static Action<int, float[], int> CellErrors(Color32[] palette, int G, int K, float[] X, float[] gw, int[] piece)
+        {
+            int D = K * 4, GG = G * G;
+            var nodes = new float[GG * D];
+            float far = 0.05f * K;
+            for (int k = 0; k < K; k++)
+                for (int i = 0; i < GG; i++)
+                {
+                    var c = palette[k * GG + i];
+                    int o = i * D + k * 4;
+                    nodes[o] = c.r / 255f;
+                    nodes[o + 1] = c.g / 255f;
+                    nodes[o + 2] = c.b / 255f;
+                    nodes[o + 3] = c.a / 255f;
+                }
+
+            return (p, tab, o) =>
+            {
+                if (piece != null && piece[p] < 0)
+                {
+                    Array.Clear(tab, o, GG);
+                    return;
+                }
+
+                int xo = p * D;
+                for (int i = 0; i < GG; i++)
+                {
+                    float s = 0;
+                    int no = i * D;
+                    for (int k = 0; k < K; k++)
+                    {
+                        int a = no + k * 4, b = xo + k * 4;
+                        float d0 = nodes[a] - X[b], d1 = nodes[a + 1] - X[b + 1], d2 = nodes[a + 2] - X[b + 2], d3 = nodes[a + 3] - X[b + 3];
+                        float e = d0 * d0 + d1 * d1 + d2 * d2 + d3 * d3;
+                        s += gw == null ? e : e * gw[p * K + k];
+                        if (s > far) break; // ずっと遠いマスは選ばれないので、途中までの値で足りる
+                    }
+
+                    tab[o + i] = s;
+                }
+            };
+        }
+
+        /// <summary>
+        /// パレットで色にしたあとの誤差が小さくなるように、インデックスの ASTC のブロックを作り直す (AstcIndexEncoder)。良くならなければ null。
+        /// </summary>
+        static byte[] RefineIndex(byte[] raw, Color32[] decoded, int cw, int ch, SVCFormat fmt, int G, Action<int, float[], int> errors, float effort, System.Text.StringBuilder log)
+        {
+            var dec = (Color32[])decoded.Clone();
+            var r = AstcIndexEncoder.Refine(raw, dec, cw, ch, SVCFormats.Block(fmt), G, errors, effort, out int n, out double before, out double after);
+            var chk = n > 0 ? TextureUtil.DecodeRaw(r, cw, ch, fmt) : null;
+            int bad = 0;
+            if (chk != null)
+                for (int p = 0; p < chk.Length; p++)
+                    if (chk[p].r != dec[p].r || chk[p].a != dec[p].a) bad++;
+            log?.AppendLine($"  index encoder: {n} blocks, error {before:F2} -> {after:F2}, lz4 {TextureUtil.Lz4Size(raw)} -> {TextureUtil.Lz4Size(r)}{(bad > 0 ? $", {bad} pixels decode differently (not used)" : "")}");
+            return n > 0 && bad == 0 ? r : null;
+        }
+
+        /// <summary>決まったインデックス (展開後) のまま、パレットを最小二乗で解き直す。init = 今のパレット (使われないマスはこの色に近いまま)。</summary>
+        static Color32[] ResolvePalettes(Color32[] decoded, Color32[] init, int G, int K, float[] X, int N, float[] gw, int[] piece, SpriteVariantBuildSettings settings)
+        {
+            int D = K * 4, GG = G * G;
+            var uv = new float[N * 2];
+            for (int p = 0; p < N; p++)
+            {
+                uv[p * 2] = Quality.ToGrid(decoded[p].r, G, settings.snapPaletteCoords);
+                uv[p * 2 + 1] = Quality.ToGrid(decoded[p].a, G, settings.snapPaletteCoords);
+            }
+
+            var px = new Color32[GG * K];
+            System.Threading.Tasks.Parallel.For(0, K, k =>
+            {
+                var xk = new float[N * 4];
+                var wk = new float[N];
+                for (int p = 0; p < N; p++)
+                {
+                    Array.Copy(X, p * D + k * 4, xk, p * 4, 4);
+                    wk[p] = piece != null && piece[p] < 0 ? 0f : gw == null ? 1f : gw[p * K + k] + 1e-6f; // 使わない場所は何を指しているか分からない
+                }
+
+                var i4 = new float[GG * 4];
+                for (int i = 0; i < GG; i++)
+                {
+                    var c = init[k * GG + i];
+                    i4[i * 4] = c.r / 255f;
+                    i4[i * 4 + 1] = c.g / 255f;
+                    i4[i * 4 + 2] = c.b / 255f;
+                    i4[i * 4 + 3] = c.a / 255f;
+                }
+
+                var pal = PaletteSolver.Solve(xk, N, 4, uv, G, i4, settings.paletteSmoothness, wk);
+                for (int i = 0; i < GG; i++)
+                    px[k * GG + i] = new Color32(ToByte(pal[i * 4]), ToByte(pal[i * 4 + 1]), ToByte(pal[i * 4 + 2]), ToByte(pal[i * 4 + 3]));
+            });
+            return px;
+        }
+
         /// <summary>
         /// 追加の色違いのパレットを作る。インデックスは固定なので、色違いごとに最小二乗でパレットを解くだけ。
         /// </summary>
@@ -2039,7 +2164,11 @@ namespace SpriteVariantCompressor.Editor
         const int MaterialBytes = 560;          // マテリアル 1 つ (UI 用は約 690)
         const int SetBaseBytes = 400;           // SpriteVariantSet (ScriptableObject) の固定分 (+ 色違いの名前)
         const int SpriteBaseBytes = 850;        // Sprite 1 つの固定分 (メッシュ・Physics Shape を除く)
-        const int SpriteQuadBytesRaw = 172;     // Sprite の四角形 1 つ (頂点 4 つ + 三角形 2 つ)
+        /// <summary>
+        /// レイアウトの損得の判断での、四角形 1 つの重み。実際の大きさは 92 B (SpriteVertexBytes × 4) だが、四角形が増えると描く負荷も増え、
+        /// 見積もりほどインデックスが減らないことが多いので重くする (検証用の 4 組で 92・130・172・260 を比べ、合計が安定して小さい値)。
+        /// </summary>
+        const int SpriteQuadBytesRaw = 172;
         /// <summary>
         /// LZ4 (AssetBundle の圧縮) で縮む割合の目安: Sprite の頂点・三角形のデータは約 55 %、インデックスの ASTC は約 85 % になる
         /// (検証用の衣装 3 つで測った値)。損得の判断で LZ4 を考えるときは、四角形 1 つの重みをこの比 (約 0.65 倍) にする。
@@ -2048,7 +2177,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>損得の判断での四角形 1 つの重み (LZ4 を考えるなら軽くする)。ビルドの最初に設定から決める。</summary>
         static double s_quadCostScale = 1;
         internal static double SpriteQuadBytes => SpriteQuadBytesRaw * s_quadCostScale;
-        const int SpriteVertexBytes = 43;       // Sprite の頂点 1 つ (位置・UV・添字)
+        const int SpriteVertexBytes = 23;       // Sprite の頂点 1 つ: 位置 12 + UV 8 + 添字 3 (AssetBundle の中身で確認。四角形 1 つ 92 B)
         const int PhysicsShapeBytes = 1500;     // 元画像の Sprite の Physics Shape (目安との比較用。ジャケットで約 1.1〜1.7 KB)
         const int PhysicsShapeBaseBytes = 0;    // このセットの Physics Shape: 固定分 + 形 1 つあたり + 点 1 つあたり 8 バイト
         const int PhysicsShapePerShapeBytes = 60;
@@ -2067,7 +2196,7 @@ namespace SpriteVariantCompressor.Editor
         const float OtherDeflateRatio = 0.3f;
 
         /// <summary>目安 (元画像をそのまま Sprite にしたもの) 1 枚あたりの画像以外の大きさ (Sprite + Physics Shape + テクスチャの画素以外)。</summary>
-        public const int BaselineOtherBytesPerImage = SpriteBaseBytes + SpriteQuadBytesRaw + PhysicsShapeBytes + TextureHeaderBytes;
+        public const int BaselineOtherBytesPerImage = SpriteBaseBytes + 4 * SpriteVertexBytes + PhysicsShapeBytes + TextureHeaderBytes;
 
         /// <summary>
         /// 画像以外でゲームに入るもの (マテリアル・ScriptableObject・Sprite・Physics Shape・テクスチャの画素以外) を推定し、
@@ -2088,7 +2217,7 @@ namespace SpriteVariantCompressor.Editor
             r.physicsShapeBytes = 0;
             if (!d.IsAddOn)
             {
-                // 頂点 1 つ約 43 B (四角形 1 つ = 4 頂点で約 172 B)。ボーンのウェイトは頂点 1 つ 32 B、ボーン 1 本約 120 B
+                // 頂点 1 つ 23 B (四角形 1 つ = 4 頂点で 92 B)。ボーンのウェイトは頂点 1 つ 32 B、ボーン 1 本約 120 B
                 int bonesN = d.HasBones ? d.boneData.Length / 13 : 0;
                 r.spriteBytes = SpriteBaseBytes * (d.HasParts ? d.parts.Length : 1) + (long)SpriteVertexBytes * DicedSprite.VertexCount(d)
                                 + (bonesN > 0 ? (long)32 * DicedSprite.VertexCount(d) + 120L * bonesN : 0);
