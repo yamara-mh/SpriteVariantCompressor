@@ -448,10 +448,10 @@
             "Higher makes more blocks single-color and the LZ4-compressed size smaller.",
             "Too high can make smooth gradients look banded.");
         public static readonly LocText RdoLz4 = S("RDO (LZ4 向け)", "RDO (for LZ4)",
-            "レート歪み最適化の度合いです (0〜100)。インデックスの ASTC のブロックを、少し前の同じようなブロックと同じバイト列に置き換えて、LZ4 (AssetBundle の圧縮) で縮みやすくします。置き換えで増える色の誤差 (ブロックの RMS) が度合いに応じた幅 (100 で 3 %) 以内のときだけ置き換えます。モバイル向け (ASTC) のデータだけに効きます。",
+            "レート歪み最適化の度合いです (0〜100)。インデックスの ASTC のブロックを、少し前の同じようなブロックと同じバイト列に置き換えて、LZ4 (AssetBundle の圧縮) で縮みやすくします。パレットで色にしたあとの誤差で比べ、増え方が度合いに応じた幅以内のときだけ置き換えます。0 でも、誤差がほとんど増えない置き換えはします (「パレットの位置を丸める」がオンのとき)。モバイル向け (ASTC) のデータだけに効きます。",
             "配布サイズ (LZ4 で圧縮したアセットバンドル) が小さくなります。",
             "わずかに画質が下がります。実行時のメモリは変わりません。PC 向け (BC7) には効きません。",
-            "Rate-distortion optimization strength (0–100). ASTC blocks of the index are replaced by the exact bytes of a similar recent block so LZ4 (AssetBundle compression) shrinks them better. A block is replaced only if its color error (block RMS) grows by at most a margin set by this (3 % at 100). Only affects the mobile (ASTC) data.",
+            "Rate-distortion optimization strength (0–100). ASTC blocks of the index are replaced by the exact bytes of a similar recent block so LZ4 (AssetBundle compression) shrinks them better. Blocks are compared by the final color error after the palette, and replaced only if it grows by at most a margin set by this. Even at 0, replacements that barely change the error are made (when palette positions are snapped). Only affects the mobile (ASTC) data.",
             "Smaller download size (LZ4-compressed AssetBundles).",
             "Slightly lower quality. Runtime memory is unchanged. No effect on PC (BC7).");
 
