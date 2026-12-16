@@ -96,16 +96,17 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>元画像を直接圧縮したもの (ストレートアルファ) の PSNR。cells は区画ごとの PSNR。</summary>
         public static float PsnrStraight(Color32[] original, Color32[] decoded, Grid grid, out float[] cells) =>
-            PsnrStraight(original, decoded, grid, out cells, out _);
+            PsnrStraight(original, decoded, grid, out cells, out _, out _);
 
         /// <summary>同上。spots = 色の差が大きい画素の割合 (PsnrReconstruction と同じ決め方)。</summary>
-        public static float PsnrStraight(Color32[] original, Color32[] decoded, Grid grid, out float[] cells, out float spots)
+        public static float PsnrStraight(Color32[] original, Color32[] decoded, Grid grid, out float[] cells, out float spots, out float bands)
         {
             long spot = 0;
             var acc = new double[3];
             var d3 = new double[3];
             var cs = new Cells(grid);
             long count = 0;
+            bands = 0;
             for (int i = 0; i < original.Length; i++)
             {
                 var o = original[i];
@@ -119,7 +120,7 @@ namespace SpriteVariantCompressor.Editor
 
             cells = cs.Result();
             spots = count > 0 ? spot / (float)count : 0;
-            if (UsedMetric != SVCMetric.Psnr && count > 0)
+            if (count > 0)
             {
                 int W = grid.Width, H = original.Length / Math.Max(1, W);
                 var oP = new float[W * H * 4];
@@ -130,7 +131,8 @@ namespace SpriteVariantCompressor.Editor
                     Premul(decoded[i], dP, i);
                 }
 
-                return OtherMetric(oP, dP, W, H, grid, out cells);
+                bands = BandRatio(oP, dP, W, H);
+                if (UsedMetric != SVCMetric.Psnr) return OtherMetric(oP, dP, W, H, grid, out cells);
             }
 
             return ToPsnr(acc, count);
@@ -172,9 +174,9 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>
         /// インデックス (展開後) + パレットから、シェーダーと同じ計算 (4 テクセルのバイリニア) で色を再構成して PSNR を求める。
         /// palette = null ならパレットを使わない (インデックスが色そのもの)。cells は区画ごとの PSNR。
-        /// spots = 色の差が大きい画素 (どれかの背景で RGB の RMS が 25 % 超) の割合 (小さくても目立つ点)。
+        /// spots = 色の差が大きい画素 (どれかの背景で RGB の RMS が 25 % 超) の割合 (小さくても目立つ点)。bands = なめらかな所の境目の線 (BandRatio)。
         /// </summary>
-        public static float PsnrReconstruction(Color32[] original, int W, int H, ReconSource src, int variant, Grid grid, out float[] cells, out float spots)
+        public static float PsnrReconstruction(Color32[] original, int W, int H, ReconSource src, int variant, Grid grid, out float[] cells, out float spots, out float bands)
         {
             long spot = 0;
             var acc = new double[3];
@@ -182,17 +184,14 @@ namespace SpriteVariantCompressor.Editor
             var cs = new Cells(grid);
             long count = 0;
             bool other = UsedMetric != SVCMetric.Psnr;
-            var oP = other ? new float[W * H * 4] : null;
-            var dP = other ? new float[W * H * 4] : null;
+            var oP = new float[W * H * 4];
+            var dP = new float[W * H * 4];
             for (int i = 0; i < W * H; i++)
             {
                 SampleAt(src, i, variant, out float r, out float g, out float b, out float a);
                 var o = original[i];
-                if (other)
-                {
-                    Premul(o, oP, i);
-                    dP[i * 4] = r; dP[i * 4 + 1] = g; dP[i * 4 + 2] = b; dP[i * 4 + 3] = a;
-                }
+                Premul(o, oP, i);
+                dP[i * 4] = r; dP[i * 4 + 1] = g; dP[i * 4 + 2] = b; dP[i * 4 + 3] = a;
 
                 if (o.a == 0 && a <= 0) continue;
                 Accumulate(acc, o, r, g, b, a, d3);
@@ -203,6 +202,7 @@ namespace SpriteVariantCompressor.Editor
 
             spots = count > 0 ? spot / (float)count : 0;
             cells = cs.Result();
+            bands = count > 0 ? BandRatio(oP, dP, W, H) : 0;
             if (other && count > 0) return OtherMetric(oP, dP, W, H, grid, out cells);
             return ToPsnr(acc, count);
         }

@@ -54,7 +54,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。t に比例して 1 → 2。</summary>
         const float NaturalLooseness = 2f;
 
-        public const string BuilderVersion = "0.68.0";
+        public const string BuilderVersion = "0.69.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -1543,6 +1543,9 @@ namespace SpriteVariantCompressor.Editor
                 // ---------------------------------------------------------- パレットの圧縮。画質の計測・プレビュー・.svcset のパレットの色は、圧縮して展開した色にする
                 byte[] paletteRaw = null;
                 var palFmt = plain || paletteF == null ? SVCPaletteFormat.Uncompressed : settings.paletteFormat;
+                // マスの使われ方 (圧縮で、よく使うマスとグラデーションで隣り合うマスの色を優先して保つ)
+                var usage = palFmt == SVCPaletteFormat.Uncompressed && !settings.autoTune || plain || paletteF == null || decodedF == null || decodedF.Length < N
+                    ? null : PaletteEncoder.Measure(decodedF, cw, ch, G, KR, X, care, settings.snapPaletteCoords, piece, Neighbors);
                 if (!plain && paletteF != null && settings.autoTune && settings.measureQuality && settings.measureBaseline)
                 {
                     // 自動調整: パレットの圧縮はインデックスが決まったあとの処理なので、作り直さずに画質だけ測って決める。
@@ -1554,23 +1557,24 @@ namespace SpriteVariantCompressor.Editor
                     for (int k = 0; k < K0; k++) basePs[k] = BaselinePsnr(sourcePaths[k], rawSrc[k], Ws, Hs, baseFmt0, settings.compressionQuality, out _, out _);
                     var origs = new Color32[K0][];
                     for (int k = 0; k < K0; k++) origs[k] = OrigFor(k);
-                    var evals = new Dictionary<SVCPaletteFormat, (Color32[] pal, byte[] raw, float worst, float spots)>();
+                    var evals = new Dictionary<SVCPaletteFormat, (Color32[] pal, byte[] raw, float worst, float spots, float bands)>();
                     var srcPal = paletteF;
-                    (Color32[] pal, byte[] raw, float worst, float spots)? Eval(SVCPaletteFormat f)
+                    (Color32[] pal, byte[] raw, float worst, float spots, float bands)? Eval(SVCPaletteFormat f)
                     {
                         if (evals.TryGetValue(f, out var e)) return e;
-                        var pal = SVCFormats.CompressPalette(srcPal, G, KR, f, settings.compressionQuality, out byte[] raw, out _);
+                        var pal = PaletteEncoder.Compress(srcPal, G, KR, f, settings.compressionQuality, usage, out byte[] raw, out _);
                         if (pal == null || (f != SVCPaletteFormat.Uncompressed && raw == null)) return null;
                         var c = new Quality.ReconSource(o2a, cw, ch, decodedF, pal, G) { posByVariant = o2aV, snap = settings.snapPaletteCoords, point = settings.filterMode == SVCFilter.Point };
                         var ps = new float[K0];
                         var sp = new float[K0];
-                        System.Threading.Tasks.Parallel.For(0, K0, k => ps[k] = Quality.PsnrReconstruction(origs[k], W0, H0, c, k, GridOf(k), out _, out sp[k]));
+                        var bd = new float[K0];
+                        System.Threading.Tasks.Parallel.For(0, K0, k => ps[k] = Quality.PsnrReconstruction(origs[k], W0, H0, c, k, GridOf(k), out _, out sp[k], out bd[k]));
                         float worst = float.MaxValue;
                         for (int k = 0; k < K0; k++)
                             if (!float.IsNaN(basePs[k])) worst = Math.Min(worst, ps[k] - basePs[k]);
-                        e = (pal, raw, worst == float.MaxValue ? 0f : worst, sp.Max());
+                        e = (pal, raw, worst == float.MaxValue ? 0f : worst, sp.Max(), bd.Max());
                         evals[f] = e;
-                        log.AppendLine($"  palette {f}: worst {e.worst:+0.00;-0.00} dB, spots {e.spots:P3}");
+                        log.AppendLine($"  palette {f}: worst {e.worst:+0.00;-0.00} dB, spots {e.spots:P3}, bands {e.bands:P2}");
                         return e;
                     }
 
@@ -1578,10 +1582,20 @@ namespace SpriteVariantCompressor.Editor
                     var refE = Eval(SVCPaletteFormat.Uncompressed);
                     if (refE != null)
                     {
-                        float baseSpots = 0;
-                        for (int k = 0; k < K0; k++) baseSpots = Math.Max(baseSpots, BaselineSpots(sourcePaths[k], rawSrc[k], Ws, Hs, baseFmt0, settings.compressionQuality));
+                        float baseSpots = 0, baseBands = 0;
+                        for (int k = 0; k < K0; k++)
+                        {
+                            var (bsp, bbd) = BaselineSpots(sourcePaths[k], rawSrc[k], Ws, Hs, baseFmt0, settings.compressionQuality);
+                            baseSpots = Math.Max(baseSpots, bsp);
+                            baseBands = Math.Max(baseBands, bbd);
+                        }
+
+                        // なめらかな所の境目の線は、パレットの圧縮で増えやすい: 上限か、無圧縮のときの 1.2 倍まで
+                        float bandLim = Math.Max(SpriteVariantAutoTuner.BandLimitFor(baseBands), refE.Value.bands * 1.2f);
                         float spotLim = Math.Max(SpriteVariantAutoTuner.SpotLimitFor(baseSpots), refE.Value.spots * 1.2f);
-                        bool Ok(SVCPaletteFormat f) => Eval(f) is var e && e != null && e.Value.worst >= target && e.Value.spots <= spotLim;
+                        // 無圧縮は 4x4 の 4 倍の容量になる: 4x4 で残る線が上限の 4 倍までなら 4x4 のままにし、残りは設定の見直し (パレットの位置を丸めないなど) で減らす
+                        float BandLim(SVCPaletteFormat f) => f == SVCPaletteFormat.ASTC_4x4 ? bandLim * 4 : bandLim;
+                        bool Ok(SVCPaletteFormat f) => Eval(f) is var e && e != null && e.Value.worst >= target && e.Value.spots <= spotLim && e.Value.bands <= BandLim(f);
                         int i = Math.Max(0, Array.IndexOf(steps, settings.paletteFormat));
                         if (Ok(steps[i]))
                         {
@@ -1599,7 +1613,7 @@ namespace SpriteVariantCompressor.Editor
                                 // 無圧縮より 0.25 dB 以上は悪くならず、目立つ点も増えない中で一番粗い形式にする (無ければ無圧縮)
                                 i = 0;
                                 for (int c = steps.Length - 1; c >= 1; c--)
-                                    if (Eval(steps[c]) is var ec && ec != null && ec.Value.worst >= refE.Value.worst - 0.25f && ec.Value.spots <= spotLim)
+                                    if (Eval(steps[c]) is var ec && ec != null && ec.Value.worst >= refE.Value.worst - 0.25f && ec.Value.spots <= spotLim && ec.Value.bands <= BandLim(steps[c]))
                                     {
                                         i = c;
                                         break;
@@ -1617,7 +1631,7 @@ namespace SpriteVariantCompressor.Editor
                 }
                 else if (palFmt != SVCPaletteFormat.Uncompressed)
                 {
-                    var pdec = SVCFormats.CompressPalette(paletteF, G, KR, palFmt, settings.compressionQuality, out paletteRaw, out string perr);
+                    var pdec = PaletteEncoder.Compress(paletteF, G, KR, palFmt, settings.compressionQuality, usage, out paletteRaw, out string perr);
                     if (pdec != null && paletteRaw != null) paletteF = pdec;
                     else
                     {
@@ -1689,11 +1703,13 @@ namespace SpriteVariantCompressor.Editor
                     ourCells = new float[K0][];
                     var cellsOut = ourCells;
                     report.spotRatio = new float[K0];
+                    report.bandRatio = new float[K0];
                     var ctx = new Quality.ReconSource(o2a, cw, ch, decodedF, paletteF, G)
                     { posByVariant = o2aV, snap = settings.snapPaletteCoords, point = settings.filterMode == SVCFilter.Point };
 
                     System.Threading.Tasks.Parallel.For(0, K0, k =>
-                        report.psnr[k] = Quality.PsnrReconstruction(OrigFor(k), W0, H0, ctx, k, GridOf(k), out cellsOut[k], out report.spotRatio[k]));
+                        report.psnr[k] = Quality.PsnrReconstruction(OrigFor(k), W0, H0, ctx, k, GridOf(k), out cellsOut[k], out report.spotRatio[k], out report.bandRatio[k]));
+                    log.AppendLine($"  bands: {string.Join(", ", report.bandRatio.Select(v => v.ToString("P2")))}");
                     report.psnrCellMedian = cellsOut.Select(Quality.Median).ToArray();
                 }
 
@@ -1705,6 +1721,7 @@ namespace SpriteVariantCompressor.Editor
                     report.baselineMeasured = true;
                     report.baselinePsnr = new float[K0];
                     report.baselineSpotRatio = new float[K0];
+                    report.baselineBandRatio = new float[K0];
                     report.diffCellMedian = new float[K0];
                     report.cellsBelowBaseline = new float[K0];
                     const int NC = Quality.Grid.N * Quality.Grid.N;
@@ -1713,7 +1730,7 @@ namespace SpriteVariantCompressor.Editor
                     for (int k = 0; k < K0; k++)
                     {
                         report.baselinePsnr[k] = BaselinePsnr(sourcePaths[k], rawSrc[k], Ws, Hs, baseFmt, settings.compressionQuality, out long bd, out var baseCells);
-                        report.baselineSpotRatio[k] = BaselineSpots(sourcePaths[k], rawSrc[k], Ws, Hs, baseFmt, settings.compressionQuality);
+                        (report.baselineSpotRatio[k], report.baselineBandRatio[k]) = BaselineSpots(sourcePaths[k], rawSrc[k], Ws, Hs, baseFmt, settings.compressionQuality);
                         report.baselineDistTextureBytes += bd;
                         // 区画ごとの差 (このセット − 目安) の中央値・最低
                         if (ourCells != null && ourCells[k] != null && baseCells != null)
@@ -2155,7 +2172,8 @@ namespace SpriteVariantCompressor.Editor
                 {
                     var img = SVCRender.RenderVariant(data, k, 1, out int w, out int h);
                     if (img == null || w != Whi || h != Hhi) continue;
-                    r.psnr[k] = Quality.PsnrStraight(hi[k], img, grid, out ours[k], out float sp);
+                    r.psnr[k] = Quality.PsnrStraight(hi[k], img, grid, out ours[k], out float sp, out float bd);
+                    if (r.bandRatio != null && k < r.bandRatio.Length) r.bandRatio[k] = bd;
                     if (r.spotRatio != null && k < r.spotRatio.Length) r.spotRatio[k] = sp;
                     if (r.psnrCellMedian != null && k < r.psnrCellMedian.Length) r.psnrCellMedian[k] = Quality.Median(ours[k]);
                 }
@@ -2168,6 +2186,7 @@ namespace SpriteVariantCompressor.Editor
             r.baselineMeasured = true;
             r.baselinePsnr = new float[K0];
             r.baselineSpotRatio = new float[K0];
+            r.baselineBandRatio = new float[K0];
             r.diffCellMedian = new float[K0];
             r.cellsBelowBaseline = new float[K0];
             r.cellDiff = Enumerable.Repeat(float.NaN, K0 * NC).ToArray();
@@ -2176,7 +2195,7 @@ namespace SpriteVariantCompressor.Editor
             for (int k = 0; k < K0 && k < hi.Length; k++)
             {
                 r.baselinePsnr[k] = BaselinePsnr(sourcePaths[k], hi[k], Whi, Hhi, baseFmt, settings.compressionQuality, out long bd, out var baseCells);
-                r.baselineSpotRatio[k] = BaselineSpots(sourcePaths[k], hi[k], Whi, Hhi, baseFmt, settings.compressionQuality);
+                (r.baselineSpotRatio[k], r.baselineBandRatio[k]) = BaselineSpots(sourcePaths[k], hi[k], Whi, Hhi, baseFmt, settings.compressionQuality);
                 r.baselineDistTextureBytes += bd;
                 if (ours[k] != null && baseCells != null)
                 {
@@ -2190,14 +2209,14 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
-        static readonly Dictionary<string, float> s_baselineSpots = new Dictionary<string, float>();
+        static readonly Dictionary<string, (float spots, float bands)> s_baselineSpots = new Dictionary<string, (float spots, float bands)>();
 
-        /// <summary>目安の、色の差が大きい画素の割合 (BaselinePsnr と同じものを測る。測れなければ 0)。</summary>
-        static float BaselineSpots(string sourcePath, Color32[] px, int w, int h, TextureFormat fmt, int quality)
+        /// <summary>目安の、色の差が大きい画素の割合と、なめらかな所の境目の線の割合 (BaselinePsnr と同じものを測る。測れなければ 0)。</summary>
+        static (float spots, float bands) BaselineSpots(string sourcePath, Color32[] px, int w, int h, TextureFormat fmt, int quality)
         {
             BaselinePsnr(sourcePath, px, w, h, fmt, quality, out _, out _);
             string key = $"{SubAssets.SourceKey(sourcePath)}|{fmt}|{quality}|{w}x{h}|{Quality.UsedMetric}";
-            return s_baselineSpots.TryGetValue(key, out float s) ? s : 0f;
+            return s_baselineSpots.TryGetValue(key, out var s) ? s : (0f, 0f);
         }
 
         static float BaselinePsnr(string sourcePath, Color32[] px, int w, int h, TextureFormat fmt, int quality, out long deflated, out float[] cells)
@@ -2219,14 +2238,14 @@ namespace SpriteVariantCompressor.Editor
                 return float.NaN;
             }
 
-            float v = Quality.PsnrStraight(px, b, new Quality.Grid(0, 0, w, h), out cells, out float spots);
-            s_baselineSpots[key] = spots;
+            float v = Quality.PsnrStraight(px, b, new Quality.Grid(0, 0, w, h), out cells, out float spots, out float bands);
+            s_baselineSpots[key] = (spots, bands);
             deflated = TextureUtil.DeflatedSize(raw);
             if (s_baselineCache.Count > 4096)
             {
                 s_baselineCache.Clear();
                 s_baselineSpots.Clear();
-                s_baselineSpots[key] = spots;
+                s_baselineSpots[key] = (spots, bands);
             }
             s_baselineCache[key] = (v, deflated, cells);
             return v;
