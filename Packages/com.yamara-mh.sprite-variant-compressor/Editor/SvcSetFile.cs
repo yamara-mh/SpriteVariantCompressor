@@ -33,6 +33,9 @@ namespace SpriteVariantCompressor.Editor
         // 小さくても目立つ点: 色の差 (黒・白・灰の背景のどれかで RGB の 2 乗平均の平方根) が 25 % を超える画素の割合 (色違いごと)
         public float[] spotRatio = Array.Empty<float>();
         public float[] baselineSpotRatio = Array.Empty<float>(); // 目安 (元画像をそのまま圧縮) の、色の差が大きい画素の割合
+        // なめらかな所の境目の線: 元画像がなめらかな所のうち、描画結果だけに ΔE 3 を超える段差のある画素の割合 (色違いごと。Quality.BandRatio)
+        public float[] bandRatio = Array.Empty<float>();
+        public float[] baselineBandRatio = Array.Empty<float>();
         // インデックスの内訳: 描く四角形の数、縮小・共有・色違いごとのブロックの面積の割合 (共通の区間の面積に対して)
         public int indexQuads;
         public float shrunkAreaRatio, reusedAreaRatio, variantBlockAreaRatio, magnifiedAreaRatio;

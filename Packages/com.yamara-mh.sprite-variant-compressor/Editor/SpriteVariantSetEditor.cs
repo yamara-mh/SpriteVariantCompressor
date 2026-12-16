@@ -220,6 +220,22 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>区画のマップだけを描く (ビルド前の予測用)。</summary>
         public static void DrawAreaMap(SvcSetData data) => DrawBelowCells(data);
 
+        /// <summary>なめらかな所の境目の線の割合と、上限を超えたときの直し方。</summary>
+        static void DrawBands(SpriteVariantReport r)
+        {
+            if (r.bandRatio == null || r.bandRatio.Length == 0) return;
+            float worst = Mathf.Max(r.bandRatio);
+            float limit = SpriteVariantAutoTuner.BandLimitFor(r.baselineBandRatio != null && r.baselineBandRatio.Length > 0 ? Mathf.Max(r.baselineBandRatio) : 0f);
+            EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("グラデーションの境目線", "Lines in gradients"),
+                    SVCLoc.T("元画像がなめらかな所のうち、描画結果だけに ΔE 3 を超える段差のある画素の割合 (色違いごと)",
+                        "Share of smooth pixels of the original where only the result has a step above ΔE 3 (per variant)")),
+                new GUIContent(string.Join(" / ", r.bandRatio.Select(v => $"{v * 100:0.00} %")) + SVCLoc.T($"  (上限の目安 {limit * 100:0.0} %)", $"  (suggested limit {limit * 100:0.0} %)")));
+            if (worst > limit)
+                EditorGUILayout.HelpBox(SVCLoc.T(
+                    "なめらかなグラデーションに境目の線が出ています。「自動調整」をオンにすると、線が減るように設定を直します。手で直すなら、「パレットの圧縮」を細かく・「パレットの位置を丸める」をオフ・「最適加工度」を下げる・「パレットの大きさ」を上げる、の順に試してください。",
+                    "Smooth gradients show visible lines. Auto-tune adjusts the settings to reduce them. By hand, try in this order: finer palette compression, palette snapping off, less image optimization, a larger palette."), MessageType.Warning);
+        }
+
         static void DrawBelowCells(SvcSetData data)
         {
             var r = data.report;
@@ -848,6 +864,7 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
+                DrawBands(r);
                 DrawBelowCells(data);
                 if (r.metric != 0)
                     EditorGUILayout.HelpBox(SVCLoc.T(

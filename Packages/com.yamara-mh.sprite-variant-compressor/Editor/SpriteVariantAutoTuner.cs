@@ -44,6 +44,7 @@ namespace SpriteVariantCompressor.Editor
             public float worstDiff;  // 目安との差が一番小さい (悪い) 色違いの差 (dB)
             public float meanDiff;
             public float spots;      // 小さくても目立つ点 (色の差が 25 % を超える画素) の割合。一番多い色違い
+            public float bands;      // なめらかな所の境目の線の割合 (Quality.BandRatio)。一番多い色違い
             public float seconds;
             public bool best;
             /// <summary>比べない試行 (半分の大きさで傾向を見たもの・精度 100 で補正に使ったもの)。</summary>
@@ -52,6 +53,8 @@ namespace SpriteVariantCompressor.Editor
             public bool fastRun;
             /// <summary>目立つ点の上限 (目安の点の多さから)。</summary>
             public float spotLimit = SpotLimit;
+            /// <summary>なめらかな所の境目の線の上限 (目安の多さから)。</summary>
+            public float bandLimit = BandLimit;
             // 精度 100 で補正に作った試行だけ: 以後を精度 100 で試すときに 1 回目として使う
             internal SvcSetData data;
             internal string log;
@@ -65,6 +68,12 @@ namespace SpriteVariantCompressor.Editor
         /// 目安でも点が出る絵 (硬い輪郭・細かい模様) で、点を減らすために容量を大きく払わないように。
         /// </summary>
         public static float SpotLimitFor(float baselineSpots) => Mathf.Max(SpotLimit, baselineSpots * 1.5f);
+
+        /// <summary>自動調整で許す、なめらかな所の境目の線の割合 (なめらかな所の 0.3 %)。</summary>
+        public const float BandLimit = 0.003f;
+
+        /// <summary>境目の線の上限: 0.3 % か、目安 (元画像をそのまま圧縮) にもある分の 1.5 倍の多い方。</summary>
+        public static float BandLimitFor(float baselineBands) => Mathf.Max(BandLimit, baselineBands * 1.5f);
 
         public sealed class TuneResult
         {
@@ -286,7 +295,8 @@ namespace SpriteVariantCompressor.Editor
             // (足りなければ見直しで大きくする)
             s.gridSize = IsRich(f) ? 48 : IsFlat(f) ? 16 : 32;
             // パレットの圧縮の出発点: 単純な画像ほど粗く。ビルドの中で、目標を満たす一番粗い形式を測って決める
-            s.paletteFormat = IsRich(f) ? SVCPaletteFormat.ASTC_4x4 : IsFlat(f) ? SVCPaletteFormat.ASTC_8x8 : SVCPaletteFormat.ASTC_6x6;
+            s.paletteFormat = IsRich(f) ? SVCPaletteFormat.ASTC_4x4 : IsFlat(f) ? SVCPaletteFormat.ASTC_8x8
+                : IsGradient(f) ? SVCPaletteFormat.ASTC_4x4 : SVCPaletteFormat.ASTC_6x6; // グラデーションは、パレットの圧縮で境目の線が出やすい
             // 見直しを 2 回にすると、ほぼすべての画像で良くなる (ビルドは約 2 秒延びる)
             s.paletteRefinePasses = 2;
             // ベタ塗り・模様の多い画像は、マップをよくなめらかにすると少し良くなる
@@ -431,7 +441,7 @@ namespace SpriteVariantCompressor.Editor
 
             // 目標の画質に加え、小さくても目立つ点 (1 ドットの白い点など) が 1 万画素に 1 つ以下
             bool Ok(Trial t) => OkFor(t, target);
-            bool OkFor(Trial t, float tg) => t.worstDiff >= tg && t.spots <= t.spotLimit;
+            bool OkFor(Trial t, float tg) => t.worstDiff >= tg && t.spots <= t.spotLimit && t.bands <= t.bandLimit;
             bool Better(Trial a, Trial b) => BetterFor(a, b, target);
             bool BetterFor(Trial a, Trial b, float tg)
             {
@@ -439,8 +449,8 @@ namespace SpriteVariantCompressor.Editor
                 if (b == null) return true;
                 if (Ok(a) && Ok(b)) return a.bytes < b.bytes || (a.bytes == b.bytes && a.worstDiff > b.worstDiff);
                 if (Ok(a) != Ok(b)) return Ok(a);
-                // どちらも満たさない: 目立つ点の多さを画質の差に換算 (目安を超えた 0.01 % ごとに −0.5 dB) して比べる
-                float Score(Trial t) => t.worstDiff - Mathf.Max(0, t.spots - t.spotLimit) * 5000f;
+                // どちらも満たさない: 目立つ点の多さを画質の差に換算 (目安を超えた 0.01 % ごとに −0.5 dB) して比べる。なめらかな所の境目の線は、上限を超えた 1 % ごとに −1 dB
+                float Score(Trial t) => t.worstDiff - Mathf.Max(0, t.spots - t.spotLimit) * 5000f - Mathf.Max(0, t.bands - t.bandLimit) * 100f;
                 return Score(a) > Score(b) + 0.005f || (Mathf.Abs(Score(a) - Score(b)) <= 0.005f && a.bytes < b.bytes);
             }
 
@@ -450,7 +460,9 @@ namespace SpriteVariantCompressor.Editor
             bool fast = true;
             float pf = prec / 100f;
             // 速い試行の補正 (最初の設定を精度 100 でも作って求める): 目安との差に足す dB・容量に掛ける割合
-            float diffOffset = 0f, byteScale = 1f, spotOffset = 0f;
+            float diffOffset = 0f, byteScale = 1f, spotOffset = 0f, bandOffset = 0f;
+            // 速い試行では目安も粗く圧縮されて線が増え、上限が緩くなる: 精度 100 の試行で決めた上限を使う
+            float exactBandLimit = 0f;
 
             SpriteVariantBuildSettings Fast(SpriteVariantBuildSettings s)
             {
@@ -499,6 +511,8 @@ namespace SpriteVariantCompressor.Editor
                     meanDiff = diffs.Length > 0 ? diffs.Average() : 0f,
                     spots = r.spotRatio != null && r.spotRatio.Length > 0 ? r.spotRatio.Max() : 0f,
                     spotLimit = SpotLimitFor(r.baselineSpotRatio != null && r.baselineSpotRatio.Length > 0 ? r.baselineSpotRatio.Max() : 0f),
+                    bands = r.bandRatio != null && r.bandRatio.Length > 0 ? r.bandRatio.Max() : 0f,
+                    bandLimit = BandLimitFor(r.baselineBandRatio != null && r.baselineBandRatio.Length > 0 ? r.baselineBandRatio.Max() : 0f),
                     seconds = (float)sw.Elapsed.TotalSeconds,
                     aside = mode != 0,
                     fastRun = mode == 0 && fast,
@@ -511,6 +525,8 @@ namespace SpriteVariantCompressor.Editor
                     t.meanDiff += diffOffset;
                     t.bytes = (long)Math.Round(t.bytes * byteScale);
                     t.spots = Mathf.Max(0f, t.spots + spotOffset);
+                    t.bands = Mathf.Max(0f, t.bands + bandOffset);
+                    if (exactBandLimit > 0) t.bandLimit = exactBandLimit;
                 }
 
                 tried[key] = t;
@@ -563,6 +579,9 @@ namespace SpriteVariantCompressor.Editor
                         // 小さくても目立つ点も、圧縮品質が低いと増える
                         spotOffset = exact.spots - t1.spots;
                         t1.spots = exact.spots;
+                        bandOffset = exact.bands - t1.bands;
+                        t1.bands = exact.bands;
+                        exactBandLimit = t1.bandLimit = exact.bandLimit;
                         exact.reason += $": {diffOffset:+0.00;-0.00} dB, ×{byteScale:0.000}";
                         // 補正前の 1 回目を直す (この時点で比べたのは 1 回目だけ)
                         t1.worstDiff += diffOffset;
@@ -588,7 +607,21 @@ namespace SpriteVariantCompressor.Editor
 
                 // 2 〜 n−1 回目: 目安と同じブロックの大きさのまま見直す
                 var moves = plain ? new List<(string reason, Func<SpriteVariantBuildSettings, SpriteVariantBuildSettings> apply)>() : Moves(result.features, addOn);
-                int mi = 0, spotTries = 0;
+                int mi = 0, spotTries = 0, bandTries = 0;
+                // なめらかなグラデーションに境目の線が出ているときの見直し (効きやすい順)。パレットの圧縮の粗さは、ビルドの中で線が増えない形式に決めている
+                var bandMoves = new List<(string reason, Func<SpriteVariantBuildSettings, SpriteVariantBuildSettings> apply)>();
+                if (!plain && !addOn)
+                {
+                    bandMoves.Add(("lines in gradients → palette snapping off", s => !s.snapPaletteCoords ? null : With(s, x => x.snapPaletteCoords = false)));
+                    bandMoves.Add(("lines in gradients → less processing", s => s.optimizeImage <= 0 && s.uniformBlockDeltaE <= 0 && s.rdoLz4 <= 0 ? null : With(s, x =>
+                    {
+                        x.optimizeImage = Math.Max(0, x.optimizeImage - 15);
+                        x.uniformBlockDeltaE *= 0.5f;
+                        x.rdoLz4 /= 2;
+                    })));
+                    bandMoves.Add(("lines in gradients → larger palette", s => s.gridSize >= 64 ? null : With(s, x => x.gridSize += 16)));
+                    bandMoves.Add(("lines in gradients → finer training finish", s => s.somFinalSigma <= 0.35f ? null : With(s, x => x.somFinalSigma = 0.3f)));
+                }
 
                 // 大きい画像 (1 枚 512 × 512 画素以上) で判定精度 75 未満: 見直しの傾向を半分の大きさで見る。
                 // 半分の大きさの画質は目安との差が違う (細かさが増えて崩れやすい) ので、1 回目との差だけで比べ (目標を同じだけずらす)、
@@ -614,6 +647,13 @@ namespace SpriteVariantCompressor.Editor
 
                 while (TimeFor(2) && mi < moves.Count)
                 {
+                    if (best.bands > best.bandLimit && bandTries < bandMoves.Count)
+                    {
+                        var (why, fix) = bandMoves[bandTries++];
+                        Evaluate(fix(best.settings), why);
+                        continue;
+                    }
+
                     // 小さくても目立つ点 (色の差が激しい 1 ドットのノイズ) が多ければ、先に色の並べ方を丁寧にする
                     // (明暗差の大きい境目を重視 +4、学習回数 +10。パレット上で目立つ色に広い場所を割り当てる)
                     if (!plain && best.spots > best.spotLimit && best.settings.somIterations < 100 && spotTries < 2)
@@ -721,8 +761,8 @@ namespace SpriteVariantCompressor.Editor
 
         static string Label(SpriteVariantBuildSettings s) =>
             $"index {Short(s.indexBlock)}, palette {s.gridSize}, diff {s.differenceThreshold:0.00}/{s.differenceMinPixels}, " +
-            $"refine {s.paletteRefinePasses}, sigma {s.somFinalSigma:0.0#}, contrast {s.somContrastWeight:0}, smooth {s.smoothness:0e0}/{s.smoothIterations}, palSmooth {s.paletteSmoothness:0e0}, seed {s.seed}, " +
-            $"share {s.shareDeltaE:0.#}, shrink {s.shrinkDeltaE:0.#}, opt {s.optimizeImage}, noise {s.noiseTolerance:0.##}{(s.magnifyComplexAreas ? $", mag {s.magnifyLambda:0.###}" : "")}{(s.diceBlockSize > 0 ? $", dice {s.diceBlockSize}" : s.diceBlockSize < 0 ? ", no pack" : "")}{(s.reuseBlocks ? ", share" : "")}{(s.shrinkSimpleAreas ? ", shrink" : "")}{(s.noVariants ? ", plain" : "")}{(s.downscale < 1f ? $", ×{s.downscale:0.##}" : "")}";
+            $"refine {s.paletteRefinePasses}, sigma {s.somFinalSigma:0.0#}, contrast {s.somContrastWeight:0}, smooth {s.smoothness:0e0}/{s.smoothIterations}, palSmooth {s.paletteSmoothness:0e0}, seed {s.seed}{(s.snapPaletteCoords ? "" : ", no snap")}, " +
+            $"share {s.shareDeltaE:0.#}, shrink {s.shrinkDeltaE:0.#}, opt {s.optimizeImage}, rdo {s.rdoLz4}/{s.uniformBlockDeltaE:0.##}, noise {s.noiseTolerance:0.##}{(s.magnifyComplexAreas ? $", mag {s.magnifyLambda:0.###}" : "")}{(s.diceBlockSize > 0 ? $", dice {s.diceBlockSize}" : s.diceBlockSize < 0 ? ", no pack" : "")}{(s.reuseBlocks ? ", share" : "")}{(s.shrinkSimpleAreas ? ", shrink" : "")}{(s.noVariants ? ", plain" : "")}{(s.downscale < 1f ? $", ×{s.downscale:0.##}" : "")}";
 
         static string FeatureLine(Features f, float target) => f == null ? "" :
             SVCLoc.T($"特徴: 色 {f.distinctColors:N0} 種、明るさのばらつき {f.lumStd:F2}、彩度 {f.satMean:F2}、色相の広がり {f.hueSpread:F2}、グラデーション {f.gradientRatio:P0}、色の豊かさ {f.colorRichness:F2}、対称 {f.mirrorScore:P0} / 目標: 目安 {target:+0.00;-0.00} dB 以上",
@@ -732,6 +772,6 @@ namespace SpriteVariantCompressor.Editor
 
 
         public static string Describe(Trial t) =>
-            $"{(t.best ? "★" : t.aside ? "・" : "  ")} #{t.number} [{t.reason}] {t.label}: {t.bytes:N0} B, {t.psnr:F2} dB, worst {t.worstDiff:+0.00;-0.00} dB ({t.seconds:F1}s)";
+            $"{(t.best ? "★" : t.aside ? "・" : "  ")} #{t.number} [{t.reason}] {t.label}: {t.bytes:N0} B, {t.psnr:F2} dB, worst {t.worstDiff:+0.00;-0.00} dB, lines {t.bands * 100:0.00} % ({t.seconds:F1}s)";
     }
 }
