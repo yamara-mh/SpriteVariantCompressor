@@ -13,7 +13,7 @@ namespace SpriteVariantCompressor.Editor
     ///
     /// 座標は 2 種類:
     /// - 画像座標: 元画像の左上が原点、右・下が正 (ふつうの画像ビューアと同じ)。ExportImages の PNG もこの向き
-    /// - 作業座標: 「切り取った範囲」(report.indexRect) の左下が原点、右・上が正。ブロックのブロックの指定 (SVCBlockEdit) はこちら
+    /// - 作業座標: 「切り取った範囲」(report.indexRect) の左下が原点、右・上が正。ブロックごとの指定 (SVCBlockEdit) はこちら
     /// Describe はブロックを両方の座標で返す。変換は ImageToWork / WorkToImage。
     /// </summary>
     public static class SpriteVariantAgent
@@ -388,8 +388,8 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>
-        /// ブロックのブロックの指定を足して作り直す。editsJson は SVCBlockEdit の配列を {"items":[...]} で包んだ JSON
-        /// (例 {"items":[{"kind":0,"on":true,"x":120,"y":80,"w":1,"h":1}]})。clear = true なら今までのブロックの指定を消してから足す。
+        /// ブロックごとの指定を足して作り直す。editsJson は SVCBlockEdit の配列を {"items":[...]} で包んだ JSON
+        /// (例 {"items":[{"kind":0,"on":true,"x":120,"y":80,"w":1,"h":1}]})。clear = true ならすでにあるブロックの指定を消してから足す。
         /// 座標は作業座標 (ImageToWork で変換)。戻り値は Describe (ブロックなし)。
         /// </summary>
         public static string AddEditsAndBuild(string svcsetPath, string editsJson, bool clear = false)

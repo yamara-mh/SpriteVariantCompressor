@@ -802,7 +802,7 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>
-        /// 「画像の特徴から値を設定」: 自動調整の考え方で値を決めてウィンドウに入れる (ビルドはしない)。
+        /// 「画像の特徴から値を設定」: 自動調整の考え方で値を決めて設定に入れる (ビルドはしない)。
         /// 同じ元画像で作った結果があれば、その結果 (目安との差) から値を調整する。
         /// </summary>
         void SuggestSettings()
@@ -978,7 +978,7 @@ namespace SpriteVariantCompressor.Editor
                     new GUIContent(SVCLoc.T("手動入力", "Manual")),
                 }, new[] { (int)SVCMagnifyMode.Block, (int)SVCMagnifyMode.Size, (int)SVCMagnifyMode.Manual });
             if (next == now) return;
-            // 手動に変えたら、今まで使っていた倍率から始める
+            // 手動に変えたら、変える前に使っていた倍率から始める
             if (next == SVCMagnifyMode.Manual) s.magnifyFactor = Mathf.Round(s.MagnifyFactorFor(BlockSide(s)) * 1000f) / 1000f;
             s.magnifyMode = next;
         }

@@ -225,8 +225,8 @@ namespace SpriteVariantCompressor.Editor
             }
 
             if (settings.HasBase)
-                EditorGUILayout.HelpBox(SVCLoc.T("追加の色違いとして作ります。インデックス画像はベースのセットのものを使い、パレットと差分タイルだけを作ります。灰色の項目はベースと同じになります。",
-                    "Builds add-on variants: the base set's index image is shared and only palettes and difference tiles are made. Grayed-out items follow the base."), MessageType.Info);
+                EditorGUILayout.HelpBox(SVCLoc.T("追加の色違いとして作ります。インデックス画像はベースのセットのものを使い、パレットだけを作ります。灰色の項目はベースと同じになります。",
+                    "Builds add-on variants: the base set's index image is shared and only palettes are made. Grayed-out items follow the base."), MessageType.Info);
         }
 
         /// <summary>GPU で高速化 (左) と 途中結果のキャッシュ・上限 (右)。</summary>

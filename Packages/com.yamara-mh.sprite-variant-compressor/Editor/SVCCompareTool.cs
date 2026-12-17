@@ -93,7 +93,7 @@ namespace SpriteVariantCompressor.Editor
             Debug.Log("[SpriteVariantCompressor] compare: Temp/svc_compare_out.md");
         }
 
-        /// <summary>画像のフォルダ (PNG) から既定の設定で .svcset を作る (前に作ってあればそれを使う)。</summary>
+        /// <summary>画像のフォルダ (PNG) から既定の設定で .svcset を作る (すでにあればそれを使う)。</summary>
         static string FromFolder(string arg)
         {
             var a = arg.Split('|');

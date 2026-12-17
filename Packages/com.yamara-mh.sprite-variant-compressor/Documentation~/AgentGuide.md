@@ -15,11 +15,11 @@ AI エージェント (Claude Code・Codex など) が、画像を見ながら�
 
 | メソッド | 内容 | 戻り値 |
 |---|---|---|
-| `Describe(path, includeBlocks = true)` | 設定 (`settingsJson`)・容量 (`indexBytes`・`paletteBytes`)・色違いごとの PSNR と目安 (`psnr`・`baselinePsnr`・`cellsBelowBaseline`)・ブロックの一覧 | JSON |
+| `Describe(path, includeBlocks = true)` | 設定 (`settingsJson`)・容量 (`indexBytes`・`paletteBytes`)・色違いごとの画質 (dB。測り方は設定の `qualityMetric`、既定 FLIP) と目安 (`psnr`・`baselinePsnr`・`cellsBelowBaseline`)・ブロックの一覧 | JSON |
 | `ExportImages(path, outDir, scale = 1, variant = -1)` | 色違いごとに `名前_original.png`・`_rendered.png` (描画結果。scale 倍)・`_diff.png` (差 × 4)・`_map.png` (ブロックの枠) を書く | 書いたファイルの JSON |
 | `ImageToWork(path, x, y, variant = 0)` | 画像座標 → 作業座標 | `Vector2Int` |
-| `Build(path, overridesJson)` | 設定の一部を上書きして作り直す (例 `{"magnifyThreshold":0.12}`) | Describe (ブロックなし) |
-| `AddEditsAndBuild(path, editsJson, clear = false)` | ブロックの指定を足して作り直す。`clear` で今までの指定を消してから | Describe (ブロックなし) |
+| `Build(path, overridesJson)` | 設定の一部を上書きして作り直す (例 `{"magnifyLambda":0.03}`) | Describe (ブロックなし) |
+| `AddEditsAndBuild(path, editsJson, clear = false)` | ブロックの指定を足して作り直す。`clear` なら、すでにある指定を消してから | Describe (ブロックなし) |
 | `GetEdits(path)` | 今のブロックの指定 | `{"items":[...]}` |
 | `BuildByRegex(folder, pattern, output = "{dir}/{set}", overridesJson = null, skipIfUpToDate = true, dryRun = false, recursive = true)` | 正規表現でまとめて作る (下) | 組ごとの結果 `{"items":[...]}` |
 
@@ -62,7 +62,7 @@ return SpriteVariantCompressor.Editor.SpriteVariantAgent.BuildByRegex(
 
 | kind | 種類 | on: true | on: false |
 |---|---|---|---|
-| 0 | 拡大 | 2 倍で記録 (情報量の基準を無視) | 拡大しない |
+| 0 | 拡大 | 拡大記録の倍率で記録 (拡大記録の基準を無視) | 拡大しない |
 | 1 | 縮小 | 縮小で記録 (許容色変化量を超えても。収まらなければ 1/2)。そのブロックは共有に使わない | 縮小しない |
 | 2 | 色違い特有 | `variant` の色違い専用のブロックにする (-1 で全部の色違いごと)。共有の元にしない | 専用にしない |
 | 3 | 線対称で反転共有 | 指定したブロックを元に、反対側 (左右・上下・両方なら 3 か所) を共有先にする | 対応する共有先も含めて共有しない |
@@ -83,15 +83,15 @@ return SpriteVariantCompressor.Editor.SpriteVariantAgent.BuildByRegex(
 
 ## 進め方
 
-1. `Describe(path, false)` で設定・容量・PSNR を知る。
+1. `Describe(path, false)` で設定・容量・画質を知る。
 2. `ExportImages(path, "Temp/svc")` で `_map.png` と `_diff.png` を見る。枠の色: 縮小 赤・拡大 青・共有元 緑・共有先 黄・色違い特有 白・目安を下回る区画 紫。
-3. 全体の傾向は `Build` で設定を変える (例: 拡大が多すぎる → `magnifyThreshold` を上げる、共有で崩れる → `shareTolerance` を下げる)。
+3. 全体の傾向は `Build` で設定を変える (例: 拡大が多すぎる → `magnifyLambda` (0.005〜0.2) を上げる、共有で崩れる → `shareDeltaE` を下げる)。
 4. 個別の所は `Describe` の `blocks` で位置を確かめ、`AddEditsAndBuild` で指定する。
 5. もう一度 2 で見比べ、`indexBytes` と `psnr` が前より良いか確かめる。悪くなった指定は `GetEdits` で一覧を取り、`clear:true` で除いて足し直す。
 
 ## 注意
 
 - 指定は画素の矩形なので、ブロックの大きさ・升目の位置・線対称の設定を変えると、かかるブロックが変わる。
-- 強制した共有・縮小・拡大は、許容差や情報量の基準を無視する (画質が大きく落ちることがある。`psnr` で確かめる)。
+- 強制した共有・縮小・拡大は、許容誤差や拡大記録の基準を無視する (画質が大きく落ちることがある。`psnr` で確かめる)。
 - 共有の元のブロックは縮小・色違い特有にできない。縮小・色違い特有を指定すると、そのブロックを元にした共有は外れる。
 - ブロックの指定は設定 (`blockEdits`) に保存され、`.svcset` にも入る。

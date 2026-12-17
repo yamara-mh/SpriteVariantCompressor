@@ -6,10 +6,9 @@ using UnityEngine;
 namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
-    /// .svcset を SpriteVariantSet (メイン) と、パレット / 差分タイル / 差分タイルのマップ / マテリアル (サブアセット) に展開する。
-    /// インデックス・パレット・差分タイル・描画用の Sprite・マテリアルをすべてサブアセットとして作る。
-    /// 差分タイルの形式はビルド先に合わせて選ぶ (モバイル = ASTC、PC = BC7)。ビルド先を切り替えると自動で作り直される。
-    /// ASTC はビルダーが作った圧縮済みデータをそのまま使うので、インポートは速い。
+    /// .svcset を SpriteVariantSet (メイン) と、サブアセット (インデックス・パレット・描画用の Sprite・マテリアル) に展開する。
+    /// インデックスの形式はビルド先に合わせて選ぶ (モバイル = ASTC、PC = BC7)。ビルド先を切り替えると自動で作り直される。
+    /// ASTC はビルドで作った圧縮済みデータをそのまま使うので、インポートは速い。
     /// </summary>
     [ScriptedImporter(Version, SvcSetFile.Extension)]
     public sealed class SpriteVariantSetImporter : ScriptedImporter
@@ -42,7 +41,7 @@ namespace SpriteVariantCompressor.Editor
 
             bool pc = IsPcLike(ctx.selectedBuildTarget);
 
-            // ---- インデックス (.svcset の中)。ビルダーが品質を測ったのと同じ圧縮済みデータをそのまま使う (PC は BC7 に圧縮)。
+            // ---- インデックス (.svcset の中)。ビルドで品質を測ったのと同じ圧縮済みデータをそのまま使う (PC は BC7 に圧縮)。
             // 元の大きさで描く Sprite もここで作る (ダイシングしていれば区間ごとの四角形)
             Sprite sprite = null;
             Sprite[] sprites = null; // 複数の Sprite (サブアセット) を入れたとき
@@ -89,11 +88,11 @@ namespace SpriteVariantCompressor.Editor
             }
             else
             {
-                ctx.LogImportError(SVCLoc.T("インデックスがありません。ビルダーで作り直してください。", "No index. Rebuild with the Builder."));
+                ctx.LogImportError(SVCLoc.T("インデックスがありません。インスペクタで作り直してください。", "No index. Rebuild it in the Inspector."));
             }
 
             // ---- パレット。圧縮するなら段ごとにブロックの倍数へ広げた配置 (シェーダーは段の間隔をテクスチャの高さ / 段数で求める)。
-            // モバイルはビルダーが品質を測ったのと同じ ASTC のデータ、PC (ASTC が使えない GPU) は圧縮して展開した色を RGBA32 で。パレットを使わないセットには無い
+            // モバイルはビルドで品質を測ったのと同じ ASTC のデータ、PC (ASTC が使えない GPU) は圧縮して展開した色を RGBA32 で。パレットを使わないセットには無い
             Texture2D palette = null;
             if (!data.plain && data.palettePng != null)
             {
@@ -134,7 +133,7 @@ namespace SpriteVariantCompressor.Editor
             set.gridSize = data.gridSize;
             set.variantNames = data.variantNames;
             set.plain = data.plain;
-            set.filter = data.settings == null || data.settings.filterMode != SVCFilter.Point ? 1 : 0; // 2 (三角形) は撤去
+            set.filter = data.settings == null || data.settings.filterMode != SVCFilter.Point ? 1 : 0;
             set.flags = data.settings == null ? 0 : data.settings.ShaderFlags;
             set.diced = data.IsDiced;
             set.spriteMesh = data.QuadRects.Length > 6;
@@ -201,7 +200,7 @@ namespace SpriteVariantCompressor.Editor
             Texture2D tex;
             if (!pc && raw != null && raw.Length == SVCFormats.Bytes(mobile, w, h))
             {
-                // ビルダーが品質を測ったのと同じ ASTC のデータをそのまま使う。
+                // ビルドで品質を測ったのと同じ ASTC のデータをそのまま使う。
                 // その GPU で使えない形式 (PC での ASTC) を直接 new すると警告が出るため、
                 // 空の画像を最低品質で圧縮して器を作り、中身を差し替える
                 tex = new Texture2D(w, h, TextureFormat.RGBA32, false, true);
@@ -210,7 +209,7 @@ namespace SpriteVariantCompressor.Editor
             }
             else
             {
-                // 圧縮前の PNG が無ければ (今の版)、ASTC を展開した値から作る (PC は BC7)
+                // 圧縮前の PNG が無ければ、ASTC を展開した値から作る (PC は BC7)
                 int pw = w, ph = h;
                 var px = png != null ? TextureUtil.DecodePng(png, out pw, out ph) : TextureUtil.DecodeRaw(raw, w, h, mobile);
                 if (px == null) throw new InvalidOperationException("index decode failed");

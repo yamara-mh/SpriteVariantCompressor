@@ -279,7 +279,7 @@ namespace SpriteVariantCompressor.Editor
                 if (q + w < n && !blob[q + w] && grow[q + w] >= growThr) { blob[q + w] = true; st.Push(q + w); }
             }
 
-            // 種が無くても、ぼかした差が基準以上の所は白 (今までと同じ)
+            // 種が無くても、ぼかした差が基準以上の所は白
             for (int q = 0; q < n; q++) blob[q] |= seedVal[q] >= seedThr;
             var res = (bool[])blob.Clone();
             for (int q = 0; q < n; q++)
@@ -333,7 +333,7 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>
-        /// 線対称の「差分以外を完全に反転」: 反対側と違う塊 (MirrorDiffBlobs) とそのまわり以外は、後の側を最初の側の反転そのものにする
+        /// 「線対称は共有を前提とする」: 反対側と違う塊 (MirrorDiffBlobs) とそのまわり以外は、後の側を最初の側の反転そのものにする
         /// (全部の色違い・不透明度も)。塊から blend 画素かけて、元の絵から反転した絵へなめらかに移る。戻り値 = 変えた画素の数。
         /// </summary>
         static int FlipExceptDiff(Color32[][] work, int w, int h, int A, bool vertical, float thr, int blend)

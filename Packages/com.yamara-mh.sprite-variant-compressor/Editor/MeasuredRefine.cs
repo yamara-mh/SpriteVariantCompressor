@@ -45,9 +45,9 @@ namespace SpriteVariantCompressor.Editor
         internal static Feedback Current => s_current;
 
         /// <summary>縮小の所を通常の記録に戻す: 描き戻した色の差が縮小の許容誤差を超える画素が、区間のこの割合以上。</summary>
-        internal static double ShrinkFallbackRatio = 0.1; // 0.02 では、検証用の衣装で −0.38 dB・quad sticker で +6 % と、戻さない方が良かった
+        internal static double ShrinkFallbackRatio = 0.1;
 
-        /// <summary>共有先の誤差を共有の元の得に足す (検証用。足すと、共有の元を拡大しても共有先が付いてこない所まで拡大し、quad sticker で LZ4 後 +25 %・−0.5 dB だったので既定はオフ)。</summary>
+        /// <summary>共有先の誤差を共有の元の得に足す (足すと、共有先が拡大に付いてこられない所まで拡大しやすい)。</summary>
         internal static bool ShareCredit = false;
 
         /// <summary>拡大で、そのブロックを指す共有が分かれる分 (共有先 1 つにつき四角形 1 つ) を損に数える。</summary>
@@ -67,7 +67,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>拡大で減る誤差の割合の見積もり (倍率 m。2 倍で 7 割)。</summary>
         static double MagnifyReduce(double m) => 0.7 * (1 - 1 / (m * m)) / 0.75;
 
-        /// <summary>設定が「描き戻した誤差で選ぶ」なら 2 回作る。そうでなければ 1 回。</summary>
+        /// <summary>拡大記録を使う設定なら 2 回作る。そうでなければ 1 回。</summary>
         internal static SvcSetData Build(SpriteVariantBuildSettings settings, Func<SvcSetData> build)
         {
             if (!Enabled(settings) || s_current != null) return build();

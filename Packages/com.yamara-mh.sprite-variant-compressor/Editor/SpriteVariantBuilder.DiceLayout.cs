@@ -440,8 +440,8 @@ namespace SpriteVariantCompressor.Editor
                 public float noiseTolerance = 0.5f;
                 /// <summary>対称な相手と比べるとき、共有元を横に 1 画素ずらしたものも試す。</summary>
                 public bool shiftShare = true;
-                /// <summary>線対称の許容度 (0〜0.5): 差のマップ (反転して重ねた差をぼかしたもの) がこれ未満の所を対称な位置で共有する (左右・上下)。0 で使わない。</summary>
-                public float mirrorDiffTolerance = 20f; // 線対称の許容度 (目立ち度の上限 ΔE)
+                /// <summary>線対称の許容度 (目立ち度の上限 ΔE): 反転して重ねた差がこれ以下の所を対称な位置で共有する (左右・上下)。0 で使わない。</summary>
+                public float mirrorDiffTolerance = 20f;
                 public float shareDeltaE = 15f; // 共有の許容誤差 (目立ち度の上限 ΔE)
                 /// <summary>共有の中心の緩さ (0〜3): ブロックの中心ほど判定を緩める度合い (中心で 1 + この値 倍)。辺 (つなぎ目) は少し厳しくする。</summary>
                 public float shareCenterLoose = 1f;
@@ -464,7 +464,7 @@ namespace SpriteVariantCompressor.Editor
                 public bool[] noShrink;
                 public float sameSpotTolerance = 15f, variantSpread; // 同一箇所の許容誤差 (目立ち度の上限 ΔE)
                 public float[][] variantResidual; // 色違いごとの、ほかの色違いから予測した色との差 (画素ごと、0〜1)
-                public List<SVCBlockEdit> edits; // ブロックのブロックの指定 (後の指定ほど優先)
+                public List<SVCBlockEdit> edits; // ブロックごとの指定 (後の指定ほど優先)
 
                 /// <summary>範囲にかかるブロックの指定の状態: 1 = する、−1 = しない、0 = 指定なし (後の指定ほど優先)。</summary>
                 public int EditState(SVCEditKind kind, int x, int y, int cw, int ch, int variant = -1)
@@ -985,8 +985,8 @@ namespace SpriteVariantCompressor.Editor
                 // となりの画素 (横 = 右、縦 = 上) との色の差 (全色違い・乗算済み RGBA のどれかのチャンネルの最大) と、その累積和
                 // (縮小はその向きの差が「許容色変化量」以下の所だけ、拡大は差の平均 = 情報量が多い所。横・縦それぞれ)
                 int pw = w + 1;
-                // 縮小の判定で「急な色の変わり目」とみなす、となりとの ΔE (許容色変化量の何倍か)。許容色変化量ちょうどでは、手描きの陰影の
-                // 細かなむらでも縮小できなかった (変わり目が大きすぎる所は、引き伸ばしたときの誤差の判定で外れる)
+                // 縮小の判定で「急な色の変わり目」とみなす、となりとの ΔE (許容色変化量の何倍か)。手描きの陰影の
+                // 細かなむらは縮小できるよう、許容色変化量より大きくする (変わり目が大きすぎる所は、引き伸ばしたときの誤差の判定で外れる)
                 const float SteepFactor = 2f;
                 int[] steepXPre = null, steepYPre = null, opaquePre = null;
                 double[] stepXPre = null, stepYPre = null;
@@ -1849,7 +1849,7 @@ namespace SpriteVariantCompressor.Editor
                     // 共有せずに縮小に任せるブロック:
                     // ・一番強い縮小でも許容誤差に収まる (ベタ塗りなど)
                     // ・面積半分以下に縮められて、線対称の相手 (左右・上下) も同じく縮められる: 両方縮めても共有 (元の 1 つ分) より大きくならず、
-                    //   縮小した区間どうしでまた共有できればさらに小さい (前は共有を先に決めていたので、共有の元になったなだらかな所が縮小されなかった)
+                    //   縮小した区間どうしでまた共有できればさらに小さい
                     bool LeaveToShrink(int x, int y)
                     {
                         if (p.shrinkTolerance < 0 || minTex >= B) return false;
@@ -2654,7 +2654,7 @@ namespace SpriteVariantCompressor.Editor
 
                 // ---- 解像度を変えて記録 (描くときはバイリニアで引き伸ばす・縮める)。区間ごとのアトラスでの大きさ (テクセル) を tex に。
                 // 単純な所 (単色・なめらかなグラデーション) は横・縦それぞれ、引き伸ばしても誤差 (全色違いの乗算済み RGBA の RMS) が
-                // 許容誤差以内に収まる一番低い解像度に、複雑な所は情報量に応じて高い解像度 (2 倍まで) にする。大きさは 1 テクセル単位
+                // 許容誤差以内に収まる一番低い解像度に、複雑な所は描き戻した誤差で選んで高い解像度にする。大きさは 1 テクセル単位
                 // (のりしろ込みで圧縮のブロックの倍数になるまでの空きは使う)。テクセルは、画素の中心が元に近くなる最小二乗で求める。
                 // 区間を幅 chunkW ごとに調べ、となりと解像度をそろえて 1 つにすると得 (四角形・のりしろが減る) ならまとめる。
                 // 共有の元のブロックは変えない
@@ -2753,7 +2753,7 @@ namespace SpriteVariantCompressor.Editor
                     int y0, int ch, bool shrink, Func<int, bool> keep = null, Func<int, int, bool> paired = null)
                 {
                     // 上下の帯にも縮小できる所が同じ幅で並ぶ区間は、あとで上下 1 つの四角形にまとまる見込みなので、四角形の分を半分に見積もる
-                    // (前は帯ごとに四角形 1 つ分で見積もったので、細い縮小の区間がとなりの等倍の区間に吸われて縮小されなかった)
+                    // (細い縮小の区間がとなりの等倍の区間に吸われないように)
                     double C(int x0, int wd, int ax, int ay) =>
                         CostOf(ax, ay) - (paired != null && (ax < wd || ay < ch) && paired(x0, wd) ? SpriteQuadBytes * 0.5 : 0);
                     var tried = new HashSet<(int, int, int, int)>();
@@ -2823,8 +2823,7 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 // 縮小の区間の分け方を、帯の中の全部の分け方から一番小さくなるものに (動的計画法)。となりと 1 つにまとめるときの大きさは
-                // 横・縦それぞれ高い方の解像度で、収まらなければ片方だけ縮める・等倍。前の貪欲法 (得が大きい順にまとめる) は、細い縮小の区間を
-                // となりの等倍の区間に吸わせてしまうことがあった
+                // 横・縦それぞれ高い方の解像度で、収まらなければ片方だけ縮める・等倍
                 List<(int x0, int w, int ax, int ay, double dx, double dy, bool lk)> OptimizeDP(List<(int x0, int w, int ax, int ay, double dx, double dy, bool lk)> runs,
                     int y0, int ch, Func<int, bool> keep, Func<int, int, bool> paired)
                 {
@@ -3202,7 +3201,7 @@ namespace SpriteVariantCompressor.Editor
                                 if (g.x0 + B < pc.x0 + pc.w) cuts.Add(g.x0 + B);
                             }
 
-                        // 区間の両端は必ず残す (元のブロックが区間の端をはみ出すと、端の切れ目まで消えて区間の一部が落ちていた)
+                        // 区間の両端は必ず残す (元のブロックが区間の端をはみ出しても、端の切れ目は消さない)
                         cuts.RemoveWhere(c => c < pc.x0 || c > pc.x0 + pc.w);
                         cuts.Add(pc.x0);
                         cuts.Add(pc.x0 + pc.w);
@@ -3858,7 +3857,7 @@ namespace SpriteVariantCompressor.Editor
             /// ぼかして (幅 約 8 画素)、共有しないブロックの色に足す (境で約半分、離れるほど 0)。不透明度は変えない。
             /// </summary>
             /// <summary>
-            /// 共有したブロックとのつなぎ目を、面に沿ってなじませる (共有の目的「自然な見た目」): 共有したブロックの「描かれる色 − 元の色」を、
+            /// 共有したブロックとのつなぎ目を、面に沿ってなじませる (オリジナル維持度が 100 未満): 共有したブロックの「描かれる色 − 元の色」を、
             /// 共有しないとなりのブロックへ 1 画素ずつ伝えて足す。伝えるのは色の近い画素どうしの間だけ (となりとの差が大きいほど弱く)
             /// なので、線・色の境目を越えて滲まない。radius 画素で 0 になるよう弱める。不透明度は変えない。
             /// </summary>
@@ -4179,7 +4178,7 @@ namespace SpriteVariantCompressor.Editor
             /// 解像度が高い側の画素の色を、となりの区間のテクセルの幅 (境目からの距離の 2 倍 + 1 まで) の平均 (ぼかし) に近づける
             /// (境目で 1、離れるほど 0 へ。不透明度は変えない)。
             /// ぼかすのに使うのは、その画素と色の近い画素だけ (どの色違いでも ΔE が tolDE の 2 倍未満。近いほど重い)。縮小したブロックは単純な所なので、
-            /// なじませたいのも単純な面だけ。となりに線・輪郭があるとき、それまで混ぜると線が滲んで薄くなる (リボンの縁の黒い線が消えていた)。
+            /// なじませたいのも単純な面だけ。となりに線・輪郭があるとき、それまで混ぜると線が滲んで薄くなる。
             /// 共有の元・共有するブロックは変えない (同じ絵を別の場所でも使うため)。変える所が無ければ null。
             /// </summary>
             float[][] BlendSeams(float[][] pm, int w, int h, float strength, float tolDE)
@@ -4216,8 +4215,8 @@ namespace SpriteVariantCompressor.Editor
                         int bx = ex < Math.Min(1, dx) - 1e-6 ? (int)Math.Round(1 / ex) : 1;
                         int by = ey < Math.Min(1, dy) - 1e-6 ? (int)Math.Round(1 / ey) : 1;
                         if (bx <= 1 && by <= 1) return;
-                        // なじませるのは、となりのテクセル 1 つ分の幅まで (強く縮小した区間のとなりで、ブロック全体を大きくぼかして、
-                        // 拡大記録した細部まで滲ませていた)。ぼかしの幅も、境目からの距離の 2 倍 + 1 まで
+                        // なじませるのは、となりのテクセル 1 つ分の幅まで (強く縮小した区間のとなりでも、ブロック全体や
+                        // 拡大記録した細部を滲ませない)。ぼかしの幅も、境目からの距離の 2 倍 + 1 まで
                         int lr = Math.Min(L, Math.Max(bx, by));
                         if (dist >= lr) return;
                         int cap = 2 * (lr - dist) + 1;
@@ -4475,7 +4474,7 @@ namespace SpriteVariantCompressor.Editor
             /// 2. 残り (縦・横の中点) を、同じように縦・横で埋める
             /// 3. テクセル (画素の ±1/4 の位置) を、この 2 倍の絵の中点の平均で作る
             /// 4. 戻し補正: 画素の中心 (テクセル 2 × 2 の角) にバイリニアで描いた色が元の画素とちょうど同じになるよう、画素ごとの差を
-            ///    そのテクセルに足す (等倍の見た目は今までと同じで、拡大して見たときに輪郭が階段にならずなめらかになる)
+            ///    そのテクセルに足す (等倍の見た目は元の画素と同じで、拡大して見たときに輪郭が階段にならずなめらかになる)
             /// 向きの判定は全部の色違いのまとめ (どのチャンネルの差も足す) で 1 つに決め、全部の色違いで同じ重みを使う
             /// (色違いどうしで同じインデックスに合うように)。補間の行き過ぎは、まわりの元の画素の範囲に収める。
             /// 片方の向きだけ拡大する区間は、その向きだけ 2 倍の絵の値を使う。戻り値は FitTexels と同じ並び (周り 1 つ込み)。
@@ -4899,7 +4898,7 @@ namespace SpriteVariantCompressor.Editor
             /// <summary>
             /// つなぎ目 (ブロックの辺) の目立ち度: Visibility と同じ考え方で、1 画素の位置ずれの分は SeamShiftKeep だけ数え、
             /// 輪郭・模様の所の割り引きは中の半分 (SeamMaskDE)。線が境目で途切れる (元のまわりにも同じ色が無い) なら大きく残る。
-            /// 前は割り引かない色の差で見ていたので、輪郭線のアンチエイリアスの僅かな違いでも共有されなかった。
+            /// 輪郭線のアンチエイリアスの僅かな違いでは、共有をやめない。
             /// </summary>
             internal static float SeamVisibility(float[] labT, int qT, float[] labS, int w, int h, int sx, int sy, float conT)
             {

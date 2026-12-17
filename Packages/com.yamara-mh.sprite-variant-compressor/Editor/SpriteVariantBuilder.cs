@@ -9,7 +9,7 @@ using UnityEngine;
 namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
-    /// 色違い画像群から「共通インデックス画像 + バリアント別 2D パレット (+ 差分タイル)」を生成し、.svcset ファイルに書き出す。
+    /// 色違い画像群から「共通インデックス画像 + バリアント別 2D パレット」を生成し、.svcset ファイルに書き出す。
     ///
     /// 1. 全バリアントの (乗算済み) RGBA を連結した 4K 次元ベクトルを画素ごとに作る
     /// 2. G×G の SOM でそのベクトル群を 2 次元に埋め込み、各画素を連続座標 (u,v) に射影
@@ -30,19 +30,19 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>面積の割合で決める判定の基準の面積 (16 x 16 画素)。ブロックが大きくても、許す画素の数はこの面積の割合で決める。</summary>
         public const int AreaRef = 16 * 16;
 
-        /// <summary>共有の判定で、ブロックの辺 (つなぎ目になる一番外の 1 列) で許す差の倍率 (1 より小さい = 厳しい)。検証用に変えられる。</summary>
+        /// <summary>共有の判定で、ブロックの辺 (つなぎ目になる一番外の 1 列) で許す差の倍率 (1 より小さい = 厳しい)。</summary>
         public static float EdgeStrictness = 0.8f;
 
-        /// <summary>差のマップによる線対称の共有でも、つなぎ目の目立ち度を調べる (検証用に切り替えられる)。</summary>
+        /// <summary>差のマップによる線対称の共有でも、つなぎ目の目立ち度を調べる。</summary>
         public static bool RegionSeamCheck = true;
 
-        /// <summary>検証用: 差のマップによる共有のつなぎ目の上限の基準 (0 = 共有の許容誤差、1 = 線対称の許容度、2 = 2 つの平均)。</summary>
+        /// <summary>差のマップによる共有のつなぎ目の上限の基準 (0 = 共有の許容誤差、1 = 線対称の許容度、2 = 2 つの平均)。</summary>
         public static int RegionSeamBase = 1;
 
-        /// <summary>共有の判定で、ブロックの辺 (つなぎ目) を割り引かない色の差 (ΔE) でも調べる (検証用に切り替えられる)。</summary>
+        /// <summary>共有の判定で、ブロックの辺 (つなぎ目) を割り引かない色の差 (ΔE) でも調べる。</summary>
         public static bool EdgeRawCheck = true;
 
-        // ---- 共有の判定を緩めるとき (上級者向けの「まとまった差の許容度」「ずれ・陰影の緩さ」= t)。下の値は t = 1 のとき
+        // ---- 共有の判定を緩めるとき (「まとまった差の許容度」「ずれ・陰影の緩さ」= t)。下の値は t = 1 のとき
         /// <summary>まとまった差とみなす目立ち度 (共有の許容誤差の何倍)。t に比例して 1 → 2。</summary>
         const float NaturalObjectFactor = 2f;
         /// <summary>まとまった差とみなす画素の数 (16 x 16 の面積に対する割合。これを超えたら共有しない)。t に比例して 0 → 2 %。</summary>
@@ -211,7 +211,7 @@ namespace SpriteVariantCompressor.Editor
             string keep = settings.autoTune && settings.keepFields != null ? string.Join(",", settings.keepFields.OrderBy(x => x, StringComparer.Ordinal)) : "";
             hs.presetGuid = "";
             hs.lockedFields.Clear();
-            // あとから足した項目は、使っていなければ前の版と同じ文字列にする (全部が作り直しにならないように)
+            // 使っていない項目は文字列に入れない (結果に関わらないので、作り直しにならないように)
             h.Append(JsonUtility.ToJson(hs).Replace("\"presetGuid\":\"\",\"lockedFields\":[],", "").Replace("\"useSkinning\":false,", ""));
             if (keep.Length > 0) h.Append(keep);
             h.Append(sourcePaths.Count);
@@ -362,7 +362,7 @@ namespace SpriteVariantCompressor.Editor
                 if (MeasuredRefine.Enabled(settings))
                 {
                     // 描き戻した誤差で拡大を選ぶときは 2 回作る (試すときは拡大なし)。選んだ設定で作り直す
-                    // 拡大を選ぶ 1 回目は、自動調整が決めた判定精度で (ウィンドウの判定精度は使わない)
+                    // 拡大を選ぶ 1 回目は、自動調整が決めた判定精度で (設定の判定精度は使わない)
                     var auto = data.report.autoTune;
                     var best = settings.Clone();
                     best.precision = tune.judgePrecision;
@@ -475,7 +475,7 @@ namespace SpriteVariantCompressor.Editor
             Quality.Metric = settings.qualityMetric;
             // 拡大記録を描き戻した誤差で選ぶときの 1 回目は、崩れを見るためだけに作る: 画質は測らない。
             // 判定精度 100 未満なら ASTC の圧縮品質を下げ、50 未満ならパレットとインデックスの見直しと、圧縮し直しての確かめも省いて速くする
-            // (どちらも 1 回目の崩れが大きく出て拡大が増える: 50 で quad sticker +1.7 %、見直しも省くと +6 %)
+            // (どちらも 1 回目の崩れが大きめに出て、拡大する所が増える)
             bool judgeOnly = MeasuredRefine.Current != null && MeasuredRefine.Current.pass1;
             bool quickJudge = judgeOnly && settings.precision < 50;
             if (judgeOnly)
@@ -766,7 +766,7 @@ namespace SpriteVariantCompressor.Editor
                         mirrorNote = string.Join(SVCLoc.T("、", ", "), notes);
                         log.AppendLine("  mirror: " + mirrorNote);
 
-                        // 差分以外を完全に反転: 反対側と違う塊とそのまわり以外は、後の側を最初の側の反転そのものにする (共有しやすくなる)
+                        // 線対称は共有を前提とする: 反対側と違う塊とそのまわり以外は、後の側を最初の側の反転そのものにする (共有しやすくなる)
                         if (settings.mirrorFlipExceptDiff && settings.mirrorDeltaE > 0 && (fixX >= 0 || fixY >= 0))
                         {
                             int flipped = 0;
@@ -862,7 +862,7 @@ namespace SpriteVariantCompressor.Editor
                 {
                     if (settings.optimizeImage > 0 && bi == null && dice.Reused > 0)
                     {
-                        // 画像の最適加工: 共有先の境目を、同じ面のとなりの画素へなじませる (つなぎ目をなじませる の代わり)
+                        // 画像の最適加工: 共有先の境目を、同じ面のとなりの画素へなじませる
                         int seamPx = dice.HarmonizeShareSeams(src, cwW, chW, Mathf.Clamp(settings.optimizeImage, 0, 100) / 100f);
                         log.AppendLine(SVCLoc.T($"  layout: 最適加工 (共有先の境目 {seamPx} 画素をなじませた)", $"  layout: optimization (blended {seamPx} pixels at shared-block seams)"));
                         if (seamPx > 0) MakeProcessedPng();
@@ -1790,7 +1790,7 @@ namespace SpriteVariantCompressor.Editor
                     "Could not decode ASTC; palettes were solved against uncompressed coordinates.");
                 if (downscalePsnr != null)
                 {
-                    // 画質の計測は縮小した画像と比べる (縮小で失われた分は含まない)。その分は別に書く
+                    // 画質は元画像の大きさで描いて元画像と比べる (縮小で失われた分を含む)。縮小だけで失われた分も書いておく
                     report.downscalePsnr = downscalePsnr;
                     report.notes = (report.notes.Length > 0 ? report.notes + "\n" : "") + SVCLoc.T(
                         $"縮小率 {ds:0.##}: 画質は元画像の大きさで描いて元画像と比べています (縮小で失われた分を含む。目安も元画像をそのまま圧縮したもの)。縮小して描き戻しただけの絵は {string.Join(" / ", downscalePsnr.Select(v => v.ToString("F1")))} dB です。",
@@ -2009,7 +2009,7 @@ namespace SpriteVariantCompressor.Editor
                         "The base set has no index. Rebuild the base: ") + path);
                 var px = d.IndexPixels(out int iw, out int ih);
                 string err = null;
-                // 圧縮前の PNG があれば圧縮して展開 (前の版)、無ければ ASTC を展開したもの (IndexPixels) がそのまま描かれる値
+                // 圧縮前の PNG があれば圧縮して展開、無ければ ASTC を展開したもの (IndexPixels) がそのまま描かれる値
                 var dec = d.indexPng != null ? SVCFormats.CompressIndex(px, iw, ih, d.indexBlock, d.compressionQuality, out err, out _) : px;
                 if (dec == null) throw new InvalidOperationException(d.indexBlock + ": " + err);
                 var pal = d.palettePng != null ? TextureUtil.DecodePng(d.palettePng, out _, out _) : null;
@@ -2177,12 +2177,12 @@ namespace SpriteVariantCompressor.Editor
         const int SpriteBaseBytes = 850;        // Sprite 1 つの固定分 (メッシュ・Physics Shape を除く)
         /// <summary>
         /// レイアウトの損得の判断での、四角形 1 つの重み。実際の大きさは 92 B (SpriteVertexBytes × 4) だが、四角形が増えると描く負荷も増え、
-        /// 見積もりほどインデックスが減らないことが多いので重くする (検証用の 4 組で 92・130・172・260 を比べ、合計が安定して小さい値)。
+        /// 見積もりほどインデックスが減らないことが多いので重くする。
         /// </summary>
         const int SpriteQuadBytesRaw = 172;
         /// <summary>
-        /// LZ4 (AssetBundle の圧縮) で縮む割合の目安: Sprite の頂点・三角形のデータは約 55 %、インデックスの ASTC は約 85 % になる
-        /// (検証用の衣装 3 つで測った値)。損得の判断で LZ4 を考えるときは、四角形 1 つの重みをこの比 (約 0.65 倍) にする。
+        /// LZ4 (AssetBundle の圧縮) で縮む割合の目安: Sprite の頂点・三角形のデータは約 55 %、インデックスの ASTC は約 85 % になる。
+        /// 損得の判断で LZ4 を考えるときは、四角形 1 つの重みをこの比 (約 0.65 倍) にする。
         /// </summary>
         const double Lz4QuadRatio = 0.55, Lz4IndexRatio = 0.85;
         /// <summary>損得の判断での四角形 1 つの重み (LZ4 を考えるなら軽くする)。ビルドの最初に設定から決める。</summary>
@@ -2413,9 +2413,6 @@ namespace SpriteVariantCompressor.Editor
 
         static float Luma(float[] x, int o) => 0.2126f * x[o] + 0.7152f * x[o + 1] + 0.0722f * x[o + 2];
 
-        /// <summary>タイルの優先度: 違う画素の割合を 5% 刻みで比べる (同じ刻みなら明るさの差で比べる)</summary>
-        
-
         static readonly int[] Bayer4 = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
 
         static float[] ProjectUnique(SomEmbedding som, float[] X, int N, int D, Color32[][] src, RectInt crop, int W,
@@ -2636,7 +2633,6 @@ namespace SpriteVariantCompressor.Editor
             {
                 var px = new Vector2(oldRect.x + old.pivot.x * oldRect.width, oldRect.y + old.pivot.y * oldRect.height);
                 var pv = new Vector2((px.x - newRect.x) / Math.Max(1, newRect.width), (px.y - newRect.y) / Math.Max(1, newRect.height));
-                // 線対称ではピボットの対称線方向は動かさない
                 data.pivot = pv;
                 data.pivotEdited = true;
             }

@@ -6,7 +6,7 @@ namespace SpriteVariantCompressor
     /// <summary>
     /// 1 着分の色違いセット。全バリアント共通のインデックス画像 (Sprite) と、
     /// バリアントごとの 2D カラーパレット (1 枚のテクスチャに縦に並べたもの) を持つ。
-    /// 通常はビルダーが生成する .svcset ファイルのインポート結果 (メインオブジェクト) として作られ、
+    /// 通常はビルドで作る .svcset ファイルのインポート結果 (メインオブジェクト) として作られ、
     /// テクスチャ・マテリアルはすべてそのサブアセット。ゲームで使う情報だけを持ち、
     /// 品質レポートや元画像の情報 (エディタ専用) は .svcset 側にだけ保存される。
     /// </summary>
@@ -94,7 +94,7 @@ namespace SpriteVariantCompressor
             }
         }
 
-        /// <summary>描くときの補間 (0 = ポイント、1 = バイリニア。2 (三角形) は撤去し、バイリニアとして描く)。</summary>
+        /// <summary>描くときの補間 (0 = ポイント、1 = バイリニア)。</summary>
         public int filter = 1;
 
         /// <summary>描き方のフラグ (1 = パレットの位置を丸める)。</summary>
@@ -111,7 +111,7 @@ namespace SpriteVariantCompressor
         }
 
         /// <summary>
-        /// マテリアルにこのセットの情報を書き込む。ビルダーが生成時に呼ぶので通常は不要
+        /// マテリアルにこのセットの情報を書き込む。インポート時に呼ばれるので通常は不要
         /// (自前のマテリアルを使う場合用)。
         /// </summary>
         public void ApplyTo(Material material) => ApplyTo(material, 0);
@@ -143,7 +143,7 @@ namespace SpriteVariantCompressor
         /// <summary>
         /// SpriteRenderer にこのセットとバリアントを設定する (コンポーネントを使わない場合用)。
         /// マテリアルは共通で、色違いは Renderer Shader User Value で渡す
-        /// (SRP Batcher が効く。MaterialPropertyBlock は使わない)。
+        /// (SRP Batcher が効く)。
         /// Renderer Shader User Value は保存されないので、読み込んだあと (OnEnable など) に毎回呼ぶこと。
         /// 複数の Sprite を入れたセットで、すでにこのセットの Sprite が入っていれば、それをそのまま使う。
         /// </summary>

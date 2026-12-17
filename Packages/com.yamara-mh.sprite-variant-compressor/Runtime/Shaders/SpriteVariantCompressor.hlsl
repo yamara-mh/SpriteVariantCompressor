@@ -30,7 +30,7 @@ CBUFFER_START(UnityPerMaterial)
     float4 _IndexParams;    // (幅, 高さ, 補間: 0 = バイリニア、1 = ポイント, フラグ SVC_FLAG_*)
     float4 _PaletteParams;  // (G, K, 1/テクスチャの幅, 1/テクスチャの高さ)。圧縮したパレットは段ごとに広げてある (段の間隔 = 高さ / K)
     half4 _Color;
-    float _Variant;         // バリアント番号 (SpriteRenderer はバリアント別マテリアル、uGUI は UV1 で加算)
+    float _Variant;         // バリアント番号 (SpriteRenderer は Renderer Shader User Value、uGUI は UV1 を足す)
 CBUFFER_END
 
 // _IndexParams.w のフラグ (マテリアルごとの定数なので分岐しても負荷はほぼ増えない)

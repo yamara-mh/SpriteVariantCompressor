@@ -93,7 +93,7 @@ Shader "SpriteVariantCompressor/UI"
                 o.uv = v.uv;
                 o.color = v.color * _Color;
                 o.variant = _Variant + floor(v.uv1.x + 0.5);
-                // 色違いごとのブロック: 描かない色違いの四角形は潰す (線対称では使わないので、段 = 色違い)
+                // 色違いごとのブロック: 描かない色違いの四角形は潰す
                 if (!SVC_VariantVisible(o.uv, o.variant)) o.positionCS = float4(0, 0, 0, 0);
                 return o;
             }
@@ -188,7 +188,7 @@ Shader "SpriteVariantCompressor/UI"
                 o.uv = v.uv;
                 o.color = v.color * _Color;
                 o.variant = _Variant + floor(v.uv1.x + 0.5);
-                // 色違いごとのブロック: 描かない色違いの四角形は潰す (線対称では使わないので、段 = 色違い)
+                // 色違いごとのブロック: 描かない色違いの四角形は潰す
                 if (!SVC_VariantVisible(o.uv, o.variant)) o.positionCS = float4(0, 0, 0, 0);
                 return o;
             }
