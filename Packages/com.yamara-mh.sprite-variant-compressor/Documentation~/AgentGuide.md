@@ -23,7 +23,7 @@ AI エージェント (Claude Code・Codex など) が、画像を見ながら�
 | `GetEdits(path)` | 今のブロックの指定 | `{"items":[...]}` |
 | `BuildByRegex(folder, pattern, output = "{dir}/{set}", overridesJson = null, skipIfUpToDate = true, dryRun = false, recursive = true)` | 正規表現でまとめて作る (下) | 組ごとの結果 `{"items":[...]}` |
 
-ビルダーのウィンドウで同じ .svcset を開いていれば、作り直したあと自動で設定を読み直します。
+.svcset のインスペクタを開いていれば、作り直したあと自動で設定を読み直します。プリセットで固定した項目は、上書きしてもプリセットの値になります。
 
 ## 正規表現でまとめて作る
 

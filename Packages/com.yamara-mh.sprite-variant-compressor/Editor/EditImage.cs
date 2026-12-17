@@ -184,7 +184,7 @@ namespace SpriteVariantCompressor.Editor
             var dp = factory.GetSpriteEditorDataProviderFromObject(ti);
             dp.InitSpriteEditorDataProvider();
             var rects = dp.GetSpriteRects();
-            if (rects != null && rects.Length > 0) CustomMesh.Capture(d, sprite, dp, rects[0].spriteID, e, scale);
+            if (rects != null && rects.Length > 0) CustomMesh.Capture(d, sprite, dp, rects[0].spriteID, new Rect(e.x, e.y, e.width, e.height), scale);
             SpriteVariantBuilder.RefreshMeshStats(d);
 
             SvcSetFile.Write(svcsetPath, d);

@@ -15,18 +15,6 @@
             "変換したい色違いの画像を並べます。すべて同じ大きさ (縦横のピクセル数) である必要があります。\n並び順がそのまま色違いの番号 (0, 1, 2…) になります。",
             "List the color variant images to convert. They must all be the same size (same width and height in pixels).\nThe order here becomes the variant number (0, 1, 2…).");
 
-        public static readonly LocText AddSelected = new LocText("選択中のテクスチャを追加", "Add selected textures",
-            "Project ウィンドウで選んでいる画像をリストに追加します。", "Adds the images selected in the Project window to the list.");
-
-        public static readonly LocText Clear = new LocText("クリア", "Clear", "リストを空にします。", "Empties the list.");
-
-        public static readonly LocText Name = new LocText("名前", "Name",
-            "作られるファイルの名前です (<名前>.svcset)。\n空のままにすると、色違い画像の名前の先頭から共通している部分が自動で入ります。\n例: icon_red と icon_blue → icon",
-            "Name of the generated file (<name>.svcset).\nIf left empty, the part shared by the beginning of all image names is filled in.\nExample: icon_red and icon_blue → icon");
-
-        public static readonly LocText OutputFolder = new LocText("出力フォルダ", "Output folder",
-            "作ったファイルを置くフォルダです (Assets の中)。", "Folder (inside Assets) where the generated file is saved.");
-
         public static readonly LocText Build = new LocText("ビルド", "Build",
             "変換を実行します。数秒〜数十秒かかります。", "Runs the conversion. Takes a few seconds to a few tens of seconds.");
 
@@ -35,7 +23,7 @@
             "設定をすべて最初の値に戻します。", "Resets every setting to its default value.");
 
         public static readonly LocText SuggestSettings = new LocText("画像の特徴から値を設定", "Set values from image features",
-            "ビルドせずに、画像の特徴・品質とサイズのバランス・オリジナル維持度から各種の値を決めてウィンドウに入れます (自動調整の最初の設定と同じ)。決めた値でそのまま作れるよう、自動調整はオフにします。",
+            "ビルドせずに、画像の特徴・品質とサイズのバランス・オリジナル維持度から各種の値を決めて設定に入れます (自動調整の最初の設定と同じ)。決めた値でそのまま作れるよう、自動調整はオフにします。",
             "Without building, sets the values from the image's features, the quality/size balance and original fidelity (the same as auto-tune's starting point). Auto-tune is turned off so you can build with these values as they are.");
 
         public static readonly LocText RecommendQuality = new LocText("おすすめの品質向上項目", "Suggest quality improvements",
@@ -420,11 +408,11 @@
             "FLIP does not punish barely visible edge changes, such as a slight downscale, as hard as PSNR and SSIM.",
             "Changing the metric also changes what the target (dB above the reference) means. FLIP takes a little longer to compute.");
         public static readonly LocText SubAssetPattern = new LocText("サブアセットの正規表現", "Sub-asset regex",
-            "1 枚の画像 (1 つの .svcset) に複数の Sprite を入れるときに使います。画像の名前 (拡張子なし) に当てて、(?<group>…) を組 (色違い)、(?<sub>…) をサブアセット (Sprite) の名前にします。\n例: abc_1, abc_2, def_1, def_2 → ^(?<sub>.+)_(?<group>\\d+)$ で、色違い 2 つ・Sprite 2 つ (abc, def)。\n同じサブアセットの画像は、どの組でも同じ大きさにしてください。(?<group>…) を書かなければ、全部が別々の Sprite (色違いなし) です。空欄なら、今までどおり単体の画像の色違いとして作ります。",
-            "Puts several sprites into one image (one .svcset). The regex is matched against each image name (no extension): (?<group>…) is the group (color variant) and (?<sub>…) the sub-asset (sprite) name.\nExample: abc_1, abc_2, def_1, def_2 with ^(?<sub>.+)_(?<group>\\d+)$ gives 2 variants and 2 sprites (abc, def).\nImages of the same sub-asset must have the same size in every group. Without (?<group>…) every image is a separate sprite. Leave empty for color variants of a single image, as before.");
+            "1 枚の画像 (1 つの .svcset) に複数の Sprite を入れるときに使います。画像の名前 (拡張子なし) に当てて、(?<group>…) を組 (色違い)、(?<sub>…) をサブアセット (Sprite) の名前にします。\n例: abc_1, abc_2, def_1, def_2 → ^(?<sub>.+)_(?<group>\\d+)$ で、色違い 2 つ・Sprite 2 つ (abc, def)。\n同じサブアセットの画像は、どの組でも同じ大きさにしてください。画像の無い組み合わせ (def_2 が無いなど) があってもビルドできます (ほかの色違いの絵を使います)。(?<group>…) を書かなければ、全部が別々の Sprite (色違いなし) です。空欄なら、今までどおり単体の画像の色違いとして作ります。",
+            "Puts several sprites into one image (one .svcset). The regex is matched against each image name (no extension): (?<group>…) is the group (color variant) and (?<sub>…) the sub-asset (sprite) name.\nExample: abc_1, abc_2, def_1, def_2 with ^(?<sub>.+)_(?<group>\\d+)$ gives 2 variants and 2 sprites (abc, def).\nImages of the same sub-asset must have the same size in every group. Missing combinations (no def_2, for example) are fine; another variant's image is used there. Without (?<group>…) every image is a separate sprite. Leave empty for color variants of a single image, as before.");
         public static readonly LocText SubAssetGuess = new LocText("サブアセット正規表現を自動入力", "Guess the sub-asset regex",
-            "画像の名前から、組 (色違い) とサブアセット (Sprite) に分ける正規表現を推測して入れます。どちらが色違いかは、画像の大きさ・形が似ている方で決めます。単体の画像の色違いなら空欄にします。",
-            "Guesses the regex that splits the names into groups (color variants) and sub-assets (sprites). Images alike in size and shape are taken as color variants. Left empty if they are variants of one image.");
+            "画像の名前から、組 (色違い) とサブアセット (Sprite) に分ける正規表現を推測して入れます。どちらが色違いかは、画像の大きさ・形が似ている方で決めます。単体の画像の色違いなら空欄にします。\nもう一度押すと、今の分け方とは違う候補に順に切り替わります。",
+            "Guesses the regex that splits the names into groups (color variants) and sub-assets (sprites). Images alike in size and shape are taken as color variants. Left empty if they are variants of one image.\nPress again to step through the other ways to split them.");
         public static readonly LocText SubAssetSwap = new LocText("組と入れ替え", "Swap with group",
             "正規表現の (?<group>…) と (?<sub>…) を入れ替えます。", "Swaps (?<group>…) and (?<sub>…) in the regex.");
         public static readonly LocText SetSprites = new LocText("Sprite (全部)", "Sprites (all)",
@@ -451,13 +439,9 @@
             "Smaller download size (LZ4-compressed AssetBundles).",
             "Slightly lower quality. Runtime memory is unchanged. No effect on PC (BC7).");
 
-        public static readonly LocText FollowSelection = new LocText("選択中の svcset に切替", "Follow selected svcset",
-            "オンなら、Project で .svcset を選ぶたびに、そのビルド設定 (色違い画像・名前・出力フォルダ・設定) をこのウィンドウに読み込みます。",
-            "When on, selecting a .svcset in the Project window loads its build setup (images, name, output folder, settings) into this window.");
-
         public static readonly LocText BatchSection = new LocText("正規表現でまとめて作る", "Batch build with regex",
-            "フォルダの中の画像を、正規表現で「一緒に作る組」に分け、組ごとに .svcset を作ります (設定はこのウィンドウの設定)。大量の衣装をまとめて作るとき用。このタブを選んでいると、ビルドボタンが「正規表現で一括ビルド」になります。",
-            "Splits the images in a folder into groups with a regular expression and builds one .svcset per group (using this window's settings). For building many outfits at once.");
+            "フォルダの中の画像を、正規表現で「一緒に作る組」に分け、組ごとに .svcset を作ります。",
+            "Splits the images in a folder into groups with a regular expression and builds one .svcset per group.");
 
         public static readonly LocText BatchFolder = new LocText("探すフォルダ", "Folder",
             "画像を探すフォルダ (Assets の中)。空なら Assets 全体。", "Folder to search for images (inside Assets). Empty = all of Assets.");
@@ -475,10 +459,22 @@
         public static readonly LocText BatchSkip = new LocText("変更が無ければ飛ばす", "Skip if up to date",
             "元画像・設定が前に作ったときと同じなら作り直しません。", "Doesn't rebuild when the sources and settings are the same as last time.");
 
+        public static readonly LocText BatchKeepSettings = new LocText("既存のセットの設定を残す", "Keep settings of existing sets",
+            "オンなら、保存先に .svcset がすでにある組は、その .svcset に入っている設定 (とプリセット) で作り直します。このウィンドウの設定は、新しく作る組だけに使います。オフなら、すべての組をこのウィンドウの設定で作り直します。",
+            "When on, groups whose .svcset already exists are rebuilt with the settings (and preset) stored in it, and this window's settings are used only for new ones. When off, every group uses this window's settings.");
+
         public static readonly LocText BatchPreview = new LocText("組を確認", "Preview groups", "作らずに、どう組に分けるかを一覧にします。", "Lists the groups without building.");
 
         public static readonly LocText BatchBuild = new LocText("正規表現で一括ビルド", "Batch build with regex", "組ごとに .svcset を作ります (作る前に組の数を確認します)。", "Builds a .svcset for each group (asks first, showing the number of groups).");
 
+        public static readonly LocText Preset = new LocText("プリセット", "Preset",
+            "写真用・課金スキン用など、用途ごとの設定をまとめたアセットです (Project の Create > Sprite Variant Compressor > Build Preset。git で共有できます)。プリセットで固定した項目は、いつもプリセットの値になり、自動調整も変えません。固定していない項目は、選んだときの最初の値になります。",
+            "An asset holding the settings for one kind of image, such as photos or paid skins (Create > Sprite Variant Compressor > Build Preset; shareable with git). Settings locked in the preset always use its value and auto-tune won't change them. Unlocked ones are just starting values.");
+        public static readonly LocText UseSkinning = new LocText("Skinning Editor のデータを使う", "Use Skinning Editor data",
+            "オンなら、元画像を先頭から見て、最初に見つかった Skinning Editor のメッシュ・ボーン・ウェイト (2D Animation) を、できる Sprite に入れます。元画像と同じボーンなので、元画像用の SpriteSkin とアニメーションがそのまま使えます。\n編集用の画像で取り込んだものがあれば、そちらを優先します。複数の Sprite を入れたセット・追加の色違いでは使えません。",
+            "When on, the mesh, bones and weights of the first source image that has Skinning Editor data (2D Animation) are put into the generated Sprite. The bones are the same, so the SpriteSkin and animations made for the source image keep working.\nData imported from the edit image takes priority. Not available for sets with several sprites or add-on sets.");
+        public static readonly LocText InspectorTabs = new LocText("設定とビルド", "Settings and build");
+        public static readonly LocText InspectorResult = new LocText("結果", "Result");
         public static readonly LocText UiScale = new LocText("UI の拡大率", "UI scale",
             "このウィンドウの文字や項目の大きさです (100〜200 %)。このコンピューターに保存されます。",
             "Size of text and controls in this window (100–200 %). Saved on this computer.");
@@ -762,8 +758,5 @@
             "Canvas を作り、全部の色違いを Image (SpriteVariantImage) で横に並べます。UI 用マテリアルがあるセットだけ。",
             "Creates a Canvas with every variant side by side as Images (SpriteVariantImage). Only for sets with a UI material.");
 
-        public static readonly LocText Rebuild = new LocText("ビルダーで開く (作り直す)", "Open in Builder (rebuild)",
-            "このセットの元画像と設定をビルダーに読み込みます。設定を変えて作り直せます。",
-            "Loads this set's source images and settings into the Builder so you can change settings and rebuild.");
     }
 }

@@ -481,8 +481,6 @@ namespace SpriteVariantCompressor.Editor
                 variantNames = d.InputNames,
             };
             SpriteVariantBuilder.Build(req, new SpriteVariantBuilder.BuildOptions { skipIfUpToDate = false, showProgress = true, logResult = true });
-            // 開いているビルダーウィンドウにも反映する
-            SpriteVariantBuilderWindow.NotifyExternalBuild(svcsetPath);
         }
     }
 }

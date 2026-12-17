@@ -144,6 +144,7 @@ namespace SpriteVariantCompressor.Editor
         public string[] editBoneNames;   // Skinning Editor のボーン (根の位置は元画像の画素座標、子は親からの画素)
         public string[] editBoneGuids;
         public float[] editBoneData;     // ボーンごとに 13
+        public bool meshFromSource;      // 元画像の Skinning Editor から取った (作り直すたびに取り直す。編集用の画像から取り込んだものは引き継ぐ)
         public bool HasCustomMesh => meshTris != null && meshTris.Length >= 3 && meshVerts != null;
         public bool HasBones => boneData != null && boneData.Length >= 13;
         // ---- 単純描画 (パレット不使用)。インデックスに色をそのまま入れる
@@ -178,6 +179,7 @@ namespace SpriteVariantCompressor.Editor
         // ---- 複数の Sprite (サブアセット。SubAssets)。sourcePaths は組ごとにまとめた画像の仮のパスになり、元画像はこちらに入る
         public SvcPart[] parts;
         public int partsWidth, partsHeight; // まとめた画像の大きさ (縮小する前)
+        public string[] partMissing;        // 画像の無い組み合わせ (ほかの色違いの絵を使った所。表示用)
         public string[] partSourceGuids;    // 元画像 (ビルドに渡した順)
         public string[] partSourcePaths;
         public bool HasParts => parts != null && parts.Length > 0;
@@ -247,6 +249,8 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
+        /// <summary>ビルドした中身がある (無ければ、元画像と設定だけが入った作りかけのファイル)。</summary>
+        public bool IsBuilt => indexWidth > 0;
         public bool IsAddOn => !string.IsNullOrEmpty(baseSetGuid);
         public int VariantCount => variantNames?.Length ?? 0;
         public int PaletteRows => plain ? 0 : VariantCount;

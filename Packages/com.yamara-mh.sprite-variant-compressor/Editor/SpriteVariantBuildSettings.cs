@@ -127,6 +127,14 @@ namespace SpriteVariantCompressor.Editor
         // ---- 追加の色違い: ベースのセット (.svcset) の GUID。空なら通常のセット (自分のインデックスを作る)
         public string baseSetGuid = "";
 
+        // ---- プリセットと固定
+        // プリセット (SpriteVariantPreset) の GUID。プリセットで固定した項目は、ビルドのときにいつもプリセットの値になる
+        public string presetGuid = "";
+        // このセットで固定した項目 (この型のフィールドの名前)。自動調整・画像の特徴から値を設定・既定値に戻す で変えない
+        public List<string> lockedFields = new List<string>();
+        // ビルド中だけ使う: 変えてはいけない項目 (プリセットとセットで固定したものの両方。SVCPresets.Resolve が決める。無ければ null)
+        [NonSerialized] internal HashSet<string> keepFields;
+
         public bool HasBase => !string.IsNullOrEmpty(baseSetGuid);
 
         // ---- 自動調整 (有効なら、下の「調整される項目」は自動で決める)
@@ -293,6 +301,10 @@ namespace SpriteVariantCompressor.Editor
         // (Renderer Shader User Value が SpriteRenderer で使える版では作らない)
         public bool variantMaterials;
 
+        // Skinning Editor のメッシュ・ボーン・ウェイトを元画像から取り込む (元画像を先頭から見て、最初に見つかった 1 件)。
+        // できる Sprite のメッシュ (ブロックの四角形で切ったもの) にウェイトとボーンを入れるので、元画像用の SpriteSkin でそのまま動く
+        public bool useSkinning;
+
         // ---- 品質レポート
         public bool measureQuality = true;
         public bool measureBaseline = true;
@@ -348,6 +360,7 @@ namespace SpriteVariantCompressor.Editor
         public SpriteVariantBuildSettings Clone()
         {
             var c = (SpriteVariantBuildSettings)MemberwiseClone();
+            c.lockedFields = lockedFields != null ? new List<string>(lockedFields) : new List<string>();
             c.blockEdits = blockEdits?.Select(e => e.Clone()).ToList() ?? new List<SVCBlockEdit>();
             return c;
         }

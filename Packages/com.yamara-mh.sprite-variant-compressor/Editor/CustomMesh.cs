@@ -25,8 +25,10 @@ namespace SpriteVariantCompressor.Editor
         /// </summary>
         /// <param name="e">編集用の画像の範囲 (元画像の画素)。</param>
         /// <param name="scale">編集用の画像が縮小インポートされていたときの倍率 (元の画素 / 読み込んだ画素)。</param>
-        public static void Capture(SvcSetData d, Sprite sprite, ISpriteEditorDataProvider dp, GUID id, RectInt e, float scale)
+        /// <param name="editorScale">Sprite Editor のデータの座標の倍率 (0 なら scale と同じ)。</param>
+        public static void Capture(SvcSetData d, Sprite sprite, ISpriteEditorDataProvider dp, GUID id, Rect e, float scale, float editorScale = 0)
         {
+            if (editorScale <= 0) editorScale = scale;
             var meshDp = dp.GetDataProvider<ISpriteMeshDataProvider>();
             var boneDp = dp.GetDataProvider<ISpriteBoneDataProvider>();
             var outlineDp = dp.GetDataProvider<ISpriteOutlineDataProvider>();
@@ -48,9 +50,8 @@ namespace SpriteVariantCompressor.Editor
             d.meshVerts = v.SelectMany(p => { var o = ToOrig(p); return new[] { o.x, o.y }; }).ToArray();
             d.meshTris = t.Select(i => (int)i).ToArray();
             d.meshFrom = skin ? "skin" : "outline";
-            d.meshPpu = d.pixelsPerUnit;
-            var ir = d.report.indexRect;
-            d.meshPivot = new Vector2(ir.x + d.pivot.x * ir.width, ir.y + d.pivot.y * ir.height);
+            d.meshPpu = ppuS * scale;
+            d.meshPivot = ToOrig(Vector2.zero);
 
             if (outline)
             {
@@ -58,7 +59,7 @@ namespace SpriteVariantCompressor.Editor
                 var c = new Vector2(e.x + e.width * 0.5f, e.y + e.height * 0.5f);
                 var polys = outlines.Where(o => o != null && o.Length >= 3).ToList();
                 d.outlineCounts = polys.Select(o => o.Length).ToArray();
-                d.outlinePts = polys.SelectMany(o => o).SelectMany(p => new[] { p.x * scale + c.x, p.y * scale + c.y }).ToArray();
+                d.outlinePts = polys.SelectMany(o => o).SelectMany(p => new[] { p.x * editorScale + c.x, p.y * editorScale + c.y }).ToArray();
             }
 
             if (skin)
@@ -70,7 +71,7 @@ namespace SpriteVariantCompressor.Editor
                 // Sprite の頂点は Skinning Editor の頂点と同じ並び (Unity がそのまま使う)。違えば書き戻しは Sprite の値で
                 if (idx != null && skinVerts.Length == v.Length)
                 {
-                    d.meshVerts = skinVerts.SelectMany(p => new[] { p.position.x * scale + e.x, p.position.y * scale + e.y }).ToArray();
+                    d.meshVerts = skinVerts.SelectMany(p => new[] { p.position.x * editorScale + e.x, p.position.y * editorScale + e.y }).ToArray();
                     d.meshTris = idx.ToArray();
                 }
 
@@ -80,9 +81,9 @@ namespace SpriteVariantCompressor.Editor
                     WriteBones(eb.Select((b, i) =>
                     {
                         // 根の位置は元画像の画素座標にする
-                        if (b.parentId < 0) b.position = new Vector3(b.position.x * scale + e.x, b.position.y * scale + e.y, b.position.z);
-                        else b.position *= scale;
-                        b.length *= scale;
+                        if (b.parentId < 0) b.position = new Vector3(b.position.x * editorScale + e.x, b.position.y * editorScale + e.y, b.position.z);
+                        else b.position *= editorScale;
+                        b.length *= editorScale;
                         return b;
                     }).ToList(), out d.editBoneNames, out d.editBoneGuids, out d.editBoneData);
                 }
@@ -119,8 +120,56 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
+        /// <summary>
+        /// 元画像を先頭から見て、Skinning Editor のメッシュとボーンがある最初の 1 件を取り込む (useSkinning)。
+        /// 座標は、縮小・位置ズレの補正をしたあとの「元画像の画素」に合わせる。
+        /// </summary>
+        public static void CaptureFromSources(SvcSetData d, IList<Texture2D> sources)
+        {
+            var factory = new SpriteDataProviderFactories();
+            factory.Init();
+            for (int k = 0; k < sources.Count; k++)
+            {
+                string path = AssetDatabase.GetAssetPath(sources[k]);
+                var importer = AssetImporter.GetAtPath(path);
+                var dp = importer != null ? factory.GetSpriteEditorDataProviderFromObject(importer) : null;
+                if (dp == null) continue;
+                dp.InitSpriteEditorDataProvider();
+                var meshDp = dp.GetDataProvider<ISpriteMeshDataProvider>();
+                var boneDp = dp.GetDataProvider<ISpriteBoneDataProvider>();
+                if (meshDp == null || boneDp == null) continue;
+                foreach (var rect in dp.GetSpriteRects() ?? Array.Empty<SpriteRect>())
+                {
+                    if ((meshDp.GetVertices(rect.spriteID)?.Length ?? 0) < 3 || (boneDp.GetBones(rect.spriteID)?.Count ?? 0) == 0) continue;
+                    var sprite = AssetDatabase.LoadAllAssetsAtPath(path).OfType<Sprite>().FirstOrDefault(s => s.name == rect.name);
+                    if (sprite == null) continue;
+                    var r = d.report;
+                    bool aligned = r.alignSourceWidth > 0 && r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2;
+                    float width = aligned ? r.alignSourceWidth : r.sourceWidth; // 縮小したあとの、元画像 1 枚の幅
+                    float scale = width / Mathf.Max(1, sources[k].width), editorScale = scale;
+                    if (importer is TextureImporter ti)
+                    {
+                        ti.GetSourceTextureWidthAndHeight(out int sw, out _);
+                        editorScale = width / Mathf.Max(1, sw); // 縮小インポートしていても、Sprite Editor の座標は元のファイルの画素
+                    }
+
+                    var e = new Rect(sprite.rect.position * scale, sprite.rect.size * scale);
+                    if (aligned) e.position += new Vector2(r.alignOffsets[k * 2], r.alignOffsets[k * 2 + 1]);
+                    Capture(d, sprite, dp, rect.spriteID, e, scale, editorScale);
+                    d.meshFromSource = true;
+                    SpriteVariantBuilder.RefreshMeshStats(d);
+                    r.notes = (string.IsNullOrEmpty(r.notes) ? "" : r.notes + "\n") + SVCLoc.T($"Skinning: 「{sources[k].name}」のメッシュ (頂点 {d.meshVerts.Length / 2})・ボーン {d.boneNames?.Length ?? 0} 本を使いました。",
+                        $"Skinning: used the mesh ({d.meshVerts.Length / 2} vertices) and {d.boneNames?.Length ?? 0} bones of \"{sources[k].name}\".");
+                    return;
+                }
+            }
+
+            d.report.notes = (string.IsNullOrEmpty(d.report.notes) ? "" : d.report.notes + "\n") + SVCLoc.T("Skinning: Skinning Editor のデータがある元画像が見つかりませんでした。", "Skinning: no source image has Skinning Editor data.");
+        }
+
         public static void Clear(SvcSetData d)
         {
+            d.meshFromSource = false;
             d.meshFrom = null;
             d.meshVerts = null;
             d.meshTris = null;
@@ -265,6 +314,7 @@ namespace SpriteVariantCompressor.Editor
             bool skinned = weights != null && d.meshWeights != null && d.meshWeights.Length >= nv * 4;
             var poly = new List<(Vector2 p, Vector3 bc)>();
             var tmp = new List<(Vector2 p, Vector3 bc)>();
+            var pieces = new List<((Vector2 p, Vector3 bc)[] poly, int r, int i0, int i1, int i2)>();
             for (int ti = 0; ti + 2 < d.meshTris.Length; ti += 3)
             {
                 int i0 = d.meshTris[ti], i1 = d.meshTris[ti + 1], i2 = d.meshTris[ti + 2];
@@ -283,25 +333,99 @@ namespace SpriteVariantCompressor.Editor
                     Clip(poly, tmp, p => q.x1 - p.x);
                     Clip(poly, tmp, p => p.y - q.y0);
                     Clip(poly, tmp, p => q.y1 - p.y);
-                    if (poly.Count < 3 || pos.Count + poly.Count > ushort.MaxValue) continue;
-                    int v0 = pos.Count;
-                    foreach (var (p, bc) in poly)
-                    {
-                        pos.Add(p);
-                        atlasPx.Add(SpriteVariantBuilder.DiceLayout.AtlasPointInset(rects, q.r, p.x, p.y, d.edgeInset));
-                        masks?.Add(d.diceMasks != null && q.r < d.diceMasks.Length ? d.diceMasks[q.r] : 0);
-                        if (skinned) weights.Add(Blend(d, i0, i1, i2, bc));
-                    }
-
-                    // 切った多角形は凸なので扇形に三角形にする (向きは元の三角形と同じ)
-                    for (int k = 1; k + 1 < poly.Count; k++)
-                    {
-                        idx.Add(v0);
-                        idx.Add(v0 + k);
-                        idx.Add(v0 + k + 1);
-                    }
+                    if (poly.Count >= 3) pieces.Add((poly.ToArray(), q.r, i0, i1, i2));
                 }
             }
+
+            // ボーンで曲げるとき: となりのブロックの角が辺の途中にあると、曲げたときに隙間 (1 画素の穴) ができるので、その点で辺を分ける
+            var bins = skinned ? new Dictionary<(int, int), List<Vector2>>() : null;
+            if (skinned)
+                foreach (var v in pieces.SelectMany(x => x.poly).Select(x => x.p))
+                {
+                    var key = (Mathf.FloorToInt(v.x / BinSize), Mathf.FloorToInt(v.y / BinSize));
+                    if (!bins.TryGetValue(key, out var l)) bins[key] = l = new List<Vector2>();
+                    if (!l.Any(o => (o - v).sqrMagnitude < 1e-6f)) l.Add(v);
+                }
+
+            foreach (var piece in pieces)
+            {
+                poly.Clear();
+                poly.AddRange(piece.poly);
+                bool split = skinned && SplitEdges(poly, tmp, bins);
+                if (split)
+                {
+                    // 一直線に並ぶ点があるので、真ん中の点から扇形にする (面積 0 の三角形だけになる点を作らない)
+                    var mid = (p: Vector2.zero, bc: Vector3.zero);
+                    foreach (var (p, bc) in piece.poly) mid = (mid.p + p / piece.poly.Length, mid.bc + bc / piece.poly.Length);
+                    poly.Insert(0, mid);
+                    poly.Add(poly[1]);
+                }
+
+                if (pos.Count + poly.Count > ushort.MaxValue) continue;
+                int v0 = pos.Count, count = split ? poly.Count - 1 : poly.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    var (p, bc) = poly[i];
+                    pos.Add(p);
+                    atlasPx.Add(SpriteVariantBuilder.DiceLayout.AtlasPointInset(rects, piece.r, p.x, p.y, d.edgeInset));
+                    masks?.Add(d.diceMasks != null && piece.r < d.diceMasks.Length ? d.diceMasks[piece.r] : 0);
+                    if (skinned) weights.Add(Blend(d, piece.i0, piece.i1, piece.i2, bc));
+                }
+
+                // 切った多角形は凸なので扇形に三角形にする (向きは元の三角形と同じ)
+                for (int k = 1; k + 1 < poly.Count; k++)
+                {
+                    idx.Add(v0);
+                    idx.Add(v0 + k);
+                    idx.Add(v0 + (k + 1 < count ? k + 1 : split ? 1 : k + 1));
+                }
+            }
+        }
+
+        const float BinSize = 32f;
+
+        /// <summary>辺の途中にほかの多角形の頂点があれば、そこに頂点を足す。足したら true。</summary>
+        static bool SplitEdges(List<(Vector2 p, Vector3 bc)> poly, List<(Vector2 p, Vector3 bc)> tmp, Dictionary<(int, int), List<Vector2>> bins)
+        {
+            tmp.Clear();
+            var on = new List<(float t, Vector2 p)>();
+            for (int i = 0; i < poly.Count; i++)
+            {
+                var a = poly[i];
+                var b = poly[(i + 1) % poly.Count];
+                tmp.Add(a);
+                var ab = b.p - a.p;
+                float len = ab.magnitude;
+                if (len < 0.01f) continue;
+                on.Clear();
+                var lo = Vector2.Min(a.p, b.p);
+                var hi = Vector2.Max(a.p, b.p);
+                for (int y = Mathf.FloorToInt((lo.y - 0.01f) / BinSize); y <= Mathf.FloorToInt((hi.y + 0.01f) / BinSize); y++)
+                    for (int x = Mathf.FloorToInt((lo.x - 0.01f) / BinSize); x <= Mathf.FloorToInt((hi.x + 0.01f) / BinSize); x++)
+                    {
+                        if (!bins.TryGetValue((x, y), out var l)) continue;
+                        foreach (var v in l)
+                        {
+                            var av = v - a.p;
+                            float along = Vector2.Dot(av, ab) / len, off = Mathf.Abs(av.x * ab.y - av.y * ab.x) / len;
+                            if (off < 0.002f && along > 0.005f && along < len - 0.005f) on.Add((along / len, v));
+                        }
+                    }
+
+                on.Sort((m, n) => m.t.CompareTo(n.t));
+                float last = -1;
+                foreach (var (t, v) in on)
+                {
+                    if ((t - last) * len < 0.005f) continue;
+                    last = t;
+                    tmp.Add((v, Vector3.Lerp(a.bc, b.bc, t)));
+                }
+            }
+
+            if (tmp.Count == poly.Count) return false;
+            poly.Clear();
+            poly.AddRange(tmp);
+            return true;
         }
 
         /// <summary>多角形を「f(p) ≥ 0」の側で切る (Sutherland–Hodgman)。重心座標も一緒に補間する。</summary>

@@ -74,20 +74,24 @@ namespace SpriteVariantCompressor.Editor
             return res;
         }
 
-        /// <summary>組ごとに作る。保存先のフォルダが無ければ作る。</summary>
-        public static List<SpriteVariantBuilder.Result> Build(IList<Group> groups, SpriteVariantBuildSettings settings, bool skipIfUpToDate = true, bool showProgress = true)
+        /// <summary>
+        /// 組ごとに作る。保存先のフォルダが無ければ作る。
+        /// keepSettings = true なら、保存先に .svcset がすでにある組は、それに入っている設定で作る。
+        /// </summary>
+        public static List<SpriteVariantBuilder.Result> Build(IList<Group> groups, SpriteVariantBuildSettings settings, bool skipIfUpToDate = true, bool showProgress = true, bool keepSettings = false)
         {
             var reqs = new List<SpriteVariantBuilder.BuildRequest>();
             foreach (var g in groups)
             {
                 if (g.images == null || g.images.Length == 0) continue;
                 EnsureFolder(Path.GetDirectoryName(g.output)?.Replace('\\', '/'));
+                var old = keepSettings ? SvcSetFile.ReadCached(g.output) : null;
                 reqs.Add(new SpriteVariantBuilder.BuildRequest
                 {
                     sourcePaths = g.images,
                     outputPath = g.output,
-                    settings = settings.Clone(),
-                    variantNames = g.images.Select(Path.GetFileNameWithoutExtension).ToArray(),
+                    settings = (old?.settings ?? settings).Clone(),
+                    variantNames = SVCDraft.NamesFor(old, g.images),
                 });
             }
 
@@ -97,6 +101,28 @@ namespace SpriteVariantCompressor.Editor
                 showProgress = showProgress,
                 logResult = false,
             });
+        }
+
+        /// <summary>.svcset を、それぞれに入っている元画像・設定 (とプリセット) で作り直す。追加の色違いは、ベースのあとに作る。</summary>
+        public static List<SpriteVariantBuilder.Result> Rebuild(IEnumerable<string> svcsetPaths, bool skipIfUpToDate = true)
+        {
+            var reqs = svcsetPaths.Select(p => (path: p, data: SvcSetFile.ReadCached(p))).Where(x => x.data?.settings != null)
+                .OrderBy(x => x.data.settings.HasBase ? 1 : 0).Select(x =>
+                {
+                    var paths = SVCDraft.PathsOf(x.data);
+                    return new SpriteVariantBuilder.BuildRequest { sourcePaths = paths, outputPath = x.path, settings = x.data.settings.Clone(), variantNames = SVCDraft.NamesFor(x.data, paths) };
+                }).ToList();
+            return SpriteVariantBuilder.BuildMany(reqs, new SpriteVariantBuilder.BuildOptions { skipIfUpToDate = skipIfUpToDate, logResult = false });
+        }
+
+        /// <summary>まとめて作った結果をコンソールに出す。戻り値は短い文。</summary>
+        internal static string Log(List<SpriteVariantBuilder.Result> results)
+        {
+            int ok = results.Count(r => r.Succeeded && !r.skipped), skip = results.Count(r => r.skipped), ng = results.Count(r => !r.Succeeded);
+            foreach (var r in results.Where(r => !r.Succeeded)) Debug.LogError($"[SpriteVariantCompressor] {r.request?.outputPath}: {r.error?.Message}");
+            string text = SVCLoc.T($"作成 {ok}・変更なしで飛ばした {skip}・失敗 {ng}", $"built {ok}, skipped {skip} (up to date), failed {ng}");
+            Debug.Log("[SpriteVariantCompressor] " + text);
+            return text;
         }
 
         /// <summary>Assets の中のフォルダを (途中も含めて) 作る。</summary>

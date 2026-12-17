@@ -207,7 +207,13 @@ namespace SpriteVariantCompressor.Editor
             // 自動調整がオンなら、自動で決める項目は結果なので含めない
             var hs = settings.autoTune ? SpriteVariantAutoTuner.Normalize(settings) : settings.Clone();
             hs.useGpu = true;
-            h.Append(JsonUtility.ToJson(hs));
+            // プリセットの GUID・固定は結果に関わらないので除く (値は入れてある)。固定は自動調整の結果だけ変える
+            string keep = settings.autoTune && settings.keepFields != null ? string.Join(",", settings.keepFields.OrderBy(x => x, StringComparer.Ordinal)) : "";
+            hs.presetGuid = "";
+            hs.lockedFields.Clear();
+            // あとから足した項目は、使っていなければ前の版と同じ文字列にする (全部が作り直しにならないように)
+            h.Append(JsonUtility.ToJson(hs).Replace("\"presetGuid\":\"\",\"lockedFields\":[],", "").Replace("\"useSkinning\":false,", ""));
+            if (keep.Length > 0) h.Append(keep);
             h.Append(sourcePaths.Count);
             foreach (var p in sourcePaths)
             {
@@ -273,6 +279,7 @@ namespace SpriteVariantCompressor.Editor
             res.path = path;
 
             var settings = (req.settings ?? new SpriteVariantBuildSettings()).Clone();
+            SVCPresets.Resolve(settings);
             var variantNames = Enumerable.Range(0, sources.Count)
                 .Select(k => req.variantNames != null && k < req.variantNames.Count && !string.IsNullOrEmpty(req.variantNames[k])
                     ? req.variantNames[k]
@@ -383,6 +390,7 @@ namespace SpriteVariantCompressor.Editor
             }
 
             AttachParts(data, parts);
+            if (settings.useSkinning && parts == null && !data.IsAddOn) CustomMesh.CaptureFromSources(data, sources);
             data.inputHash = inputHash.ToString();
             data.report.buildSeconds = (float)sw.Elapsed.TotalSeconds;
             data.buildTime = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
@@ -409,6 +417,7 @@ namespace SpriteVariantCompressor.Editor
             data.parts = parts.parts;
             data.partsWidth = parts.width;
             data.partsHeight = parts.height;
+            data.partMissing = SubAssets.Missing(parts.table);
             data.partSourcePaths = parts.sourcePaths.ToArray();
             data.partSourceGuids = parts.sourcePaths.Select(AssetDatabase.AssetPathToGUID).ToArray();
             data.physicsShape = null; // まとめた画像のものは使わない (Sprite ごとに parts に入っている)
@@ -416,7 +425,7 @@ namespace SpriteVariantCompressor.Editor
             if (data.isPreview) return;
             var r = data.report;
             // 目安は元画像を 1 枚ずつ圧縮したもの (まとめた画像のすき間を含めない)
-            r.baselineBytesTotal = data.VariantCount * data.parts.Sum(p => (long)SVCFormats.Bytes(data.settings.baselineBlock, p.w, p.h));
+            r.baselineBytesTotal = parts.table.images.Sum(g => data.parts.Where((_, n) => g[n] >= 0).Sum(p => (long)SVCFormats.Bytes(data.settings.baselineBlock, p.w, p.h)));
             r.baselineDrawPixels = parts.sources.Sum(SpriteMeshPixels) / Math.Max(1, data.VariantCount);
             r.indexQuads = DicedSprite.QuadCount(data);
             RefreshMeshStats(data);
@@ -1573,7 +1582,8 @@ namespace SpriteVariantCompressor.Editor
                 // マスの使われ方 (圧縮で、よく使うマスとグラデーションで隣り合うマスの色を優先して保つ)
                 var usage = palFmt == SVCPaletteFormat.Uncompressed && !settings.autoTune || plain || paletteF == null || decodedF == null || decodedF.Length < N
                     ? null : PaletteEncoder.Measure(decodedF, cw, ch, G, KR, X, care, settings.snapPaletteCoords, piece, Neighbors);
-                if (!plain && paletteF != null && settings.autoTune && settings.measureQuality && settings.measureBaseline)
+                if (!plain && paletteF != null && settings.autoTune && settings.measureQuality && settings.measureBaseline &&
+                    (settings.keepFields == null || !settings.keepFields.Contains(nameof(settings.paletteFormat)))) // 固定したらその形式のまま
                 {
                     // 自動調整: パレットの圧縮はインデックスが決まったあとの処理なので、作り直さずに画質だけ測って決める。
                     // 目標 (一番悪い色違いが目安を何 dB 上回るか) と、目立つ点の上限を満たす中で一番粗い形式にする。最初の値 (画像の複雑さから) の近くから調べる
@@ -2632,7 +2642,7 @@ namespace SpriteVariantCompressor.Editor
             }
 
             // Custom Outline / Skinning のメッシュ・ボーン (元画像の座標なので、そのまま引き継ぐ)
-            if (old.meshFrom != null)
+            if (old.meshFrom != null && !old.meshFromSource)
             {
                 CustomMesh.CopyTo(old, data);
                 if (delta != Vector2Int.zero) CustomMesh.Shift(data, delta);
