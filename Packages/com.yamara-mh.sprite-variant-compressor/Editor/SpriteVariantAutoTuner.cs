@@ -136,7 +136,7 @@ namespace SpriteVariantCompressor.Editor
             // オリジナル維持度は自動調整の設定 (使う人が決める)。共有の判定はそこから決まる
             r.originalFidelity = s.originalFidelity;
             r.ApplyOriginalFidelity();
-            return r;
+            return SVCPresets.Keep(r, s); // 固定した項目は結果ではなく、使う人が決めた値
         }
 
         /// <summary>自動で決める項目だけを from から to へ写す。</summary>
@@ -291,6 +291,7 @@ namespace SpriteVariantCompressor.Editor
             var s = baseSettings.Clone();
             CopyTuned(new SpriteVariantBuildSettings(), s);
             s.indexBlock = baseSettings.baselineBlock;
+            SVCPresets.Keep(s, baseSettings); // 固定した項目 (下の値の決め方にも使う)。最後にもう一度戻す
             // 色が豊かな画像だけ、パレットを大きくすると効く (それ以外は容量が増えるだけ)。色の少ないベタ塗りは 16 で足りる
             // (足りなければ見直しで大きくする)
             s.gridSize = IsRich(f) ? 48 : IsFlat(f) ? 16 : 32;
@@ -337,7 +338,7 @@ namespace SpriteVariantCompressor.Editor
             s.ApplyOriginalFidelity();
             // RDO はバランスとオリジナル維持度の大きい方
             s.rdoLz4 = Math.Max(balRdo, s.FidelityRdo);
-            return s;
+            return SVCPresets.Keep(s, baseSettings);
         }
 
         /// <summary>
@@ -347,7 +348,9 @@ namespace SpriteVariantCompressor.Editor
         public static SpriteVariantBuildSettings Suggest(IList<Texture2D> sources, SpriteVariantBuildSettings current, out string message)
         {
             var f = Analyze(sources);
-            var s = InitialGuess(f, current);
+            var c = current.Clone();
+            SVCPresets.Resolve(c);
+            var s = InitialGuess(f, c);
             s.autoTune = false;
             message = SVCLoc.T($"画像の特徴 (色 {f.distinctColors:N0} 種、色の豊かさ {f.colorRichness:F2}、グラデーション {f.gradientRatio:P0}、対称 {f.mirrorScore:P0})・バランス {current.autoTuneBalance:0.00}・維持度 {current.originalFidelity} から値を設定しました。",
                 $"Set values from the image's features ({f.distinctColors:N0} colors, richness {f.colorRichness:F2}, gradients {f.gradientRatio:P0}, symmetry {f.mirrorScore:P0}), balance {current.autoTuneBalance:0.00} and fidelity {current.originalFidelity}.");
@@ -479,6 +482,7 @@ namespace SpriteVariantCompressor.Editor
             Trial Evaluate(SpriteVariantBuildSettings s, string reason, int mode = 0)
             {
                 if (s == null) return null;
+                SVCPresets.Keep(s, settings); // 固定した項目は変えない (同じ設定になったら、試さずに前の結果を返す)
                 string key = (mode == 1 ? "½ " : mode == 2 ? "= " : "") + Label(s);
                 if (tried.TryGetValue(key, out var done)) return done;
                 if (!TimeFor(1, mode == 1)) return null;
@@ -724,7 +728,7 @@ namespace SpriteVariantCompressor.Editor
                         foreach (var (reason, forOk, apply) in tweaks)
                         {
                             if (forOk != ok || failed.Contains(reason)) continue;
-                            var cand = apply(best.settings);
+                            var cand = SVCPresets.Keep(apply(best.settings), settings);
                             if (cand == null || tried.ContainsKey(Label(cand)))
                             {
                                 failed.Add(reason);

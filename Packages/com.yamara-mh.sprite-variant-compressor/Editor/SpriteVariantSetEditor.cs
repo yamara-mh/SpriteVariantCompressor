@@ -13,6 +13,13 @@ namespace SpriteVariantCompressor.Editor
     public sealed class SpriteVariantSetImporterEditor : ScriptedImporterEditor
     {
         protected override bool needsApplyRevert => false;
+        SVCSetPanel _panel;
+
+        static int Tab
+        {
+            get => EditorPrefs.GetInt("SpriteVariantCompressor.InspectorTab", 0);
+            set => EditorPrefs.SetInt("SpriteVariantCompressor.InspectorTab", value);
+        }
 
         public override void OnInspectorGUI()
         {
@@ -27,6 +34,26 @@ namespace SpriteVariantCompressor.Editor
                 return;
             }
 
+            _panel ??= new SVCSetPanel(path, Repaint);
+            _panel.DrawBuildBar(data);
+            if (data.IsBuilt)
+            {
+                EditorGUILayout.Space(2);
+                int tab = GUILayout.Toolbar(Tab, new[] { SVCTexts.InspectorTabs.Text, SVCTexts.InspectorResult.Text }, GUILayout.Height(22));
+                if (tab != Tab)
+                {
+                    Tab = tab;
+                    GUI.FocusControl(null);
+                    GUIUtility.ExitGUI();
+                }
+            }
+
+            if (!data.IsBuilt || Tab == 0)
+            {
+                _panel.Draw(data);
+                return;
+            }
+
             var set = AssetDatabase.LoadAssetAtPath<SpriteVariantSet>(path);
             using (new EditorGUILayout.HorizontalScope())
             {
@@ -34,8 +61,6 @@ namespace SpriteVariantCompressor.Editor
                     if (GUILayout.Button(SVCTexts.Preview)) SVCInspectorGUI.CreatePreview(set);
                 if (set != null && set.uiMaterial != null && GUILayout.Button(SVCTexts.PreviewUi)) SVCInspectorGUI.CreateUiPreview(set);
             }
-
-            if (GUILayout.Button(SVCTexts.Rebuild)) SpriteVariantBuilderWindow.OpenForRebuild(path);
 
             if (!data.IsAddOn) DrawEditImage(path, data);
 
@@ -57,6 +82,8 @@ namespace SpriteVariantCompressor.Editor
             SVCInspectorGUI.DrawSources(data.InputGuids, data.InputPaths, data.HasParts ? data.InputPaths.Select(Path.GetFileNameWithoutExtension).ToArray() : data.variantNames);
             if (data.HasParts)
                 EditorGUILayout.LabelField(SVCLoc.T($"サブアセット {data.parts.Length}: ", $"{data.parts.Length} sub-assets: ") + string.Join(", ", data.parts.Select(p => p.name)), EditorStyles.wordWrappedMiniLabel);
+            if (data.HasParts && data.partMissing != null && data.partMissing.Length > 0)
+                EditorGUILayout.LabelField(SVCLoc.T("画像が無く、ほかの色違いの絵を使った所: ", "No image (another variant's is used): ") + string.Join(", ", data.partMissing), EditorStyles.wordWrappedMiniLabel);
             EditorGUILayout.Space();
             SVCInspectorGUI.DrawReport(data);
         }

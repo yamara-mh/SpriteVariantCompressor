@@ -14,7 +14,7 @@ namespace SpriteVariantCompressor.Editor
     [ScriptedImporter(Version, SvcSetFile.Extension)]
     public sealed class SpriteVariantSetImporter : ScriptedImporter
     {
-        public const int Version = 16;
+        public const int Version = 17;
 
         public override void OnImportAsset(AssetImportContext ctx)
         {
@@ -30,6 +30,16 @@ namespace SpriteVariantCompressor.Editor
             }
 
             string baseName = System.IO.Path.GetFileNameWithoutExtension(ctx.assetPath);
+            if (!data.IsBuilt)
+            {
+                // まだビルドしていない (元画像と設定だけ)
+                var empty = ScriptableObject.CreateInstance<SpriteVariantSet>();
+                empty.name = baseName;
+                ctx.AddObjectToAsset("set", empty);
+                ctx.SetMainObject(empty);
+                return;
+            }
+
             bool pc = IsPcLike(ctx.selectedBuildTarget);
 
             // ---- インデックス (.svcset の中)。ビルダーが品質を測ったのと同じ圧縮済みデータをそのまま使う (PC は BC7 に圧縮)。

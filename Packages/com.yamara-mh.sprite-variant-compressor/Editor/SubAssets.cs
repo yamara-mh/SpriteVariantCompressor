@@ -34,11 +34,13 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>サブアセットどうしのすき間 (縮小したあとの画素)。半分ずつがそれぞれの範囲で、広げた縁・のりしろ・補間が混ざらない。</summary>
         const int Gap = 4;
 
-        /// <summary>組 × サブアセットの表。images[組][サブアセット] = 画像の番号。</summary>
+        /// <summary>組 × サブアセットの表。images[組][サブアセット] = 画像の番号 (無ければ -1)。</summary>
         public sealed class Table
         {
             public string[] groups, subs;
             public int[][] images;
+            /// <summary>画像の無い組み合わせの数 (images が -1。ビルドでは、ほかの組の絵を使う)。</summary>
+            public int missing;
             /// <summary>使えない理由 (無ければ null)。</summary>
             public string error;
         }
@@ -99,35 +101,87 @@ namespace SpriteVariantCompressor.Editor
             t.groups = groups.ToArray();
             t.subs = subs.ToArray();
             t.images = groups.Select(g => subs.Select(s => cells.TryGetValue((g, s), out int i) ? i : -1).ToArray()).ToArray();
-            for (int g = 0; g < groups.Count; g++)
-                for (int s = 0; s < subs.Count; s++)
-                    if (t.images[g][s] < 0) errors.Add(SVCLoc.T($"足りない: 組「{groups[g]}」の「{subs[s]}」", $"missing: \"{subs[s]}\" of group \"{groups[g]}\""));
+            t.missing = t.images.Sum(g => g.Count(i => i < 0));
             if (errors.Count > 0)
-                t.error = SVCLoc.T("サブアセットの正規表現で、組ごとに同じサブアセットがそろいません。\n", "The sub-asset regex doesn't give every group the same sub-assets.\n") +
+                t.error = SVCLoc.T("サブアセットの正規表現で、うまく分けられない画像があります。\n", "The sub-asset regex can't split some of the images.\n") +
                           string.Join("\n", errors.Take(6)) + (errors.Count > 6 ? $"\n… (+{errors.Count - 6})" : "");
             return t;
         }
 
+        /// <summary>画像の無い組み合わせの一覧 (表示用)。</summary>
+        public static string MissingList(Table t, int max = 8)
+        {
+            var all = Missing(t);
+            return string.Join(", ", all.Take(max)) + (all.Length > max ? $" … (+{all.Length - max})" : "");
+        }
+
+        internal static string[] Missing(Table t) => t.groups.SelectMany((g, k) => t.subs.Where((_, n) => t.images[k][n] < 0)
+            .Select(s => SVCLoc.T($"「{g}」の「{s}」", $"\"{s}\" of \"{g}\""))).ToArray();
+
+        /// <summary>(?&lt;group&gt;…) と (?&lt;sub&gt;…) を入れ替える。</summary>
+        public static string Swap(string pattern) => pattern.Replace("(?<group>", "(?<_>").Replace("(?<sub>", "(?<group>").Replace("(?<_>", "(?<sub>");
+
         // ------------------------------------------------------------------ 正規表現の推測
         /// <summary>
-        /// 画像の名前から、組とサブアセットに分ける正規表現を推測する。分け方は「組 × サブアセットが全部そろう」ものを選び、
+        /// 画像の名前から、組とサブアセットに分ける正規表現を推測する。分け方は「組 × サブアセットがなるべくそろう」ものを先にし、
         /// どちらが組 (色違い) かは絵で決める (色違いどうしは大きさと形が似ている)。絵で決まらなければ、数字の方・前の方を組とする。
-        /// 単体の画像の色違いと思われるときは空を返す。
+        /// current (今の正規表現) があれば、それとは分かれ方の違う次の候補を返す (続けて呼ぶと一巡する)。単体の画像の色違いは空。
+        /// again = 続けて呼んだ (今の空欄は、入力前ではなく選んだ候補)。
         /// </summary>
-        public static string Guess(IList<Texture2D> images, out string message)
+        public static string Guess(IList<Texture2D> images, string current, bool again, out string message)
         {
             var names = images.Select(x => x.name).ToList();
-            message = null;
             if (names.Count < 2 || names.Distinct().Count() != names.Count)
             {
                 message = SVCLoc.T("名前の違う画像を 2 枚以上入れてください。", "Add two or more images with different names.");
                 return "";
             }
 
-            var sil = images.Select(Silhouette).ToList();
+            var cands = Candidates(names, images.Select(Silhouette).ToList());
+            int next = 0;
+            if (again || !string.IsNullOrEmpty(current))
+            {
+                string key = KeyOf(names, current);
+                int at = cands.FindIndex(c => KeyOf(names, c) == key);
+                next = (at + 1) % cands.Count; // 一覧に無い分け方なら最初の候補から
+            }
+
+            string pattern = cands[next];
+            string what;
+            if (pattern.Length == 0) what = SVCLoc.T("1 つの絵の色違い (空欄)", "color variants of one image (empty)");
+            else
+            {
+                var t = Parse(names, pattern);
+                what = !pattern.Contains("(?<" + GroupName + ">") ? SVCLoc.T($"色違いの無い、別々の Sprite {names.Count} 個", $"{names.Count} separate sprites without color variants")
+                    : SVCLoc.T($"色違い {t.groups.Length} × Sprite {t.subs.Length}", $"{t.groups.Length} variants × {t.subs.Length} sprites") + (t.missing > 0 ? SVCLoc.T($" (画像の無い所 {t.missing})", $" ({t.missing} missing)") : "");
+            }
+
+            message = SVCLoc.T($"候補 {next + 1}/{cands.Count}: {what}。もう一度押すと、ほかの候補になります。", $"Candidate {next + 1}/{cands.Count}: {what}. Press again for another one.");
+            return pattern;
+        }
+
+        /// <summary>分かれ方を表すキー (書き方が違っても、同じ分け方なら同じ)。</summary>
+        static string KeyOf(List<string> names, string pattern)
+        {
+            if (string.IsNullOrEmpty(pattern)) return "";
+            var t = Parse(names, pattern);
+            if (t.error != null) return "!" + pattern;
+            var cell = new string[names.Count];
+            for (int g = 0; g < t.groups.Length; g++)
+                for (int s = 0; s < t.subs.Length; s++)
+                    if (t.images[g][s] >= 0) cell[t.images[g][s]] = g + ":" + s;
+            return string.Join(",", cell);
+        }
+
+        /// <summary>ありそうな順の、分け方の候補 (分かれ方の同じものは 1 つに)。</summary>
+        static List<string> Candidates(List<string> names, List<(int w, int h, float[] a)> sil)
+        {
             var tokens = names.Select(Tokens).ToList();
             int maxT = tokens.Max(t => t.Count);
-            (string pattern, double score) best = (null, double.NegativeInfinity);
+            // 空欄 (1 つの絵の色違い) と、全部が別々の Sprite。絵が似ていれば前者、似ていなければ後者が先
+            string separate = $"^(?<{SubName}>.+)$";
+            bool alike = Similarity(names.Select(_ => "").ToList(), sil) > 0.8;
+            var list = new List<(string pattern, double score)> { ("", alike ? 0 : -20), (separate, alike ? -20 : 0) };
             for (int n = 1; n < maxT; n++)
                 foreach (bool fromEnd in new[] { true, false })
                 {
@@ -148,35 +202,21 @@ namespace SpriteVariantCompressor.Editor
                     var ls = lr.Select(x => x.l).Distinct().ToList();
                     var rs = lr.Select(x => x.r).Distinct().ToList();
                     if (ls.Count < 2 || rs.Count < 2 || lr.Select(x => (x.l, x.r)).Distinct().Count() != names.Count) continue;
+                    if (ls.Count == names.Count || rs.Count == names.Count) continue; // どちらかが 1 枚ずつ全部違う: 組み合わせになっていない
                     double fill = names.Count / (double)(ls.Count * rs.Count);
-                    if (fill < 0.6) continue;
 
                     // 左が同じもの (= 左がサブアセットなら色違いどうし) の似かたと、右が同じものの似かた
                     double simL = Similarity(lr.Select(x => x.l).ToList(), sil), simR = Similarity(lr.Select(x => x.r).ToList(), sil);
                     bool numR = rs.All(IsNumber), numL = ls.All(IsNumber);
                     bool subLeft = Math.Abs(simL - simR) > 0.05 ? simL > simR : numR && !numL;
-                    string pattern = Build(names, lr, ls, rs, subLeft);
-                    // そろっていること > 色違いどうしが似ていること > 区切り文字で分かれていること
-                    double score = fill * 10 + Math.Max(simL, simR) * 2 + (lr.All(x => x.sep.Length > 0) ? 0.5 : 0) - n * 0.1;
-                    if (score > best.score) best = (pattern, score);
+                    // そろっていること > 色違いどうしが似ていること > 区切り文字で分かれていること。半分もそろわないものは、空欄・別々より後
+                    double score = (fill >= 0.5 ? 20 : -20) + fill * 10 + Math.Max(simL, simR) * 2 + (lr.All(x => x.sep.Length > 0) ? 0.5 : 0) - n * 0.1;
+                    list.Add((Build(names, lr, ls, rs, subLeft), score));
+                    list.Add((Build(names, lr, ls, rs, !subLeft), score - (fill >= 0.5 ? 35 : 10))); // 色違いとサブアセットが逆のもの
                 }
 
-            if (best.pattern != null)
-            {
-                var t = Parse(names, best.pattern);
-                message = t.error ?? SVCLoc.T($"{t.groups.Length} 組 × サブアセット {t.subs.Length} 個に分けました。", $"Split into {t.groups.Length} groups × {t.subs.Length} sub-assets.");
-                return best.pattern;
-            }
-
-            // 組み合わせになっていない: 絵が似ていれば 1 つの絵の色違い、似ていなければ全部が別の Sprite
-            if (Similarity(names.Select(_ => "").ToList(), sil) > 0.8)
-            {
-                message = SVCLoc.T("1 つの絵の色違いのようなので、空欄 (単体の画像) にしました。", "These look like color variants of one image, so the regex is left empty.");
-                return "";
-            }
-
-            message = SVCLoc.T($"色違いの無い、別々の Sprite {names.Count} 個として入れます。", $"Treated as {names.Count} separate sprites without color variants.");
-            return $"^(?<{SubName}>.+)$";
+            var seen = new HashSet<string>();
+            return list.OrderByDescending(x => x.score).Select(x => x.pattern).Where(p => seen.Add(KeyOf(names, p))).ToList();
         }
 
         static readonly char[] Separators = { '_', '-', ' ', '.', '(', ')', '[', ']' };
@@ -358,13 +398,16 @@ namespace SpriteVariantCompressor.Editor
             if (t.error != null) throw new ArgumentException(t.error);
             int K = t.groups.Length, N = t.subs.Length;
             var px = new Color32[K][][];
+            // 画像の無い組み合わせは、その絵がある最初の組のものを使う (インデックスが同じになるので、容量はほとんど増えない)
+            var first = Enumerable.Range(0, N).Select(n => t.images.First(g => g[n] >= 0)[n]).ToArray();
+            int Image(int k, int n) => t.images[k][n] >= 0 ? t.images[k][n] : first[n];
             int[] w = new int[N], h = new int[N];
             for (int k = 0; k < K; k++)
             {
                 px[k] = new Color32[N][];
                 for (int n = 0; n < N; n++)
                 {
-                    int i = t.images[k][n];
+                    int i = Image(k, n);
                     px[k][n] = TextureUtil.ReadSourcePixels(sources[i], out int pw, out int ph);
                     if (k == 0)
                     {
@@ -373,7 +416,7 @@ namespace SpriteVariantCompressor.Editor
                     }
                     else if (pw != w[n] || ph != h[n])
                         throw new InvalidOperationException(SVCLoc.T($"サブアセット「{t.subs[n]}」の画像サイズが組によって違います", $"Image sizes of sub-asset \"{t.subs[n]}\" differ between groups") +
-                                                            $": {sources[t.images[0][n]].name} {w[n]}x{h[n]} / {sources[i].name} {pw}x{ph}");
+                                                            $": {sources[first[n]].name} {w[n]}x{h[n]} / {sources[i].name} {pw}x{ph}");
                 }
             }
 
@@ -404,7 +447,7 @@ namespace SpriteVariantCompressor.Editor
 
             c.parts = Enumerable.Range(0, N).Select(n =>
             {
-                var tex = sources[t.images[0][n]];
+                var tex = sources[first[n]];
                 var p = new SvcPart { name = t.subs[n], x = xs[n], y = ys[n], w = w[n], h = h[n] };
                 SpriteVariantBuilder.PartSpriteInfo(tex, p, settings, Enumerable.Range(0, K).Select(k => px[k][n]).ToArray());
                 return p;
@@ -420,7 +463,7 @@ namespace SpriteVariantCompressor.Editor
                 tex.SetPixels32(o);
                 tex.Apply(false, false);
                 c.textures[k] = tex;
-                c.paths[k] = Prefix + $"{c.width},{c.height}|" + string.Join("|", Enumerable.Range(0, N).Select(n => $"{xs[n]},{ys[n]},{sourcePaths[t.images[k][n]]}"));
+                c.paths[k] = Prefix + $"{c.width},{c.height}|" + string.Join("|", Enumerable.Range(0, N).Select(n => $"{xs[n]},{ys[n]},{sourcePaths[Image(k, n)]}"));
             }
 
             return c;
