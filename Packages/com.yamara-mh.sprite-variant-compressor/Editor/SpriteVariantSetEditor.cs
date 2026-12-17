@@ -154,7 +154,7 @@ namespace SpriteVariantCompressor.Editor
 
             serializedObject.Update();
             EditorGUILayout.LabelField(SVCTexts.SetGameData, EditorStyles.boldLabel);
-            using (new EditorGUI.DisabledScope(imported)) // .svcset から作られたものは読み取り専用 (作り直しはビルダーで)
+            using (new EditorGUI.DisabledScope(imported)) // .svcset から作られたものは読み取り専用 (下の設定でビルドすると変わる)
             {
                 Field("sprite", SVCTexts.SetSprite);
                 if (((SpriteVariantSet)target).SpriteCount > 1) Field("sprites", SVCTexts.SetSprites);
@@ -176,7 +176,7 @@ namespace SpriteVariantCompressor.Editor
         }
     }
 
-    /// <summary>インスペクタ・ビルダーで共通の表示。</summary>
+    /// <summary>インスペクタの表示 (品質レポート・区画のマップなど)。</summary>
     public static class SVCInspectorGUI
     {
         /// <summary>元画像の一覧。参照は持たず GUID から引く。クリックで Project ウィンドウに場所を示し、ダブルクリックで選択。</summary>
@@ -242,7 +242,7 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>
         /// 色違いの元画像を並べ、縮小 (赤)・拡大 (青)・共有元 (緑)・共有先 (黄)・目安を下回る区画 (紫) を枠で示す。
-        /// 共有元・共有先にカーソルを合わせると、対応するブロックへ線を引く。画像をクリックすると、枠に黒い点線を付ける・外す。
+        /// 共有元・共有先にカーソルを合わせると、対応するブロックへ線を引く。画像をクリックすると、元画像・加工後・描画結果・差を切り替える。
         /// </summary>
         /// <summary>区画のマップだけを描く (ビルド前の予測用)。</summary>
         public static void DrawAreaMap(SvcSetData data) => DrawBelowCells(data);
@@ -526,7 +526,7 @@ namespace SpriteVariantCompressor.Editor
                         ? SVCLoc.T("追加の色違いのセットは画像を加工しない (インデックスはベースのもの) ため、加工後の画像はありません。",
                             "Add-on variant sets don't process images (the index is the base's), so there is no optimized image.")
                         : SVCLoc.T("「画像の最適加工度」(「元画像の下ごしらえ」) が 0 なので加工後の画像はありません (1 以上にして作り直すと出ます)。",
-                            "\"Image optimization\" (advanced) is 0, so there is no optimized image (set it to 1 or more and rebuild)."));
+                            "\"Image optimization\" is 0, so there is no optimized image (set it to 1 or more and rebuild)."));
                 if (!renderable)
                     why.Add(SVCLoc.T("このセットは描画結果・差を作れません (追加の色違いのセットはベースのセットで見てください)。",
                         "Rendered and difference views aren't available for this set (for add-on variant sets, view the base set)."));
@@ -714,7 +714,7 @@ namespace SpriteVariantCompressor.Editor
         static Texture2D[] ProcessedTextures(SvcSetData data)
         {
             // ヘッダーだけ読んだデータは base64 のまま
-            // .svcset には入れず Library に置く (SVCProcessedCache)。前の版の .svcset には入っていることがある
+            // .svcset には入れず Library に置く (SVCProcessedCache)
             string key = data.inputHash ?? "";
             if (ProcessedCache.TryGetValue(key, out var t) && t != null && t.All(x => x != null)) return t;
             var pngs = data.processedPng
@@ -956,8 +956,8 @@ namespace SpriteVariantCompressor.Editor
                 "Estimated size once packed and compressed in the app or an asset bundle. Images are measured by actually Deflate-compressing the data that goes into the game; non-image data is taken as about 30% (Unity's LZ4 build compression is a little larger). Compressed formats such as ASTC barely shrink; palettes (uncompressed) shrink well.",
                 r.DistributionTotal, r.BaselineDistributionTotal);
             Line("実行時のメモリ (1 枚表示)", "Runtime memory (one shown)",
-                "1 枚を表示するために読み込んだときのメモリを、元画像 1 枚 (平均) の Sprite と比べます。このセットは 1 色だけ使うときも全部の色違いのパレット・差分タイルを読み込みます。画像は GPU 上の大きさ (読み書き不可なので CPU 側にコピーは残りません)。マテリアル・Sprite などはエディタで測った値からの推定です。",
-                "Memory loaded to show one image, compared with one source sprite (average). This set loads every variant's palettes and tiles even when only one is used. Images count their GPU size (they are not readable, so no CPU copy remains). Materials, sprites and the like are estimated from values measured in the editor.",
+                "1 枚を表示するために読み込んだときのメモリを、元画像 1 枚 (平均) の Sprite と比べます。このセットは 1 色だけ使うときも全部の色違いのパレットを読み込みます。画像は GPU 上の大きさ (読み書き不可なので CPU 側にコピーは残りません)。マテリアル・Sprite などはエディタで測った値からの推定です。",
+                "Memory loaded to show one image, compared with one source sprite (average). This set loads every variant's palettes even when only one is used. Images count their GPU size (they are not readable, so no CPU copy remains). Materials, sprites and the like are estimated from values measured in the editor.",
                 r.RuntimeTotal, r.BaselineRuntimeTotal / K);
         }
 
@@ -988,9 +988,9 @@ namespace SpriteVariantCompressor.Editor
             }
 
             Row("1 画素の読み込み", "Reads per pixel",
-                "1 画素を描くのに読むテクスチャの回数 (等倍で描くとき。標準はバイリニア 1 回。GPU が 4 画素をまとめて読む)。こちらはインデックスを色にしてから混ぜます。バイリニアでは、インデックスを Gather で 2 回 (X と Y を 4 画素ぶん) 読み、4 画素が同じ値の所 (ベタ塗り) はパレットを 1 回、違う所は 4 回読みます (Gather が使えない GPU ではインデックスも 4 回)。三角形はそれぞれ 3 回、ポイントは 1 回。縮小表示・拡大表示では減ることがあります。" +
+                "1 画素を描くのに読むテクスチャの回数 (等倍で描くとき。標準はバイリニア 1 回。GPU が 4 画素をまとめて読む)。こちらはインデックスを色にしてから混ぜます。バイリニアでは、インデックスを Gather で 2 回 (X と Y を 4 画素ぶん) 読み、4 画素が同じ値の所 (ベタ塗り) はパレットを 1 回、違う所は 4 回読みます (Gather が使えない GPU ではインデックスも 4 回)。ポイントはそれぞれ 1 回。縮小表示・拡大表示では減ることがあります。" +
                 (r.uniformQuads >= 0 ? $" 4 画素が同じ値の所: {r.uniformQuads * 100:0} %。" : ""),
-                "Texture reads to draw one pixel (at 1:1; standard: one bilinear sample, the GPU reads the 4 pixels at once). Here indices are turned into colors before blending. With Bilinear the index is read with 2 gathers (X and Y of 4 pixels), and the palette once where all 4 pixels match (flat areas) or 4 times otherwise (4 index reads on GPUs without gather). Triangle: 3 each, Point: 1 each. Fewer when minified or magnified." +
+                "Texture reads to draw one pixel (at 1:1; standard: one bilinear sample, the GPU reads the 4 pixels at once). Here indices are turned into colors before blending. With Bilinear the index is read with 2 gathers (X and Y of 4 pixels), and the palette once where all 4 pixels match (flat areas) or 4 times otherwise (4 index reads on GPUs without gather). Point: 1 each. Fewer when minified or magnified." +
                 (r.uniformQuads >= 0 ? $" Matching 4 pixels: {r.uniformQuads * 100:0} %." : ""),
                 $"×{reads:0.#}");
 

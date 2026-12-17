@@ -15,8 +15,7 @@ namespace SpriteVariantCompressor.Editor
     ///    インデックスを目安と同じブロックの大きさにして 1 回目をビルド。
     /// 2. 2 回目以降も目安と同じブロックの大きさのまま、特徴に合った見直し (見直し回数・パレットの大きさ・
     ///    乱数の種・学習の仕上げの細かさ など) を 1 つずつ試し、一番悪い色違いが良くなったものを残す。
-    /// 3. 最後の 1 回: 一番悪い色違いが目標に届かず、目安より 0.5 dB 以内の不足なら差分タイルの条件を緩め
-    ///    (色違いどうしの差をより拾い、描いてみて大きくずれる場所もタイルにし、タイルの圧縮を目安より 1 段きれいにする)、それより悪ければ
+    /// 3. 最後の 1 回: 一番悪い色違いが目標に届かず、目安より 0.5 dB 以内の不足ならパレットを大きくし、それより悪ければ
     ///    インデックスを 1 段高画質なブロックにする。目標を満たしていれば、容量の減る見直し (許容誤差・最適加工を上げる) を試す。
     /// 目標を満たしたものの中で一番小さいもの、満たすものが無ければ一番悪い色違いが一番良いものを採用する。
     ///
@@ -284,7 +283,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>
         /// 画像の特徴から最初の設定を決める (インデックスは目安と同じブロックの大きさ)。
         /// 値は、性質の違う画像 (少ない色のベタ塗り・グラデーション・明暗差の大きい色違い・模様違い・色の豊かなテクスチャ・
-        /// 検証用の衣装) で、上級者向けの値を極端に振って PSNR を比べた結果から決めた。
+        /// 検証用の衣装) で画質と容量のつり合いがよいもの。
         /// </summary>
         public static SpriteVariantBuildSettings InitialGuess(Features f, SpriteVariantBuildSettings baseSettings)
         {
@@ -315,7 +314,7 @@ namespace SpriteVariantCompressor.Editor
             s.optimizeImage = point ? 0 : Mathf.Clamp(opt0 + Mathf.RoundToInt((0.5f - bal) * 30f), 0, 70);
             // RDO (LZ4 向け): サイズ重視ほど強く (0 → 50)。バランス 0.5 以上では使わない (画質を少し下げるため)
             int balRdo = Mathf.RoundToInt(Mathf.Clamp01(1f - bal * 2f) * 50f);
-            // のりしろ: 補間しない (Point) なら用いない (となりの区間の色を拾わない)。バイリニア・三角形では用いる
+            // のりしろ: 補間しない (Point) なら用いない (となりの区間の色を拾わない)。バイリニアでは用いる
             s.noPadding = baseSettings.HasBase ? baseSettings.noPadding : point; // 追加の色違いはベースと同じ
             // のりしろを用いないときは、ダイシングの大きさを圧縮のブロックの倍数に (切り上げて使われるので、一番近い倍数に)
             int fbk = Math.Max(1, SVCFormats.Block(s.indexBlock));
@@ -330,7 +329,7 @@ namespace SpriteVariantCompressor.Editor
             s.downscaleMethod = point || (f.distinctColors < 64 && f.gradientRatio < 0.1f) ? SVCDownscale.Nearest
                 : SVCDownscale.Fit;
             // 拡大記録の基準: 写真調はどこも細かいので、拡大しすぎないよう厳しく。ベタ塗りは崩れた線だけ拡大されるよう緩く
-            // さらに品質とサイズのバランスで: サイズ重視 (0) で 2 倍、画質重視 (1) で 1/2 倍 (検証用の 4 組で、半分にすると LZ4 後 +13〜30 %・+0.7〜1.6 dB)
+            // さらに品質とサイズのバランスで: サイズ重視 (0) で 2 倍、画質重視 (1) で 1/2 倍
             float lam0 = IsFlat(f) ? 0.015f : Mathf.Lerp(0.02f, 0.03f, ph);
             s.magnifyLambda = Mathf.Round(lam0 * Mathf.Pow(2f, (0.5f - bal) * 2f) * 1000f) / 1000f;
             // 共有の判定はオリジナル維持度から
@@ -457,7 +456,7 @@ namespace SpriteVariantCompressor.Editor
                 return Score(a) > Score(b) + 0.005f || (Mathf.Abs(Score(a) - Score(b)) <= 0.005f && a.bytes < b.bytes);
             }
 
-            // 判定精度は自動調整が決める (ウィンドウの判定精度は使わない): 最初は 50 (ASTC の圧縮品質・境目探索・学習回数を下げた速い試行) で作り、
+            // 判定精度は自動調整が決める (設定の判定精度は使わない): 最初は 50 (ASTC の圧縮品質・境目探索・学習回数を下げた速い試行) で作り、
             // 同じ設定を精度 100 でも作ってずれを補正する。時間に余裕があれば (精度 100 で 8 回以上作れる) 以後は精度 100 で試す
             int prec = 50;
             bool fast = true;
@@ -471,7 +470,7 @@ namespace SpriteVariantCompressor.Editor
             {
                 var r = s.Clone();
                 if (!fast) return r;
-                // ASTC の圧縮品質は 50 以下でないと速くならない (top: インデックスの圧縮 3.4 → 0.9 秒)。画質は 0.8 dB ほど低く出る (最初の 1 回で補正)
+                // ASTC の圧縮品質は 50 以下でないと速くならない。画質は少し低く出る (最初の 1 回で補正)
                 r.compressionQuality = Math.Min(r.compressionQuality, Mathf.RoundToInt(Mathf.Lerp(20f, 50f, pf)));
                 r.gridSearch = Mathf.RoundToInt(r.gridSearch * pf);
                 r.somIterations = Math.Max(20, Mathf.RoundToInt(r.somIterations * Mathf.Lerp(0.5f, 1f, pf)));

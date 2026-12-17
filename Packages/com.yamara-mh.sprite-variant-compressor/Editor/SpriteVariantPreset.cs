@@ -12,7 +12,7 @@ namespace SpriteVariantCompressor.Editor
     /// ビルド設定のプリセット (写真用・課金スキン用など)。普通の ScriptableObject のアセットなので、git で共有できる。
     /// 固定した項目 (settings.lockedFields) は、このプリセットを使うセットでいつもこの値になり、自動調整も変えない。
     /// 固定していない項目は、プリセットを選んだときの最初の値として使う。
-    /// Unity 標準のプリセットは値を写すだけで、あとから直してもセットに伝わらず、「自動調整に変えさせない」も表せないので、専用のアセットにしている。
+    /// 値を直すと、このプリセットを使うセットの次のビルドに反映される。
     /// </summary>
     [CreateAssetMenu(fileName = "SpriteVariantPreset", menuName = "Sprite Variant Compressor/Build Preset", order = 1000)]
     public sealed class SpriteVariantPreset : ScriptableObject

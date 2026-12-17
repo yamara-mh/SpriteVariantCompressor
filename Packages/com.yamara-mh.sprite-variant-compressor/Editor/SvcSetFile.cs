@@ -42,7 +42,7 @@ namespace SpriteVariantCompressor.Editor
         public int variantBlocks;
         public float buildSeconds;
         public float[] downscalePsnr = Array.Empty<float>(); // 縮小したとき: 縮小して描き戻した絵の、元画像との PSNR (色違いごと)
-        // 縮小率 (1 = 縮小しない。0 以下は古いファイルで 1)。縮小したら psnr・目安は元画像の大きさで描いて元画像と比べる
+        // 縮小率 (1 = 縮小しない。0 以下も 1 とみなす)。縮小したら psnr・目安は元画像の大きさで描いて元画像と比べる
         public float downscale = 1f;
         public float[] psnrDownscaled = Array.Empty<float>(); // 縮小したとき: 縮小した画像と比べた PSNR (縮小で失われた分を含まない)
         public string notes;
@@ -90,7 +90,7 @@ namespace SpriteVariantCompressor.Editor
     }
 
     /// <summary>
-    /// .svcset の中身。1 つのファイルに、読みやすい JSON で設定・結果を書き、画像本体 (インデックス・パレット・差分タイル) は
+    /// .svcset の中身。1 つのファイルに、読みやすい JSON で設定・結果を書き、画像本体 (インデックス・パレット) は
     /// 末尾の Base64 文字列に入れる。
     /// 「追加の色違い」セットは、ベースのセットのインデックス (Sprite) を使う (自分のインデックスは持たない)。
     /// </summary>
@@ -106,7 +106,7 @@ namespace SpriteVariantCompressor.Editor
         public string baseSetGuid; // 追加の色違いのとき: ベースのセット (.svcset) の GUID。インデックスはベースのものを使う
         public string baseInputHash; // 作ったときのベースの inputHash (ベースが作り直されたら、こちらも作り直しが必要)
         public int gridSize;
-        public SVCPaletteFormat paletteFormat; // パレットの圧縮 (ファイルに入っている形式。古いファイルは無圧縮)
+        public SVCPaletteFormat paletteFormat; // パレットの圧縮 (ファイルに入っている形式)
         public string[] variantNames = Array.Empty<string>();
         public int indexWidth;
         public int indexHeight;
@@ -151,7 +151,7 @@ namespace SpriteVariantCompressor.Editor
         public bool plain;
         [NonSerialized] public bool isPreview; // ビルド前の予測 (並べ方だけ)
         // 画像の最適加工をしたとき、加工後の元画像 (区画のマップで見比べる用。色違いごと)。人が見るためだけのものなので .svcset には書かず、
-        // このコンピューターの Library にだけ置く (SVCProcessedCache。無ければ区画のマップから作り直せる)。前の版の .svcset には入っていることがある
+        // このコンピューターの Library にだけ置く (SVCProcessedCache。無ければ区画のマップから作り直せる)
         [NonSerialized] public byte[][] processedPng;
         public string[] processedPngBase64;
 
@@ -199,7 +199,7 @@ namespace SpriteVariantCompressor.Editor
 
         // ---- blob (JSON には含めない)
         [NonSerialized] public byte[] indexPng;       // インデックス (RGBA。圧縮前)
-        [NonSerialized] public byte[] indexAstc;      // indexBlock で圧縮済みの生データ (ビルダーが品質を測ったものと同じ)
+        [NonSerialized] public byte[] indexAstc;      // indexBlock で圧縮済みの生データ (ビルドで品質を測ったものと同じ)
         [NonSerialized] public byte[] palettePng;     // パレット (RGBA。圧縮するなら、圧縮して展開した色。幅 G・高さ G × 段数)
         [NonSerialized] public byte[] paletteAstc;    // paletteFormat で圧縮済みの生データ (段ごとにブロックの倍数へ広げた配置)。無圧縮なら null
 
@@ -217,7 +217,7 @@ namespace SpriteVariantCompressor.Editor
         public bool indexPacked;
 
         /// <summary>
-        /// インデックスの画素 (詰めて書いたものは展開する)。圧縮前の PNG が無ければ (今の版は書かない)、圧縮済みの ASTC を展開したもの
+        /// インデックスの画素 (詰めて書いたものは展開する)。圧縮前の PNG が無ければ、圧縮済みの ASTC を展開したもの
         /// (ゲームで描くのと同じ値)。無ければ null。
         /// </summary>
         public Color32[] IndexPixels(out int w, out int h)
@@ -337,8 +337,8 @@ namespace SpriteVariantCompressor.Editor
             string json = File.ReadAllText(path);
             var h = JsonUtility.FromJson<Header>(json);
             if (h == null || h.formatVersion != SvcSetData.FormatVersion)
-                throw new InvalidDataException(SVCLoc.T($"対応していない .svcset の版です ({h?.formatVersion})。ビルダーで作り直してください: ",
-                    $"Unsupported .svcset version ({h?.formatVersion}). Rebuild it with the Builder: ") + path);
+                throw new InvalidDataException(SVCLoc.T($"対応していない .svcset の版です ({h?.formatVersion})。作り直してください: ",
+                    $"Unsupported .svcset version ({h?.formatVersion}). Rebuild it: ") + path);
             return JsonUtility.FromJson<SvcSetData>(json);
         }
 

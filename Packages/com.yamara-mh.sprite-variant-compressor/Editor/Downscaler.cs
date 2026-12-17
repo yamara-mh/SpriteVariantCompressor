@@ -177,7 +177,7 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>
         /// エリア平均法からの離れにくさ。小さいほど縮小だけの復元は良いが、強調が強いほど圧縮・パレット・左右の共有の誤差が増えるので、
-        /// 作り終わりの画質では 0.3 がよかった (0.1 だとズボンで PSNR −0.5 dB。README の表)。
+        /// 作り終わりの画質がよい 0.3 にしている。
         /// </summary>
         const float FitKeep = 0.3f;
         const int FitIterations = 12;

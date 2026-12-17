@@ -5,7 +5,7 @@ namespace SpriteVariantCompressor
 {
     /// <summary>
     /// uGUI Image に SpriteVariantSet を表示する。
-    /// セットの UI 用マテリアル (ビルダーの「uGUI 用マテリアルも作る」) で描き、バリアント番号を頂点の UV1 に書き込むので、
+    /// セットの UI 用マテリアル (設定の「uGUI 用マテリアルも作る」) で描き、バリアント番号を頂点の UV1 に書き込むので、
     /// 同じセットなら色違いが混在していても 1 つのマテリアルでバッチングされ、Mask / RectMask2D も使える。
     /// ダイシングしたセットでは Use Sprite Mesh を自動でオンにする。
     /// </summary>
@@ -104,7 +104,7 @@ namespace SpriteVariantCompressor
                 // UI 用マテリアル (Mask / RectMask2D 対応、色違いが混ざっても 1 バッチ。色違いは頂点の uv1 で渡す)
                 var mat = variantSet.uiMaterial;
                 if (mat == null)
-                    Debug.LogWarning("[SpriteVariantCompressor] uGUI で描くには UI 用マテリアルが必要です。ビルダーで「uGUI 用マテリアルも作る」をオンにして作り直してください: " + variantSet.name, this);
+                    Debug.LogWarning("[SpriteVariantCompressor] uGUI で描くには UI 用マテリアルが必要です。.svcset の設定で「uGUI 用マテリアルも作る」をオンにして作り直してください: " + variantSet.name, this);
                 else if (_image.material != mat) _image.material = mat;
             }
 

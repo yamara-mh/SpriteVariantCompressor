@@ -23,7 +23,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>描く画素 1 つを容量に換算した重み (並べ方を比べるとき。「描く画素数 × 0.5 B」)。</summary>
         const double DrawPxBytes = 0.5;
 
-        /// <summary>最適加工の仕上げのあと、並べ方を探し直す (false = 前と同じ大きさ・境目で作り直すだけ。検証用)。</summary>
+        /// <summary>最適加工の仕上げのあと、並べ方を探し直す (false = 仕上げの前と同じ大きさ・境目で作り直すだけ)。</summary>
         internal static bool s_relayoutSearch = false;
 
         static void ChooseLayout(Color32[][] work, int w, int h, SpriteVariantBuildSettings settings, System.Text.StringBuilder log,

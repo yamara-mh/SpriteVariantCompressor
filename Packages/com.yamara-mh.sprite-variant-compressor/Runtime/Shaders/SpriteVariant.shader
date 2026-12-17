@@ -3,7 +3,7 @@ Shader "SpriteVariantCompressor/Sprite"
     // URP 専用 / SRP Batcher 対応。
     // セット (マテリアル) が違っても同じシェーダーバリアントなので、SetPass Call はまとまる。
     // 色違いは Renderer Shader User Value (SpriteRenderer.SetShaderUserValue) で選ぶ。
-    // マテリアルはセットに 1 つで、MaterialPropertyBlock も使わないので SRP Batcher が効く。
+    // マテリアルはセットに 1 つで、SRP Batcher が効く。
     // _Variant は自前のマテリアルで色違いを固定したいとき用 (Renderer Shader User Value に足される)。
     Properties
     {

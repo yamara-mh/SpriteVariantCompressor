@@ -48,7 +48,7 @@ namespace SpriteVariantCompressor.Editor
             var r = data.report;
             var ir = r.indexRect;
             var raw = k < data.sourcePaths.Length ? SVCInspectorGUI.RawSource(data.sourcePaths[k]) : null;
-            // 縮小率 (古いファイルは 0 → 1)。元画像の座標 × 縮小率 = 縮小した画像の座標
+            // 縮小率 (0 以下は 1)。元画像の座標 × 縮小率 = 縮小した画像の座標
             float ds = workScale || r.downscale <= 0f || r.downscale >= 0.999f ? 1f : r.downscale;
             int sw = raw != null ? raw.width : Mathf.RoundToInt(r.sourceWidth / ds), sh = raw != null ? raw.height : Mathf.RoundToInt(r.sourceHeight / ds);
             int ox = r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2 ? r.alignOffsets[k * 2] : 0;
