@@ -86,8 +86,6 @@
             "The index was not made for the add-on variants, so colors or shapes the base lacks are reproduced poorly, which costs quality. Rebuilding the base changes its index, so every add-on must be rebuilt (and redistributed). Use the same image size as the base.");
 
         // ------------------------------------------------------------------ 設定: 自動調整
-        public static readonly LocText SectionAutoTune = new LocText("自動調整", "Auto-tune");
-
         public static readonly LocText AutoTune = S("設定を自動で決める", "Choose settings automatically",
             "「目安の画質 (元画像をそのまま ASTC にした場合) を、すべての色違いで少し上回る」ことを目標に、設定を自動で決めます。画像の特徴 (色の種類、明るさ・彩度・色相のばらつき、グラデーションの多さ) から詳細の値まで決めてビルドし、色違いごとの画質を目安と比べながら見直します。途中の試行はインデックスを目安と同じブロックの大きさで作り、最後の 1 回で、少し足りなければパレットを大きくし、大きく足りなければインデックスを 1 段きれいにします (十分上回っていれば 1 段小さくして容量を減らせるか試します)。オンの間は、自動で決まる項目 (灰色) は手で変えられません。",
             "画像に合った設定を手間なく選べ、どの色違いも目安より劣りにくくなります。試した設定と結果はレポートに残ります。",
@@ -112,7 +110,7 @@
             "Longer makes the build take longer.");
 
         public static readonly LocText AutoTuneDownscale = S("縮小も試す", "Try downscaling",
-            "自動調整で、基本設定の縮小率も見直します (既定オフ)。目標を満たしていれば縮小率を下げ (×0.85 ずつ、0.5 まで)、満たさなければ上げます (1 まで)。画質は元画像の大きさで描いて元画像と比べるので、縮小しすぎれば目標を満たさず選ばれません。",
+            "自動調整で、「縮小率」も見直します (既定オフ)。目標を満たしていれば縮小率を下げ (×0.85 ずつ、0.5 まで)、満たさなければ上げます (1 まで)。画質は元画像の大きさで描いて元画像と比べるので、縮小しすぎれば目標を満たさず選ばれません。",
             "目標を満たしたまま縮小できれば、大きく小さくなります。",
             "試す回数が 1〜2 回増えます。画質は元の大きさの ASTC (目安) と比べるので、縮小はほとんど通りません (2 倍に引き伸ばした画像でも、0.5 倍で −7.8 dB)。目標を満たさないときは、決めた縮小率を上げることがあります。",
             "Auto-tune also revisits the downscale ratio in the basic settings (default off). When the target is met it lowers the ratio (×0.85 at a time, down to 0.5); when not, it raises it (up to 1). Quality is measured by drawing at the original size against the original, so downscaling too far misses the target and is not chosen.",
@@ -127,8 +125,6 @@
             "Favoring quality tends to pick a finer index and more data.");
 
         // ------------------------------------------------------------------ 設定: 基本
-        public static readonly LocText SectionBasic = new LocText("基本設定", "Basic settings");
-
         public static readonly LocText IndexBlock = S("インデックスの圧縮", "Index compression",
             "全部の色違いで共通に使う「どこに何色を塗るかのマップ」(インデックス画像) を、スマホ向けの ASTC 形式でどれくらい強く圧縮するかです。数字は「何ピクセル四方を 16 バイトにまとめるか」です。\n4x4 … 一番きれい / 6x6 … バランス型 / 8x8 … かなり小さい / 10x10・12x12 … とても小さい\n右の HDR をオンにすると ASTC HDR で圧縮します。",
             "数字を大きくするほどデータが小さくなります (4x4 に比べて 6x6 は約 45%、8x8 は約 4 分の 1)。",
@@ -313,7 +309,7 @@
 
 
         public static readonly LocText ShareNatural = S("オリジナル維持度", "Original fidelity",
-            "元の見た目を保つか、多少違ってもきれいなら許すかを決めます (0〜100。既定 100)。動かすと、すぐ下の「共有の判定の詳細」 (線の途切れ・まとまった差で判定、まとまった差の許容度、ずれ・陰影の緩さ、つなぎ目を面に沿ってなじませる、線対称は共有を前提とする) をまとめて設定します。\n100 … つなぎ目も中身も元画像に近いブロックだけを共有します。\n下げるほど … 陰影や色味のわずかな違い・細かなノイズは無視し、まとまった差のあるブロックと、つなぎ目で線や輪郭が途切れるブロックだけは共有しません。つなぎ目は面に沿ってなじませます。50 以下なら「線対称は共有を前提とする」もオンにします。99 未満なら RDO (LZ4 向け) も少しずつ使います ((100 − 維持度) / 2。50 で 25)。",
+            "元の見た目を保つか、多少違ってもきれいなら許すかを決めます (0〜100。既定 100)。動かすと、「詰め方と共有」の詳しい設定 (線の途切れ・まとまった差で判定、まとまった差の許容度、ずれ・陰影の緩さ、つなぎ目を面に沿ってなじませる、線対称は共有を前提とする) をまとめて設定します。\n100 … つなぎ目も中身も元画像に近いブロックだけを共有します。\n下げるほど … 陰影や色味のわずかな違い・細かなノイズは無視し、まとまった差のあるブロックと、つなぎ目で線や輪郭が途切れるブロックだけは共有しません。つなぎ目は面に沿ってなじませます。50 以下なら「線対称は共有を前提とする」もオンにします。99 未満なら RDO (LZ4 向け) も少しずつ使います ((100 − 維持度) / 2。50 で 25)。",
             "下げるほど共有されるブロックが増え、容量が減ります。つなぎ目は面に沿ってなじむので、境目が目立ちにくいです。",
             "下げるほど、陰影・色味の細かな違いなど、元画像の細部の一部が失われます (元画像との差は大きくなります)。",
             "Whether to keep the original's look, or accept a slightly different result if it looks clean (0–100, default 100). Moving it sets the advanced sharing checks together (judge by broken lines and clumps, clump tolerance, shift/shading looseness, blend seams along surfaces, assume mirror sharing).\n100 … only blocks whose seams and contents are close to the original are shared.\nLower … slight shading/tint differences and fine noise are ignored; only blocks with a clump of differences or where lines/outlines would break at the seam are not shared. Seams blend along surfaces. At 50 or less, \"Assume mirror sharing\" is turned on too. Below 99, RDO (for LZ4) is used a little too ((100 − fidelity) / 2; 25 at 50).",
@@ -483,15 +479,9 @@
 
         public static readonly LocText BatchBuild = new LocText("正規表現で一括ビルド", "Batch build with regex", "組ごとに .svcset を作ります (作る前に組の数を確認します)。", "Builds a .svcset for each group (asks first, showing the number of groups).");
 
-        public static readonly LocText SectionBlocks = new LocText("ダイシング設定", "Dicing",
-            "インデックスをブロックに分けて詰める・似たブロックを共有する・ブロックごとの解像度 (縮小記録・拡大記録)・色違いごとのブロックの設定です。",
-            "Settings for packing the index into blocks, sharing similar blocks, per-block resolution (shrink/magnify) and per-variant blocks.");
-
         public static readonly LocText UiScale = new LocText("UI の拡大率", "UI scale",
             "このウィンドウの文字や項目の大きさです (100〜200 %)。このコンピューターに保存されます。",
             "Size of text and controls in this window (100–200 %). Saved on this computer.");
-
-        public static readonly LocText SectionSprite = new LocText("描画用の Sprite (インポート設定)", "Drawing sprite (import settings)");
 
         public static readonly LocText FilterMode = S("フィルターモード", "Filter mode",
             "このパッケージはインデックスを色にしてから混ぜるので、混ぜる画素の数だけインデックスとパレットを読みます (普通の画像のバイリニアは GPU が 4 画素をまとめて読むので 1 回)。バイリニア … 近くの 4 画素を混ぜる (読み込み 4 + 4) / ポイント … 一番近い 1 画素をそのまま描く (1 + 1。ドット絵向け)。等倍で描くときはどれも同じ見た目です。",
@@ -566,8 +556,6 @@
             "Adds one material per variant minus one, about 560 B each; all are loaded at runtime, about 2.3 KB each.");
 
         // ------------------------------------------------------------------ 設定: 色違いごとのブロック
-        public static readonly LocText SectionDifference = new LocText("色違いごとのブロック (色違いごとに異なる部分)", "Per-variant blocks (parts that differ per variant)");
-
         public static readonly LocText DifferenceTuningHelp = new LocText(
             "表情差分のように、ある色違いだけ絵が大きく違うブロックは、共通のブロックとは別に、その色違い専用のインデックスのブロックを持ちます (常に有効。詰めるとき、色違いが 2〜20 のとき)。ほかの色違いはそのブロックを使わず、その色違いは共通のブロックを使いません (描くときに Sprite の四角形を色違いで出し分けます)。\n下は「その色違いだけ違う所」の見つけ方です。色違いどうしを比べて、ほかの色違いから予想した色と大きく違う画素を探します。ブロックの不透明な画素のうち 15 % 以上 (16 画素以上) が違えば、その色違い専用のブロックにします。",
             "Where one variant's picture differs a lot (like facial expressions), that variant gets its own index block, separate from the shared one (always on when packing with 2–20 variants). Other variants skip it and that variant skips the shared block (the sprite's quads are shown per variant).\nBelow is how \"parts only this variant has\" are found: the variants are compared, looking for pixels that differ a lot from the color predicted from the other variants. If at least 15 % (and 16 or more) of a block's opaque pixels differ, that variant gets its own block.");
@@ -605,8 +593,6 @@
             "Results can differ very slightly from the CPU.");
 
         // ------------------------------------------------------------------ 設定: レポート
-        public static readonly LocText SectionReport = new LocText("品質レポート", "Quality report");
-
         public static readonly LocText MeasureQuality = S("画質を計測する", "Measure quality",
             "できあがりがどれくらい元画像に近いか (PSNR) を計算して、インスペクタに表示します。ゲームのデータには入りません。自動調整がオンのときは必ず計測します。",
             "設定を変えたときに、画質がどう変わったかを数字で比べられます。",

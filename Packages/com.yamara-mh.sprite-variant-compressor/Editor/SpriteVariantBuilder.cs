@@ -54,6 +54,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。t に比例して 1 → 2。</summary>
         const float NaturalLooseness = 2f;
 
+        /// <summary>作られるものが変わった版。入力ハッシュに入るので、画面だけの変更では上げない (全部作り直しになるため)。</summary>
         public const string BuilderVersion = "0.70.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
@@ -509,7 +510,7 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
-                // ---------------------------------------------------------- 縮小 (基本設定の「縮小率」。追加の色違いはベースと同じ)
+                // ---------------------------------------------------------- 縮小 (「縮小率」。追加の色違いはベースと同じ)
                 var srcHi = src;
                 int Whi = W, Hhi = H;
                 float ds = 1f;

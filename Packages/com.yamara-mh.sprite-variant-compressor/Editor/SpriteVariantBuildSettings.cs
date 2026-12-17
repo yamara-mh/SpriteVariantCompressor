@@ -62,7 +62,7 @@ namespace SpriteVariantCompressor.Editor
         Bilinear = 1,  // 近い 4 画素を混ぜる (4 + 4)。2 (三角形) は 0.57.0 で撤去 (読み込むとバイリニア)
     }
 
-    /// <summary>縮小のしかた (基本設定の「縮小率」)。どれも、描くときに引き伸ばしても元に近く見えるもの。</summary>
+    /// <summary>縮小のしかた (「縮小率」)。どれも、描くときに引き伸ばしても元に近く見えるもの。</summary>
     public enum SVCDownscale
     {
         Area = 0,     // エリア平均法: 覆う範囲を平均する (やわらかい)
