@@ -5,7 +5,7 @@ using UnityEngine;
 namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
-    /// 元画像の縮小 (基本設定の「縮小率」)。全部の色違いを同じやり方で縮小する (インデックスの対応を崩さない)。
+    /// 元画像の縮小 (「縮小率」)。全部の色違いを同じやり方で縮小する (インデックスの対応を崩さない)。
     /// 乗算済みの色で計算し、透明な所の色が混ざらないようにする。どのやり方も「縮小して描くときに引き伸ばしても、元に近く見える」ものにそろえる。
     /// </summary>
     internal static class Downscaler

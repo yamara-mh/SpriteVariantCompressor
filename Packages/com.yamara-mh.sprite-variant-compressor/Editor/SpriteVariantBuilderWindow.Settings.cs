@@ -1,0 +1,650 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using UnityEditor;
+using UnityEditor.IMGUI.Controls;
+using UnityEngine;
+
+namespace SpriteVariantCompressor.Editor
+{
+    // 設定の一覧。項目は「どのタブの、どのまとまりの、いつも見せる / 詳しい設定」で並べる。
+    // タブ = 変える頻度 (画像ごと・プロジェクト共通)、まとまり = ジャンル、まとまりの中は影響の大きい順。
+    public sealed partial class SpriteVariantBuilderWindow
+    {
+        const int ImageTab = 0, ProjectTab = 1;
+
+        /// <summary>ジャンル (見出し 1 つ)。</summary>
+        sealed class Group
+        {
+            public string key;
+            public int tab;
+            public string ja, en;
+            public bool closed;             // 最初は閉じておく
+            public Func<string> summary;    // 見出しの右に出す今の値
+            public Action detailHead, foot; // 詳しい設定の前・まとまりの最後に描くもの (検索中は描かない)
+            public readonly List<Param> items = new List<Param>();
+            public string Title => SVCLoc.T(ja, en);
+        }
+
+        /// <summary>設定の項目 1 つ。</summary>
+        sealed class Param
+        {
+            public LocText label;
+            public FieldInfo[] fields;
+            public Kind? kind;
+            public bool detail;             // 「詳しい設定」の中
+            public bool auto;               // 自動調整が決める (オンの間は変えられない)
+            public bool fixedByBase;        // 追加の色違いではベースと同じ
+            public Func<bool> visible;      // 今の設定で意味があるか (無ければ隠す。検索では灰色で出す)
+            public Action<GUIContent> draw;
+            public Action after;            // 下に出すお知らせ
+            public Action onReset;
+            // この描画での状態 (Layout のときに決める)
+            public bool shown, changed, usable;
+            public Rect rect;
+        }
+
+        List<Group> _groups;
+        SearchField _search;
+        string _query = "", _activeQuery = "";
+        bool _onlyChanged, _activeOnlyChanged, _activeShowAuto, _tipSearch;
+        int _changedCount, _projectDiff;
+        /// <summary>比べる相手: 既定値 (プロジェクトの既定値があればそれ)。_ref は、補間のしかた・オリジナル維持度に連れて変わる既定値を合わせたもの。</summary>
+        SpriteVariantBuildSettings _base, _ref;
+
+        static bool ShowAuto
+        {
+            get => EditorPrefs.GetBool("SpriteVariantCompressor.ShowAuto", false);
+            set => EditorPrefs.SetBool("SpriteVariantCompressor.ShowAuto", value);
+        }
+
+        static int ActiveTab
+        {
+            get => Mathf.Clamp(EditorPrefs.GetInt("SpriteVariantCompressor.SettingsTab", ImageTab), 0, 1);
+            set => EditorPrefs.SetInt("SpriteVariantCompressor.SettingsTab", value);
+        }
+
+        static bool IsOpen(string key, bool def) => EditorPrefs.GetBool("SpriteVariantCompressor.Open." + key, def);
+        static void SetOpen(string key, bool v) => EditorPrefs.SetBool("SpriteVariantCompressor.Open." + key, v);
+
+        static float Round(float v, float step) => Mathf.Round(v / step) * step;
+
+        // ------------------------------------------------------------------ 項目の一覧
+        List<Group> MakeGroups()
+        {
+            var list = new List<Group>();
+            Group g = null;
+
+            void G(string key, int tab, string ja, string en, bool closed = false, Func<string> summary = null, Action detailHead = null, Action foot = null) =>
+                list.Add(g = new Group { key = key, tab = tab, ja = ja, en = en, closed = closed, summary = summary, detailHead = detailHead, foot = foot });
+
+            Param P(LocText label, Kind? kind, string fields, Action<GUIContent> draw, bool detail = false, bool auto = false, bool byBase = false,
+                Func<bool> visible = null, Action after = null, Action onReset = null)
+            {
+                var p = new Param
+                {
+                    label = label, kind = kind, draw = draw, detail = detail, auto = auto, fixedByBase = byBase, visible = visible, after = after, onReset = onReset,
+                    fields = fields.Split(' ').Select(f => typeof(SpriteVariantBuildSettings).GetField(f) ?? throw new MissingFieldException(f)).ToArray(),
+                };
+                g.items.Add(p);
+                return p;
+            }
+
+            bool Packed() => settings.diceBlockSize >= 0 && settings.meshType != SVCMeshType.FullRect;
+            bool Sharing() => Packed() && settings.reuseBlocks;
+
+            // ================================================================ 画像ごと
+            G("auto", ImageTab, "おまかせ", "Let it decide",
+                summary: () => settings.autoTune ? SVCLoc.T($"自動調整 {settings.autoTuneMinutes:0.##} 分", $"auto-tune {settings.autoTuneMinutes:0.##} min") : SVCLoc.T("自動調整 オフ", "auto-tune off"),
+                foot: DrawSuggestButtons);
+            P(SVCTexts.AutoTune, null, "autoTune", l => settings.autoTune = EditorGUILayout.Toggle(l, settings.autoTune));
+            P(SVCTexts.AutoTuneMinutes, Kind.Quality, "autoTuneMinutes",
+                l => settings.autoTuneMinutes = Mathf.Max(0.05f, Round(EditorGUILayout.FloatField(l, settings.autoTuneMinutes), 0.01f)), visible: () => settings.autoTune);
+            P(SVCTexts.AutoTuneBalance, Kind.Tradeoff, "autoTuneBalance", l => settings.autoTuneBalance = EditorGUILayout.Slider(l, settings.autoTuneBalance, 0f, 1f),
+                after: () => Ends(SVCLoc.T("← サイズ重視", "← Smaller"), SVCLoc.T("画質重視 →", "Better quality →")));
+            P(SVCTexts.ShareNatural, Kind.Tradeoff, "originalFidelity", l =>
+                {
+                    EditorGUI.BeginChangeCheck();
+                    settings.originalFidelity = EditorGUILayout.IntSlider(l, settings.originalFidelity, 0, 100);
+                    if (EditorGUI.EndChangeCheck()) settings.ApplyOriginalFidelity();
+                }, visible: Sharing, onReset: () => settings.ApplyOriginalFidelity(),
+                after: () => Ends(SVCLoc.T("← 多少違ってもきれいなら", "← Clean is enough"), SVCLoc.T("元の見た目を維持 →", "Keep the original look →")));
+            P(SVCTexts.AutoTuneDownscale, Kind.Tradeoff, "autoTuneDownscale", l => settings.autoTuneDownscale = EditorGUILayout.Toggle(l, settings.autoTuneDownscale),
+                byBase: true, visible: () => settings.autoTune);
+
+            G("compress", ImageTab, "圧縮とパレット", "Compression and palette", summary: () =>
+                $"{SVCFormats.Label(settings.indexBlock)}" + (PlainActive ? "" : SVCLoc.T($"・パレット {settings.gridSize}", $", palette {settings.gridSize}")));
+            P(SVCTexts.IndexBlock, Kind.Tradeoff, "indexBlock", l => settings.indexBlock = FormatPopup(l, settings.indexBlock), auto: true, byBase: true);
+            P(SVCTexts.NoVariants, null, "noVariants", l => settings.noVariants = EditorGUILayout.Toggle(l, settings.noVariants),
+                visible: () => sources.Count == 1 && !settings.HasBase);
+            P(SVCTexts.GridSize, Kind.Tradeoff, "gridSize", l => settings.gridSize = EditorGUILayout.IntPopup(l, settings.gridSize,
+                new[] { new GUIContent("16 x 16"), new GUIContent("32 x 32"), new GUIContent("48 x 48"), new GUIContent("64 x 64") }, new[] { 16, 32, 48, 64 }),
+                auto: true, byBase: true, visible: () => !PlainActive);
+            P(SVCTexts.PaletteFormat, Kind.Tradeoff, "paletteFormat",
+                l => settings.paletteFormat = (SVCPaletteFormat)EditorGUILayout.IntPopup(l, (int)settings.paletteFormat, PaletteFormatLabels, PaletteFormatValues),
+                auto: true, visible: () => !PlainActive);
+            P(SVCTexts.RdoLz4, Kind.Tradeoff, "rdoLz4", l => settings.rdoLz4 = EditorGUILayout.IntSlider(l, settings.rdoLz4, 0, 100), auto: true);
+            P(SVCTexts.UniformBlockDeltaE, Kind.Tradeoff, "uniformBlockDeltaE", l => settings.uniformBlockDeltaE = DeltaESlider(l, settings.uniformBlockDeltaE, 5f),
+                detail: true, byBase: true);
+
+            G("source", ImageTab, "元画像の下ごしらえ", "Source preparation", summary: () =>
+                (settings.downscale < 1f ? SVCLoc.T($"{settings.downscale:0.##} 倍に縮小・", $"×{settings.downscale:0.##}, ") : "") + SVCLoc.T($"最適加工 {settings.optimizeImage}", $"optimize {settings.optimizeImage}"));
+            P(SVCTexts.Downscale, Kind.Tradeoff, "downscale", l => settings.downscale = Round(EditorGUILayout.Slider(l, settings.downscale, 0.1f, 1f), 0.01f), byBase: true,
+                after: DownscaleInfo);
+            P(SVCTexts.DownscaleMethod, Kind.PerImage, "downscaleMethod", l => settings.downscaleMethod = (SVCDownscale)EditorGUILayout.IntPopup(l, (int)settings.downscaleMethod,
+                new[]
+                {
+                    new GUIContent(SVCLoc.T("復元に合わせて強調 (既定)", "Emphasize for restoring (default)")), new GUIContent(SVCLoc.T("エリア平均法", "Area average")),
+                    new GUIContent(SVCLoc.T("Lanczos (くっきり。線・文字)", "Lanczos (sharp; lines, text)")), new GUIContent(SVCLoc.T("最近傍 (色を混ぜない。ドット絵)", "Nearest (no blending; pixel art)")),
+                },
+                new[] { (int)SVCDownscale.Fit, (int)SVCDownscale.Area, (int)SVCDownscale.Lanczos, (int)SVCDownscale.Nearest }),
+                auto: true, byBase: true, visible: () => settings.downscale < 1f || settings.autoTuneDownscale);
+            P(SVCTexts.OptimizeImage, Kind.Tradeoff, "optimizeImage", l => settings.optimizeImage = EditorGUILayout.IntSlider(l, settings.optimizeImage, 0, 100), auto: true, byBase: true);
+            P(SVCTexts.Crop, Kind.PerImage, "cropToContent", l => settings.cropToContent = EditorGUILayout.Toggle(l, settings.cropToContent), byBase: true);
+            P(SVCTexts.AlignVariants, Kind.Quality, "alignVariants", l => settings.alignVariants = EditorGUILayout.Toggle(l, settings.alignVariants), detail: true, byBase: true);
+
+            G("share", ImageTab, "詰め方と共有", "Packing and sharing", summary: () =>
+                !Packed() ? SVCLoc.T("詰めない", "no packing")
+                    : (settings.diceBlockSize == 0 ? SVCLoc.T("大きさ 自動", "auto size") : $"{settings.diceBlockSize} px") +
+                      (settings.reuseBlocks ? SVCLoc.T($"・共有 ΔE {settings.shareDeltaE:0.#}", $", share ΔE {settings.shareDeltaE:0.#}") : SVCLoc.T("・共有しない", ", no sharing")));
+            P(SVCTexts.DiceBlockSize, Kind.PerImage, "diceBlockSize", DrawDiceBlockSize, byBase: true, visible: () => settings.meshType != SVCMeshType.FullRect, after: () => DiceFitInfo(settings));
+            P(SVCTexts.ReuseBlocks, Kind.PerImage, "reuseBlocks", l => settings.reuseBlocks = EditorGUILayout.Toggle(l, settings.reuseBlocks), byBase: true, visible: Packed);
+            P(SVCTexts.ReuseTolerance, Kind.Tradeoff, "shareDeltaE", l => settings.shareDeltaE = DeltaESlider(l, settings.shareDeltaE, 30f), auto: true, byBase: true, visible: Sharing);
+            P(SVCTexts.MirrorDiffTolerance, Kind.Tradeoff, "mirrorDeltaE", l => settings.mirrorDeltaE = DeltaESlider(l, settings.mirrorDeltaE, 50f), byBase: true, visible: Sharing);
+            P(SVCTexts.MirrorFlipExceptDiff, Kind.Tradeoff, "mirrorFlipExceptDiff", l => settings.mirrorFlipExceptDiff = EditorGUILayout.Toggle(l, settings.mirrorFlipExceptDiff),
+                detail: true, auto: true, byBase: true, visible: () => Sharing() && settings.mirrorDeltaE > 0);
+            P(SVCTexts.NoiseTolerance, Kind.Tradeoff, "noiseTolerance", l => settings.noiseTolerance = PercentSlider(l, settings.noiseTolerance, 100f), detail: true, auto: true, byBase: true, visible: Sharing);
+            P(SVCTexts.ShareCenterLooseness, Kind.Tradeoff, "shareCenterLooseness", l => settings.shareCenterLooseness = EditorGUILayout.Slider(l, settings.shareCenterLooseness, 0f, 3f),
+                detail: true, byBase: true, visible: Sharing);
+            P(SVCTexts.ShareByLines, Kind.Tradeoff, "shareByLines", l => settings.shareByLines = EditorGUILayout.Toggle(l, settings.shareByLines), detail: true, auto: true, byBase: true, visible: Sharing);
+            P(SVCTexts.ShareClumpTolerance, Kind.Tradeoff, "shareClumpTolerance", l => settings.shareClumpTolerance = Round(EditorGUILayout.Slider(l, settings.shareClumpTolerance, 0f, 1f), 0.01f),
+                detail: true, auto: true, byBase: true, visible: () => Sharing() && settings.shareByLines);
+            P(SVCTexts.ShareLooseness, Kind.Tradeoff, "shareLooseness", l => settings.shareLooseness = Round(EditorGUILayout.Slider(l, settings.shareLooseness, 0f, 1f), 0.01f),
+                detail: true, auto: true, byBase: true, visible: Sharing);
+            P(SVCTexts.MirrorBlendWidth, Kind.Quality, "mirrorBlendWidth", l => settings.mirrorBlendWidth = EditorGUILayout.IntSlider(l, settings.mirrorBlendWidth, 0, 16), detail: true, byBase: true, visible: Sharing);
+            P(SVCTexts.FeatherAlongSurfaces, Kind.Quality, "featherAlongSurfaces", l => settings.featherAlongSurfaces = EditorGUILayout.Toggle(l, settings.featherAlongSurfaces),
+                detail: true, auto: true, byBase: true, visible: Sharing);
+            P(SVCTexts.ShiftShare, Kind.PerImage, "shiftShare", l => settings.shiftShare = EditorGUILayout.Toggle(l, settings.shiftShare), detail: true, byBase: true, visible: Sharing);
+
+            G("detailLevel", ImageTab, "場所ごとの細かさ", "Detail by area", summary: () => !Packed() ? SVCLoc.T("詰めないので使わない", "not used without packing")
+                : (settings.shrinkSimpleAreas ? SVCLoc.T($"縮小 ΔE {settings.shrinkDeltaE:0.#}", $"shrink ΔE {settings.shrinkDeltaE:0.#}") : SVCLoc.T("縮小なし", "no shrink")) +
+                  (settings.magnifyComplexAreas ? SVCLoc.T($"・拡大 {settings.magnifyLambda:0.###}", $", magnify {settings.magnifyLambda:0.###}") : SVCLoc.T("・拡大なし", ", no magnify")));
+            P(SVCTexts.ShrinkSimpleAreas, Kind.PerImage, "shrinkSimpleAreas", l => settings.shrinkSimpleAreas = EditorGUILayout.Toggle(l, settings.shrinkSimpleAreas), byBase: true, visible: Packed);
+            P(SVCTexts.ShrinkMaxStep, Kind.Tradeoff, "shrinkDeltaE", l => settings.shrinkDeltaE = DeltaESlider(l, settings.shrinkDeltaE, 25f), auto: true, byBase: true,
+                visible: () => Packed() && settings.shrinkSimpleAreas);
+            P(SVCTexts.MagnifyComplexAreas, Kind.Quality, "magnifyComplexAreas", l => settings.magnifyComplexAreas = EditorGUILayout.Toggle(l, settings.magnifyComplexAreas), byBase: true, visible: Packed);
+            bool Magnify() => Packed() && settings.magnifyComplexAreas;
+            P(SVCTexts.MagnifyLambda, Kind.Tradeoff, "magnifyLambda", l => settings.magnifyLambda = Round(EditorGUILayout.Slider(l, settings.magnifyLambda, 0.005f, 0.2f), 0.001f), auto: true, byBase: true, visible: Magnify);
+            P(SVCTexts.MagnifyMode, Kind.Tradeoff, "magnifyMode", l => MagnifyModePopup(settings), detail: true, byBase: true, visible: Magnify,
+                after: () => { if (settings.MagnifyMode != SVCMagnifyMode.Manual) MagnifyModeInfo(settings); });
+            P(SVCTexts.MagnifyFactor, Kind.Tradeoff, "magnifyFactor",
+                l => settings.magnifyFactor = Round(EditorGUILayout.Slider(l, Mathf.Min(settings.magnifyFactor, settings.MaxMagnifyFactor), 1.1f, settings.MaxMagnifyFactor), 0.001f),
+                detail: true, byBase: true, visible: () => Magnify() && settings.MagnifyMode == SVCMagnifyMode.Manual, after: () =>
+                {
+                    MagnifyFitInfo(settings);
+                    OriginalResolutionInfo(settings);
+                });
+            P(SVCTexts.SeamBlend, Kind.Quality, "seamBlend", l => settings.seamBlend = PercentSlider(l, settings.seamBlend, 100f), detail: true, byBase: true,
+                visible: () => Packed() && (settings.magnifyComplexAreas || settings.shrinkSimpleAreas));
+
+            G("difference", ImageTab, "色違いごとに形が違う部分", "Parts that differ per variant", summary: () => $"ΔE {settings.sameSpotDeltaE:0.#}",
+                detailHead: () => EditorGUILayout.LabelField(SVCTexts.DifferenceTuningHelp.Text, EditorStyles.wordWrappedMiniLabel));
+            P(SVCTexts.SameSpotTolerance, Kind.Tradeoff, "sameSpotDeltaE", l => settings.sameSpotDeltaE = DeltaESlider(l, settings.sameSpotDeltaE, 30f), auto: true, byBase: true, visible: Packed);
+            P(SVCTexts.DifferenceThreshold, Kind.Tradeoff, "differenceThreshold", l => settings.differenceThreshold = EditorGUILayout.Slider(l, settings.differenceThreshold, 0.02f, 0.9f), detail: true, auto: true);
+            P(SVCTexts.DifferenceMinPixels, Kind.Tradeoff, "differenceMinPixels", l => settings.differenceMinPixels = EditorGUILayout.IntSlider(l, settings.differenceMinPixels, 1, 256), detail: true, auto: true);
+            P(SVCTexts.DifferenceDilate, Kind.PerImage, "differenceDilate", l => settings.differenceDilate = EditorGUILayout.IntSlider(l, settings.differenceDilate, 0, 8), detail: true, auto: true);
+            P(SVCTexts.VariantSpread, Kind.Quality, "variantSpread", l => settings.variantSpread = PercentSlider(l, settings.variantSpread, 100f), detail: true, auto: true);
+
+            G("train", ImageTab, "パレットの学習 (ふだんは触らなくてよい)", "Palette training (normally leave as is)", closed: true);
+            P(SVCTexts.PaletteRefinePasses, Kind.Quality, "paletteRefinePasses", l => settings.paletteRefinePasses = EditorGUILayout.IntSlider(l, settings.paletteRefinePasses, 0, 3), auto: true, byBase: true);
+            P(SVCTexts.SomContrastWeight, Kind.PerImage, "somContrastWeight", l => settings.somContrastWeight = EditorGUILayout.Slider(l, settings.somContrastWeight, 0f, 64f), auto: true, byBase: true);
+            P(SVCTexts.SomBlendSamples, Kind.Quality, "somBlendSamples", l => settings.somBlendSamples = EditorGUILayout.Slider(l, settings.somBlendSamples, 0f, 1f), auto: true, byBase: true);
+            P(SVCTexts.SomSigma, Kind.Quality, "somFinalSigma", l => settings.somFinalSigma = EditorGUILayout.Slider(l, settings.somFinalSigma, 0.3f, 4f), auto: true, byBase: true);
+            P(SVCTexts.SomIterations, Kind.Quality, "somIterations", l => settings.somIterations = EditorGUILayout.IntSlider(l, settings.somIterations, 10, 100), auto: true, byBase: true);
+            P(SVCTexts.SomSamples, Kind.Quality, "somSamples", l => settings.somSamples = EditorGUILayout.IntField(l, settings.somSamples), auto: true, byBase: true);
+            P(SVCTexts.Smoothness, Kind.PerImage, "smoothness", l => settings.smoothness = EditorGUILayout.FloatField(l, settings.smoothness), auto: true, byBase: true);
+            P(SVCTexts.SmoothIterations, Kind.Quality, "smoothIterations", l => settings.smoothIterations = EditorGUILayout.IntSlider(l, settings.smoothIterations, 0, 100), auto: true, byBase: true);
+            P(SVCTexts.PaletteSmoothness, Kind.PerImage, "paletteSmoothness", l => settings.paletteSmoothness = EditorGUILayout.FloatField(l, settings.paletteSmoothness), auto: true, byBase: true);
+            P(SVCTexts.Seed, null, "seed", l => settings.seed = EditorGUILayout.IntField(l, settings.seed), auto: true, byBase: true);
+
+            // ================================================================ プロジェクト共通
+            G("draw", ProjectTab, "描き方", "Drawing", summary: () => settings.filterMode == SVCFilter.Point ? SVCLoc.T("ポイント", "Point") : SVCLoc.T("バイリニア", "Bilinear"));
+            P(SVCTexts.FilterMode, null, "filterMode", l =>
+            {
+                settings.FixFilter();
+                var old = settings.filterMode;
+                settings.filterMode = (SVCFilter)EditorGUILayout.IntPopup(l, (int)settings.filterMode,
+                    new[] { new GUIContent(SVCLoc.T("バイリニア (4 画素を混ぜる)", "Bilinear (blend 4 pixels)")), new GUIContent(SVCLoc.T("ポイント (補間なし)", "Point (no filter)")) },
+                    new[] { (int)SVCFilter.Bilinear, (int)SVCFilter.Point });
+                if (settings.filterMode != old) OnFilterChanged(settings, old);
+            }, after: () => PaddingInfo(settings));
+            P(SVCTexts.SnapPaletteCoords, Kind.Tradeoff, "snapPaletteCoords", l => settings.snapPaletteCoords = EditorGUILayout.Toggle(l, settings.snapPaletteCoords), visible: () => !settings.noVariants);
+            P(SVCTexts.NoPadding, Kind.Tradeoff, "noPadding", l => settings.noPadding = EditorGUILayout.Toggle(l, settings.noPadding), detail: true, auto: true, byBase: true);
+            P(SVCTexts.EdgeInset, Kind.Tradeoff, "edgeInset", l => settings.edgeInset = EditorGUILayout.Slider(l, settings.edgeInset, 0f, 0.5f), detail: true, byBase: true,
+                visible: () => settings.filterMode == SVCFilter.Point || settings.noPadding);
+
+            G("sprite", ProjectTab, "Sprite", "Sprite", summary: () => settings.pixelsPerUnit > 0 ? $"PPU {settings.pixelsPerUnit:0.##}" : SVCLoc.T("PPU は元画像と同じ", "PPU as source"));
+            P(SVCTexts.PixelsPerUnit, null, "pixelsPerUnit", l =>
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    bool own = EditorGUILayout.Toggle(l, settings.pixelsPerUnit > 0);
+                    if (!own) settings.pixelsPerUnit = 0;
+                    else
+                    {
+                        if (settings.pixelsPerUnit <= 0) settings.pixelsPerUnit = 100;
+                        settings.pixelsPerUnit = Mathf.Max(0.01f, EditorGUILayout.FloatField(settings.pixelsPerUnit));
+                    }
+                }
+            }, byBase: true);
+            P(SVCTexts.Pivot, null, "pivot customPivot", DrawPivot, byBase: true);
+            P(SVCTexts.MeshType, null, "meshType", l => settings.meshType = (SVCMeshType)EditorGUILayout.IntPopup(l, (int)settings.meshType,
+                new[] { new GUIContent("Tight"), new GUIContent("Full Rect") }, new[] { 0, 1 }), byBase: true);
+            P(SVCTexts.GeneratePhysicsShape, null, "generatePhysicsShape", l => settings.generatePhysicsShape = EditorGUILayout.Toggle(l, settings.generatePhysicsShape), byBase: true);
+
+            G("materials", ProjectTab, "いっしょに作るマテリアル", "Materials to create");
+            P(SVCTexts.GenerateUiMaterial, null, "generateUiMaterial", l => settings.generateUiMaterial = EditorGUILayout.Toggle(l, settings.generateUiMaterial));
+            P(SVCTexts.VariantMaterials, Kind.Tradeoff, "variantMaterials", l => settings.variantMaterials = EditorGUILayout.Toggle(l, settings.variantMaterials));
+
+            G("report", ProjectTab, "画質の目安と測り方", "Quality reference and metric", summary: () => $"{SVCFormats.Label(settings.baselineBlock)}・{settings.qualityMetric.ToString().ToUpperInvariant()}");
+            P(SVCTexts.BaselineBlock, null, "baselineBlock", l => settings.baselineBlock = FormatPopup(l, settings.baselineBlock), visible: () => settings.measureBaseline || settings.autoTune);
+            P(SVCTexts.QualityMetric, null, "qualityMetric", l => settings.qualityMetric = (SVCMetric)EditorGUILayout.IntPopup(l, (int)settings.qualityMetric,
+                new[] { new GUIContent("PSNR"), new GUIContent("SSIM"), new GUIContent(SVCLoc.T("FLIP (既定。見た目の差)", "FLIP (default; visible difference)")) }, new[] { 0, 1, 3 }));
+            P(SVCTexts.MeasureQuality, null, "measureQuality", l => settings.measureQuality = EditorGUILayout.Toggle(l, settings.measureQuality || settings.autoTune), detail: true, auto: true);
+            P(SVCTexts.MeasureBaseline, null, "measureBaseline", l => settings.measureBaseline = EditorGUILayout.Toggle(l, settings.measureBaseline || settings.autoTune), detail: true, auto: true);
+
+            G("effort", ProjectTab, "ビルドの丁寧さ", "Build effort", summary: () => SVCLoc.T($"圧縮 {settings.compressionQuality}・境目探索 {settings.gridSearch}", $"encode {settings.compressionQuality}, grid search {settings.gridSearch}"));
+            P(SVCTexts.Quality, Kind.Quality, "compressionQuality", l => settings.compressionQuality = EditorGUILayout.IntSlider(l, settings.compressionQuality, 0, 100), auto: true);
+            P(SVCTexts.GridSearch, Kind.Quality, "gridSearch", l => settings.gridSearch = EditorGUILayout.IntSlider(l, settings.gridSearch, 0, 100), byBase: true, visible: Packed);
+            P(SVCTexts.Precision, Kind.Tradeoff, "precision", l => settings.precision = EditorGUILayout.IntSlider(l, settings.precision, 0, 100), detail: true, auto: true);
+            P(SVCTexts.Lz4AwareCost, Kind.PerImage, "lz4AwareCost", l => settings.lz4AwareCost = EditorGUILayout.Toggle(l, settings.lz4AwareCost), detail: true, byBase: true);
+            return list;
+        }
+
+        // ------------------------------------------------------------------ 描画
+        void DrawSettings()
+        {
+            _groups ??= MakeGroups();
+            _search ??= new SearchField();
+            if (Event.current.type == EventType.Layout || _ref == null) Refresh();
+            float oldWidth = EditorGUIUtility.labelWidth;
+            EditorGUIUtility.labelWidth = Mathf.Clamp(ViewWidth * 0.42f, 130f, 280f);
+            try
+            {
+                EditorGUILayout.Space();
+                DrawFinder();
+                bool finding = _activeQuery.Length > 0 || _activeOnlyChanged;
+                if (!finding)
+                {
+                    DrawTabs();
+                    if (ActiveTab == ProjectTab) DrawProjectDefaults();
+                }
+
+                int hits = 0;
+                foreach (var g in _groups)
+                    if (finding || g.tab == ActiveTab) hits += DrawGroup(g, finding);
+                if (finding && hits == 0)
+                    EditorGUILayout.HelpBox(_activeQuery.Length > 0 ? SVCLoc.T("見つかりません。", "Nothing found.") : SVCLoc.T("既定値から変えた項目はありません。", "No settings differ from the defaults."), MessageType.None);
+                DrawKindLegend();
+                using (new EditorGUILayout.HorizontalScope())
+                    if (GUILayout.Button(SVCTexts.ResetDefaults, GUILayout.Width(160)) &&
+                        EditorUtility.DisplayDialog("Sprite Variant Compressor", SVCLoc.T("すべての設定を既定値に戻しますか？", "Reset every setting to its default?"), SVCLoc.T("戻す", "Reset"), SVCLoc.T("やめる", "Cancel")))
+                    {
+                        string pattern = settings.subAssetPattern, baseSet = settings.baseSetGuid;
+                        settings = SVCProjectDefaults.Create();
+                        settings.subAssetPattern = pattern;
+                        settings.baseSetGuid = baseSet;
+                        GUI.FocusControl(null);
+                    }
+            }
+            finally
+            {
+                EditorGUIUtility.labelWidth = oldWidth;
+            }
+        }
+
+        /// <summary>どの項目を出すか・既定値から変わっているかを決める (Layout のときだけ。描いている途中で項目の数が変わらないように)。</summary>
+        void Refresh()
+        {
+            _activeQuery = (_query ?? "").Trim();
+            _activeOnlyChanged = _onlyChanged;
+            _activeShowAuto = ShowAuto;
+            _base = SVCProjectDefaults.Create();
+            _base.magnifyMode = _base.MagnifyMode;
+            _ref = _base.Clone();
+            _ref.ApplyFilterDefaults(_ref.filterMode, settings.filterMode);
+            if (settings.originalFidelity != _base.originalFidelity)
+            {
+                _ref.originalFidelity = settings.originalFidelity;
+                _ref.ApplyOriginalFidelity();
+            }
+
+            _changedCount = _projectDiff = 0;
+            var words = _activeQuery.Split(new[] { ' ', '　' }, StringSplitOptions.RemoveEmptyEntries);
+            // まず項目名・見出しで探し、無ければ説明の文からも探す
+            _tipSearch = words.Length > 0 && !_groups.Any(g => g.items.Any(p => Matches(g, p, words, false)));
+            foreach (var g in _groups)
+                foreach (var p in g.items)
+                {
+                    bool visible = p.visible == null || p.visible(), locked = p.auto && settings.autoTune;
+                    p.usable = visible && !locked && !(p.fixedByBase && settings.HasBase);
+                    p.changed = p.usable && p.fields.Any(f => !Equals(Value(f, settings), Value(f, Reference(f))));
+                    if (p.changed)
+                    {
+                        _changedCount++;
+                        if (g.tab == ProjectTab) _projectDiff++;
+                    }
+
+                    p.shown = words.Length > 0 ? Matches(g, p, words, _tipSearch)
+                        : _activeOnlyChanged ? p.changed
+                        : visible && (!locked || _activeShowAuto);
+                    if (words.Length > 0 && _activeOnlyChanged) p.shown &= p.changed;
+                }
+        }
+
+        SpriteVariantBuildSettings Reference(FieldInfo f) => f.Name == nameof(settings.originalFidelity) || f.Name == nameof(settings.filterMode) ? _base : _ref;
+
+        static object Value(FieldInfo f, SpriteVariantBuildSettings s) => f.Name == nameof(s.magnifyMode) ? s.MagnifyMode : f.GetValue(s) is float v ? (object)(float)Math.Round(v, 5) : f.GetValue(s);
+
+        static bool Matches(Group g, Param p, string[] words, bool tips) => words.All(w =>
+            p.label.Matches(w, tips) || Has(g.ja, w) || Has(g.en, w) || p.fields.Any(f => Has(f.Name, w)));
+
+        static bool Has(string text, string word) => text != null && text.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0;
+
+        /// <summary>検索と「変えた項目だけ」。</summary>
+        void DrawFinder()
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                var r = GUILayoutUtility.GetRect(60, 10000, 20, 20);
+                _query = _search.OnGUI(r, _query);
+                if (string.IsNullOrEmpty(_query) && !_search.HasFocus() && Event.current.type == EventType.Repaint)
+                    GUI.Label(new Rect(r.x + 16, r.y, r.width - 16, r.height), SVCLoc.T("設定を検索 (例: 共有、線、ノイズ)", "Search settings"), EditorStyles.centeredGreyMiniLabel);
+                _onlyChanged = GUILayout.Toggle(_onlyChanged, new GUIContent(SVCLoc.T($"変えた項目 ({_changedCount})", $"Changed ({_changedCount})"),
+                    SVCLoc.T("既定値から変えた項目だけを、タブをまたいで出します。変えた項目は、左に青い線が付き、名前が太字になります。項目名を右クリックすると 1 つずつ既定値に戻せます。",
+                        "Shows only settings that differ from the defaults, across tabs. Changed settings have a blue bar and a bold name. Right-click a name to reset it.")),
+                    EditorStyles.miniButton, GUILayout.Width(110), GUILayout.Height(18));
+            }
+        }
+
+        void DrawTabs()
+        {
+            var labels = new[]
+            {
+                new GUIContent(SVCLoc.T("画像ごとの設定", "Per image"), SVCLoc.T("画像によって合う値が違う設定。まとまりの中は、影響の大きい順に並んでいます。", "Settings whose best values depend on the image. Each group is ordered by impact.")),
+                new GUIContent(SVCLoc.T("プロジェクト共通の設定", "Project-wide"), SVCLoc.T("描き方・Sprite・画質の測り方など、一度決めたらプロジェクトで変えないことが多い設定。", "Settings usually decided once per project: drawing, Sprite, quality metric and so on.")),
+            };
+            int sel = GUILayout.Toolbar(ActiveTab, labels, GUILayout.Height(22));
+            if (sel != ActiveTab)
+            {
+                ActiveTab = sel;
+                GUI.FocusControl(null);
+                GUIUtility.ExitGUI();
+            }
+
+            GUILayout.Space(2);
+        }
+
+        /// <summary>プロジェクトの既定値: 今の値を保存する・保存した値に合わせる。</summary>
+        void DrawProjectDefaults()
+        {
+            bool has = SVCProjectDefaults.Exists;
+            EditorGUILayout.LabelField(!has
+                ? SVCLoc.T("このタブの値を「プロジェクトの既定値」として保存すると、次から新しく作るセットはその値で始まります (ProjectSettings に保存。チームで共有できます)。",
+                    "Save this tab as the project defaults, and new sets start from these values (stored in ProjectSettings, so it can be shared with your team).")
+                : _projectDiff > 0 ? SVCLoc.T($"プロジェクトの既定値と違う項目が {_projectDiff} 個あります (左に青い線)。", $"{_projectDiff} setting(s) differ from the project defaults (blue bar).")
+                : SVCLoc.T("プロジェクトの既定値と同じです。", "Same as the project defaults."), EditorStyles.wordWrappedMiniLabel);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                using (new EditorGUI.DisabledScope(has && _projectDiff == 0))
+                    if (GUILayout.Button(SVCLoc.T("今の値をプロジェクトの既定値にする", "Save as project defaults"), EditorStyles.miniButton)) SVCProjectDefaults.Save(settings);
+                if (!has) return;
+                using (new EditorGUI.DisabledScope(_projectDiff == 0))
+                    if (GUILayout.Button(SVCLoc.T("プロジェクトの既定値に合わせる", "Use project defaults"), EditorStyles.miniButton))
+                        foreach (var p in _groups.Where(g => g.tab == ProjectTab).SelectMany(g => g.items).Where(p => p.changed)) ResetParam(p);
+                if (GUILayout.Button(new GUIContent("×", SVCLoc.T("プロジェクトの既定値の保存をやめる", "Delete the project defaults")), EditorStyles.miniButton, GUILayout.Width(22)) &&
+                    EditorUtility.DisplayDialog("Sprite Variant Compressor", SVCLoc.T("プロジェクトの既定値を消しますか？ (作成済みのセットは変わりません)", "Delete the project defaults? (Existing sets don't change.)"), SVCLoc.T("消す", "Delete"), SVCLoc.T("やめる", "Cancel")))
+                    SVCProjectDefaults.Delete();
+            }
+        }
+
+        /// <summary>まとまり 1 つを描く。出した項目の数を返す。</summary>
+        int DrawGroup(Group g, bool finding)
+        {
+            int shown = g.items.Count(p => p.shown);
+            if (finding && shown == 0) return 0;
+            GUILayout.Space(3);
+            bool open = finding || IsOpen(g.key, !g.closed);
+            bool now = DrawHeader(g, open, finding);
+            if (!finding && now != open) SetOpen(g.key, now);
+            if (!open) return shown;
+            if (finding)
+            {
+                foreach (var p in g.items) if (p.shown) DrawParam(p);
+                return shown;
+            }
+
+            foreach (var p in g.items) if (p.shown && !p.detail) DrawParam(p);
+            var detail = g.items.Where(p => p.shown && p.detail).ToList();
+            if (detail.Count > 0)
+            {
+                int ch = detail.Count(p => p.changed);
+                bool dOpen = IsOpen(g.key + ".detail", false);
+                bool dNow = EditorGUILayout.Foldout(dOpen, SVCLoc.T($"詳しい設定 ({detail.Count}{(ch > 0 ? $"・変更 {ch}" : "")})", $"More ({detail.Count}{(ch > 0 ? $", {ch} changed" : "")})"), true);
+                if (dNow != dOpen) SetOpen(g.key + ".detail", dNow);
+                if (dOpen)
+                    using (new EditorGUI.IndentLevelScope())
+                    {
+                        g.detailHead?.Invoke();
+                        foreach (var p in detail) DrawParam(p);
+                    }
+            }
+
+            // 自動調整が決める項目は、ふだんは隠す
+            int auto = settings.autoTune ? g.items.Count(p => p.auto && (p.visible == null || p.visible())) : 0;
+            if (auto > 0)
+            {
+                var r = EditorGUILayout.GetControlRect(false, 16);
+                if (GUI.Button(r, new GUIContent(_activeShowAuto ? SVCLoc.T($"− 自動調整が決める {auto} 項目 (灰色) を隠す", $"− Hide the {auto} auto-tuned settings (gray)")
+                        : SVCLoc.T($"＋ 自動調整が決める {auto} 項目を見る", $"+ Show the {auto} auto-tuned settings")), EditorStyles.centeredGreyMiniLabel)) ShowAuto = !_activeShowAuto;
+                EditorGUIUtility.AddCursorRect(r, MouseCursor.Link);
+            }
+
+            g.foot?.Invoke();
+            return shown;
+        }
+
+        static GUIStyle s_headStyle, s_summaryStyle;
+
+        bool DrawHeader(Group g, bool open, bool finding)
+        {
+            s_headStyle ??= new GUIStyle(EditorStyles.foldout) { fontStyle = FontStyle.Bold };
+            s_summaryStyle ??= new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleRight, clipping = TextClipping.Clip };
+            var r = EditorGUILayout.GetControlRect(false, 20);
+            EditorGUI.DrawRect(new Rect(r.x - 3, r.y, r.width + 6, r.height), EditorGUIUtility.isProSkin ? new Color(1, 1, 1, 0.07f) : new Color(0, 0, 0, 0.08f));
+            int ch = g.items.Count(p => p.changed);
+            var title = new GUIContent(g.Title + (finding ? SVCLoc.T(g.tab == ProjectTab ? " — プロジェクト共通" : " — 画像ごと", g.tab == ProjectTab ? " — project-wide" : " — per image") : ""));
+            float w = Mathf.Min(r.width, s_headStyle.CalcSize(title).x + 8);
+            string sum = (g.summary?.Invoke() ?? "") + (ch > 0 ? SVCLoc.T($"  変更 {ch}", $"  {ch} changed") : "");
+            if (!finding)
+                using (new EditorGUI.DisabledScope(true))
+                    GUI.Label(new Rect(r.x + w, r.y, Mathf.Max(0, r.width - w - 2), r.height), sum, s_summaryStyle);
+            var e = Event.current;
+            if (e.type == EventType.ContextClick && r.Contains(e.mousePosition))
+            {
+                var m = new GenericMenu();
+                string t = SVCLoc.T("このまとまりを既定値に戻す", "Reset this group");
+                if (ch > 0) m.AddItem(new GUIContent(t), false, () => { foreach (var p in g.items.Where(p => p.changed)) ResetParam(p); });
+                else m.AddDisabledItem(new GUIContent(t));
+                m.ShowAsContext();
+                e.Use();
+            }
+
+            if (finding)
+            {
+                GUI.Label(new Rect(r.x + 4, r.y + 1, r.width, r.height), title, EditorStyles.boldLabel);
+                return true;
+            }
+
+            return EditorGUI.Foldout(r, open, title, true, s_headStyle);
+        }
+
+        void DrawParam(Param p)
+        {
+            var e = Event.current;
+            if (e.type == EventType.ContextClick && p.rect.Contains(e.mousePosition))
+            {
+                ParamMenu(p);
+                e.Use();
+            }
+
+            var r = EditorGUILayout.BeginVertical();
+            if (e.type == EventType.Repaint)
+            {
+                p.rect = r;
+                if (p.changed) EditorGUI.DrawRect(new Rect(0, r.y, 2, r.height), new Color(0.2f, 0.55f, 0.95f));
+            }
+
+            using (new EditorGUI.DisabledScope(!p.usable))
+            {
+                var old = EditorStyles.label.fontStyle;
+                if (p.changed) EditorStyles.label.fontStyle = FontStyle.Bold;
+                try
+                {
+                    if (p.kind.HasValue)
+                        using (Tint(p.kind.Value)) p.draw(p.label);
+                    else p.draw(p.label);
+                }
+                finally
+                {
+                    EditorStyles.label.fontStyle = old;
+                }
+
+                p.after?.Invoke();
+            }
+
+            EditorGUILayout.EndVertical();
+        }
+
+        void ParamMenu(Param p)
+        {
+            var m = new GenericMenu();
+            string t = SVCLoc.T("既定値に戻す", "Reset to default");
+            string def = string.Join(", ", p.fields.Select(f => Show(Value(f, Reference(f)))));
+            if (p.changed) m.AddItem(new GUIContent($"{t} ({def})"), false, () => ResetParam(p));
+            else m.AddDisabledItem(new GUIContent($"{t} ({def})"));
+            if (_activeQuery.Length > 0 || _activeOnlyChanged)
+                m.AddItem(new GUIContent(SVCLoc.T("この項目のあるまとまりを開く", "Show in its group")), false, () =>
+                {
+                    var g = _groups.First(x => x.items.Contains(p));
+                    _query = "";
+                    _onlyChanged = false;
+                    ActiveTab = g.tab;
+                    SetOpen(g.key, true);
+                    if (p.detail) SetOpen(g.key + ".detail", true);
+                    GUI.FocusControl(null);
+                    Repaint();
+                });
+            m.ShowAsContext();
+        }
+
+        static string Show(object v) => v is bool b ? (b ? SVCLoc.T("オン", "on") : SVCLoc.T("オフ", "off")) : v is float f ? f.ToString("0.#####") : v?.ToString().Replace('/', '∕');
+
+        void ResetParam(Param p)
+        {
+            foreach (var f in p.fields) f.SetValue(settings, f.GetValue(Reference(f)));
+            p.onReset?.Invoke();
+            GUI.FocusControl(null);
+            Repaint();
+        }
+
+        // ------------------------------------------------------------------ 項目ごとの描き方 (長いもの)
+        static void Ends(string left, string right)
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Space(EditorGUIUtility.labelWidth);
+                GUILayout.Label(left, EditorStyles.miniLabel);
+                GUILayout.FlexibleSpace();
+                GUILayout.Label(right, EditorStyles.miniLabel);
+                GUILayout.Space(56);
+            }
+        }
+
+        /// <summary>画像の特徴・バランス・維持度から値を決める (ビルドしない) と、おすすめの項目。</summary>
+        void DrawSuggestButtons()
+        {
+            if (settings.autoTune)
+            {
+                float m = SpriteVariantAutoTuner.TargetMargin(settings.autoTuneBalance);
+                EditorGUILayout.LabelField(SVCLoc.T(
+                    $"目標: すべての色違いで、目安の画質 ({settings.baselineBlock}) より {m:+0.00;-0.00} dB 以上きれいに。",
+                    $"Target: every variant at least {m:+0.00;-0.00} dB better than the reference ({settings.baselineBlock})."), EditorStyles.wordWrappedMiniLabel);
+            }
+
+            using (new EditorGUI.DisabledScope(sources.Count == 0 || sources.Any(x => x == null)))
+            {
+                if (GUILayout.Button(SVCTexts.SuggestSettings)) SuggestSettings();
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    if (GUILayout.Button(SVCTexts.RecommendQuality)) Recommend(true);
+                    if (GUILayout.Button(SVCTexts.RecommendSize)) Recommend(false);
+                }
+            }
+
+            if (_recommend == null) return;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.HelpBox(_recommend, MessageType.Info);
+                if (GUILayout.Button("×", GUILayout.Width(22))) _recommend = null;
+            }
+        }
+
+        void DownscaleInfo()
+        {
+            var s = settings;
+            if (s.downscale >= 1f) return;
+            EditorGUILayout.HelpBox(SVCLoc.T(
+                $"{s.downscale:0.##} 倍に縮小して作り、表示の大きさが変わらないよう Pixels Per Unit も {s.downscale:0.##} 倍にします。拡大記録のブロックは元の解像度の画像から作るので、細かい所は拡大記録で取り戻せます (今の倍率 {s.MagnifyFactorFor(BlockSide(s)):0.##}。元の解像度は {1f / s.downscale:0.##} 倍)。画質は元画像の大きさで描いて元画像と比べるので、縮小しすぎると画質の判定が下がります。",
+                $"Built at {s.downscale:0.##}x, with Pixels Per Unit scaled by {s.downscale:0.##} so the display size stays the same. Magnified blocks are made from the original-resolution image, so magnify recording restores fine detail (factor now {s.MagnifyFactorFor(BlockSide(s)):0.##}; the original resolution is {1f / s.downscale:0.##}x). Quality is measured by drawing at the original size against the original, so downscaling too far lowers it."), MessageType.None);
+        }
+
+        void DrawDiceBlockSize(GUIContent label)
+        {
+            var s = settings;
+            const int Custom = -2; // 一覧にない大きさ
+            bool custom = s.diceBlockSize > 0 && Array.IndexOf(SpriteVariantBuildSettings.DiceBlockChoices, s.diceBlockSize) < 0;
+            var choices = new[] { 0, -1 }.Concat(SpriteVariantBuildSettings.DiceBlockChoices).Concat(new[] { Custom }).ToArray();
+            var labels = choices.Select(c => new GUIContent(c == 0 ? SVCLoc.T("自動 (一番小さくなるもの)", "Auto (smallest)") : c == Custom ? SVCLoc.T("自由に指定", "Custom") : c < 0 ? SVCLoc.T("詰めない", "Don't pack") : $"{c} px")).ToArray();
+            int sel = EditorGUILayout.IntPopup(label, custom ? Custom : s.diceBlockSize, labels, choices);
+            if (sel != Custom)
+            {
+                s.diceBlockSize = sel;
+                return;
+            }
+
+            if (!custom) s.diceBlockSize = 40;
+            using (new EditorGUI.IndentLevelScope())
+            {
+                s.diceBlockSize = Mathf.Clamp(EditorGUILayout.DelayedIntField(SVCTexts.DiceBlockCustom, s.diceBlockSize), 8, 256);
+                int fbk = SVCFormats.Block(s.indexBlock);
+                int actual = SpriteVariantBuilder.DiceBlockActual(s.diceBlockSize, fbk, s.noPadding);
+                EditorGUILayout.LabelField(" ", s.noPadding
+                    ? SVCLoc.T($"実際は {actual} px (圧縮のブロック {fbk} px の倍数)", $"actually {actual} px (multiple of the {fbk} px compression block)")
+                    : SVCLoc.T($"実際は {actual} px (圧縮のブロック {fbk} px の倍数 − のりしろ 2)", $"actually {actual} px (multiple of the {fbk} px compression block − 2 px margin)"), EditorStyles.miniLabel);
+            }
+        }
+
+        void DrawPivot(GUIContent label)
+        {
+            var names = SVCLoc.IsJapanese
+                ? new[] { "元画像と同じ", "中央", "左上", "上", "右上", "左", "右", "左下", "下", "右下", "指定" }
+                : new[] { "Same as source", "Center", "Top Left", "Top", "Top Right", "Left", "Right", "Bottom Left", "Bottom", "Bottom Right", "Custom" };
+            settings.pivot = (SVCPivot)EditorGUILayout.Popup(label, (int)settings.pivot, names.Select(n => new GUIContent(n)).ToArray());
+            if (settings.pivot != SVCPivot.Custom) return;
+            using (new EditorGUI.IndentLevelScope())
+                settings.customPivot = EditorGUILayout.Vector2Field(GUIContent.none, settings.customPivot);
+        }
+    }
+}
