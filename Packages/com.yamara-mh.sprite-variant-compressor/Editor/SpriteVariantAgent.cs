@@ -13,7 +13,7 @@ namespace SpriteVariantCompressor.Editor
     ///
     /// 座標は 2 種類:
     /// - 画像座標: 元画像の左上が原点、右・下が正 (ふつうの画像ビューアと同じ)。ExportImages の PNG もこの向き
-    /// - 作業座標: 「切り取った範囲」(report.indexRect) の左下が原点、右・上が正。ブロックのブロックの指定 (SVCBlockEdit) はこちら
+    /// - 作業座標: 「切り取った範囲」(report.indexRect) の左下が原点、右・上が正。ブロックごとの指定 (SVCBlockEdit) はこちら
     /// Describe はブロックを両方の座標で返す。変換は ImageToWork / WorkToImage。
     /// </summary>
     public static class SpriteVariantAgent
@@ -192,11 +192,11 @@ namespace SpriteVariantCompressor.Editor
                     files.Add(WritePng(Path.Combine(outDir, name + "_original.png"), src, sw, sh));
                 }
 
-                var px = SVCInspectorGUI.RenderVariant(d, k, Math.Max(1, scale), out int rw, out int rh);
+                var px = SVCRender.RenderVariant(d, k, Math.Max(1, scale), out int rw, out int rh);
                 if (px != null) files.Add(WritePng(Path.Combine(outDir, name + "_rendered.png"), px, rw, rh));
                 if (src != null)
                 {
-                    var one = Math.Max(1, scale) == 1 ? px : SVCInspectorGUI.RenderVariant(d, k, 1, out _, out _);
+                    var one = Math.Max(1, scale) == 1 ? px : SVCRender.RenderVariant(d, k, 1, out _, out _);
                     if (one != null && one.Length == src.Length) files.Add(WritePng(Path.Combine(outDir, name + "_diff.png"), Diff(src, one), sw, sh));
                     files.Add(WritePng(Path.Combine(outDir, name + "_map.png"), MapImage(d, blocks, src, sw, sh, k), sw, sh));
                 }
@@ -214,6 +214,7 @@ namespace SpriteVariantCompressor.Editor
         static Color32[] ReadSource(string path, out int w, out int h)
         {
             w = h = 0;
+            if (SubAssets.IsComposite(path)) return SubAssets.ReadComposite(path, out w, out h);
             var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             try
             {
@@ -374,7 +375,7 @@ namespace SpriteVariantCompressor.Editor
         // ------------------------------------------------------------------ 作る
 
         /// <summary>
-        /// セットを作り直す。overridesJson (設定の一部の JSON。例 {"magnifyThreshold":0.12,"snapPaletteCoords":true}) を今の設定に上書きする。
+        /// セットを作り直す。overridesJson (設定の一部の JSON。例 {"magnifyLambda":0.012,"snapPaletteCoords":true}) を今の設定に上書きする。
         /// 元画像・色違いの名前は .svcset のもの。戻り値は Describe (ブロックなし)。
         /// </summary>
         public static string Build(string svcsetPath, string overridesJson = null)
@@ -387,8 +388,8 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>
-        /// ブロックのブロックの指定を足して作り直す。editsJson は SVCBlockEdit の配列を {"items":[...]} で包んだ JSON
-        /// (例 {"items":[{"kind":0,"on":true,"x":120,"y":80,"w":1,"h":1}]})。clear = true なら今までのブロックの指定を消してから足す。
+        /// ブロックごとの指定を足して作り直す。editsJson は SVCBlockEdit の配列を {"items":[...]} で包んだ JSON
+        /// (例 {"items":[{"kind":0,"on":true,"x":120,"y":80,"w":1,"h":1}]})。clear = true ならすでにあるブロックの指定を消してから足す。
         /// 座標は作業座標 (ImageToWork で変換)。戻り値は Describe (ブロックなし)。
         /// </summary>
         public static string AddEditsAndBuild(string svcsetPath, string editsJson, bool clear = false)
@@ -431,7 +432,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>
         /// 正規表現でまとめて作る (SVCBatch)。folder の中の画像 (Assets/… のパス) に pattern を当て、名前付きグループ set (無ければ 1 番目のグループ)
         /// の値が同じ画像を 1 組にして、組ごとに .svcset を作る。output は保存先 ({dir}・{set}・$1・${名前} が使える。既定 "{dir}/{set}")。
-        /// overridesJson は既定の設定に上書きする設定の JSON (例 {"shareDeltaE":8,"originalFidelity":80})。
+        /// overridesJson は既定の設定に上書きする設定の JSON (例 {"shareDeltaE":8,"shareByLines":true})。
         /// dryRun = true なら作らずに組を返す。戻り値は組ごとの結果の JSON ({"items":[...]})。
         /// </summary>
         public static string BuildByRegex(string folder, string pattern, string output = null, string overridesJson = null,
@@ -474,14 +475,12 @@ namespace SpriteVariantCompressor.Editor
         {
             var req = new SpriteVariantBuilder.BuildRequest
             {
-                sourcePaths = d.sourcePaths,
+                sourcePaths = d.InputPaths,
                 outputPath = svcsetPath,
                 settings = s,
-                variantNames = d.variantNames,
+                variantNames = d.InputNames,
             };
             SpriteVariantBuilder.Build(req, new SpriteVariantBuilder.BuildOptions { skipIfUpToDate = false, showProgress = true, logResult = true });
-            // 開いているビルダーウィンドウにも反映する
-            SpriteVariantBuilderWindow.NotifyExternalBuild(svcsetPath);
         }
     }
 }

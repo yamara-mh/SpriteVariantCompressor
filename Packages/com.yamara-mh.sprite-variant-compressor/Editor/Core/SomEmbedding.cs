@@ -17,7 +17,7 @@ namespace SpriteVariantCompressor.Editor.Core
         /// <summary>
         /// 重み付けのグループ数 (= バリアント数)。各グループは D / Groups 次元。
         /// 画素ごと・グループごとの重み (count * Groups) を渡すと、そのバリアントの色を無視して学習・射影できる
-        /// (別途タイルで保存する差分を共通インデックスから除外するため)。
+        /// (色違い専用のブロックに入れる所を共通インデックスから除外するため)。
         /// </summary>
         public int Groups = 1;
 

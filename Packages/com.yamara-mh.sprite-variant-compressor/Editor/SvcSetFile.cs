@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Collections.Generic;
 using System.IO;
@@ -18,7 +18,8 @@ namespace SpriteVariantCompressor.Editor
         public long indexBytes;
         public long paletteBytes;
         public bool measured;
-        public float[] psnr = Array.Empty<float>();
+        public float[] psnr = Array.Empty<float>(); // 画質 (dB)。測り方は metric
+        public int metric; // SVCMetric (0 = PSNR、1 = SSIM、3 = FLIP)
         public bool baselineMeasured;
         public string baselineFormat;
         public long baselineBytesTotal;
@@ -31,11 +32,19 @@ namespace SpriteVariantCompressor.Editor
         public float[] cellDiff = Array.Empty<float>();
         // 小さくても目立つ点: 色の差 (黒・白・灰の背景のどれかで RGB の 2 乗平均の平方根) が 25 % を超える画素の割合 (色違いごと)
         public float[] spotRatio = Array.Empty<float>();
+        public float[] baselineSpotRatio = Array.Empty<float>(); // 目安 (元画像をそのまま圧縮) の、色の差が大きい画素の割合
+        // なめらかな所の境目の線: 元画像がなめらかな所のうち、描画結果だけに ΔE 3 を超える段差のある画素の割合 (色違いごと。Quality.BandRatio)
+        public float[] bandRatio = Array.Empty<float>();
+        public float[] baselineBandRatio = Array.Empty<float>();
         // インデックスの内訳: 描く四角形の数、縮小・共有・色違いごとのブロックの面積の割合 (共通の区間の面積に対して)
         public int indexQuads;
         public float shrunkAreaRatio, reusedAreaRatio, variantBlockAreaRatio, magnifiedAreaRatio;
         public int variantBlocks;
         public float buildSeconds;
+        public float[] downscalePsnr = Array.Empty<float>(); // 縮小したとき: 縮小して描き戻した絵の、元画像との PSNR (色違いごと)
+        // 縮小率 (1 = 縮小しない。0 以下も 1 とみなす)。縮小したら psnr・目安は元画像の大きさで描いて元画像と比べる
+        public float downscale = 1f;
+        public float[] psnrDownscaled = Array.Empty<float>(); // 縮小したとき: 縮小した画像と比べた PSNR (縮小で失われた分を含まない)
         public string notes;
         public string[] autoTune = Array.Empty<string>(); // 自動調整で試した設定と結果 (★ = 採用)
         public string mirror;      // 線対称・ブロックの境目の判定結果 (空 = 調べていない)
@@ -59,7 +68,7 @@ namespace SpriteVariantCompressor.Editor
         public long distTextureBytes;          // 画像を圧縮した大きさ
         public long distOtherBytes;            // 画像以外を圧縮した大きさ (推定)
         public int rdoBlocks;                  // RDO で置き換えた ASTC のブロックの数
-        public long lz4BeforeRdo, lz4AfterRdo; // インデックス (ASTC) を LZ4 で圧縮した大きさの目安 (RDO の前・後)
+        public long lz4BeforeRdo, lz4AfterRdo; // インデックス (ASTC) を LZ4 で圧縮した大きさの目安 (単色ブロック・RDO の前・後)
         public long runtimeOtherBytes;         // 実行時のメモリ: 画像以外 (推定)
         public long baselineDistTextureBytes;
         public long baselineDistOtherBytes;
@@ -81,7 +90,7 @@ namespace SpriteVariantCompressor.Editor
     }
 
     /// <summary>
-    /// .svcset の中身。1 つのファイルに、読みやすい JSON で設定・結果を書き、画像本体 (インデックス・パレット・差分タイル) は
+    /// .svcset の中身。1 つのファイルに、読みやすい JSON で設定・結果を書き、画像本体 (インデックス・パレット) は
     /// 末尾の Base64 文字列に入れる。
     /// 「追加の色違い」セットは、ベースのセットのインデックス (Sprite) を使う (自分のインデックスは持たない)。
     /// </summary>
@@ -97,11 +106,13 @@ namespace SpriteVariantCompressor.Editor
         public string baseSetGuid; // 追加の色違いのとき: ベースのセット (.svcset) の GUID。インデックスはベースのものを使う
         public string baseInputHash; // 作ったときのベースの inputHash (ベースが作り直されたら、こちらも作り直しが必要)
         public int gridSize;
-        public SVCPaletteFormat paletteFormat; // パレットの圧縮 (ファイルに入っている形式。古いファイルは無圧縮)
+        public SVCPaletteFormat paletteFormat; // パレットの圧縮 (ファイルに入っている形式)
         public string[] variantNames = Array.Empty<string>();
         public int indexWidth;
         public int indexHeight;
         public float pixelsPerUnit = 100f;
+        public float heightScale; // 縮小したときの、縦の倍率 / 横の倍率 (画素数を整数に丸めるのでわずかに違う。0 = 1)。Pixels Per Unit は横に合わせ、縦はこれで割る
+        public float edgeInset; // 描く四角形の UV を区間の内側へ寄せる量 (アトラスのテクセル。0 = 寄せない)
         public Vector2 pivot = new Vector2(0.5f, 0.5f);
 
         // ---- Physics Shape (切り取った範囲の画素座標、左下が原点。x, y の並びと、形ごとの点の数)
@@ -133,13 +144,14 @@ namespace SpriteVariantCompressor.Editor
         public string[] editBoneNames;   // Skinning Editor のボーン (根の位置は元画像の画素座標、子は親からの画素)
         public string[] editBoneGuids;
         public float[] editBoneData;     // ボーンごとに 13
+        public bool meshFromSource;      // 元画像の Skinning Editor から取った (作り直すたびに取り直す。編集用の画像から取り込んだものは引き継ぐ)
         public bool HasCustomMesh => meshTris != null && meshTris.Length >= 3 && meshVerts != null;
         public bool HasBones => boneData != null && boneData.Length >= 13;
         // ---- 単純描画 (パレット不使用)。インデックスに色をそのまま入れる
         public bool plain;
         [NonSerialized] public bool isPreview; // ビルド前の予測 (並べ方だけ)
         // 画像の最適加工をしたとき、加工後の元画像 (区画のマップで見比べる用。色違いごと)。人が見るためだけのものなので .svcset には書かず、
-        // このコンピューターの Library にだけ置く (SVCProcessedCache。無ければ区画のマップから作り直せる)。前の版の .svcset には入っていることがある
+        // このコンピューターの Library にだけ置く (SVCProcessedCache。無ければ区画のマップから作り直せる)
         [NonSerialized] public byte[][] processedPng;
         public string[] processedPngBase64;
 
@@ -164,6 +176,18 @@ namespace SpriteVariantCompressor.Editor
         // ---- エディタ専用
         public string[] sourceGuids = Array.Empty<string>();
         public string[] sourcePaths = Array.Empty<string>();
+        // ---- 複数の Sprite (サブアセット。SubAssets)。sourcePaths は組ごとにまとめた画像の仮のパスになり、元画像はこちらに入る
+        public SvcPart[] parts;
+        public int partsWidth, partsHeight; // まとめた画像の大きさ (縮小する前)
+        public string[] partMissing;        // 画像の無い組み合わせ (ほかの色違いの絵を使った所。表示用)
+        public string[] partSourceGuids;    // 元画像 (ビルドに渡した順)
+        public string[] partSourcePaths;
+        public bool HasParts => parts != null && parts.Length > 0;
+        /// <summary>ビルドに渡した元画像 (作り直すときはこれを渡す)。</summary>
+        public string[] InputPaths => HasParts ? partSourcePaths : sourcePaths;
+        public string[] InputGuids => HasParts ? partSourceGuids : sourceGuids;
+        /// <summary>作り直すときに渡す色違いの名前 (サブアセットがあるときは正規表現で決まるので null)。</summary>
+        public string[] InputNames => HasParts ? null : variantNames;
         public SpriteVariantBuildSettings settings = new SpriteVariantBuildSettings();
         public SpriteVariantReport report = new SpriteVariantReport();
         public string builderVersion;
@@ -175,7 +199,7 @@ namespace SpriteVariantCompressor.Editor
 
         // ---- blob (JSON には含めない)
         [NonSerialized] public byte[] indexPng;       // インデックス (RGBA。圧縮前)
-        [NonSerialized] public byte[] indexAstc;      // indexBlock で圧縮済みの生データ (ビルダーが品質を測ったものと同じ)
+        [NonSerialized] public byte[] indexAstc;      // indexBlock で圧縮済みの生データ (ビルドで品質を測ったものと同じ)
         [NonSerialized] public byte[] palettePng;     // パレット (RGBA。圧縮するなら、圧縮して展開した色。幅 G・高さ G × 段数)
         [NonSerialized] public byte[] paletteAstc;    // paletteFormat で圧縮済みの生データ (段ごとにブロックの倍数へ広げた配置)。無圧縮なら null
 
@@ -193,7 +217,7 @@ namespace SpriteVariantCompressor.Editor
         public bool indexPacked;
 
         /// <summary>
-        /// インデックスの画素 (詰めて書いたものは展開する)。圧縮前の PNG が無ければ (今の版は書かない)、圧縮済みの ASTC を展開したもの
+        /// インデックスの画素 (詰めて書いたものは展開する)。圧縮前の PNG が無ければ、圧縮済みの ASTC を展開したもの
         /// (ゲームで描くのと同じ値)。無ければ null。
         /// </summary>
         public Color32[] IndexPixels(out int w, out int h)
@@ -225,6 +249,8 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
+        /// <summary>ビルドした中身がある (無ければ、元画像と設定だけが入った作りかけのファイル)。</summary>
+        public bool IsBuilt => indexWidth > 0;
         public bool IsAddOn => !string.IsNullOrEmpty(baseSetGuid);
         public int VariantCount => variantNames?.Length ?? 0;
         public int PaletteRows => plain ? 0 : VariantCount;
@@ -311,8 +337,8 @@ namespace SpriteVariantCompressor.Editor
             string json = File.ReadAllText(path);
             var h = JsonUtility.FromJson<Header>(json);
             if (h == null || h.formatVersion != SvcSetData.FormatVersion)
-                throw new InvalidDataException(SVCLoc.T($"対応していない .svcset の版です ({h?.formatVersion})。ビルダーで作り直してください: ",
-                    $"Unsupported .svcset version ({h?.formatVersion}). Rebuild it with the Builder: ") + path);
+                throw new InvalidDataException(SVCLoc.T($"対応していない .svcset の版です ({h?.formatVersion})。作り直してください: ",
+                    $"Unsupported .svcset version ({h?.formatVersion}). Rebuild it: ") + path);
             return JsonUtility.FromJson<SvcSetData>(json);
         }
 

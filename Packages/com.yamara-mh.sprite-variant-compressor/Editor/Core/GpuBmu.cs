@@ -12,7 +12,8 @@ namespace SpriteVariantCompressor.Editor.Core
     /// </summary>
     public sealed class GpuBmu : IDisposable
     {
-        const string ShaderPath = "Packages/com.yamara-mh.sprite-variant-compressor/Editor/Shaders/SomBmu.compute";
+        // パッケージ (Packages/…) と .unitypackage (Assets/…) のどちらに置いても見つかるよう、GUID で探す
+        const string ShaderGuid = "cec78b265be846aa91ef1246bdd12d6d";
         const int ThreadsPerGroup = 64;
         const int MaxGroupsPerDispatch = 65535;
 
@@ -31,7 +32,7 @@ namespace SpriteVariantCompressor.Editor.Core
             get
             {
                 if (s_failed || !SystemInfo.supportsComputeShaders || Application.isBatchMode) return false;
-                if (s_shader == null) s_shader = AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderPath);
+                if (s_shader == null) s_shader = AssetDatabase.LoadAssetAtPath<ComputeShader>(AssetDatabase.GUIDToAssetPath(ShaderGuid));
                 return s_shader != null;
             }
         }

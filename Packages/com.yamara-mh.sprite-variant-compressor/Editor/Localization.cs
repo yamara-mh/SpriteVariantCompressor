@@ -109,6 +109,11 @@ namespace SpriteVariantCompressor.Editor
             _tipEn = tipEn;
         }
 
+        /// <summary>項目名 (日英どちらでも)、tips なら説明の文にも、word が入っているか。</summary>
+        internal bool Matches(string word, bool tips) => Has(_ja, word) || Has(_en, word) || (tips && (Has(_tipJa, word) || Has(_tipEn, word)));
+
+        static bool Has(string text, string word) => text != null && text.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0;
+
         public string Text => SVCLoc.IsJapanese ? _ja : _en;
         public string Tooltip => SVCLoc.DetailedHints ? (SVCLoc.IsJapanese ? _tipJa : _tipEn) : (SVCLoc.IsJapanese ? Short(_tipJa, true) : Short(_tipEn, false));
 

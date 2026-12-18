@@ -140,3 +140,7 @@ crashlytics-build.properties
 # Local comparison output
 /[Aa]ssets/SVCTemp/
 /[Aa]ssets/SVCTemp.meta
+/[Aa]ssets/_SpriteVariantCompressorNextCompare/
+/[Aa]ssets/_SpriteVariantCompressorCompare/
+/[Aa]ssets/_SpriteVariantCompressorNextCompare.meta
+/[Aa]ssets/_SpriteVariantCompressorCompare.meta

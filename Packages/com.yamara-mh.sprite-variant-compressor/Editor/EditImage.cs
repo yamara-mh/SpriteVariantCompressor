@@ -34,7 +34,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>編集用の画像の範囲 (元画像の座標)。</summary>
         static RectInt EditRect(SvcSetData d) => d.report.indexRect;
 
-        /// <summary>1 色目を描いた画像 (straight アルファ)。インデックスは圧縮前のもの。</summary>
+        /// <summary>1 色目を描いた画像 (straight アルファ)。インデックスはゲームで描くのと同じ値。</summary>
         static Color32[] Render(SvcSetData d, RectInt e)
         {
             var ir = d.report.indexRect;
@@ -184,7 +184,7 @@ namespace SpriteVariantCompressor.Editor
             var dp = factory.GetSpriteEditorDataProviderFromObject(ti);
             dp.InitSpriteEditorDataProvider();
             var rects = dp.GetSpriteRects();
-            if (rects != null && rects.Length > 0) CustomMesh.Capture(d, sprite, dp, rects[0].spriteID, e, scale);
+            if (rects != null && rects.Length > 0) CustomMesh.Capture(d, sprite, dp, rects[0].spriteID, new Rect(e.x, e.y, e.width, e.height), scale);
             SpriteVariantBuilder.RefreshMeshStats(d);
 
             SvcSetFile.Write(svcsetPath, d);

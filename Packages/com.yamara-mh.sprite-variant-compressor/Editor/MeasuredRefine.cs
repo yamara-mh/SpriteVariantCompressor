@@ -1,0 +1,401 @@
+﻿using System;
+using System.Text;
+using UnityEngine;
+using DL = SpriteVariantCompressor.Editor.SpriteVariantBuilder.DiceLayout;
+
+namespace SpriteVariantCompressor.Editor
+{
+    /// <summary>
+    /// 拡大記録の「描き戻した誤差で選ぶ」: 2 回作る。
+    /// <list type="number">
+    /// <item>拡大なしで作り、シェーダーと同じ計算で描き戻して、ブロックごとの元画像との誤差を測る。</item>
+    /// <item>同じブロックの境目で作り直す。誤差の減りの見積もり ÷ 増える容量が基準 (magnifyLambda) 以上のブロックを拡大し
+    /// (縦横・横だけ・縦だけ)、描き戻すと縮小の許容誤差を超えた縮小の所は通常の記録にする。</item>
+    /// </list>
+    /// </summary>
+    internal static class MeasuredRefine
+    {
+        internal sealed class Feedback
+        {
+            /// <summary>1 回目 (拡大なしで作り、並べ方を覚える)。false = 2 回目 (覚えた境目で、誤差から選び直す)。</summary>
+            public bool pass1 = true;
+            public int block = -1, gridX, gridY;
+            public bool mirror, mirrorStrict;
+            /// <summary>1 回目で縮小記録を使ったか (縮小しない方が良ければ false)。</summary>
+            public bool shrink;
+            public int[] rects1;
+            /// <summary>1 回目を描き戻した絵 (色違いごと、作業用の画像の座標)。</summary>
+            public Color32[][] rendered;
+            /// <summary>2 回目の指定 (画素ごと): 拡大の向き (bit 1 = 横、bit 2 = 縦) と、縮小しない所。</summary>
+            public byte[] mag;
+            public bool[] noShrink;
+            /// <summary>縮小したとき: 画素ごとの、縮小で失われた細かさ (拡大記録は元の解像度から作るので、これも取り戻せる)。</summary>
+            public float[] detailLoss;
+            /// <summary>1 回目で最適加工した作業用の画像と、そのログ (2 回目はこれを使う)。</summary>
+            public Color32[][] optimized;
+            public string optimizedLog;
+            /// <summary>1 回目の段階ごとの時間 (ログ用) と、1 回目のあとの描き戻し・指定作りの時間。</summary>
+            public string pass1Times;
+            public double betweenSeconds;
+        }
+
+        /// <summary>今のビルドの記録 (ビルドは 1 つずつ動く。並列のバッチでも混ざらないようにスレッドごと)。</summary>
+        [ThreadStatic] static Feedback s_current;
+
+        internal static Feedback Current => s_current;
+
+        /// <summary>縮小の所を通常の記録に戻す: 描き戻した色の差が縮小の許容誤差を超える画素が、区間のこの割合以上。</summary>
+        internal static double ShrinkFallbackRatio = 0.1;
+
+        /// <summary>共有先の誤差を共有の元の得に足す (足すと、共有先が拡大に付いてこられない所まで拡大しやすい)。</summary>
+        internal static bool ShareCredit = false;
+
+        /// <summary>拡大で、そのブロックを指す共有が分かれる分 (共有先 1 つにつき四角形 1 つ) を損に数える。</summary>
+        internal static bool CountSharedSplits = true;
+
+        /// <summary>共有先 1 つが分かれて増える四角形の数 (続いた共有の真ん中で分かれると 2 つ増える)。</summary>
+        internal static double SharedSplitQuads = 2;
+
+        /// <summary>縮小で失われた分のうち、画像全体の平均のこの倍を超える分だけを、拡大記録で取り戻す得として数える。</summary>
+        internal static double DetailFloor = 6;
+
+        /// <summary>この設定で 2 回作るか。</summary>
+        internal static bool Enabled(SpriteVariantBuildSettings s) =>
+            s.magnifyComplexAreas && s.AllowsScaledAreas && s.diceBlockSize >= 0 &&
+            s.meshType != SVCMeshType.FullRect && !s.HasBase;
+
+        /// <summary>拡大で減る誤差の割合の見積もり (倍率 m。2 倍で 7 割)。</summary>
+        static double MagnifyReduce(double m) => 0.7 * (1 - 1 / (m * m)) / 0.75;
+
+        /// <summary>拡大記録を使う設定なら 2 回作る。そうでなければ 1 回。</summary>
+        internal static SvcSetData Build(SpriteVariantBuildSettings settings, Func<SvcSetData> build)
+        {
+            if (!Enabled(settings) || s_current != null) return build();
+            var fb = new Feedback();
+            s_current = fb;
+            try
+            {
+                var d0 = build();
+                if (d0 == null || !d0.IsDiced || fb.block <= 0 || fb.rects1 == null) return d0;
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                fb.rendered = RenderWork(d0);
+                fb.betweenSeconds = sw.Elapsed.TotalSeconds;
+                fb.pass1 = false;
+                return build();
+            }
+            finally
+            {
+                s_current = null;
+            }
+        }
+
+        /// <summary>作った結果を、色違いごとに作業用の画像の座標で描く (シェーダーと同じ計算)。</summary>
+        static Color32[][] RenderWork(SvcSetData data)
+        {
+            var r = data.report;
+            var ir = r.indexRect;
+            int K = data.VariantCount;
+            var res = new Color32[K][];
+            for (int k = 0; k < K; k++)
+            {
+                var img = SVCRender.RenderVariant(data, k, 1, out int W, out int H, workScale: true);
+                if (img == null) continue;
+                int ox = r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2 ? r.alignOffsets[k * 2] : 0;
+                int oy = r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2 ? r.alignOffsets[k * 2 + 1] : 0;
+                var wk = new Color32[ir.width * ir.height];
+                for (int wy = 0; wy < ir.height; wy++)
+                    for (int wx = 0; wx < ir.width; wx++)
+                    {
+                        // 作業用の画像の画素 (wx, wy) = 元画像の (wx − ox + ir.x, wy − oy + ir.y)
+                        int x = wx - ox + ir.x, y = wy - oy + ir.y;
+                        if (x < 0 || y < 0 || x >= W || y >= H) continue;
+                        wk[wy * ir.width + wx] = img[y * W + x];
+                    }
+
+                res[k] = wk;
+            }
+
+            return res;
+        }
+
+        static double Err2(Color32 a, Color32 b)
+        {
+            float aa = a.a / 255f, ba = b.a / 255f;
+            float dr = a.r / 255f * aa - b.r / 255f * ba, dg = a.g / 255f * aa - b.g / 255f * ba, db = a.b / 255f * aa - b.b / 255f * ba, da = aa - ba;
+            return dr * dr + dg * dg + db * db + da * da;
+        }
+
+        static float DeltaE(Color32 a, Color32 b) =>
+            DL.PremulDE(a.r / 255f * a.a / 255f, a.g / 255f * a.a / 255f, a.b / 255f * a.a / 255f, a.a / 255f,
+                b.r / 255f * b.a / 255f, b.g / 255f * b.a / 255f, b.b / 255f * b.a / 255f, b.a / 255f);
+
+        /// <summary>
+        /// 2 回目の指定を決める: 1 回目の区間と描き戻した絵から、拡大するブロックの向きと、縮小しない所。
+        /// </summary>
+        internal static void Plan(Color32[][] work, int w, int h, SpriteVariantBuildSettings s, Feedback f, int fb, float bpp, StringBuilder log)
+        {
+            int n = w * h, K = work.Length;
+            f.mag = new byte[n];
+            f.noShrink = new bool[n];
+            var rend = f.rendered;
+            if (rend == null || rend.Length != K || f.rects1 == null) return;
+            for (int k = 0; k < K; k++)
+                if (rend[k] == null || rend[k].Length != n || work[k] == null || work[k].Length != n)
+                    return;
+
+            // 画素ごとの、1 回目の記録のされ方: 1 = そのまま、2 = 縮小、3 = 共有・拡大など (重なれば大きい方)
+            var kind = new byte[n];
+            int R = f.rects1.Length / DL.Stride;
+            for (int i = 0; i < R; i++)
+            {
+                int o = i * DL.Stride;
+                int x0 = f.rects1[o], y0 = f.rects1[o + 1], rw = f.rects1[o + 2], rh = f.rects1[o + 3], t = f.rects1[o + 6];
+                int tw = DL.TexW(t, rw), th = DL.TexH(t, rh);
+                byte kd = (t & DL.ReuseFlag) != 0 ? (byte)3 : tw == rw && th == rh ? (byte)1 : tw <= rw && th <= rh ? (byte)2 : (byte)3;
+                for (int y = Math.Max(0, y0); y < Math.Min(h, y0 + rh); y++)
+                    for (int x = Math.Max(0, x0); x < Math.Min(w, x0 + rw); x++)
+                        if (kind[y * w + x] < kd) kind[y * w + x] = kd;
+            }
+
+            // ---- 縮小の確かめ: 縮小した区間ごとに、描き戻した色の差が許容誤差を超える画素の割合
+            int fallback = 0, shrunk = 0;
+            if (s.shrinkSimpleAreas)
+            {
+                float tol = Mathf.Max(0.5f, s.shrinkDeltaE);
+                for (int i = 0; i < R; i++)
+                {
+                    int o = i * DL.Stride;
+                    int x0 = f.rects1[o], y0 = f.rects1[o + 1], rw = f.rects1[o + 2], rh = f.rects1[o + 3], t = f.rects1[o + 6];
+                    if ((t & DL.ReuseFlag) != 0) continue;
+                    int tw = DL.TexW(t, rw), th = DL.TexH(t, rh);
+                    if (!(tw <= rw && th <= rh && (tw < rw || th < rh))) continue;
+                    shrunk++;
+                    int over = 0, area = 0;
+                    for (int y = Math.Max(0, y0); y < Math.Min(h, y0 + rh); y++)
+                        for (int x = Math.Max(0, x0); x < Math.Min(w, x0 + rw); x++)
+                        {
+                            int q = y * w + x;
+                            bool vis = false, bad = false;
+                            for (int k = 0; k < K && !bad; k++)
+                            {
+                                var a = work[k][q];
+                                var b = rend[k][q];
+                                if (a.a == 0 && b.a == 0) continue;
+                                vis = true;
+                                bad = DeltaE(a, b) > tol;
+                            }
+
+                            if (!vis) continue;
+                            area++;
+                            if (bad) over++;
+                        }
+
+                    if (area == 0 || over < Math.Max(1, ShrinkFallbackRatio * area)) continue;
+                    fallback++;
+                    for (int y = Math.Max(0, y0); y < Math.Min(h, y0 + rh); y++)
+                        for (int x = Math.Max(0, x0); x < Math.Min(w, x0 + rw); x++)
+                            f.noShrink[y * w + x] = true;
+                }
+            }
+
+            // ---- 拡大: 1 回目の境目のブロックごとに、そのまま記録した画素の誤差 × 減る割合 (得) と、増えるインデックスの容量 (損)
+            int magX = 0, magY = 0, magXY = 0, splitDests = 0, totalShares = 0, maxIn = 0;
+            if (s.magnifyComplexAreas)
+            {
+                int B = f.block;
+                double mf = s.MagnifyFactorFor(B);
+                // 縮小したときに、拡大で取り戻せる細かさの割合 (元の解像度 1 / 縮小率 まで拡大すれば全部)
+                double ds = Mathf.Clamp(s.downscale, 0.1f, 1f);
+                double recover = f.detailLoss != null && ds < 0.999 ? Math.Min(1, (mf - 1) / (1 / ds - 1)) : 0;
+                // 縮小で失われた分は、画像全体の平均の DetailFloor (6) 倍を超える所だけ数える (縮小を選んだ以上、全体のぼけは受け入れる。
+                // 線・文字など、縮小で特に崩れる所だけを元の解像度に戻す。全部数えるとほぼ全部を拡大して、縮小しないより大きくなる)
+                double lossFloor = 0;
+                if (recover > 0)
+                {
+                    double sum = 0;
+                    long cnt = 0;
+                    for (int q = 0; q < w * h; q++)
+                        if (kind[q] != 0 && f.detailLoss[q] > 0)
+                        {
+                            sum += f.detailLoss[q];
+                            cnt++;
+                        }
+
+                    lossFloor = cnt > 0 ? DetailFloor * sum / cnt : 0;
+                }
+                double rho = MagnifyReduce(mf);
+                double gainBytes = 1 / Math.Max(1e-6, s.magnifyLambda);
+                // 四角形が分かれる (となりと拡大のしかたが違う) ときの、境目 1 つあたりの容量 (四角形の半分)
+                double quadHalf = SpriteVariantBuilder.SpriteQuadBytes * 0.5;
+                double Bytes(int tw, int th) => (double)DL.CellSize(tw, fb) * DL.CellSize(th, fb) * bpp / 8;
+                int Mod(int a, int m) => ((a % m) + m) % m;
+                int sx = Mod(f.gridX, B) - B, sy = Mod(f.gridY, B) - B;
+                int nx = (w - sx + B - 1) / B, ny = (h - sy + B - 1) / B;
+                var err = new double[nx * ny];
+                var gx = new double[nx * ny];
+                var gy = new double[nx * ny];
+                var ok = new bool[nx * ny];
+                int Cell(int x, int y) => (y - sy) / B * nx + (x - sx) / B;
+                for (int cy = 0; cy < ny; cy++)
+                    for (int cx = 0; cx < nx; cx++)
+                    {
+                        int bx = sx + cx * B, by = sy + cy * B;
+                        int x0 = Math.Max(0, bx), y0 = Math.Max(0, by), x1 = Math.Min(w, bx + B), y1 = Math.Min(h, by + B);
+                        if (x1 <= x0 || y1 <= y0) continue;
+                        double e = 0, ex = 0, ey = 0, dl = 0;
+                        int normal = 0, other = 0;
+                        for (int y = y0; y < y1; y++)
+                            for (int x = x0; x < x1; x++)
+                            {
+                                int q = y * w + x;
+                                if (kind[q] == 0) continue;
+                                if (kind[q] != 1)
+                                {
+                                    other++;
+                                    continue;
+                                }
+
+                                normal++;
+                                if (recover > 0) dl += Math.Max(0, f.detailLoss[q] - lossFloor);
+                                for (int k = 0; k < K; k++)
+                                {
+                                    var a = work[k][q];
+                                    e += Err2(a, rend[k][q]);
+                                    if (x + 1 < x1) ex += Err2(a, work[k][q + 1]);
+                                    if (y + 1 < y1) ey += Err2(a, work[k][q + w]);
+                                }
+                            }
+
+                        int c = cy * nx + cx;
+                        // そのまま記録したブロックだけ (縮小・共有の所は拡大しない)
+                        ok[c] = normal > 0 && other * 4 <= normal;
+                        err[c] = e + dl * recover / Math.Max(1e-6, rho);
+                        gx[c] = ex;
+                        gy[c] = ey;
+                    }
+
+                // 共有されているブロック: 拡大すると、そこを指す共有先は拡大した区間を別の四角形で指すことになり、
+                // 続いていた共有 (区間の共有・列) がそこで分かれる。共有先 1 つにつき四角形 SharedSplitQuads 個分の損として数える
+                var sharedIn = new int[nx * ny];
+                if (CountSharedSplits)
+                {
+                    var lastDest = new int[nx * ny];
+                    for (int c = 0; c < lastDest.Length; c++) lastDest[c] = -1;
+                    for (int i = 0; i < R; i++)
+                    {
+                        int o = i * DL.Stride;
+                        int t = f.rects1[o + 6];
+                        if ((t & DL.ReuseFlag) == 0) continue;
+                        totalShares++;
+                        int tw = DL.TexW(t, f.rects1[o + 2]), th = DL.TexH(t, f.rects1[o + 3]);
+                        if ((t & 1) != 0) (tw, th) = (th, tw); // 縦横を入れ替える向き
+                        int ax0 = f.rects1[o + 4], ay0 = f.rects1[o + 5], ax1 = ax0 + tw, ay1 = ay0 + th;
+                        for (int j = 0; j < R; j++)
+                        {
+                            int oj = j * DL.Stride;
+                            int tj = f.rects1[oj + 6];
+                            if ((tj & DL.ReuseFlag) != 0) continue;
+                            int sw = f.rects1[oj + 2], sh = f.rects1[oj + 3];
+                            int stw = DL.TexW(tj, sw), sth = DL.TexH(tj, sh);
+                            int bx0 = Math.Max(ax0, f.rects1[oj + 4]), bx1 = Math.Min(ax1, f.rects1[oj + 4] + stw);
+                            int by0 = Math.Max(ay0, f.rects1[oj + 5]), by1 = Math.Min(ay1, f.rects1[oj + 5] + sth);
+                            if (bx0 >= bx1 || by0 >= by1) continue;
+                            // 重なったアトラスの範囲を、元の区間の作業用の画像の座標に
+                            int wx0 = f.rects1[oj] + (int)((long)(bx0 - f.rects1[oj + 4]) * sw / stw), wx1 = f.rects1[oj] + (int)((long)(bx1 - f.rects1[oj + 4]) * sw / stw);
+                            int wy0 = f.rects1[oj + 1] + (int)((long)(by0 - f.rects1[oj + 5]) * sh / sth), wy1 = f.rects1[oj + 1] + (int)((long)(by1 - f.rects1[oj + 5]) * sh / sth);
+                            for (int y = Math.Max(0, wy0); y < Math.Min(h, wy1); y += Math.Max(1, Math.Min(B, wy1 - y)))
+                                for (int x = Math.Max(0, wx0); x < Math.Min(w, wx1); x += Math.Max(1, Math.Min(B, wx1 - x)))
+                                {
+                                    int c = Cell(x, y);
+                                    if (c < 0 || c >= sharedIn.Length || lastDest[c] == i) continue;
+                                    lastDest[c] = i;
+                                    sharedIn[c]++;
+                                }
+                        }
+                    }
+                }
+
+                foreach (int v in sharedIn) maxIn = Math.Max(maxIn, v);
+
+                // 共有先の誤差は、共有の元のブロックの得に足す (元を拡大すると、共有先も同じテクセルを指して良くなる)
+                for (int i = 0; i < R && ShareCredit; i++)
+                {
+                    int o = i * DL.Stride;
+                    int t = f.rects1[o + 6];
+                    if ((t & DL.ReuseFlag) == 0) continue;
+                    int x0 = f.rects1[o], y0 = f.rects1[o + 1], rw = f.rects1[o + 2], rh = f.rects1[o + 3], ax = f.rects1[o + 4], ay = f.rects1[o + 5];
+                    int src = -1;
+                    for (int j = 0; j < R && src < 0; j++)
+                    {
+                        int oj = j * DL.Stride;
+                        int tj = f.rects1[oj + 6];
+                        if ((tj & DL.ReuseFlag) != 0) continue;
+                        int tw = DL.TexW(tj, f.rects1[oj + 2]), th = DL.TexH(tj, f.rects1[oj + 3]);
+                        if (ax >= f.rects1[oj + 4] && ax < f.rects1[oj + 4] + tw && ay >= f.rects1[oj + 5] && ay < f.rects1[oj + 5] + th)
+                            src = j;
+                    }
+
+                    if (src < 0) continue;
+                    int os = src * DL.Stride;
+                    int sw = f.rects1[os + 2], sh = f.rects1[os + 3];
+                    int stw = DL.TexW(f.rects1[os + 6], sw), sth = DL.TexH(f.rects1[os + 6], sh);
+                    int px = f.rects1[os] + (int)((long)(ax - f.rects1[os + 4]) * sw / stw) + Math.Min(rw, B) / 2;
+                    int py = f.rects1[os + 1] + (int)((long)(ay - f.rects1[os + 5]) * sh / sth) + Math.Min(rh, B) / 2;
+                    if (px < 0 || py < 0 || px >= w || py >= h) continue;
+                    double e = 0;
+                    for (int y = Math.Max(0, y0); y < Math.Min(h, y0 + rh); y++)
+                        for (int x = Math.Max(0, x0); x < Math.Min(w, x0 + rw); x++)
+                        {
+                            int q = y * w + x;
+                            if (kind[q] != 3) continue;
+                            for (int k = 0; k < K; k++) e += Err2(work[k][q], rend[k][q]);
+                        }
+
+                    err[Cell(px, py)] += e;
+                }
+
+                // 帯ごとに左から: 得 − 増える容量 − 四角形が分かれる分 が一番大きい拡大のしかた (しない も含む)
+                for (int cy = 0; cy < ny; cy++)
+                {
+                    byte left = 0;
+                    for (int cx = 0; cx < nx; cx++)
+                    {
+                        int c = cy * nx + cx;
+                        int bx = sx + cx * B, by = sy + cy * B;
+                        int x0 = Math.Max(0, bx), y0 = Math.Max(0, by), x1 = Math.Min(w, bx + B), y1 = Math.Min(h, by + B);
+                        byte pick = 0;
+                        if (ok[c] && err[c] > 0 && x1 > x0 && y1 > y0)
+                        {
+                            int cw = x1 - x0, ch = y1 - y0;
+                            int mw = Math.Max(cw + 1, (int)Math.Round(cw * mf)), mh = Math.Max(ch + 1, (int)Math.Round(ch * mf));
+                            double baseB = Bytes(cw, ch);
+                            double g = err[c] * rho * gainBytes;
+                            double fx = gx[c] + gy[c] > 0 ? gx[c] / (gx[c] + gy[c]) : 0.5;
+                            // 境目の分: 左と違えば 1 つ、拡大するなら右も (まだ決まっていないので、しないとみなして) 1 つ
+                            double Seams(byte m) => ((m != left) ? quadHalf : 0) + (m != 0 ? quadHalf + sharedIn[c] * SharedSplitQuads * 2 * quadHalf : 0);
+                            double best = -Seams(0);
+                            double vXY = g - (Bytes(mw, mh) - baseB) - Seams(3);
+                            double vX = g * fx - (Bytes(mw, ch) - baseB) - Seams(1);
+                            double vY = g * (1 - fx) - (Bytes(cw, mh) - baseB) - Seams(2);
+                            if (vXY > best) (best, pick) = (vXY, (byte)3);
+                            if (vX > best) (best, pick) = (vX, (byte)1);
+                            if (vY > best) (best, pick) = (vY, (byte)2);
+                        }
+
+                        left = pick;
+                        if (pick == 0) continue;
+                        splitDests += sharedIn[c];
+                        if (pick == 3) magXY++;
+                        else if (pick == 1) magX++;
+                        else magY++;
+                        for (int y = y0; y < y1; y++)
+                            for (int x = x0; x < x1; x++)
+                                f.mag[y * w + x] = pick;
+                    }
+                }
+            }
+
+            log?.AppendLine($"  layout: measured refine (block {f.block}, grid {f.gridX},{f.gridY}): magnify {magXY} both + {magX} x + {magY} y blocks (×{s.MagnifyFactorFor(f.block):0.###}, λ {s.magnifyLambda:0.###}), shrink fallback {fallback}/{shrunk}, shares split {splitDests} of {totalShares} (max into one block {maxIn})");
+        }
+    }
+}

@@ -47,15 +47,40 @@ namespace SpriteVariantCompressor.Editor
         Source, Center, TopLeft, Top, TopRight, Left, Right, BottomLeft, Bottom, BottomRight, Custom,
     }
 
+    /// <summary>画質の測り方。どれも dB で表す (SSIM は −10 log10 (1 − 値)。差の大きさが PSNR と同じように読める)。2 は欠番。</summary>
+    public enum SVCMetric
+    {
+        Psnr = 0,  // 画素ごとの誤差の大きさ
+        Ssim = 1,  // 構造の似かた (明るさ・コントラスト・模様。7 × 7 の窓)
+        Flip = 3,  // 2 枚を切り替えて見たときに気づく差 (見えない細かさは落とす)
+    }
+
     /// <summary>描くときの補間 (インデックスを色にしてから混ぜる)。</summary>
     public enum SVCFilter
     {
         Point = 0,     // 一番近い 1 画素 (読み込み: インデックス 1 + パレット 1)
         Bilinear = 1,  // 近い 4 画素を混ぜる (4 + 4)
-        Triangle = 2,  // 近い 3 画素を混ぜる (3 + 3。4 画素の正方形を対角線で 2 つの三角形に分け、点を含む方の 3 頂点で混ぜる)
     }
 
-    /// <summary>ブロックのブロックの指定の種類。</summary>
+    /// <summary>縮小のしかた (「縮小率」)。どれも、描くときに引き伸ばしても元に近く見えるもの。</summary>
+    public enum SVCDownscale
+    {
+        Area = 0,     // エリア平均法: 覆う範囲を平均する (やわらかい)
+        Fit = 1,      // 復元に合わせて強調: バイリニアで引き伸ばしたときに元に一番近くなるように、ぼける分を先に強調する (既定)
+        Lanczos = 2,  // Lanczos: くっきり (細い線・文字。単色の境目に少し縁が出ることがある)
+        Nearest = 3,  // 最近傍: 色を混ぜない (ドット絵・ポイント向け)
+    }
+
+    /// <summary>拡大記録の倍率の決め方。</summary>
+    public enum SVCMagnifyMode
+    {
+        Unset = -1,  // 指定なし: magnifyFactor が既定のままならブロック基準、変えてあれば手動
+        Block = 0,   // ブロック基準: テクセルの数がのりしろ込みで圧縮のブロックの倍数にちょうど収まる倍率 (品質優先)
+        Size = 1,    // 容量優先: 縮小したときは元の解像度がちょうど入る倍率。縮小しないならブロック基準
+        Manual = 2,  // 手動: magnifyFactor
+    }
+
+    /// <summary>ブロックごとの指定の種類。</summary>
     public enum SVCEditKind
     {
         Magnify = 0,     // 拡大記録する / しない
@@ -67,7 +92,7 @@ namespace SpriteVariantCompressor.Editor
     }
 
     /// <summary>
-    /// ブロックのブロックの指定。範囲 (作業用の画像の座標: 元画像から「切り取った範囲」(report.indexRect) の左下を原点、右・上が正) に
+    /// ブロックごとの指定。範囲 (作業用の画像の座標: 元画像から「切り取った範囲」(report.indexRect) の左下を原点、右・上が正) に
     /// 1 画素でもかかるブロックすべてに効く。後の指定ほど優先。ブロックの大きさ・境目が変わっても、範囲で指定しているので近いブロックに効く。
     /// </summary>
     [Serializable]
@@ -93,7 +118,7 @@ namespace SpriteVariantCompressor.Editor
     }
 
     /// <summary>
-    /// ビルド設定。各項目の説明はビルダーウィンドウのツールチップ (SVCTexts) を参照。
+    /// ビルド設定。各項目の説明は設定の画面のツールチップ (SVCTexts) を参照。
     /// JsonUtility でそのまま保存・復元できる (外部ツールから JSON で渡してもよい)。
     /// </summary>
     [Serializable]
@@ -102,12 +127,34 @@ namespace SpriteVariantCompressor.Editor
         // ---- 追加の色違い: ベースのセット (.svcset) の GUID。空なら通常のセット (自分のインデックスを作る)
         public string baseSetGuid = "";
 
+        // ---- プリセットと固定
+        // プリセット (SpriteVariantPreset) の GUID。プリセットで固定した項目は、ビルドのときにいつもプリセットの値になる
+        public string presetGuid = "";
+        // このセットで固定した項目 (この型のフィールドの名前)。自動調整・画像の特徴から値を設定・既定値に戻す で変えない
+        public List<string> lockedFields = new List<string>();
+        // ビルド中だけ使う: 変えてはいけない項目 (プリセットとセットで固定したものの両方。SVCPresets.Resolve が決める。無ければ null)
+        [NonSerialized] internal HashSet<string> keepFields;
+
         public bool HasBase => !string.IsNullOrEmpty(baseSetGuid);
 
         // ---- 自動調整 (有効なら、下の「調整される項目」は自動で決める)
         public bool autoTune;
-        public int autoTuneTrials = 4;
+        public float autoTuneMinutes = 1f;   // 試行時間 (分)。この時間に収まるだけ試す (最低 1 回)
         public float autoTuneBalance = 0.5f;
+        // 自動調整で縮小も試す: 目標を満たしていれば縮小率を下げ (×0.85、0.5 まで)、満たさなければ上げる。画質は元画像の大きさで測るので、
+        // 縮小しすぎれば目標を満たさず選ばれない。使う人が決めた縮小率を上げることもあり、試す回数も増えるので既定はオフ
+        public bool autoTuneDownscale = false;
+        // 判定精度 (0〜100、既定 100): 作るときの「判定のための作り」を速くする。低いほど判定を誤ることが増える (書き出す内容の圧縮品質は変えない)。
+        // 拡大記録を描き戻した誤差で選ぶときの 1 回目 (崩れを見るためだけに作る) を速く作る: 100 未満で ASTC の圧縮品質を下げ、
+        // 50 未満でパレットとインデックスの見直しも省く。自動調整では使わない (試行ごとに自動調整が決める)
+        public int precision = 100;
+        /// <summary>判定のために作るときの ASTC の圧縮品質 (判定精度 100 なら通常の圧縮品質。50 以下でないと速くならない)。</summary>
+        public int JudgeCompressionQuality(int prec) => prec >= 100 ? compressionQuality : System.Math.Min(compressionQuality, Mathf.RoundToInt(Mathf.Lerp(30f, 50f, Mathf.Clamp01(prec / 50f))));
+        /// <summary>画質を作業用の画像 (縮小した画像) と比べる (自動調整の半分の大きさの試行用。保存しない)。</summary>
+        [System.NonSerialized] internal bool measureAtWorkScale;
+        // オリジナル維持度 (0〜100): 元の見た目を保つか、多少違ってもきれいなら許すか。動かすと RDO と共有の判定
+        // (shareByLines・shareClumpTolerance・shareLooseness・featherAlongSurfaces・mirrorFlipExceptDiff) をまとめて決める
+        public int originalFidelity = 100;
 
         // ---- 基本
         public SVCFormat indexBlock = SVCFormat.ASTC_8x8;
@@ -120,22 +167,17 @@ namespace SpriteVariantCompressor.Editor
         public int gridSearch = 10; // ブロックの境目探索品質 (0 = 調べない〜100 = 丁寧に)。期待できる候補から効率よく調べる
         /// <summary>ブロックの境目探索品質の内部の値 (0〜0.5。gridSearch / 200)。</summary>
         public float GridSearchQ => Mathf.Clamp(gridSearch, 0, 100) / 200f;
-        // オリジナル維持度 (0〜100): 共有で、元画像と同じ見た目をどれだけ保つか。100 = 元画像と同じ見た目 (つなぎ目・細部まで元に近いものだけ共有)。
-        // 下げるほど、細かな差・陰影の違いは無視して共有し (まとまった差と線の途切れだけ避ける)、つなぎ目は面に沿ってなじませる。50 以下なら、線対称は共有を前提とする
-        public int originalFidelity = 100;
-        /// <summary>自然な見た目へ寄せる度合い (0〜1。1 − オリジナル維持度 / 100)。</summary>
-        public float NaturalT => 1f - Mathf.Clamp(originalFidelity, 0, 100) / 100f;
         public bool reuseBlocks = true;       // 類似ブロックを共有する (同じ絵のブロックを、複製・反転・回転して使う。インデックスが小さくなる)
         // 共有の許容誤差 (目立ち度の上限、ΔE 0〜30): 共有して描かれる絵と本当の絵の差が、どの色違いのどの画素でもこれ以下なら共有する
         // (目立ち度 = 見た目の色の差。1 画素の位置ずれは一部だけ数え、輪郭・模様の所 (まわりとの差が大きい所) は割り引く)
-        public float shareDeltaE = 5f;
+        public float shareDeltaE = 3f;
         /// <summary>共有の全体の誤差 (乗算済み RGBA の RMS) の上限。目立ち度の上限から決める (ΔE 15 で 7.5 %)。</summary>
         public float ReuseTolRms => Mathf.Clamp(shareDeltaE * 0.005f, 0f, 0.15f);
         public float noiseTolerance = 0.5f; // ノイズ許容度 (0〜1): 共有・反転の判定で、1 画素のずれ・孤立した点の誤差を無視する度合い
         public bool shiftShare = true; // 対称な相手と比べるとき、共有元を横に 1 画素ずらしたものも試す
         // 線対称の許容度 (目立ち度の上限、ΔE 0〜50。0 で使わない): 反転して重ねた差の目立ち度がこれ以上の画素の塊 (差のマップの白い所) に
         // かからないブロックを、対称な位置で共有する (左右・上下)
-        public float mirrorDeltaE = 15f;
+        public float mirrorDeltaE = 10f;
         // 線対称は共有を前提とする: 反対側と違う塊 (差のマップの白い所) とそのまわり以外は、後の側を最初の側の反転そのものにする (多くのブロックを共有できる)
         public bool mirrorFlipExceptDiff;
         // 塊のまわりのなじませ幅 (0〜16 px。常に使う): 線対称は共有を前提とするとき、塊から何画素かけて元の絵から反転した絵へ移るか。
@@ -146,17 +188,28 @@ namespace SpriteVariantCompressor.Editor
         // 縮小記録の許容色変化量 (ΔE、0〜25): その向きのとなりの画素との色の差がこれ以下で、引き伸ばしたときにどの画素もこれ以上
         // 変わらない (ΔE。不透明度の差は × 100 で合わせる) 一番低い解像度にする
         public float shrinkDeltaE = 3f;
-        // 複雑な箇所を拡大記録: 情報量 (となりの画素との色の差の平均。横・縦それぞれ) が多い所を、多いほど高い解像度 (2 倍まで) で
-        // インデックスに入れる (圧縮のノイズが目立たなくなる)
+        // 複雑な箇所を拡大記録: 拡大なしで一度作って描き戻し、誤差の減り ÷ 増える容量が大きいブロックを高い解像度で
+        // インデックスに入れて作り直す (圧縮のノイズが目立たなくなる。2 回作る)。描き戻すと縮小記録の許容色変化量を超えた縮小の所は、
+        // 作り直すときに通常の記録にする
         public bool magnifyComplexAreas = true;
-        public float magnifyThreshold = 0.2f; // 拡大記録にする情報量 (0〜0.5。16 px の升目で、透明な所は 0)
-        public float magnifySpread = 0.3f; // 複雑な箇所のまわりも複雑とみなす度合い (0〜1。1 = まわりと同じ解像度に)
+        public SVCMagnifyMode magnifyMode = SVCMagnifyMode.Unset; // 拡大記録の倍率の決め方 (Unset は MagnifyMode で読み替える)
+        public float magnifyFactor = DefaultMagnifyFactor;  // 手動のときの拡大記録の倍率 (1.1〜2。テクセルの数 = 画素の数 × これ)
+        const float DefaultMagnifyFactor = 1.5f, BlockFitMin = 1.2f;
+        public float magnifyLambda = 0.02f; // 拡大記録の基準 (0.005〜0.2): 誤差の減り ÷ 増える容量がこれ以上のブロックを拡大する。小さいほど拡大する
         // 解像度が違うブロックの境目で、解像度が高い側をなめらかにぼかしてなじませる度合い (0〜1。ぼかす幅 = 度合い × ブロックの大きさ)
         public float seamBlend = 1f;
         // 画像の最適加工度 (0〜100): ASTC・ブロックの共有で扱いやすいよう、ノイズ・ディザを均し、ほぼ同じ色をそろえる (最初に行う)
         public int optimizeImage = 25;
         // RDO (レート歪み最適化) の度合い (0〜100): わずかに画質を犠牲にして、インデックスの ASTC のブロック列を LZ4 で縮みやすくする
         public int rdoLz4 = 0;
+        // 単色とみなす色の差 (ΔE、0 = しない): インデックスの ASTC のブロックのうち、全色違いで描いた色がブロックの中のある画素の色から
+        // どれもこの差以内なら、そのブロックを単色 (void-extent) にする。同じ色の単色ブロックはバイト列も同じなので LZ4 で縮む
+        public float uniformBlockDeltaE = 1f;
+        // 1 セットに複数の Sprite を入れるとき: 画像の名前を組 (色違い。(?<group>…)) とサブアセット ((?<sub>…)) に分ける正規表現。空なら単体の画像 (SubAssets)
+        public string subAssetPattern = "";
+        // ブロックの境目の内寄せ (アトラスのテクセル): 描く四角形の UV を区間の内側へこれだけ寄せる。補間しない (ポイント) とき・のりしろが無いときだけ使う。
+        // 区間の端の画素で UV の計算の誤差がとなりの区間のテクセルを読み、ブロックの境目に線が出るのを防ぐ。大きいほど誤差に強いが、端のテクセルが細くなる
+        public float edgeInset = 0.05f;
         public bool lz4AwareCost = true; // 縮小・共有などの損得を、LZ4 (AssetBundle) で圧縮したあとの大きさで判断する
         public bool noPadding;  // 区間のまわりののりしろ (1px) を使わない。補間しない (Point) 向け。バイリニアでは区間の境目でとなりの色を少し拾う
         public bool noVariants;        // 単純描画 (パレット不使用。元画像が 1 枚のときだけ): パレットを使わず素直に描く
@@ -164,15 +217,66 @@ namespace SpriteVariantCompressor.Editor
 
         // ---- 描画用の Sprite・テクスチャ (画像のインポート設定に相当)
         public SVCFilter filterMode = SVCFilter.Bilinear; // Point なら補間せずに画素をそのまま描く (ドット絵向け)
+        /// <summary>知らない値をバイリニアに直す (読み込んだ設定用)。</summary>
+        public void FixFilter() { if (filterMode != SVCFilter.Point) filterMode = SVCFilter.Bilinear; }
         public bool snapPaletteCoords = true;     // パレットを読む位置を整数 (マスの中心) に丸める (オフ: インデックスの値どおりにマスの間も混ぜる)
         /// <summary>
         /// 縮小記録・拡大記録が使える。補間のしかたによらず使える (ポイントでは、拡大記録した所は細かい画素のまま、
-        /// 縮小記録した所は粗い画素で描かれる。三角形はバイリニアに近い)。画質の計測はその補間のしかたで行う。
+        /// 縮小記録した所は粗い画素で描かれる)。画質の計測はその補間のしかたで行う。
         /// </summary>
         public bool AllowsScaledAreas => true;
         /// <summary>シェーダーに渡すフラグ (_IndexParams.w。SpriteVariantCompressor.hlsl の SVC_FLAG_*)。</summary>
         public int ShaderFlags => snapPaletteCoords ? 1 : 0;
         public float pixelsPerUnit;    // 0 = 先頭の元画像の Sprite と同じ
+        // 縮小率 (0.1〜1): 元画像をこの大きさに縮小してから作る。表示の大きさは変わらないよう Pixels Per Unit も同じ割合で小さくする
+        public float downscale = 1f;
+        public SVCDownscale downscaleMethod = SVCDownscale.Fit;
+        /// <summary>拡大記録の倍率の上限 (縮小したら 4。元の解像度 (1 / 縮小率) を超えてもよい。縮小しないなら 2)。</summary>
+        public float MaxMagnifyFactor => downscale < 0.999f ? 4f : 2f;
+        /// <summary>縮小したときの元の解像度に当たる拡大記録の倍率 (1 / 縮小率。縮小しないなら 0)。</summary>
+        public float OriginalMagnifyFactor => downscale < 0.999f ? 1f / Mathf.Max(0.1f, downscale) : 0f;
+        /// <summary>拡大記録の倍率の決め方 (Unset は実際の決め方に読み替える)。</summary>
+        public SVCMagnifyMode MagnifyMode => magnifyMode != SVCMagnifyMode.Unset ? magnifyMode
+            : Mathf.Approximately(magnifyFactor, DefaultMagnifyFactor) ? SVCMagnifyMode.Block : SVCMagnifyMode.Manual;
+
+        /// <summary>ダイシングの大きさ・インデックスの形式から決めた、実際に使う拡大記録の倍率 (block = ブロックの実際の一辺)。</summary>
+        public float MagnifyFactorFor(int block)
+        {
+            var mode = MagnifyMode;
+            if (mode == SVCMagnifyMode.Manual || block <= 0) return ManualMagnifyFactor;
+            // 元の解像度 (縮小しないなら 1 倍) が入るテクセルの数
+            int orig = Mathf.CeilToInt(block * Mathf.Max(1f, OriginalMagnifyFactor) - 1e-3f);
+            if (mode == SVCMagnifyMode.Size && orig > block) return (float)orig / block;
+            // のりしろ込みで圧縮のブロックの倍数になる数のうち、元の解像度が入り、1.2 倍以上で一番小さいもの
+            // (それより大きくしても、増える容量のわりに画質はほとんど上がらない)
+            int fb = Math.Max(1, SVCFormats.Block(indexBlock)), pad = noPadding ? 0 : 2;
+            int texels = Math.Max(orig, Mathf.CeilToInt(block * BlockFitMin - 1e-3f));
+            return (float)((texels + pad + fb - 1) / fb * fb - pad) / block;
+        }
+
+        /// <summary>
+        /// 手動のときに使う拡大記録の倍率。縮小したときは元の解像度 (1 / 縮小率) を超えてもよい (元画像に無い細かさは増えないが、
+        /// 圧縮の誤差は減る。設定の画面に情報を出す)。
+        /// </summary>
+        float ManualMagnifyFactor => Mathf.Clamp(magnifyFactor, downscale < 0.999f ? 1.01f : 1.1f, MaxMagnifyFactor);
+
+        /// <summary>補間のしかたごとの既定値: 縮小記録の許容色変化量 (ポイントは粗い画素がそのまま見えるので厳しく)。</summary>
+        public static float DefaultShrinkDeltaE(SVCFilter f) => f == SVCFilter.Point ? 1f : 3f;
+        /// <summary>補間のしかたごとの既定値: 縮小のしかた (ポイントは引き伸ばすときに混ざらないので、強調すると縁が見える)。</summary>
+        public static SVCDownscale DefaultDownscaleMethod(SVCFilter f) => f == SVCFilter.Point ? SVCDownscale.Nearest : SVCDownscale.Fit;
+        /// <summary>補間のしかたごとの既定値: のりしろを用いない (ポイントならとなりの区間の色を拾わないので不要)。</summary>
+        public static bool DefaultNoPadding(SVCFilter f) => f == SVCFilter.Point;
+
+        /// <summary>補間のしかたを変えたとき: 既定値のままの項目を、新しい補間のしかたの既定値にする。</summary>
+        public void ApplyFilterDefaults(SVCFilter from, SVCFilter to)
+        {
+            if (Mathf.Approximately(shrinkDeltaE, DefaultShrinkDeltaE(from))) shrinkDeltaE = DefaultShrinkDeltaE(to);
+            if (noPadding == DefaultNoPadding(from)) noPadding = DefaultNoPadding(to);
+            if (downscaleMethod == DefaultDownscaleMethod(from)) downscaleMethod = DefaultDownscaleMethod(to);
+        }
+
+        /// <summary>のりしろの設定が補間のしかたと合っていない (ポイントなのに用いる / 補間するのに用いない)。</summary>
+        public bool PaddingMismatch => noPadding != DefaultNoPadding(filterMode);
         public SVCPivot pivot = SVCPivot.Source;
         public Vector2 customPivot = new Vector2(0.5f, 0.5f); // 元画像の範囲での位置 (0〜1)
         public bool generatePhysicsShape;
@@ -185,7 +289,7 @@ namespace SpriteVariantCompressor.Editor
         public int differenceDilate = 2;
         // 同一箇所の許容誤差 (目立ち度の上限、ΔE 0〜30): 色違いの同じ箇所の絵と、ほかの色違いから予測した色の差の目立ち度が、
         // どの画素でもこれ以下なら、色違いごとのブロックにしない
-        public float sameSpotDeltaE = 10f;
+        public float sameSpotDeltaE = 5f;
         // まわりも固有とみなす度合い (0〜1): 色違いごとのブロックにしたブロックのとなりは、同一箇所の許容誤差をこの割合だけ厳しくする
         public float variantSpread = 0.3f;
 
@@ -195,18 +299,45 @@ namespace SpriteVariantCompressor.Editor
         // (Renderer Shader User Value が SpriteRenderer で使える版では作らない)
         public bool variantMaterials;
 
+        // Skinning Editor のメッシュ・ボーン・ウェイトを元画像から取り込む (元画像を先頭から見て、最初に見つかった 1 件)。
+        // できる Sprite のメッシュ (ブロックの四角形で切ったもの) にウェイトとボーンを入れるので、元画像用の SpriteSkin でそのまま動く
+        public bool useSkinning;
+
         // ---- 品質レポート
         public bool measureQuality = true;
         public bool measureBaseline = true;
         public SVCFormat baselineBlock = SVCFormat.ASTC_8x8;
+        // 画質の測り方 (品質レポート・自動調整の判定・パレットの圧縮の選び方に使う)。既定 FLIP
+        public SVCMetric qualityMetric = SVCMetric.Flip;
 
         // ---- 速度
         public bool useGpu = true;
 
-        // ---- 上級者向け (通常は変更不要)
+        // ---- 細かい調整 (通常は変更不要)
         // 共有の中心の緩さ (0〜3): 共有の判定で、ブロックの中心ほど差を許す度合い (中心で 1 + この値 倍。辺は 0.8 倍で少し厳しく)。
         // つなぎ目の段差は目立つが、中心付近の線画・輪郭の 1〜2 画素のぶれは目立ちにくいため
         public float shareCenterLooseness = 1f;
+        // ---- 共有の判定 (オリジナル維持度でまとめて決まる)
+        public bool shareByLines;            // 線の途切れ・まとまった差だけで判定する (細かな差・陰影の違いは見ない)
+        public float shareClumpTolerance;    // まとまった差の許容度 (0〜1): 大きいほど、差の塊を大きく・濃くまで許す
+        public float shareLooseness;         // ずれ・陰影の緩さ (0〜1): 全体の誤差・面のずれの上限を最大 2 倍まで緩める
+        public bool featherAlongSurfaces;    // 共有したブロックのつなぎ目を、面に沿って (線・色の境目を越えずに) なじませる
+
+        /// <summary>オリジナル維持度から共有の判定の項目を決める (100 = 元の見た目を保つ、0 = 多少違ってもきれいなら許す)。</summary>
+        public void ApplyOriginalFidelity()
+        {
+            float t = 1f - Mathf.Clamp(originalFidelity, 0, 100) / 100f;
+            shareByLines = t > 0;
+            shareClumpTolerance = t;
+            shareLooseness = t;
+            featherAlongSurfaces = t > 0;
+            mirrorFlipExceptDiff = t >= 0.5f;
+            // 多少違ってもよいなら、RDO (LZ4 向け) も少しずつ使う (維持度 99 未満から。50 で 25、0 で 50)
+            rdoLz4 = FidelityRdo;
+        }
+
+        /// <summary>オリジナル維持度から決まる RDO の度合い (維持度 99 以上で 0、それ未満は (100 − 維持度) / 2)。</summary>
+        public int FidelityRdo => originalFidelity < 99 ? Mathf.RoundToInt((100 - Mathf.Clamp(originalFidelity, 0, 100)) * 0.5f) : 0;
         public float smoothness = 1e-4f;
         public int smoothIterations = 30;
         public int paletteRefinePasses = 1;
@@ -221,12 +352,13 @@ namespace SpriteVariantCompressor.Editor
 
         public static readonly int[] DiceBlockChoices = { 16, 24, 32, 48, 64, 96, 128 };
 
-        // ---- ブロックのブロックの指定 (エージェント用 API で編集。後の指定ほど優先)
+        // ---- ブロックごとの指定 (エージェント用 API で編集。後の指定ほど優先)
         public List<SVCBlockEdit> blockEdits = new List<SVCBlockEdit>();
 
         public SpriteVariantBuildSettings Clone()
         {
             var c = (SpriteVariantBuildSettings)MemberwiseClone();
+            c.lockedFields = lockedFields != null ? new List<string>(lockedFields) : new List<string>();
             c.blockEdits = blockEdits?.Select(e => e.Clone()).ToList() ?? new List<SVCBlockEdit>();
             return c;
         }
