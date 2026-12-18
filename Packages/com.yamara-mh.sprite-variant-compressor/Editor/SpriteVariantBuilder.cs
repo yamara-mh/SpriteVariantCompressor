@@ -336,7 +336,7 @@ namespace SpriteVariantCompressor.Editor
                 s_layoutOnly = true;
                 try
                 {
-                    data = BuildData(sources, sourcePaths, settings, variantNames, out log);
+                    data = BuildDataOnce(sources, sourcePaths, settings, variantNames, out log);
                 }
                 finally
                 {
@@ -367,7 +367,7 @@ namespace SpriteVariantCompressor.Editor
                     var best = settings.Clone();
                     best.precision = tune.judgePrecision;
                     string lg = null;
-                    data = MeasuredRefine.Build(best, () => BuildData(sources, sourcePaths, best, variantNames, out lg));
+                    data = MeasuredRefine.Build(best, () => BuildDataOnce(sources, sourcePaths, best, variantNames, out lg));
                     data.settings = settings;
                     data.report.autoTune = auto;
                     log = SVCLoc.T("自動調整:\n", "Auto-tune:\n") + string.Join("\n", auto) + "\n" + lg;
@@ -376,7 +376,7 @@ namespace SpriteVariantCompressor.Editor
                 {
                     // 一番良かったのが速い試行 (ASTC の圧縮品質を下げた) なので、書き出す品質で作り直す
                     var auto = data.report.autoTune;
-                    data = BuildData(sources, sourcePaths, settings, variantNames, out string lg);
+                    data = BuildDataOnce(sources, sourcePaths, settings, variantNames, out string lg);
                     data.settings = settings;
                     data.report.autoTune = auto;
                     log = SVCLoc.T("自動調整:\n", "Auto-tune:\n") + string.Join("\n", auto) + "\n" + lg;
@@ -385,7 +385,7 @@ namespace SpriteVariantCompressor.Editor
             else
             {
                 string lg = null;
-                data = MeasuredRefine.Build(settings, () => BuildData(sources, sourcePaths, settings, variantNames, out lg));
+                data = MeasuredRefine.Build(settings, () => BuildDataOnce(sources, sourcePaths, settings, variantNames, out lg));
                 log = lg;
             }
 
@@ -466,8 +466,21 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>診断用: null 以外なら、線対称の並びで対称な相手と比べた値を書く。</summary>
         public static System.Text.StringBuilder ShareDiagnostics { get => DiceLayout.ShareDiag; set => DiceLayout.ShareDiag = value; }
 
-        /// <summary>画像を読み込んで .svcset の中身を作る (ファイルには書かない)。</summary>
+        /// <summary>
+        /// 画像を読み込んで .svcset の中身を作る (ファイルには書かない)。Build と同じく、拡大記録を使う設定なら 2 回作る。
+        /// 自動調整はしない (設定のまま作る)。
+        /// </summary>
         public static SvcSetData BuildData(IList<Texture2D> sources, IList<string> sourcePaths,
+            SpriteVariantBuildSettings settings, IList<string> variantNames, out string logText)
+        {
+            string lg = null;
+            var data = MeasuredRefine.Build(settings, () => BuildDataOnce(sources, sourcePaths, settings, variantNames, out lg));
+            logText = lg;
+            return data;
+        }
+
+        /// <summary>中身を 1 回だけ作る (拡大記録を描き戻した誤差で選ぶときは、MeasuredRefine.Build から 2 回呼ばれる)。</summary>
+        internal static SvcSetData BuildDataOnce(IList<Texture2D> sources, IList<string> sourcePaths,
             SpriteVariantBuildSettings settings, IList<string> variantNames, out string logText)
         {
             int K = sources.Count;
@@ -676,7 +689,9 @@ namespace SpriteVariantCompressor.Editor
                     processedPng = new byte[K][];
                     for (int k = 0; k < K; k++)
                     {
-                        var full = ds < 1f ? new Color32[W * H] : (Color32[])TextureUtil.ReadSourcePixels(sources[k], out _, out _).Clone();
+                        // 縮小したとき・位置ズレの補正で余白を足したときは、元画像の大きさと合わないので透明から描く (加工した範囲の外は透明)
+                        var read = ds < 1f ? null : TextureUtil.ReadSourcePixels(sources[k], out _, out _);
+                        var full = read != null && read.Length == W * H ? (Color32[])read.Clone() : new Color32[W * H];
                         for (int y = 0; y < chW; y++)
                             for (int x = 0; x < cwW; x++)
                             {

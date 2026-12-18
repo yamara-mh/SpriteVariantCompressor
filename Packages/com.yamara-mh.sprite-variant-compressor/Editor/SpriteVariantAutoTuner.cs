@@ -498,7 +498,7 @@ namespace SpriteVariantCompressor.Editor
                 int left = Math.Max(0, (int)Math.Round(budgetSec - clock.Elapsed.TotalSeconds));
                 SpriteVariantBuilder.SetProgressLabel(SVCLoc.T($"[自動調整 {result.trials.Count + 1} 回目・残り {left} 秒] ", $"[Auto-tune #{result.trials.Count + 1}, {left}s left] "));
                 var sw = System.Diagnostics.Stopwatch.StartNew();
-                var data = SpriteVariantBuilder.BuildData(sources, sourcePaths, run, variantNames, out string log);
+                var data = SpriteVariantBuilder.BuildDataOnce(sources, sourcePaths, run, variantNames, out string log);
                 var r = data.report;
                 var diffs = Enumerable.Range(0, r.psnr.Length)
                     .Select(k => k < r.baselinePsnr.Length && !float.IsNaN(r.baselinePsnr[k]) ? r.psnr[k] - r.baselinePsnr[k] : 0f).ToArray();
