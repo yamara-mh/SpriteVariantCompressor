@@ -8,6 +8,8 @@
 
 に変換して容量を削減する Unity パッケージです。表示は専用シェーダーがインデックスからパレットを引いて行います。
 
+使い方と各設定の詳しい説明 (比較画像つき) は [使い方ガイド](Documentation~/Manual.md) にあります。
+
 **URP 専用（Unity 6.3 / URP 17.3 以降）**。SpriteRenderer 用シェーダーは SRP Batcher に対応しており、セットや色違いをいくら混ぜて重ねても SetPass Call はほぼ増えません（[描画負荷](#描画負荷srp-batcher)）。
 
 ## 結果（同梱サンプル: 512×512 ジャケット 5 色、Unity 6.3 で計測）
@@ -15,16 +17,22 @@
 | 方式 | 容量 (5 色合計) | 比率 | 画質 FLIP (5 色平均) | 一番悪い色違いの、目安との差 |
 | --- | ---: | ---: | ---: | ---: |
 | 元画像をそれぞれ ASTC 8x8 + Sprite（目安） | 335,820 B | 100 % | 24.0 dB | ― |
-| **既定の設定（インデックス ASTC 8x8）** | **52,750 B** | **16 %** | **24.5 dB** | **+0.2 dB** |
-| インデックス ASTC 6x6 | 81,366 B | 24 % | 25.7 dB | +1.4 dB |
-| 自動調整（1 分） | 68,110 B | 20 % | 25.3 dB | +1.1 dB |
+| **既定の設定（インデックス ASTC 8x8）** | **60,697 B** | **18 %** | **24.6 dB** | **+0.4 dB** |
+| インデックス ASTC 6x6 | 81,889 B | 24 % | 25.6 dB | +1.3 dB |
+| 自動調整（1 分） | 71,645 B | 21 % | 25.0 dB | +0.9 dB |
 
 - 容量はゲームに入るものの合計です: インデックス + パレット + 画像以外 (マテリアル・SpriteVariantSet・Sprite のメッシュなど)。目安の側も、元画像 5 枚の ASTC 8x8 に Sprite などの分を足しています ([容量の数え方](#容量の数え方))。
-- 画質は、本方式・目安ともに **Unity 本体の ASTC エンコーダで実際に圧縮・展開**した絵を元画像と比べています。既定の設定を PSNR で測ると 32.4 dB (目安 29.9 dB) です。
+- 画質は、本方式・目安ともに **Unity 本体の ASTC エンコーダで実際に圧縮・展開**した絵を元画像と比べています。既定の設定を PSNR で測ると 33.3 dB (目安 29.9 dB) です。
 - 色違いが 1 つ増えるごとの追加は、ほぼパレットの 1 KB だけです。
 - テクスチャはインデックスとパレットの 2 枚だけです。
 
 ## インストール
+
+### .unitypackage (ゲームに合わせて改造するとき)
+
+[Releases](https://github.com/yamara-mh/SpriteVariantCompressor/releases) の `SpriteVariantCompressor-<版>.unitypackage` を **Assets → Import Package → Custom Package...** で取り込むと、`Assets/SpriteVariantCompressor` に入ります (サンプルは `Samples/JacketDemo`)。コードやシェーダーを自由に書き換えられます。
+
+### Package Manager (そのまま使うとき)
 
 Package Manager → `+` → **Add package from git URL...** に以下を入力します。
 
@@ -405,7 +413,7 @@ ASTC のブロックが大きいほど、グラデーションに細い縞が出
 - 画像以外の内訳: マテリアル (描画用 約 560 B、uGUI 用 約 690 B)、SpriteVariantSet (約 400 B + 色違いの名前)、Sprite (約 850 B + 頂点 1 つ 23 B。ボーンがあれば頂点 1 つ 32 B + ボーン 1 つ約 120 B)、Physics Shape (形 1 つ約 60 B + 点 1 つ 8 B)、テクスチャ 1 枚あたりの画素以外 (約 210 B)。Unity 6 でシリアライズした大きさからの推定です。
 - 目安の側: 元画像の枚数 × (目安の形式の画像 + Sprite (Tight メッシュ) + Physics Shape + テクスチャの画素以外)。
 
-同梱サンプル (既定の設定): 合計 52,750 B (目安の 16 %)、配布時 35,296 B / 154,363 B (23 %)、実行時のメモリ 58,284 B / 70,372 B (1 枚表示どうしで 83 %)。
+同梱サンプル (既定の設定): 合計 60,697 B (目安の 18 %)、配布時 39,123 B / 154,363 B (25 %)、実行時のメモリ 66,308 B / 70,372 B (1 枚表示どうしで 94 %)。
 
 ### Unity 標準の Sprite と比べた負荷 (見積もり)
 
@@ -583,7 +591,7 @@ foreach (var r in results) if (!r.Succeeded) Debug.LogError(r.error);
 
 - メインスレッドから呼んでください（Unity の圧縮 API を使うため）。
 - 設定 (`SpriteVariantBuildSettings`) は `JsonUtility` でそのまま保存・復元できます。
-- `SpriteVariantBuilder.BuildData(...)` を使えば、ファイルに書かずに中身 (`SvcSetData`) だけ作れます。
+- `SpriteVariantBuilder.BuildData(...)` を使えば、ファイルに書かずに中身 (`SvcSetData`) だけ作れます (自動調整はしません)。
 - 1 件が失敗しても残りは続行し、`Result.error` に入ります。
 
 ### AI エージェントから使う
@@ -592,7 +600,7 @@ AI エージェント (Unity MCP の `execute_code` など) からは `SpriteVar
 
 ## ビルド時間
 
-同梱サンプル（512×512 × 5 色）は、既定の設定で 10〜20 秒です (RTX 5070 / 16 コア)。拡大記録をオフにする・判定精度を下げる・目安の計測をオフにすると速くなります。
+同梱サンプル（512×512 × 5 色）は、既定の設定で 20〜30 秒です (RTX 5070 / 16 コア)。拡大記録をオフにする・判定精度を下げる・目安の計測をオフにすると速くなります。
 
 - **変更が無ければ飛ばす**: 元画像・設定・版から作ったハッシュを `.svcset` に書いておき、それだけを読んで判定します。
 - **途中結果のキャッシュ**: 元画像の読み込み・差分の検出・色の並べ方の学習・ASTC 圧縮などの結果を、入力の中身をキーにしてメモリに残します。設定を少し変えて作り直すときは、変わっていない工程を飛ばします。上限は「キャッシュを消す」の左で変えられます。
@@ -624,7 +632,7 @@ AI エージェント (Unity MCP の `execute_code` など) からは `SpriteVar
 package.json
 Runtime/         SpriteVariantSet, SpriteVariantRenderer, SpriteVariantImage, シェーダー (URP / HLSL)
 Editor/          ビルド (差分検出・並べ方・SOM・パレット・圧縮・品質計測), .svcset インポーター, インスペクタ, まとめて作るウィンドウ, 日英の文言
-Documentation~/  AI エージェント向けガイド
+Documentation~/  使い方ガイド (Manual.md、比較画像 images/)・AI エージェント向けガイド
 Samples~/        JacketDemo (5 色の画像)
-Tools~/          prototype (方式の検証用の Python コード)
+Tools~/          prototype (方式の検証用の Python コード)、docimages (ガイドの比較画像を作る)、release (.unitypackage を作る)
 ```

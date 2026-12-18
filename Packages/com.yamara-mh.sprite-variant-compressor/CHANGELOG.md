@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.73.0] - 2026-12-19
+- 使い方ガイド (Documentation~/Manual.md) を追加。設定の項目ごとに、違いが分かる比較画像を付けた
+- .unitypackage で配布できるようにした (Tools~/release/make_unitypackage.py)。取り込むと Assets/SpriteVariantCompressor に入る。GPU 用のシェーダーをパスではなく GUID で探すようにし、Assets の下に置いても使えるようにした
+- `SpriteVariantBuilder.BuildData` が、Build と同じく拡大記録を選ぶ 2 回のビルドをするようにした (今までは拡大記録が使われなかった)
+- 位置ズレを補正して余白を足したセットで、画像の最適加工をするとビルドが失敗するのを直した
+- README の結果の表を、拡大記録込みの値で測り直した
+
 ## [0.72.1] - 2026-12-18
 - README・AgentGuide・ツールチップ・コードのコメントを、今の仕様だけの説明に書き直した。結果の表は今の既定の設定で測り直した
 - 作られるものは変わらない (作成済みのセットの作り直しは不要)
