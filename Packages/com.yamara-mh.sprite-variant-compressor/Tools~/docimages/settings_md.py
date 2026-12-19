@@ -1,6 +1,6 @@
-"""README の「設定の項目」の節を、設定画面の定義 (SVCSettingsGUI.cs) とツールチップ (SVCTexts.cs) から作る。
+"""設定の項目の説明 (Documentation~/settings-*.md と、README の代表的な項目) を、設定画面の定義 (SVCSettingsGUI.cs) とツールチップ (SVCTexts.cs) から作る。
 
-使い方: python settings_md.py <出力.md>
+使い方: python settings_md.py <Documentation~ フォルダ> <README に入れる節の出力.md>
 項目の並び・まとまり・「詳しい設定」・自動調整の対象は設定画面と同じ。説明はツールチップの文。
 Documentation~/images/item_<フィールド名>.png があれば、その項目の比較画像として貼る。
 """
@@ -82,45 +82,87 @@ def slug(h):
     return re.sub(r'\s', '-', re.sub(r'[^\w\- ]', '', h))
 
 
-def main(out):
-    lines = []
+# 分けて書くファイル: (ファイル名, 題, 入れるまとまり)
+FILES = [
+    ('settings-basic.md', '基本の設定', ['おまかせ', '圧縮とパレット', '元画像の下ごしらえ']),
+    ('settings-sharing.md', '詰め方と共有', ['詰め方と共有']),
+    ('settings-detail.md', '場所ごとの細かさ・色違い・パレットの学習', ['場所ごとの細かさ', '色違いごとに形が違う部分', 'パレットの学習 (ふだんは触らなくてよい)']),
+    ('settings-project.md', 'プロジェクト共通の設定', ['描き方', 'Sprite', 'いっしょに作るマテリアル', '画質の目安と測り方', 'ビルドの丁寧さ']),
+]
+# README に載せる代表的な項目
+README_ITEMS = ['autoTune', 'autoTuneBalance', 'originalFidelity', 'indexBlock', 'gridSize', 'downscale', 'filterMode']
+DOC = 'Packages/com.yamara-mh.sprite-variant-compressor/Documentation~'
+
+
+def item_lines(field, label, desc, merit, demerit, detail, auto, img, head):
+    lines = [head + ' ' + label, '']
+    tags = ['**既定**: ' + DEFAULTS.get(field, '')]
+    if auto:
+        tags.append('自動調整で決まる')
+    if detail:
+        tags.append('「詳しい設定」の中')
+    lines += ['> ' + '　／　'.join(tags), '', para(desc), '']
+    if merit:
+        lines.append('- **良い点**: ' + para(merit).replace('\n\n', ' '))
+    if demerit:
+        lines.append('- **注意点**: ' + para(demerit).replace('\n\n', ' '))
+    if merit or demerit:
+        lines.append('')
+    if os.path.exists(os.path.join(PKG, 'Documentation~', 'images', 'item_%s.png' % field)):
+        lines += ['<p align="center"><img src="%s/item_%s.png" alt="%s"></p>' % (img, field, label), '']
+    if field in MAPS:
+        name, cap = MAPS[field]
+        lines += ['<details><summary>%s</summary>\n\n<p align="center"><img width="100%%" src="%s/%s.png" alt="%s"></p>\n\n</details>' % (cap, img, name, cap), '']
+    return lines
+
+
+FIG_NOTE = ('比較画像は、ほかの項目は既定のまま、その項目だけを変えてビルドし、**描画結果の違いが一番大きい所**を切り出して並べたものです '
+            '(左端の「全体」の赤枠がその場所)。見出しの下の数字は「ゲームに入る容量 (色違いすべての合計) / その色違いの画質 '
+            '(FLIP、dB。大きいほど元画像に近い)」で、LZ4 向けの項目は配布サイズ (圧縮後) も書いています。下の段は元画像との差を 8 倍に強めて赤で示したもので、'
+            '白いほど元画像に近いことを表します。容量・画質の差がわずか (おおよそ 1 KB・0.3 dB 未満) な所は、レイアウトの偶然でも同じくらい揺れるので、'
+            '傾向だけを見てください。描画結果に違いが出ない項目や、見た目に関わらない項目は、画像を省いています。')
+
+
+def main(out_dir, readme_out):
+    """out_dir に分けたファイルを書き、readme_out に README の「代表的な設定」の節を書く。返り値: 見出しの slug → ファイル名。"""
+    groups, cur = {}, None
+    items = {}
     for e in load():
         if e[0] == 'tab':
-            lines.append('### %s' % ('画像ごとの設定' if e[1] == '画像ごと' else 'プロジェクト共通の設定'))
-            lines.append('')
             continue
         if e[0] == 'group':
-            lines.append('#### %s' % e[1])
-            lines.append('')
+            cur = e[1]
+            groups[cur] = []
             continue
-        _, field, (label, desc, merit, demerit), detail, auto = e
-        lines.append('##### %s' % label)
-        lines.append('')
-        tags = ['**既定**: ' + DEFAULTS.get(field, '')]
-        if auto:
-            tags.append('自動調整で決まる')
-        if detail:
-            tags.append('「詳しい設定」の中')
-        lines.append('> ' + '　／　'.join(tags))
-        lines.append('')
-        lines.append(para(desc))
-        lines.append('')
-        if merit:
-            lines.append('- **良い点**: ' + para(merit).replace('\n\n', ' '))
-        if demerit:
-            lines.append('- **注意点**: ' + para(demerit).replace('\n\n', ' '))
-        if merit or demerit:
-            lines.append('')
-        img = os.path.join(PKG, 'Documentation~', 'images', 'item_%s.png' % field)
-        if os.path.exists(img):
-            lines.append('<p align="center"><img src="%s/item_%s.png" alt="%s"></p>' % (IMG, field, label))
-            lines.append('')
-        if field in MAPS:
-            name, cap = MAPS[field]
-            lines.append('<details><summary>%s</summary>\n\n<p align="center"><img width="100%%" src="%s/%s.png" alt="%s"></p>\n\n</details>' % (cap, IMG, name, cap))
-            lines.append('')
-    open(out, 'w', encoding='utf-8', newline='\n').write('\n'.join(lines))
+        groups[cur].append(e)
+        items[e[1]] = (cur, e)
+    where = {}
+    for i, (fn, title, gs) in enumerate(FILES):
+        lines = ['# 設定の項目: %s' % title, '',
+                 '[← 使い方ガイド (README) に戻る](../../../README.md#設定の項目)', '',
+                 'ほかの項目: ' + '　'.join(('**%s**' % t) if f == fn else '[%s](%s)' % (t, f) for f, t, _ in FILES), '',
+                 FIG_NOTE, '']
+        toc = []
+        body = []
+        for g in gs:
+            body += ['## %s' % g, '']
+            toc.append('- [%s](#%s)' % (g, slug(g)))
+            where[slug(g)] = fn
+            for _, field, (label, desc, merit, demerit), detail, auto in groups[g]:
+                body += item_lines(field, label, desc, merit, demerit, detail, auto, 'images', '###')
+                toc.append('    - [%s](#%s)' % (label, slug(label)))
+                where[slug(label)] = fn
+        lines += ['<details>', '<summary>この資料の目次</summary>', ''] + toc + ['', '</details>', ''] + body
+        lines += ['---', '', 'ほかの項目: ' + '　'.join(('**%s**' % t) if f == fn else '[%s](%s)' % (t, f) for f, t, _ in FILES), '']
+        open(os.path.join(out_dir, fn), 'w', encoding='utf-8', newline='\n').write('\n'.join(lines))
+    # README の節
+    r = []
+    for field in README_ITEMS:
+        g, (_, _, (label, desc, merit, demerit), detail, auto) = items[field]
+        r += item_lines(field, label, desc, merit, demerit, detail, auto, DOC + '/images', '####')
+    open(readme_out, 'w', encoding='utf-8', newline='\n').write('\n'.join(r))
+    return where
 
 
 if __name__ == '__main__':
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[2])

@@ -9,24 +9,28 @@ downscaleMethod	expr	1	強調 (既定)={"downscale":0.5};エリア平均={"downs
 optimizeImage	noisy	1	0={"optimizeImage":0};25 (既定)={};100={"optimizeImage":100}
 alignVariants	shifted	1	オン (既定)={};オフ={"alignVariants":false}
 diceBlockSize	expr	1	詰めない={"diceBlockSize":-1};16 px (既定)={};128 px={"diceBlockSize":128}
-reuseBlocks	expr	1	オフ={"reuseBlocks":false};オン (既定)={}
-shareDeltaE	expr	1	ΔE 0={"shareDeltaE":0};ΔE 3 (既定)={};ΔE 30={"shareDeltaE":30}
-mirrorDeltaE	sym	1	ΔE 0={"originalFidelity":50,"mirrorDeltaE":0};ΔE 10 (既定)={"originalFidelity":50};ΔE 50={"originalFidelity":50,"mirrorDeltaE":50}
+reuseBlocks	tiles	1	オフ={"reuseBlocks":false};オン (既定)={}
+shareDeltaE	tilesnoisy	1	ΔE 0={"shareDeltaE":0};ΔE 3 (既定)={};ΔE 30={"shareDeltaE":30}
+# 見直し中 (mirrorDeltaE): 左右対称の図形 (ノイズあり・なし) で、0〜50 のどれでも結果が同じ
+# mirrorDeltaE	sym	1	ΔE 0={"originalFidelity":50,"mirrorDeltaE":0};ΔE 10 (既定)={"originalFidelity":50};ΔE 50={"originalFidelity":50,"mirrorDeltaE":50}
 mirrorFlipExceptDiff	expr	1	オフ (既定)={};オン={"mirrorFlipExceptDiff":true}
 noiseTolerance	noisy	1	0 %={"noiseTolerance":0};50 % (既定)={};100 %={"noiseTolerance":1}
-shareCenterLooseness	expr	1	0={"shareCenterLooseness":0};1 (既定)={};3={"shareCenterLooseness":3}
+# 見直し中 (shareCenterLooseness): 1 と 3 が同じで、0 のほうが小さくなる (意図と逆向き)
+# shareCenterLooseness	expr	1	0={"shareCenterLooseness":0};1 (既定)={};3={"shareCenterLooseness":3}
 shareByLines	expr	1	オフ (既定)={};オン={"shareByLines":true}
 shareClumpTolerance	noisy	1	0 (既定)={"shareByLines":true};0.5={"shareByLines":true,"shareClumpTolerance":0.5};1={"shareByLines":true,"shareClumpTolerance":1}
 shareLooseness	noisy	1	0 (既定)={"shareByLines":true};0.5={"shareByLines":true,"shareLooseness":0.5};1={"shareByLines":true,"shareLooseness":1}
 mirrorBlendWidth	expr	1	0 px={"originalFidelity":50,"mirrorBlendWidth":0};4 px (既定)={"originalFidelity":50};16 px={"originalFidelity":50,"mirrorBlendWidth":16}
 featherAlongSurfaces	expr	1	オフ (既定)={"shareDeltaE":10};オン={"shareDeltaE":10,"featherAlongSurfaces":true}
-shiftShare	expr	1	オン (既定)={};オフ={"shiftShare":false}
-shrinkSimpleAreas	expr	1	オフ={"shrinkSimpleAreas":false};オン (既定)={}
-shrinkDeltaE	expr	1	ΔE 0={"shrinkDeltaE":0};ΔE 3 (既定)={};ΔE 25={"shrinkDeltaE":25}
+# 見直し中 (shiftShare): ジャケット・ずれた繰り返し模様のどちらでも、容量を減らす向きの違いが出ない
+# shiftShare	expr	1	オン (既定)={};オフ={"shiftShare":false}
+shrinkSimpleAreas	flat	1	オフ={"shrinkSimpleAreas":false};オン (既定)={}
+shrinkDeltaE	flat	1	ΔE 0={"shrinkDeltaE":0};ΔE 3 (既定)={};ΔE 25={"shrinkDeltaE":25}
 magnifyComplexAreas	expr	1	オフ={"magnifyComplexAreas":false};オン (既定)={}
 magnifyLambda	expr	1	0.005={"magnifyLambda":0.005};0.02 (既定)={};0.2={"magnifyLambda":0.2}
-magnifyMode	expr	1	ブロック基準 (既定)={"downscale":0.5,"magnifyMode":0};容量優先={"downscale":0.5,"magnifyMode":1};手動 4 倍={"downscale":0.5,"magnifyMode":2,"magnifyFactor":4}
-magnifyFactor	expr	1	1.1 倍={"magnifyMode":2,"magnifyFactor":1.1};ブロック基準 (既定)={};2 倍={"magnifyMode":2,"magnifyFactor":2}
+magnifyMode	expr	1	拡大記録なし={"downscale":0.5,"magnifyComplexAreas":false};ブロック基準 (既定)={"downscale":0.5,"magnifyMode":0};容量優先={"downscale":0.5,"magnifyMode":1}
+# 見直し中 (magnifyFactor): 手動の倍率は、既定の基準ではどのブロックも拡大されず、拡大記録なしと同じ結果になる
+# magnifyFactor	expr	1	1.1 倍={"magnifyMode":2,"magnifyFactor":1.1};ブロック基準 (既定)={};2 倍={"magnifyMode":2,"magnifyFactor":2}
 seamBlend	grad	1	0 %={"seamBlend":0};50 %={"seamBlend":0.5};100 % (既定)={}
 sameSpotDeltaE	expr	1	ΔE 0={"sameSpotDeltaE":0};ΔE 5 (既定)={};ΔE 30={"sameSpotDeltaE":30}
 differenceThreshold	expr	1	0.02={"differenceThreshold":0.02};0.3 (既定)={};0.9={"differenceThreshold":0.9}
@@ -50,7 +54,8 @@ edgeInset	expr	2	0={"filterMode":0,"edgeInset":0};0.05 (既定)={"filterMode":0}
 compressionQuality	expr	1	0={"compressionQuality":0};50={"compressionQuality":50};100 (既定)={}
 gridSearch	expr	1	0={"gridSearch":0};10 (既定)={};100={"gridSearch":100}
 precision	expr	1	0={"precision":0};50={"precision":50};100 (既定)={}
-lz4AwareCost	expr	1	オン (既定)={};オフ={"lz4AwareCost":false}
+# 見直し中 (lz4AwareCost): ジャケット・アニメ塗りのどちらでも、オンのほうが配布サイズが大きい
+# lz4AwareCost	expr	1	オン (既定)={};オフ={"lz4AwareCost":false}
 originalFidelity	expr	1	0={"originalFidelity":0};50={"originalFidelity":50};100 (既定)={}
 noVariants	single	1	オフ (既定)={};オン={"noVariants":true}
 autoTune	expr	1	オフ (既定)={};オン (0.5 分)={"autoTune":true,"autoTuneMinutes":0.5}

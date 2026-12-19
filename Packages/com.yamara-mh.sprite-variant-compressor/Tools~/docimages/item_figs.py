@@ -73,6 +73,8 @@ def blur(a, r):
     return s / ((y1 - y0)[:, None, None] * (x1 - x0)[None, :, None])
 
 
+# 配布サイズ (LZ4) を減らすための項目: 容量の代わりに配布サイズを書く
+LZ4_ITEMS = {'rdoLz4', 'uniformBlockDeltaE', 'lz4AwareCost'}
 USED = {}  # 元画像のフォルダ → ほかの項目で使った場所 (x, y, win)。同じ所ばかりにならないようにする
 
 
@@ -138,6 +140,8 @@ def figure(src_dir, out_dir, name, labels, scale, title, folder=''):
         sub = ''
         if kv:
             sub = '%s B / %.1f dB' % (format(int(kv['total']), ','), float(kv['q'].split(',')[k]))
+            if name in LZ4_ITEMS:
+                sub = '配布 %s B / %.1f dB' % (format(int(kv['dist']), ','), float(kv['q'].split(',')[k]))
         cols.append((lab, sub, on_checker(zoom(renders[k][i])), diff_img(zoom(srcs[k]), zoom(renders[k][i]))))
     pad, top = 10, 40
     hf, sf, tf = F(16, True), F(13), F(19, True)
