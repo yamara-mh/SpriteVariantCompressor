@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img width="100%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/hero.png" alt="色違い 5 枚が、インデックス 1 枚とパレット 5 つになる">
+  <img width="100%" src="Docs/images/hero.png" alt="色違い 5 枚が、インデックス 1 枚とパレット 5 つになる">
 </p>
 
 #### 特徴
@@ -178,11 +178,11 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 | --- | --- |
 | もっときれいにしたい | [インデックスの圧縮](#インデックスの圧縮) を 6x6 に |
 | もっと小さくしたい | [オリジナル維持度](#オリジナル維持度) を下げる、[縮小率](#縮小率) を下げる |
-| グラデーションに線が出る | [パレットの圧縮](Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/settings-basic.md#パレットの圧縮) を細かく、[パレットの位置を丸める](Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/settings-project.md#パレットの位置を丸める) をオフ |
+| グラデーションに線が出る | [パレットの圧縮](Docs/settings-basic.md#パレットの圧縮) を細かく、[パレットの位置を丸める](Docs/settings-project.md#パレットの位置を丸める) をオフ |
 | ドット絵をくっきり | [フィルターモード](#フィルターモード) をポイント |
-| 一部の色違いだけ崩れる | [同一箇所の許容誤差](Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/settings-detail.md#同一箇所の許容誤差-δe)を下げる |
-| ダウンロードを小さくしたい | [RDO (LZ4 向け)](Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/settings-basic.md#rdo-lz4-向け) を上げる |
-| ビルドを速くしたい | [複雑な箇所を拡大記録](Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/settings-detail.md#複雑な箇所を拡大記録) をオフ、[判定精度](Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/settings-project.md#ビルドの丁寧さ) を下げる |
+| 一部の色違いだけ崩れる | [同一箇所の許容誤差](Docs/settings-detail.md#同一箇所の許容誤差-δe)を下げる |
+| ダウンロードを小さくしたい | [RDO (LZ4 向け)](Docs/settings-basic.md#rdo-lz4-向け) を上げる |
+| ビルドを速くしたい | [複雑な箇所を拡大記録](Docs/settings-detail.md#複雑な箇所を拡大記録) をオフ、[判定精度](Docs/settings-project.md#ビルドの丁寧さ) を下げる |
 
 ### 任せる
 
@@ -205,10 +205,10 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 
 | 資料 | 入っているまとまり |
 | --- | --- |
-| [基本の設定](Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/settings-basic.md) | おまかせ・圧縮とパレット・元画像の下ごしらえ |
-| [詰め方と共有](Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/settings-sharing.md) | 詰め方と共有 |
-| [場所ごとの細かさ・色違い・パレットの学習](Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/settings-detail.md) | 場所ごとの細かさ・色違いごとに形が違う部分・パレットの学習 |
-| [プロジェクト共通の設定](Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/settings-project.md) | 描き方・Sprite・いっしょに作るマテリアル・画質の目安と測り方・ビルドの丁寧さ |
+| [基本の設定](Docs/settings-basic.md) | おまかせ・圧縮とパレット・元画像の下ごしらえ |
+| [詰め方と共有](Docs/settings-sharing.md) | 詰め方と共有 |
+| [場所ごとの細かさ・色違い・パレットの学習](Docs/settings-detail.md) | 場所ごとの細かさ・色違いごとに形が違う部分・パレットの学習 |
+| [プロジェクト共通の設定](Docs/settings-project.md) | 描き方・Sprite・いっしょに作るマテリアル・画質の目安と測り方・ビルドの丁寧さ |
 
 比較画像は、ほかの項目は既定のまま、その項目だけを変えてビルドし、**描画結果の違いが一番大きい所**を切り出して並べたものです (左端の「全体」の赤枠がその場所)。見出しの下の数字は「ゲームに入る容量 (色違いすべての合計) / その色違いの画質 (FLIP、dB。大きいほど元画像に近い)」で、LZ4 向けの項目は配布サイズ (圧縮後) も書いています。下の段は元画像との差を 8 倍に強めて赤で示したもので、白いほど元画像に近いことを表します。容量・画質の差がわずか (おおよそ 1 KB・0.3 dB 未満) な所は、レイアウトの偶然でも同じくらい揺れるので、傾向だけを見てください。描画結果に違いが出ない項目や、見た目に関わらない項目は、画像を省いています。
 
@@ -223,7 +223,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 - **良い点**: 画像に合った設定を手間なく選べ、どの色違いも目安より劣りにくくなります。試した設定と結果はレポートに残ります。
 - **注意点**: 試す回数の分だけビルドに時間がかかります (2 回目以降はキャッシュで速くなります)。目安の計測が必ず行われます。
 
-<p align="center"><img src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/item_autoTune.png" alt="設定を自動で決める"></p>
+<p align="center"><img src="Docs/images/item_autoTune.png" alt="設定を自動で決める"></p>
 
 #### 品質とサイズのバランス
 
@@ -234,7 +234,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 - **良い点**: 用途 (容量を削りたい / きれいさを保ちたい) に合わせて、スライダー 1 本で方針を決められます。
 - **注意点**: 画質優先にするほどインデックスが細かくなりやすく、容量が増えます。
 
-<p align="center"><img src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/item_autoTuneBalance.png" alt="品質とサイズのバランス"></p>
+<p align="center"><img src="Docs/images/item_autoTuneBalance.png" alt="品質とサイズのバランス"></p>
 
 #### オリジナル維持度
 
@@ -249,7 +249,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 - **良い点**: 下げるほど共有されるブロックが増え、容量が減ります。つなぎ目は面に沿ってなじむので、境目が目立ちにくいです。
 - **注意点**: 下げるほど、陰影・色味の細かな違いなど、元画像の細部の一部が失われます (元画像との差は大きくなります)。
 
-<p align="center"><img src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/item_originalFidelity.png" alt="オリジナル維持度"></p>
+<p align="center"><img src="Docs/images/item_originalFidelity.png" alt="オリジナル維持度"></p>
 
 #### インデックスの圧縮
 
@@ -264,7 +264,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 - **良い点**: 数字を大きくするほどデータが小さくなります (4x4 に比べて 6x6 は約 45%、8x8 は約 4 分の 1)。
 - **注意点**: 数字を大きくするほど、色の境目のノイズやグラデーションの縞、ぼやけが出やすくなります。HDR は普通の画像では少し粗くなります (Unity のエンコーダ)。
 
-<p align="center"><img src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/item_indexBlock.png" alt="インデックスの圧縮"></p>
+<p align="center"><img src="Docs/images/item_indexBlock.png" alt="インデックスの圧縮"></p>
 
 #### パレットの大きさ
 
@@ -275,7 +275,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 - **良い点**: マスが多いほど、細かい色の違いやたくさんの色を正確に表せます。
 - **注意点**: マスが多いほどデータが増え、マップの座標が細かくなるぶん圧縮のずれの影響も受けやすくなります。色の少ない画像では無駄になります。
 
-<p align="center"><img src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/item_gridSize.png" alt="パレットの大きさ"></p>
+<p align="center"><img src="Docs/images/item_gridSize.png" alt="パレットの大きさ"></p>
 
 #### 縮小率
 
@@ -286,7 +286,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 - **良い点**: 全体の画素数が縮小率の 2 乗に減り、インデックスが大きく小さくなります。
 - **注意点**: 全体がぼやけます (拡大記録した所を除く)。品質レポートは、元画像の大きさで描いて元画像と比べます。
 
-<p align="center"><img src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/item_downscale.png" alt="縮小率"></p>
+<p align="center"><img src="Docs/images/item_downscale.png" alt="縮小率"></p>
 
 #### フィルターモード
 
@@ -297,7 +297,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 - **良い点**: ポイントはドット絵がくっきりし、読み込みも 4 分の 1 です。
 - **注意点**: ポイントは画素の形が目立ちます。ポイントで縮小記録した所は粗い画素で描かれます。
 
-<p align="center"><img src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/item_filterMode.png" alt="フィルターモード"></p>
+<p align="center"><img src="Docs/images/item_filterMode.png" alt="フィルターモード"></p>
 
 ## 色違い以外の機能
 
@@ -317,7 +317,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 ## 困ったとき
 
 **一部の色違いだけ色がおかしい**
-その色違いにしかない色 (ほかの色違いとかけ離れた色) がある可能性があります。区画のマップで崩れている所を確かめ、[同一箇所の許容誤差](Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/settings-detail.md#同一箇所の許容誤差-δe) を下げるか、パレットを大きくしてください。
+その色違いにしかない色 (ほかの色違いとかけ離れた色) がある可能性があります。区画のマップで崩れている所を確かめ、[同一箇所の許容誤差](Docs/settings-detail.md#同一箇所の許容誤差-δe) を下げるか、パレットを大きくしてください。
 
 **グラデーションに線・縞が出る**
 パレットの圧縮を細かくする → パレットの位置を丸めるをオフ → 最適加工度を下げる → パレットを大きくする・インデックスを 6x6 にする、の順に試してください。
@@ -346,3 +346,5 @@ URP を使っているか確かめてください (Built-in RP には対応し�
 | [`Packages/com.yamara-mh.sprite-variant-compressor`](Packages/com.yamara-mh.sprite-variant-compressor) | パッケージ本体 |
 | `Assets/Art` | 検証用の画像 (512 × 512 のジャケット 5 色) |
 | `Assets/Generated` | 生成結果の例 |
+| [`Docs`](Docs) | 設定の項目の詳しい説明と比較画像 (パッケージには入れない) |
+| [`Tools`](Tools) | 比較画像を作るツール (docimages)・.unitypackage を作るツール (release)・方式の検証用コード (prototype)・検証用画像を作るツール (testimages) |

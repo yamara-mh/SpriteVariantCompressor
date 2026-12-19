@@ -74,10 +74,8 @@ namespace SpriteVariantCompressor.Editor
     /// <summary>拡大記録の倍率の決め方。</summary>
     public enum SVCMagnifyMode
     {
-        Unset = -1,  // 指定なし: magnifyFactor が既定のままならブロック基準、変えてあれば手動
         Block = 0,   // ブロック基準: テクセルの数がのりしろ込みで圧縮のブロックの倍数にちょうど収まる倍率 (品質優先)
         Size = 1,    // 容量優先: 縮小したときは元の解像度がちょうど入る倍率。縮小しないならブロック基準
-        Manual = 2,  // 手動: magnifyFactor
     }
 
     /// <summary>ブロックごとの指定の種類。</summary>
@@ -192,9 +190,8 @@ namespace SpriteVariantCompressor.Editor
         // インデックスに入れて作り直す (圧縮のノイズが目立たなくなる。2 回作る)。描き戻すと縮小記録の許容色変化量を超えた縮小の所は、
         // 作り直すときに通常の記録にする
         public bool magnifyComplexAreas = true;
-        public SVCMagnifyMode magnifyMode = SVCMagnifyMode.Unset; // 拡大記録の倍率の決め方 (Unset は MagnifyMode で読み替える)
-        public float magnifyFactor = DefaultMagnifyFactor;  // 手動のときの拡大記録の倍率 (1.1〜2。テクセルの数 = 画素の数 × これ)
-        const float DefaultMagnifyFactor = 1.5f, BlockFitMin = 1.2f;
+        public SVCMagnifyMode magnifyMode = SVCMagnifyMode.Block; // 拡大記録の倍率の決め方
+        const float BlockFitMin = 1.2f;
         public float magnifyLambda = 0.02f; // 拡大記録の基準 (0.005〜0.2): 誤差の減り ÷ 増える容量がこれ以上のブロックを拡大する。小さいほど拡大する
         // 解像度が違うブロックの境目で、解像度が高い側をなめらかにぼかしてなじませる度合い (0〜1。ぼかす幅 = 度合い × ブロックの大きさ)
         public float seamBlend = 1f;
@@ -231,19 +228,16 @@ namespace SpriteVariantCompressor.Editor
         // 縮小率 (0.1〜1): 元画像をこの大きさに縮小してから作る。表示の大きさは変わらないよう Pixels Per Unit も同じ割合で小さくする
         public float downscale = 1f;
         public SVCDownscale downscaleMethod = SVCDownscale.Fit;
-        /// <summary>拡大記録の倍率の上限 (縮小したら 4。元の解像度 (1 / 縮小率) を超えてもよい。縮小しないなら 2)。</summary>
-        public float MaxMagnifyFactor => downscale < 0.999f ? 4f : 2f;
         /// <summary>縮小したときの元の解像度に当たる拡大記録の倍率 (1 / 縮小率。縮小しないなら 0)。</summary>
         public float OriginalMagnifyFactor => downscale < 0.999f ? 1f / Mathf.Max(0.1f, downscale) : 0f;
-        /// <summary>拡大記録の倍率の決め方 (Unset は実際の決め方に読み替える)。</summary>
-        public SVCMagnifyMode MagnifyMode => magnifyMode != SVCMagnifyMode.Unset ? magnifyMode
-            : Mathf.Approximately(magnifyFactor, DefaultMagnifyFactor) ? SVCMagnifyMode.Block : SVCMagnifyMode.Manual;
+        /// <summary>拡大記録の倍率の決め方 (ブロック基準・容量優先のどちらでもない値は、ブロック基準として読む)。</summary>
+        public SVCMagnifyMode MagnifyMode => magnifyMode == SVCMagnifyMode.Size ? SVCMagnifyMode.Size : SVCMagnifyMode.Block;
 
         /// <summary>ダイシングの大きさ・インデックスの形式から決めた、実際に使う拡大記録の倍率 (block = ブロックの実際の一辺)。</summary>
         public float MagnifyFactorFor(int block)
         {
             var mode = MagnifyMode;
-            if (mode == SVCMagnifyMode.Manual || block <= 0) return ManualMagnifyFactor;
+            if (block <= 0) return 1.5f;
             // 元の解像度 (縮小しないなら 1 倍) が入るテクセルの数
             int orig = Mathf.CeilToInt(block * Mathf.Max(1f, OriginalMagnifyFactor) - 1e-3f);
             if (mode == SVCMagnifyMode.Size && orig > block) return (float)orig / block;
@@ -253,12 +247,6 @@ namespace SpriteVariantCompressor.Editor
             int texels = Math.Max(orig, Mathf.CeilToInt(block * BlockFitMin - 1e-3f));
             return (float)((texels + pad + fb - 1) / fb * fb - pad) / block;
         }
-
-        /// <summary>
-        /// 手動のときに使う拡大記録の倍率。縮小したときは元の解像度 (1 / 縮小率) を超えてもよい (元画像に無い細かさは増えないが、
-        /// 圧縮の誤差は減る。設定の画面に情報を出す)。
-        /// </summary>
-        float ManualMagnifyFactor => Mathf.Clamp(magnifyFactor, downscale < 0.999f ? 1.01f : 1.1f, MaxMagnifyFactor);
 
         /// <summary>補間のしかたごとの既定値: 縮小記録の許容色変化量 (ポイントは粗い画素がそのまま見えるので厳しく)。</summary>
         public static float DefaultShrinkDeltaE(SVCFilter f) => f == SVCFilter.Point ? 1f : 3f;

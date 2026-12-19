@@ -124,7 +124,7 @@ namespace SpriteVariantCompressor.Editor
         // ------------------------------------------------------------------ 正規表現の推測
         /// <summary>
         /// 画像の名前から、組とサブアセットに分ける正規表現を推測する。分け方は「組 × サブアセットがなるべくそろう」ものを先にし、
-        /// どちらが組 (色違い) かは絵で決める (色違いどうしは大きさと形が似ている)。絵で決まらなければ、数字の方・前の方を組とする。
+        /// どちらが組 (色違い) かは絵で決める (色違いどうしは大きさと形が似ている)。絵で決まらなければ、前の方を組 (大分類)、後ろの方をサブアセット (小分類) とする。
         /// current (今の正規表現) があれば、それとは分かれ方の違う次の候補を返す (続けて呼ぶと一巡する)。単体の画像の色違いは空。
         /// again = 続けて呼んだ (今の空欄は、入力前ではなく選んだ候補)。
         /// </summary>
@@ -207,8 +207,8 @@ namespace SpriteVariantCompressor.Editor
 
                     // 左が同じもの (= 左がサブアセットなら色違いどうし) の似かたと、右が同じものの似かた
                     double simL = Similarity(lr.Select(x => x.l).ToList(), sil), simR = Similarity(lr.Select(x => x.r).ToList(), sil);
-                    bool numR = rs.All(IsNumber), numL = ls.All(IsNumber);
-                    bool subLeft = Math.Abs(simL - simR) > 0.05 ? simL > simR : numR && !numL;
+                    // 名前はたいてい「大分類_小分類」(red_1, red_2 …) の順なので、絵で決まらなければ前を組、後ろをサブアセットにする
+                    bool subLeft = Math.Abs(simL - simR) > 0.05 && simL > simR;
                     // そろっていること > 色違いどうしが似ていること > 区切り文字で分かれていること。半分もそろわないものは、空欄・別々より後
                     double score = (fill >= 0.5 ? 20 : -20) + fill * 10 + Math.Max(simL, simR) * 2 + (lr.All(x => x.sep.Length > 0) ? 0.5 : 0) - n * 0.1;
                     list.Add((Build(names, lr, ls, rs, subLeft), score));
