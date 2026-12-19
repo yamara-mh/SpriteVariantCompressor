@@ -2,6 +2,8 @@
 
 AI エージェント (Claude Code・Codex など) が、画像を見ながら設定を調整し、ブロックの扱い (拡大・縮小・色違い特有・線対称で反転共有・共有元・共有先) を細かく指定するための手順です。入口は `SpriteVariantCompressor.Editor.SpriteVariantAgent` (Editor 専用の static クラス) だけで、引数も戻り値も文字列 (JSON・パス) です。
 
+設定の各項目 (フィールド名・既定値・働き・良い点と注意点) は [SettingsReference.md](SettingsReference.md) にあります。全体の仕組みと使い方はパッケージの README.md を読んでください (どちらも画像なし)。
+
 ## 呼び出し方
 
 - **Unity MCP の `execute_code`** (エディタが起動中):

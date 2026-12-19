@@ -610,6 +610,9 @@ namespace SpriteVariantCompressor.Editor
 
                 // 2 〜 n−1 回目: 目安と同じブロックの大きさのまま見直す
                 var moves = plain ? new List<(string reason, Func<SpriteVariantBuildSettings, SpriteVariantBuildSettings> apply)>() : Moves(result.features, addOn);
+                // 縮小も試すなら、縮小は最初に試す (容量が一番大きく変わる見直しなので、時間が余ったときだけにすると、ほとんど試されない)
+                if (!plain && !addOn && settings.autoTuneDownscale)
+                    moves.Insert(0, ("downscale ↓", s => s.downscale <= 0.5f ? null : With(s, x => x.downscale = Mathf.Max(0.5f, Mathf.Round(s.downscale * 0.85f * 20f) / 20f))));
                 int mi = 0, spotTries = 0, bandTries = 0;
                 // なめらかなグラデーションに境目の線が出ているときの見直し (効きやすい順)。パレットの圧縮の粗さは、ビルドの中で線が増えない形式に決めている
                 var bandMoves = new List<(string reason, Func<SpriteVariantBuildSettings, SpriteVariantBuildSettings> apply)>();

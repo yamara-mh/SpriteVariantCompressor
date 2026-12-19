@@ -83,7 +83,7 @@ set.ApplyTo(spriteRenderer, 2);    // sprite と、バリアント 2 を描く�
 
 | 画像 | 正規表現 | 結果 |
 | --- | --- | --- |
-| `abc_1` `abc_2` `abc_3` `def_1` `def_2` `def_3` | `^(?<sub>.+)_(?<group>\d+)$` | 色違い 1, 2, 3 × Sprite abc, def |
+| `red_1` `red_2` `red_3` `blue_1` `blue_2` `blue_3` | `^(?<group>.+)_(?<sub>\d+)$` | 色違い red, blue × Sprite 1, 2, 3 |
 | `BoyHead` `BoyBody` `BoyHair` `GirlHead` `GirlBody` `GirlHair` | `^(?<group>Girl\|Boy)(?<sub>Body\|Hair\|Head)$` | 色違い Boy, Girl × Sprite Head, Body, Hair |
 | `head` `body` `leg` | `^(?<sub>.+)$` | 色違いなし × Sprite 3 つ |
 
@@ -104,7 +104,7 @@ renderer.sprite = set.GetSprite(set.IndexOfSprite("Head"));
 set.ApplyTo(renderer, 2);
 
 // ビルド
-new SpriteVariantBuildSettings { subAssetPattern = @"^(?<sub>.+)_(?<group>\d+)$" };
+new SpriteVariantBuildSettings { subAssetPattern = @"^(?<group>.+)_(?<sub>\d+)$" };
 ```
 
 ### インスペクタ
@@ -260,7 +260,6 @@ new SpriteVariantBuildSettings { subAssetPattern = @"^(?<sub>.+)_(?<group>\d+)$"
 |---|---|
 | ブロック基準 (既定) | テクセルの数がのりしろ込みで圧縮のブロックの倍数にちょうど収まる倍率のうち、1.2 倍以上で一番小さいもの (一辺 22 px・ASTC 8x8 なら 1.36)。縮小率が 1 未満なら、元の解像度も入るもの |
 | 容量優先 | 縮小率が 1 未満なら、元の解像度がちょうど入る倍率。縮小率が 1 ならブロック基準と同じ |
-| 手動入力 | 1.1〜2 (縮小率が 1 未満なら 4 まで)。無駄の多い倍率では、近い推奨の倍率にするボタンが出る |
 
 - 拡大したテクセルは、輪郭の向きに沿って補間する DCCI (Directional Cubic Convolution Interpolation、Zhou ほか 2012) で作り、等倍で描くと元の画素の色になるよう補正します。拡大して見ても斜めの輪郭が階段になりにくくなります。ポイントでは EPX (Scale2x) 式で作ります。
 - 拡大した区間も共有の元にできます。
@@ -628,11 +627,12 @@ AI エージェント (Unity MCP の `execute_code` など) からは `SpriteVar
 
 ## パッケージ構成
 
+画像つきの使い方ガイド (リポジトリの README と Docs/)・ガイドの画像を作るツール・.unitypackage を作るツール・方式の検証用コードは、パッケージに入れずリポジトリの Docs/ と Tools/ に置いています (パッケージを入れたときに大量の画像を落とさないため)。
+
 ```
 package.json
 Runtime/         SpriteVariantSet, SpriteVariantRenderer, SpriteVariantImage, シェーダー (URP / HLSL)
 Editor/          ビルド (差分検出・並べ方・SOM・パレット・圧縮・品質計測), .svcset インポーター, インスペクタ, まとめて作るウィンドウ, 日英の文言
-Documentation~/  使い方ガイドの画像 (images/)・AI エージェント向けガイド
+Documentation~/  AI エージェント向けの資料 (AgentGuide.md = API と手順、SettingsReference.md = 設定の全項目。画像なし)
 Samples~/        JacketDemo (5 色の画像)
-Tools~/          prototype (方式の検証用の Python コード)、docimages (ガイドの比較画像を作る)、release (.unitypackage を作る)
 ```

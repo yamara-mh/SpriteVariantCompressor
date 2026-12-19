@@ -372,7 +372,8 @@ namespace SpriteVariantCompressor.Editor
                     if (sx < 0 || sy < 0 || sx >= w || sy >= h) continue;
                     int q = y * w + x, qs = sy * w + sx;
                     int dd = Math.Min(dist[q], dist[qs]);
-                    float t = dd == int.MaxValue || blend <= 0 ? 1f : Mathf.Clamp01(dd / (float)(blend + 1));
+                    // 塊から離れた所は反転した絵 (t = 1)、塊の中は元の絵 (t = 0)。間は blend 画素かけて移る (0 なら塊の境で切り替える)
+                    float t = dd == int.MaxValue ? 1f : blend <= 0 ? (dd == 0 ? 0f : 1f) : Mathf.Clamp01(dd / (float)(blend + 1));
                     if (t <= 0) continue;
                     bool any = false;
                     foreach (var px in work)

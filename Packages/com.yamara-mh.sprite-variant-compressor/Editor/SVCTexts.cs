@@ -201,21 +201,12 @@
             "The index takes more space in magnified areas (about 2× at 1.5× in each direction, 4× at 2×). Building takes longer because it builds twice. With Point filtering, magnified areas are built EPX (Scale2x) style (almost the original colors at 1:1, smoother diagonal edges when enlarged). Not available without packing or with Full Rect.");
 
         public static readonly LocText MagnifyMode = S("倍率の決め方", "Factor mode",
-            "拡大記録するブロックのテクセルの倍率の決め方です。\nブロック基準 (既定) = テクセルの数がのりしろ込みで圧縮のブロックの倍数にちょうど収まる倍率のうち、1.2 倍以上で一番小さいもの (縮小率が 1 未満なら、元の解像度も入るもの)。\n容量優先 = 縮小率が 1 未満なら元の解像度がちょうど入る倍率 (0.9 なら約 1.11 倍)。縮小率が 1 ならブロック基準と同じ。\n手動入力 = スライダーで指定。",
+            "拡大記録するブロックのテクセルの倍率の決め方です。\nブロック基準 (既定) = テクセルの数がのりしろ込みで圧縮のブロックの倍数にちょうど収まる倍率のうち、1.2 倍以上で一番小さいもの (縮小率が 1 未満なら、元の解像度も入るもの)。\n容量優先 = 縮小率が 1 未満なら元の解像度がちょうど入る倍率 (0.9 なら約 1.11 倍)。縮小率が 1 ならブロック基準と同じ。",
             "ブロック基準は圧縮のブロックに無駄が出ません。容量優先は、縮小で失われた細かさだけを取り戻し、増える容量を抑えます。",
             "ブロック基準は容量優先より大きくなります。容量優先は圧縮の誤差があまり減りません。",
-            "How the texel scale of magnified blocks is decided.\nFit the block (default) = among factors whose texel count plus margin is exactly a multiple of the compression block, the smallest one of at least 1.2x (when Downscale is below 1, one that also holds the original resolution).\nSize first = when Downscale is below 1, the factor that just holds the original resolution (about 1.11x at 0.9); at 1, same as Fit the block.\nManual = set with the slider.",
+            "How the texel scale of magnified blocks is decided.\nFit the block (default) = among factors whose texel count plus margin is exactly a multiple of the compression block, the smallest one of at least 1.2x (when Downscale is below 1, one that also holds the original resolution).\nSize first = when Downscale is below 1, the factor that just holds the original resolution (about 1.11x at 0.9); at 1, same as Fit the block.",
             "Fit the block wastes no compression-block space. Size first restores only what downscaling lost and adds less data.",
             "Fit the block is larger than Size first. Size first reduces compression error only a little.");
-
-        public static readonly LocText MagnifyFactor = S("拡大記録の倍率", "Magnify factor",
-            "「倍率の決め方」が手動入力のときの、拡大記録するブロックのテクセルの倍率です (1.1〜2)。テクセルの数がのりしろ込みで圧縮のブロックの倍数になる倍率は無駄がありません (一辺 22 px・ASTC 8x8 なら 1.36・1.73)。無駄の多い倍率なら、近い推奨の倍率にするボタンが出ます。",
-            "小さいほど 1 ブロックあたりの増え方が小さく、多くの所を拡大できます。",
-            "小さいほど、拡大したブロックの誤差の減り方が小さくなります (2 倍で約 70 %、1.5 倍で約 50 %)。",
-            "Texel scale of magnified blocks when \"Factor mode\" is Manual (1.1–2). Factors whose texel count plus margin is a multiple of the compression block waste nothing (1.36 or 1.73 for 22 px blocks with ASTC 8x8). For a wasteful factor, a button to switch to the nearest recommended one appears.",
-            "Smaller factors add less per block, so more areas can be magnified.",
-            "Smaller factors reduce each magnified block's error less (about 70 % at 2×, 50 % at 1.5×).");
-
 
         public static readonly LocText MagnifyLambda = S("拡大記録の基準", "Magnify criterion",
             "拡大なしで作って描き戻したとき、元画像からの崩れが大きいブロックを拡大記録にするかの線引きです (0.005〜0.2。既定 0.02)。\nブロックごとに「拡大すると直りそうな崩れの量」と「拡大で増える容量 (バイト)」を比べ、崩れの量 ÷ 増えるバイト数 がこの値以上なら拡大します。つまり、小さいほど少しの崩れでも拡大し、大きいほどひどく崩れた所だけを拡大します。\n目安: 0.01 … 細かい所を広く拡大 / 0.02 … 目で分かる崩れ (線のにじみ・細かい模様のつぶれ) を拡大 / 0.05 以上 … ひどく崩れた所だけ。",
@@ -276,8 +267,8 @@
             "Small hand-drawn differences on the later side (not big enough to form a blob) are lost; it looks the same as the other side.");
 
         public static readonly LocText MirrorBlendWidth = new LocText("塊のまわりのなじませ幅 (px)", "Blend width (px)",
-            "なじませる幅 (0〜16 px。常に使う)。共有したブロックとのつなぎ目では、描かれる色と元の色のずれを、となりの共有しないブロックへこの幅でなじませます (「つなぎ目を面に沿ってなじませる」なら、色の近い画素どうしの間だけを伝わせて面に沿って)。「線対称は共有を前提とする」では、反対側と違う塊から、この幅をかけて元の絵から反転した絵へ移ります。0 ならなじませません。",
-            "Blend width (0–16 px, always used). At seams with shared blocks, the offset between drawn and original colors is blended into the neighboring unshared blocks over this width (along surfaces with \"Blend seams along surfaces\"). With \"Assume mirror sharing\", the picture moves from the original to the mirrored one over this width around differing blobs. 0 disables blending.");
+            "なじませる幅 (0〜16 px)。画像の最適加工度が 0 のとき、共有したブロックとのつなぎ目では、描かれる色と元の色のずれを、となりの共有しないブロックへこの幅でなじませます (「つなぎ目を面に沿ってなじませる」なら、色の近い画素どうしの間だけを伝わせて面に沿って。最適加工度が 1 以上なら、つなぎ目は最適加工でなじませます)。「線対称は共有を前提とする」では、反対側と違う塊から、この幅をかけて元の絵から反転した絵へ移ります。0 なら、なじませずに塊の境で切り替えます。",
+            "Blend width (0–16 px). When Image optimization is 0, at seams with shared blocks, the offset between drawn and original colors is blended into the neighboring unshared blocks over this width (along surfaces with \"Blend seams along surfaces\"; with Image optimization above 0, seams are blended by the optimization instead). With \"Assume mirror sharing\", the picture moves from the original to the mirrored one over this width around differing blobs. 0 switches at the blob edge without blending.");
 
         public static readonly LocText SameSpotTolerance = S("同一箇所の許容誤差 (ΔE)", "Same-spot tolerance (ΔE)",
             "色違いの同じ箇所を、共通のブロックで描くか、その色違い専用のブロックにするかの基準です (目立ち度の ΔE、0〜30。既定 5)。その色違いの絵と、ほかの色違いから予測した色の差の目立ち度が、どの画素でもこれ以下なら共通のブロックを使います。1 画素でも超えれば専用のブロックにします。\n目立ち度は、見た目の色の差 (ΔE) で、輪郭・模様の所の差は割り引きます。",
@@ -346,10 +337,10 @@
 
         public static readonly LocText ShiftShare = S("1 画素ずらした共有", "Shifted sharing",
             "線対称な絵で、対称な位置のブロックと比べるとき、共有元を横に 1 画素ずらしたものも試します。手描きの左右では、対称線が所々 1 画素ずれていることが多く、ずらすと許容誤差に収まることがあります。ずらした分の 1 列は、となりのアトラスに入るブロックから読みます (そのブロックも同じ区間・同じ倍率に保ちます)。90° 回転する共有ではずらしません。共有元を上下左右に 1 画素ずらした方がずっと合うブロックは、線が 1 画素ずれて見えるので共有しません。オンなら、横にずらして合うものはずらして共有します。",
-            "対称線が少しずれた絵でも、左右の共有が増えます。",
+            "対称線が少しずれた絵でも、線をそろえて左右を共有するので、容量はほぼそのままで画質が上がります。",
             "共有元のとなりのブロックが縮小・拡大・色違いごとのブロックにしにくくなります。",
             "When comparing a block with its mirrored counterpart in a symmetric picture, also tries the source shifted horizontally by one pixel. Hand-drawn left/right halves often have the symmetry line off by a pixel in places, and shifting can bring them within the tolerance. The extra column is read from the neighboring atlas block (which is kept in the same piece and scale). Not used for 90° rotations.",
-            "More left/right sharing even when the symmetry line is slightly off.",
+            "Even when the symmetry line is slightly off, left/right halves are shared with their lines aligned, raising quality at almost the same size.",
             "The neighbor block of the source becomes less likely to be shrunk, magnified or turned into a per-variant block.");
 
         public static readonly LocText ReuseTolerance = S("共有の許容誤差 (ΔE)", "Sharing tolerance (ΔE)",
@@ -407,8 +398,8 @@
             "FLIP does not punish barely visible edge changes, such as a slight downscale, as hard as PSNR and SSIM.",
             "Changing the metric also changes what the target (dB above the reference) means. FLIP takes a little longer to compute.");
         public static readonly LocText SubAssetPattern = new LocText("サブアセットの正規表現", "Sub-asset regex",
-            "1 枚の画像 (1 つの .svcset) に複数の Sprite を入れるときに使います。画像の名前 (拡張子なし) に当てて、(?<group>…) を組 (色違い)、(?<sub>…) をサブアセット (Sprite) の名前にします。\n例: abc_1, abc_2, def_1, def_2 → ^(?<sub>.+)_(?<group>\\d+)$ で、色違い 2 つ・Sprite 2 つ (abc, def)。\n同じサブアセットの画像は、どの組でも同じ大きさにしてください。画像の無い組み合わせ (def_2 が無いなど) があってもビルドできます (ほかの色違いの絵を使います)。(?<group>…) を書かなければ、全部が別々の Sprite (色違いなし) です。空欄なら、1 つの Sprite の色違いとして作ります。",
-            "Puts several sprites into one image (one .svcset). The regex is matched against each image name (no extension): (?<group>…) is the group (color variant) and (?<sub>…) the sub-asset (sprite) name.\nExample: abc_1, abc_2, def_1, def_2 with ^(?<sub>.+)_(?<group>\\d+)$ gives 2 variants and 2 sprites (abc, def).\nImages of the same sub-asset must have the same size in every group. Missing combinations (no def_2, for example) are fine; another variant's image is used there. Without (?<group>…) every image is a separate sprite. Leave empty for color variants of a single sprite.");
+            "1 枚の画像 (1 つの .svcset) に複数の Sprite を入れるときに使います。画像の名前 (拡張子なし) に当てて、(?<group>…) を組 (色違い)、(?<sub>…) をサブアセット (Sprite) の名前にします。\n例: red_1, red_2, blue_1, blue_2 → ^(?<group>.+)_(?<sub>\\d+)$ で、色違い 2 つ (red, blue)・Sprite 2 つ (1, 2)。\n同じサブアセットの画像は、どの組でも同じ大きさにしてください。画像の無い組み合わせ (def_2 が無いなど) があってもビルドできます (ほかの色違いの絵を使います)。(?<group>…) を書かなければ、全部が別々の Sprite (色違いなし) です。空欄なら、1 つの Sprite の色違いとして作ります。",
+            "Puts several sprites into one image (one .svcset). The regex is matched against each image name (no extension): (?<group>…) is the group (color variant) and (?<sub>…) the sub-asset (sprite) name.\nExample: red_1, red_2, blue_1, blue_2 with ^(?<group>.+)_(?<sub>\\d+)$ gives 2 variants (red, blue) and 2 sprites (1, 2).\nImages of the same sub-asset must have the same size in every group. Missing combinations (no def_2, for example) are fine; another variant's image is used there. Without (?<group>…) every image is a separate sprite. Leave empty for color variants of a single sprite.");
         public static readonly LocText SubAssetGuess = new LocText("サブアセット正規表現を自動入力", "Guess the sub-asset regex",
             "画像の名前から、組 (色違い) とサブアセット (Sprite) に分ける正規表現を推測して入れます。どちらが色違いかは、画像の大きさ・形が似ている方で決めます。単体の画像の色違いなら空欄にします。\nもう一度押すと、今の分け方とは違う候補に順に切り替わります。",
             "Guesses the regex that splits the names into groups (color variants) and sub-assets (sprites). Images alike in size and shape are taken as color variants. Left empty if they are variants of one image.\nPress again to step through the other ways to split them.");

@@ -197,14 +197,7 @@ namespace SpriteVariantCompressor.Editor
             bool Magnify() => Packed() && settings.magnifyComplexAreas;
             P(SVCTexts.MagnifyLambda, Kind.Tradeoff, "magnifyLambda", l => settings.magnifyLambda = Round(EditorGUILayout.Slider(l, settings.magnifyLambda, 0.005f, 0.2f), 0.001f), auto: true, byBase: true, visible: Magnify);
             P(SVCTexts.MagnifyMode, Kind.Tradeoff, "magnifyMode", l => MagnifyModePopup(settings), detail: true, byBase: true, visible: Magnify,
-                after: () => { if (settings.MagnifyMode != SVCMagnifyMode.Manual) MagnifyModeInfo(settings); });
-            P(SVCTexts.MagnifyFactor, Kind.Tradeoff, "magnifyFactor",
-                l => settings.magnifyFactor = Round(EditorGUILayout.Slider(l, Mathf.Min(settings.magnifyFactor, settings.MaxMagnifyFactor), 1.1f, settings.MaxMagnifyFactor), 0.001f),
-                detail: true, byBase: true, visible: () => Magnify() && settings.MagnifyMode == SVCMagnifyMode.Manual, after: () =>
-                {
-                    MagnifyFitInfo(settings);
-                    OriginalResolutionInfo(settings);
-                });
+                after: () => MagnifyModeInfo(settings));
             P(SVCTexts.SeamBlend, Kind.Quality, "seamBlend", l => settings.seamBlend = PercentSlider(l, settings.seamBlend, 100f), detail: true, byBase: true,
                 visible: () => Packed() && (settings.magnifyComplexAreas || settings.shrinkSimpleAreas));
 
@@ -956,13 +949,6 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
-        /// <summary>拡大記録の倍率で、テクセルの数をのりしろ込みで圧縮のブロックの倍数に切り上げたときの無駄の割合。</summary>
-        static double MagnifyWaste(int B, int T, int fb, int pad)
-        {
-            int c = Math.Max(fb, (T + pad + fb - 1) / fb * fb);
-            return (double)(c - T - pad) / c;
-        }
-
         /// <summary>ダイシングのブロックの実際の一辺 (自動なら 16 のときの値)。</summary>
         static int BlockSide(SpriteVariantBuildSettings s) =>
             SpriteVariantBuilder.DiceBlockActual(s.diceBlockSize > 0 ? s.diceBlockSize : 16, Math.Max(1, SVCFormats.Block(s.indexBlock)), s.noPadding);
@@ -975,12 +961,8 @@ namespace SpriteVariantCompressor.Editor
                 {
                     new GUIContent(SVCLoc.T("ブロック基準 (既定。品質優先)", "Fit the block (default; quality first)")),
                     new GUIContent(SVCLoc.T("容量優先", "Size first")),
-                    new GUIContent(SVCLoc.T("手動入力", "Manual")),
-                }, new[] { (int)SVCMagnifyMode.Block, (int)SVCMagnifyMode.Size, (int)SVCMagnifyMode.Manual });
-            if (next == now) return;
-            // 手動に変えたら、変える前に使っていた倍率から始める
-            if (next == SVCMagnifyMode.Manual) s.magnifyFactor = Mathf.Round(s.MagnifyFactorFor(BlockSide(s)) * 1000f) / 1000f;
-            s.magnifyMode = next;
+                }, new[] { (int)SVCMagnifyMode.Block, (int)SVCMagnifyMode.Size });
+            if (next != now) s.magnifyMode = next;
         }
 
         /// <summary>自動で決まる倍率を出す (ダイシングの大きさが自動なら、決まった大きさに合わせて変わる)。</summary>
@@ -992,60 +974,12 @@ namespace SpriteVariantCompressor.Editor
             EditorGUILayout.LabelField(" ", SVCLoc.T($"× {f:0.###}: ブロック {B} px → {Mathf.RoundToInt(B * f)} テクセル{size}", $"× {f:0.###}: block {B} px → {Mathf.RoundToInt(B * f)} texels{size}"), EditorStyles.miniLabel);
         }
 
-        /// <summary>無駄の多い倍率なら知らせ、一番近い推奨の倍率 (無駄 10 % 未満) にするボタンを出す。</summary>
-        static void MagnifyFitInfo(SpriteVariantBuildSettings s)
-        {
-            if (s.diceBlockSize < 0) return;
-            int fb = Math.Max(1, SVCFormats.Block(s.indexBlock));
-            int pad = s.noPadding ? 0 : 2;
-            int B = SpriteVariantBuilder.DiceBlockActual(s.diceBlockSize > 0 ? s.diceBlockSize : 16, fb, s.noPadding);
-            int T = Math.Max(B + 1, (int)Math.Round(B * s.magnifyFactor));
-            double waste = MagnifyWaste(B, T, fb, pad);
-            if (waste < 0.1) return;
-            int c = Math.Max(fb, (T + pad + fb - 1) / fb * fb);
-            // 推奨: 1.1〜2 倍の範囲で、無駄が 10 % 未満のテクセルの数。今の値に一番近いもの
-            var ok = Enumerable.Range((int)Math.Ceiling(B * 1.1), Math.Max(0, (int)Math.Floor(B * 2.0) - (int)Math.Ceiling(B * 1.1) + 1))
-                .Where(t => MagnifyWaste(B, t, fb, pad) < 0.1).ToList();
-            var fits = Enumerable.Range(1, 64).Select(k => k * fb - pad).Where(t => t > 0 && t >= B * 1.1 && t <= B * 2)
-                .Select(t => $"{(double)t / B:0.##} ({t})").ToList();
-            EditorGUILayout.HelpBox(SVCLoc.T(
-                $"ブロック {B} px → {T} テクセル。のりしろ込みで圧縮のブロック ({fb}) の倍数 {c} に切り上げるので、約 {waste:P0} が無駄になります。" + (fits.Count > 0 ? $"ぴったりの倍率: {string.Join("、", fits)}" : ""),
-                $"Block {B} px → {T} texels, rounded up to {c} (a multiple of the {fb} px compression block, with margin): about {waste:P0} wasted." + (fits.Count > 0 ? $" Exact factors: {string.Join(", ", fits)}" : "")),
-                MessageType.Info);
-            if (ok.Count == 0) return;
-            int best = ok.OrderBy(t => Math.Abs(t - B * (double)s.magnifyFactor)).First();
-            // 2 桁に丸めても同じテクセルの数になる倍率
-            float f = Mathf.Round(best / (float)B * 100f) / 100f;
-            if ((int)Math.Round(B * f) != best) f = Mathf.Round(best / (float)B * 1000f) / 1000f;
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                GUILayout.Space(EditorGUIUtility.labelWidth);
-                if (GUILayout.Button(SVCLoc.T($"推奨の倍率 {f:0.###} ({best} テクセル) にする", $"Use the recommended factor {f:0.###} ({best} texels)")))
-                    s.magnifyFactor = f;
-            }
-        }
-
         static float DeltaESlider(GUIContent label, float value, float max) => Mathf.Round(EditorGUILayout.Slider(label, value, 0f, max) * 10f) / 10f;
 
         static float PercentSlider(GUIContent label, float value, float max = 10f)
         {
             float pct = EditorGUILayout.Slider(label, value * 100f, 0f, max);
             return Mathf.Round(pct * 100f) / 10000f;
-        }
-
-        /// <summary>縮小したセットで、拡大記録の倍率が元の解像度 (1 / 縮小率) を超えていれば知らせる (元の解像度に合わせるボタン付き)。</summary>
-        static void OriginalResolutionInfo(SpriteVariantBuildSettings s)
-        {
-            float o = s.OriginalMagnifyFactor;
-            if (o <= 0f || s.magnifyFactor <= o + 0.005f) return;
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                EditorGUILayout.HelpBox(SVCLoc.T(
-                    $"倍率 {s.magnifyFactor:0.##} は元の解像度 (縮小率 {s.downscale:0.##} → ×{o:0.##}) より細かく記録します。元画像に無い細かさは増えませんが、圧縮の誤差は減ります (容量は増えます)。",
-                    $"×{s.magnifyFactor:0.##} records finer than the original resolution (downscale {s.downscale:0.##} → ×{o:0.##}). It adds no detail the original lacks, but reduces compression error (at a size cost)."), MessageType.Info);
-                if (GUILayout.Button(SVCLoc.T($"×{o:0.##} にする", $"Set ×{o:0.##}"), GUILayout.Width(80), GUILayout.ExpandHeight(true)))
-                    s.magnifyFactor = Mathf.Round(o * 1000f) / 1000f;
-            }
         }
     }
 }
