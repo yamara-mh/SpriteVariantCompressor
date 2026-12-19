@@ -1,0 +1,70 @@
+autoTune	設定を自動で決める
+autoTuneMinutes	試行時間 (分)
+autoTuneBalance	品質とサイズのバランス
+originalFidelity	オリジナル維持度
+autoTuneDownscale	縮小も試す
+indexBlock	インデックスの圧縮
+noVariants	単純描画 (パレット不使用)
+gridSize	パレットの大きさ
+paletteFormat	パレットの圧縮
+rdoLz4	RDO (LZ4 向け)
+uniformBlockDeltaE	単色とみなす色の差 (ΔE)
+downscale	縮小率
+downscaleMethod	縮小のしかた
+optimizeImage	画像の最適加工度
+cropToContent	透明な外側を切り取る
+useSkinning	Skinning Editor のデータを使う
+alignVariants	位置ズレを確認・補正
+diceBlockSize	インデックスを詰める (ダイシング)
+reuseBlocks	類似ブロックを共有する
+shareDeltaE	共有の許容誤差 (ΔE)
+mirrorDeltaE	線対称の許容度 (ΔE)
+mirrorFlipExceptDiff	線対称は共有を前提とする
+noiseTolerance	ノイズ許容度 (%)
+shareCenterLooseness	共有の中心の緩さ
+shareByLines	線の途切れ・まとまった差で判定
+shareClumpTolerance	まとまった差の許容度
+shareLooseness	ずれ・陰影の緩さ
+mirrorBlendWidth	塊のまわりのなじませ幅 (px)
+featherAlongSurfaces	つなぎ目を面に沿ってなじませる
+shiftShare	1 画素ずらした共有
+shrinkSimpleAreas	単純な箇所を縮小記録
+shrinkDeltaE	許容色変化量 (ΔE)
+magnifyComplexAreas	複雑な箇所を拡大記録
+magnifyLambda	拡大記録の基準
+magnifyMode	倍率の決め方
+magnifyFactor	拡大記録の倍率
+seamBlend	解像度の境目をなじませる度合い (%)
+sameSpotDeltaE	同一箇所の許容誤差 (ΔE)
+differenceThreshold	違いとみなす色の差
+differenceMinPixels	小さな差を無視 (px)
+differenceDilate	差の周りの余白 (px)
+variantSpread	まわりも固有とみなす度合い (%)
+paletteRefinePasses	パレットとインデックスの見直し回数
+somContrastWeight	明暗差の大きい境目を重視
+somBlendSamples	境目の中間色も学習
+somFinalSigma	学習の仕上げの細かさ
+somIterations	色の並べ方の学習回数
+somSamples	学習に使うピクセル数
+smoothness	マップのなめらかさ
+smoothIterations	なめらかにする回数
+paletteSmoothness	パレットのなめらかさ
+seed	乱数の種
+filterMode	フィルターモード
+snapPaletteCoords	パレットの位置を丸める
+noPadding	のりしろを用いない (ポイント推奨)
+edgeInset	ブロックの境目の内寄せ (テクセル)
+pixelsPerUnit	Pixels Per Unit を指定
+pivot	ピボット
+meshType	メッシュの形
+generatePhysicsShape	Physics Shape を作る
+generateUiMaterial	uGUI 用マテリアルも作る
+variantMaterials	色違いごとのマテリアルを作っておく
+baselineBlock	目安の画質
+qualityMetric	画質の測り方
+measureQuality	画質を計測する
+measureBaseline	目安の画質も計測
+compressionQuality	ASTC 圧縮の丁寧さ
+gridSearch	ブロックの境目探索品質
+precision	判定精度
+lz4AwareCost	LZ4 で圧縮したあとの大きさで損得を判断

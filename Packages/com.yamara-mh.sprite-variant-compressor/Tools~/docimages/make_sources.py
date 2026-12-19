@@ -157,6 +157,8 @@ def main(out):
                     e = random.randint(-6, 6)
                     px[x, y] = (max(0, min(255, r + e)), max(0, min(255, g + e)), max(0, min(255, b + e)), a)
         save(im, os.path.join(out, 'noisy'), 'noisy_' + n)
+    # 単純描画: 1 枚だけ
+    save(jacket('teal'), os.path.join(out, 'single'), 'single_0')
     # 位置ズレ: ジャケットの 3 色、2 つ目を (+6, +4) ずらしたもの
     for i, n in enumerate(['amber', 'teal', 'violet']):
         im = jacket(n)
