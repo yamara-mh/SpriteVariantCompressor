@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img width="90%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/hero.png" alt="色違い 5 枚が、インデックス 1 枚とパレット 5 つになる">
+  <img width="100%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/hero.png" alt="色違い 5 枚が、インデックス 1 枚とパレット 5 つになる">
 </p>
 
 #### 特徴
@@ -256,7 +256,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 元の見た目を保つか (100)、多少違ってもきれいなら許すか (0) を、1 つの値で決めます。下げると、似たブロックの共有を緩く判定するので小さくなります。細かな陰影の差は無視し、まとまった差・線の途切れがある所だけを共有しません。50 以下なら、左右対称の絵で反対側をそのまま反転して使います。
 
 <p align="center">
-  <img width="90%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/fidelity.png" alt="オリジナル維持度">
+  <img width="100%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/fidelity.png" alt="オリジナル維持度">
 </p>
 
 この例では、100 → 50 で 11 % 小さくなり、ボタンのまわりの陰影がわずかに変わっています。**色違いの見た目が「だいたい同じ」で良いゲーム (遠目で見る小さなキャラクターなど) では 50 前後**がおすすめです。
@@ -270,7 +270,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 インデックス画像の圧縮形式です。容量と画質に一番大きく効く項目です。ブロックが小さいほど細かい所まで正しく記録でき、容量が増えます。
 
 <p align="center">
-  <img width="90%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/index.png" alt="インデックスの圧縮">
+  <img width="100%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/index.png" alt="インデックスの圧縮">
 </p>
 
 | 形式 | 1 画素あたり | 向く使い方 |
@@ -289,7 +289,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 パレットのマスの数 (一辺)。色違いごとの色を、この数 × この数のマスで表します。大きいほど多くの色を区別でき、グラデーションがなめらかになります。パレットの容量は、32 で 1 色 1 KB、64 で 4 KB です。
 
 <p align="center">
-  <img width="90%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/palette_size.png" alt="パレットの大きさ">
+  <img width="100%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/palette_size.png" alt="パレットの大きさ">
 </p>
 
 16 では、球の明るい所から暗い所への変化が段になります。色数の多い絵・グラデーションの多い絵は 48〜64 も試してください。ただし、大きくするとインデックスの座標が細かくなる分だけ圧縮の誤差が目立つこともあり、必ずきれいになるとは限りません (この例では 32 が一番きれいでした)。
@@ -301,7 +301,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 色違いごとのパレットの圧縮形式です。
 
 <p align="center">
-  <img width="90%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/palette_format.png" alt="パレットの圧縮">
+  <img width="100%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/palette_format.png" alt="パレットの圧縮">
 </p>
 
 無圧縮は 1 色 4 KB、ASTC 4x4 は 1 KB です。8x8 以上にすると、パレットの隣り合うマスの色が混ざり、グラデーションにむらが出ます。色違いが数十あってパレットの合計が気になるときだけ粗くしてください。
@@ -313,7 +313,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 アセットバンドルの LZ4 で縮みやすくなるよう、インデックスの圧縮ブロックを、前にある似たブロックと同じバイト列に置き換えます。ゲームに入る大きさ (圧縮前) とメモリは変わらず、**ダウンロードの大きさ**が減ります。
 
 <p align="center">
-  <img width="90%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/rdo.png" alt="RDO">
+  <img width="100%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/rdo.png" alt="RDO">
 </p>
 
 この例では、LZ4 後の大きさが 0 → 50 で 11 %、100 で 21 % 減り、画質は 0.8 dB / 2 dB 下がりました。ダウンロードの大きさが問題になるときに 30〜50 を試してください。
@@ -331,7 +331,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 元画像を縮小してから作ります。0.5 なら面積が 1/4 になり、容量もほぼ 1/4 になります。表示の大きさは変わりません (Pixels Per Unit も同じ割合で変えます)。
 
 <p align="center">
-  <img width="90%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/downscale.png" alt="縮小率と縮小のしかた">
+  <img width="100%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/downscale.png" alt="縮小率と縮小のしかた">
 </p>
 
 | 縮小のしかた | 特徴 |
@@ -350,7 +350,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 元の見た目を保ちながら、圧縮・共有しやすい絵に描き直します。細かなノイズ・ディザを均す、左右対称の所をそろえる、浮いた 1 画素を消す、などをします。
 
 <p align="center">
-  <img width="90%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/optimize.png" alt="画像の最適加工度">
+  <img width="100%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/optimize.png" alt="画像の最適加工度">
 </p>
 
 この図は、細かなノイズを足したジャケットです。加工度を上げるとノイズが均され、容量が減ります。100 では元画像との差 (主にノイズが消えた分) が大きくなります。**ノイズや紙の質感を残したい絵は 0** にしてください。
@@ -362,7 +362,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 色違いの絵が上下左右にずれていないかを調べ、ずれていれば 1 枚目に合わせて動かします。
 
 <p align="center">
-  <img width="90%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/align.png" alt="位置ズレ">
+  <img width="100%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/align.png" alt="位置ズレ">
 </p>
 
 この図は、2 枚目だけ右下に 6, 4 画素ずらした画像です。オフにすると、ずれた分が全部「その色違いだけ違う絵」と判定され (白枠)、容量が倍になります。補正した色違いは、表示の位置が元画像から動きます (1 枚目に合う位置になります)。
@@ -382,7 +382,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 インデックスを横長の帯に切り、透明な所を除いて詰めます。帯の高さは 16 px (既定)〜128 px・自動・詰めない から選べます。
 
 <p align="center">
-  <img width="90%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/dice.png" alt="インデックスを詰める">
+  <img width="100%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/dice.png" alt="インデックスを詰める">
 </p>
 
 帯が低いほど細かく透明な所を除けて、共有・縮小・拡大もブロック単位で効きます。描くときの四角形の数は増えますが、負荷はほとんど変わりません。**詰めない** にすると、9 スライスなど四角形 1 枚で描きたいときに使えます (この例で 34 % 大きくなります)。
@@ -394,7 +394,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 全部の色違いで同じ絵になっているブロックを、1 つだけ持って使い回します。反転・90° 回転したものも探します。
 
 <p align="center">
-  <img width="90%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/share.png" alt="類似ブロックを共有する">
+  <img width="100%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/share.png" alt="類似ブロックを共有する">
 </p>
 
 **共有の許容誤差** は、見た目の色の差 (ΔE) がこれ以下なら同じとみなす値です。どの色違いのどの画素でも超えないことが条件なので、上げても目立つ崩れは出にくくなっています。ΔE 1 はほぼ見分けがつかない差、ΔE 3 はよく見ると分かる差、ΔE 10 ははっきり分かる差です。
@@ -408,7 +408,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 類似ブロックを共有するとき、絵の左右 (上下) 対称を自動で見つけ、反対側を反転して使い回します。
 
 <p align="center">
-  <img width="90%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/mirror.png" alt="線対称">
+  <img width="100%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/mirror.png" alt="線対称">
 </p>
 
 この図の 3 つ目の色違いは、左側にだけ星があります。星のまわりは共有せず、それ以外の右半分を左半分の反転で持っています。
@@ -425,7 +425,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 単色・なめらかなグラデーションの所を、低い解像度で持ちます。描くときは引き伸ばすので、負荷は変わりません。
 
 <p align="center">
-  <img width="90%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/shrink.png" alt="単純な箇所を縮小記録">
+  <img width="100%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/shrink.png" alt="単純な箇所を縮小記録">
 </p>
 
 **許容色変化量** は、引き伸ばしたときに元からどれだけ色が変わってよいかです。上げるほど広く縮小し (赤枠が増える)、小さくなります。ΔE 10 では袖の陰影がのっぺりし始めます。ドット絵 (ポイント) では ΔE 1 が既定です。
@@ -437,11 +437,11 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 圧縮で崩れやすい細かな所を、高い解像度で持ちます。描くときに複数の画素の平均になり、圧縮のノイズが目立たなくなります。
 
 <p align="center">
-  <img width="90%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/magnify.png" alt="複雑な箇所を拡大記録">
+  <img width="100%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/magnify.png" alt="複雑な箇所を拡大記録">
 </p>
 
 <p align="center">
-  <img width="90%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/magnify_detail.png" alt="拡大記録の効果">
+  <img width="100%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/magnify_detail.png" alt="拡大記録の効果">
 </p>
 
 **拡大記録の基準** が小さいほど多く拡大します。既定 (0.02) では、容量を 4 % 増やして画質を少し上げています。0.005 にすると容量が 33 % 増えます。いったん拡大なしで作って崩れを測り、作り直すので、オフにするとビルドが約半分の時間になります。
@@ -456,7 +456,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 縮小・拡大で解像度が違うブロックの境目に段差が出ないよう、高い解像度の側をとなりに合わせてぼかします。線・輪郭はぼかしません。
 
 <p align="center">
-  <img width="90%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/seam.png" alt="解像度の境目をなじませる">
+  <img width="100%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/seam.png" alt="解像度の境目をなじませる">
 </p>
 
 0 % では、球の中に四角いむらが見えます。ふだんは 100 % のままにしてください。
@@ -470,7 +470,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 表情差分・ワッペン・柄のように、**ある色違いだけ絵が違う所**を見つけ、その色違い専用のブロックを足します。
 
 <p align="center">
-  <img width="90%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/variant_blocks.png" alt="色違いごとのブロック">
+  <img width="100%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/variant_blocks.png" alt="色違いごとのブロック">
 </p>
 
 この図は、2 つ目の色違いだけ胸に星がある場合です。白枠が、2 つ目の色違いだけが使う専用のブロックです。作らないと (許容誤差を大きくすると) 容量は減りますが、星の黄色を全員共通のパレットで表すことになり、ほかの色違いも含めて画質が下がります。
@@ -493,7 +493,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 拡大して描くときの補間です。
 
 <p align="center">
-  <img width="90%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/filter.png" alt="フィルターモード">
+  <img width="100%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/filter.png" alt="フィルターモード">
 </p>
 
 | | 特徴 |
@@ -510,7 +510,7 @@ sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 パレットを、一番近いマスの中心で読みます。圧縮の誤差でとなりのマスの色が混ざるのを防ぎます。
 
 <p align="center">
-  <img width="90%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/snap.png" alt="パレットの位置を丸める">
+  <img width="100%" src="Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/images/snap.png" alt="パレットの位置を丸める">
 </p>
 
 この例ではオンの方がきれいですが、なめらかなグラデーションが主体の絵では、オフにするとマスの境目の段差が減ることがあります。グラデーションに線が出るときに試してください。
