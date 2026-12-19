@@ -28,13 +28,12 @@ namespace SpriteVariantCompressor.Editor
             if (s.compressionQuality < 100) list.Add(I(true, $"「ASTC 圧縮の丁寧さ」を 100 に (今 {s.compressionQuality}。時間だけ延びる)", $"Raise \"ASTC compression effort\" to 100 (now {s.compressionQuality}; only takes longer)"));
             if (s.gridSearch < 30 && s.diceBlockSize >= 0) list.Add(I(true, $"「ブロックの境目探索品質」を 30 ほどに (今 {s.gridSearch}。時間だけ延びる)", $"Raise \"Block grid search\" to about 30 (now {s.gridSearch}; only takes longer)"));
             if (s.paletteRefinePasses < 2) list.Add(I(true, "「パレットの学習」で「パレットとインデックスの見直し回数」を 2 回に (時間だけ延びる)", "Set palette refine passes to 2 (advanced; only takes longer)"));
-            if (!s.featherAlongSurfaces && s.reuseBlocks) list.Add(I(true, "「詰め方と共有」の詳しい設定で「つなぎ目を面に沿ってなじませる」をオン (共有の境目が目立ちにくく)", "Turn on \"Feather along surfaces\" (advanced): shared seams are less visible"));
             if (point && !s.noPadding) list.Add(I(true, "ポイントなら「のりしろを用いない」をオン (画質は同じで、小さくなる)", "With Point, turn on \"No padding\" (same quality, smaller)"));
             if (!point && s.noPadding) list.Add(I(true, "補間するなら「のりしろを用いない」をオフ (区間の境目の細い筋が消える)", "With filtering, turn off \"No padding\" (removes thin lines at area borders)"));
             // 容量が増えるもの
             if (s.downscale < 1f) list.Add(I(false, $"「縮小率」を上げる (今 {s.downscale:0.##})", $"Raise \"Downscale\" (now {s.downscale:0.##})"));
             if (!s.magnifyComplexAreas) list.Add(I(false, "「複雑な箇所を拡大記録」をオン (細かい所を高い解像度で)", "Turn on magnify recording (fine detail at higher resolution)"));
-            else if (s.magnifyComplexAreas && s.magnifyLambda > 0.012f) list.Add(I(false, $"「拡大記録の基準」を下げる (今 {s.magnifyLambda:0.###} → {s.magnifyLambda * 0.6f:0.###})", $"Lower \"Magnify criterion\" (now {s.magnifyLambda:0.###} -> {s.magnifyLambda * 0.6f:0.###})"));
+            else if (s.magnifyComplexAreas && s.magnifyLambda > 0.016f) list.Add(I(false, $"「拡大記録の基準」を下げる (今 {s.magnifyLambda:0.###} → {Mathf.Max(0.01f, s.magnifyLambda * 0.6f):0.###})", $"Lower \"Magnify criterion\" (now {s.magnifyLambda:0.###} -> {Mathf.Max(0.01f, s.magnifyLambda * 0.6f):0.###})"));
             if (s.rdoLz4 > 0) list.Add(I(false, $"「RDO (LZ4 向け)」を下げる (今 {s.rdoLz4})", $"Lower \"RDO (for LZ4)\" (now {s.rdoLz4})"));
             if (s.optimizeImage > 30) list.Add(I(false, $"「画像の最適加工度」を下げる (今 {s.optimizeImage}。細かな質感が残る)", $"Lower \"Image optimization\" (now {s.optimizeImage}; keeps fine texture)"));
             if (s.shareDeltaE > 3f && s.reuseBlocks) list.Add(I(false, $"「共有の許容色変化量」を下げる (今 {s.shareDeltaE:0.#})", $"Lower the share tolerance (now {s.shareDeltaE:0.#})"));

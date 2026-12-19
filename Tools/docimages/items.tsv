@@ -14,13 +14,10 @@ shareDeltaE	tilesnoisy	1	ΔE 0={"shareDeltaE":0};ΔE 3 (既定)={};ΔE 30={"shar
 mirrorDeltaE	symshade	1	ΔE 3={"mirrorFlipExceptDiff":true,"mirrorDeltaE":3};ΔE 10 (既定)={"mirrorFlipExceptDiff":true};ΔE 30={"mirrorFlipExceptDiff":true,"mirrorDeltaE":30}
 mirrorFlipExceptDiff	expr	1	オフ (既定)={};オン={"mirrorFlipExceptDiff":true}
 noiseTolerance	tilesdots44	1	0 %={"noiseTolerance":0};50 % (既定)={};100 %={"noiseTolerance":1}
-# 見直し中 (shareCenterLooseness): ジャケット・繰り返し模様 (ぶれ・点) のどれでも、1 と 3 が同じか、3 のほうが大きく画質も低い
-# shareCenterLooseness	expr	1	0={"shareCenterLooseness":0};1 (既定)={};3={"shareCenterLooseness":3}
 shareByLines	expr	1	オフ (既定)={};オン={"shareByLines":true}
 shareClumpTolerance	tilesclump	1	0 (既定)={"shareByLines":true};0.5={"shareByLines":true,"shareClumpTolerance":0.5};1={"shareByLines":true,"shareClumpTolerance":1}
 shareLooseness	tilesshade	1	0 (既定)={"shareByLines":true};0.5={"shareByLines":true,"shareLooseness":0.5};1={"shareByLines":true,"shareLooseness":1}
 mirrorBlendWidth	expr	1	0 px={"originalFidelity":50,"mirrorBlendWidth":0};4 px (既定)={"originalFidelity":50};16 px={"originalFidelity":50,"mirrorBlendWidth":16}
-featherAlongSurfaces	expr	1	オフ={"shareByLines":true,"shareClumpTolerance":0.5,"shareLooseness":0.5,"mirrorFlipExceptDiff":true,"rdoLz4":25,"optimizeImage":0};オン={"shareByLines":true,"shareClumpTolerance":0.5,"shareLooseness":0.5,"mirrorFlipExceptDiff":true,"rdoLz4":25,"optimizeImage":0,"featherAlongSurfaces":true}
 shiftShare	symshift	1	オン (既定)={};オフ={"shiftShare":false}
 shrinkSimpleAreas	flat	1	オフ={"shrinkSimpleAreas":false};オン (既定)={}
 shrinkDeltaE	flat	1	ΔE 0={"shrinkDeltaE":0};ΔE 3 (既定)={};ΔE 25={"shrinkDeltaE":25}
@@ -32,8 +29,6 @@ sameSpotDeltaE	expr	1	ΔE 0={"sameSpotDeltaE":0};ΔE 5 (既定)={};ΔE 30={"same
 differenceThreshold	expr	1	0.02={"differenceThreshold":0.02};0.3 (既定)={};0.9={"differenceThreshold":0.9}
 differenceMinPixels	expr	1	1 px={"differenceMinPixels":1};8 px (既定)={};256 px={"differenceMinPixels":256}
 differenceDilate	expr	1	0 px={"differenceDilate":0};2 px (既定)={};8 px={"differenceDilate":8}
-# 見直し中 (variantSpread): ジャケット・やわらかいふちの表情差分のどちらでも、0〜100 % で結果が同じ
-# variantSpread	expr	1	0 %={"sameSpotDeltaE":2,"variantSpread":0};30 % (既定)={"sameSpotDeltaE":2};100 %={"sameSpotDeltaE":2,"variantSpread":1}
 paletteRefinePasses	expr	1	0 回={"paletteRefinePasses":0};1 回 (既定)={};3 回={"paletteRefinePasses":3}
 somContrastWeight	expr	1	0={"somContrastWeight":0};32 (既定)={};64={"somContrastWeight":64}
 somBlendSamples	expr	1	0={"somBlendSamples":0};0.5 (既定)={};1={"somBlendSamples":1}
@@ -47,8 +42,6 @@ seed	expr	1	1 (既定)={};2={"seed":2};3={"seed":3}
 filterMode	pixel	8	バイリニア (既定)={};ポイント={"filterMode":0}
 snapPaletteCoords	grad	1	オン (既定)={};オフ={"snapPaletteCoords":false}
 noPadding	expr	1	オフ (既定)={};オン={"noPadding":true}
-# 見直し中 (edgeInset): CPU で描いた結果には違いが出ない (描くときの誤差への備え)
-# edgeInset	expr	2	0={"filterMode":0,"edgeInset":0};0.05 (既定)={"filterMode":0};0.5={"filterMode":0,"edgeInset":0.5}
 compressionQuality	expr	1	0={"compressionQuality":0};50={"compressionQuality":50};100 (既定)={}
 gridSearch	expr	1	0={"gridSearch":0};10 (既定)={};100={"gridSearch":100}
 precision	expr	1	0={"precision":0};50={"precision":50};100 (既定)={}
@@ -56,6 +49,5 @@ lz4AwareCost	tilesnoisy	1	オン (既定)={};オフ={"lz4AwareCost":false}
 originalFidelity	expr	1	0={"originalFidelity":0};50={"originalFidelity":50};100 (既定)={}
 noVariants	single	1	オフ (既定)={};オン={"noVariants":true}
 autoTune	expr	1	オフ (既定)={};オン (0.5 分)={"autoTune":true,"autoTuneMinutes":0.5}
-autoTuneBalance	expr	1	0={"autoTune":true,"autoTuneMinutes":0.5,"autoTuneBalance":0};0.5 (既定)={"autoTune":true,"autoTuneMinutes":0.5};1={"autoTune":true,"autoTuneMinutes":0.5,"autoTuneBalance":1}
-# 見直し中 (autoTuneDownscale): 縮小は試されるようになったが、ぼやけた絵でも画質が目標に届かず選ばれない
-# autoTuneDownscale	expr	1	オフ (既定)={"autoTune":true,"autoTuneMinutes":0.5};オン={"autoTune":true,"autoTuneMinutes":0.5,"autoTuneDownscale":true}
+autoTuneMinDb	expr	1	−2 dB={"autoTune":true,"autoTuneMinutes":1,"autoTuneMinDb":-2,"autoTuneGoalDb":-2};0 dB (既定)={"autoTune":true,"autoTuneMinutes":1};+2 dB={"autoTune":true,"autoTuneMinutes":1,"autoTuneMinDb":2,"autoTuneGoalDb":2}
+autoTuneGoalDb	expr	1	0 dB (既定)={"autoTune":true,"autoTuneMinutes":1,"autoTuneMinDb":-2};+2 dB={"autoTune":true,"autoTuneMinutes":1,"autoTuneMinDb":-2,"autoTuneGoalDb":2}

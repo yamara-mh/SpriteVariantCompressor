@@ -138,10 +138,10 @@ namespace SpriteVariantCompressor.Editor
         // ---- 自動調整 (有効なら、下の「調整される項目」は自動で決める)
         public bool autoTune;
         public float autoTuneMinutes = 1f;   // 試行時間 (分)。この時間に収まるだけ試す (最低 1 回)
-        public float autoTuneBalance = 0.5f;
-        // 自動調整で縮小も試す: 目標を満たしていれば縮小率を下げ (×0.85、0.5 まで)、満たさなければ上げる。画質は元画像の大きさで測るので、
-        // 縮小しすぎれば目標を満たさず選ばれない。使う人が決めた縮小率を上げることもあり、試す回数も増えるので既定はオフ
-        public bool autoTuneDownscale = false;
+        // 自動調整の目安 (目安の画質との差 dB、−10〜+10): 最低限 = すべての色違いがこれ以上、目標 = 1 つ以上の色違いがこれ以上。
+        // 両方を満たした設定の中で一番小さいものを選ぶ。最初の設定 (最適加工・RDO・拡大記録の基準) も、高い方の値で画質寄り・容量寄りにする
+        public float autoTuneMinDb = 0f;
+        public float autoTuneGoalDb = 0f;
         // 判定精度 (0〜100、既定 100): 作るときの「判定のための作り」を速くする。低いほど判定を誤ることが増える (書き出す内容の圧縮品質は変えない)。
         // 拡大記録を描き戻した誤差で選ぶときの 1 回目 (崩れを見るためだけに作る) を速く作る: 100 未満で ASTC の圧縮品質を下げ、
         // 50 未満でパレットとインデックスの見直しも省く。自動調整では使わない (試行ごとに自動調整が決める)
@@ -151,7 +151,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>画質を作業用の画像 (縮小した画像) と比べる (自動調整の半分の大きさの試行用。保存しない)。</summary>
         [System.NonSerialized] internal bool measureAtWorkScale;
         // オリジナル維持度 (0〜100): 元の見た目を保つか、多少違ってもきれいなら許すか。動かすと RDO と共有の判定
-        // (shareByLines・shareClumpTolerance・shareLooseness・featherAlongSurfaces・mirrorFlipExceptDiff) をまとめて決める
+        // (shareByLines・shareClumpTolerance・shareLooseness・mirrorFlipExceptDiff) をまとめて決める
         public int originalFidelity = 100;
 
         // ---- 基本
@@ -192,7 +192,7 @@ namespace SpriteVariantCompressor.Editor
         public bool magnifyComplexAreas = true;
         public SVCMagnifyMode magnifyMode = SVCMagnifyMode.Block; // 拡大記録の倍率の決め方
         const float BlockFitMin = 1.2f;
-        public float magnifyLambda = 0.02f; // 拡大記録の基準 (0.005〜0.2): 誤差の減り ÷ 増える容量がこれ以上のブロックを拡大する。小さいほど拡大する
+        public float magnifyLambda = 0.02f; // 拡大記録の基準 (0.01〜0.2): 誤差の減り ÷ 増える容量がこれ以上のブロックを拡大する。小さいほど拡大する
         // 解像度が違うブロックの境目で、解像度が高い側をなめらかにぼかしてなじませる度合い (0〜1。ぼかす幅 = 度合い × ブロックの大きさ)
         public float seamBlend = 1f;
         // 画像の最適加工度 (0〜100): ASTC・ブロックの共有で扱いやすいよう、ノイズ・ディザを均し、ほぼ同じ色をそろえる (最初に行う)
@@ -204,9 +204,6 @@ namespace SpriteVariantCompressor.Editor
         public float uniformBlockDeltaE = 1f;
         // 1 セットに複数の Sprite を入れるとき: 画像の名前を組 (色違い。(?<group>…)) とサブアセット ((?<sub>…)) に分ける正規表現。空なら単体の画像 (SubAssets)
         public string subAssetPattern = "";
-        // ブロックの境目の内寄せ (アトラスのテクセル): 描く四角形の UV を区間の内側へこれだけ寄せる。補間しない (ポイント) とき・のりしろが無いときだけ使う。
-        // 区間の端の画素で UV の計算の誤差がとなりの区間のテクセルを読み、ブロックの境目に線が出るのを防ぐ。大きいほど誤差に強いが、端のテクセルが細くなる
-        public float edgeInset = 0.05f;
         public bool lz4AwareCost = true; // 縮小・共有などの損得を、LZ4 (AssetBundle) で圧縮したあとの大きさで判断する
         public bool noPadding;  // 区間のまわりののりしろ (1px) を使わない。補間しない (Point) 向け。バイリニアでは区間の境目でとなりの色を少し拾う
         public bool noVariants;        // 単純描画 (パレット不使用。元画像が 1 枚のときだけ): パレットを使わず素直に描く
@@ -278,8 +275,6 @@ namespace SpriteVariantCompressor.Editor
         // 同一箇所の許容誤差 (目立ち度の上限、ΔE 0〜30): 色違いの同じ箇所の絵と、ほかの色違いから予測した色の差の目立ち度が、
         // どの画素でもこれ以下なら、色違いごとのブロックにしない
         public float sameSpotDeltaE = 5f;
-        // まわりも固有とみなす度合い (0〜1): 色違いごとのブロックにしたブロックのとなりは、同一箇所の許容誤差をこの割合だけ厳しくする
-        public float variantSpread = 0.3f;
 
         // ---- uGUI
         public bool generateUiMaterial;
@@ -302,14 +297,10 @@ namespace SpriteVariantCompressor.Editor
         public bool useGpu = true;
 
         // ---- 細かい調整 (通常は変更不要)
-        // 共有の中心の緩さ (0〜3): 共有の判定で、ブロックの中心ほど差を許す度合い (中心で 1 + この値 倍。辺は 0.8 倍で少し厳しく)。
-        // つなぎ目の段差は目立つが、中心付近の線画・輪郭の 1〜2 画素のぶれは目立ちにくいため
-        public float shareCenterLooseness = 1f;
         // ---- 共有の判定 (オリジナル維持度でまとめて決まる)
         public bool shareByLines;            // 線の途切れ・まとまった差だけで判定する (細かな差・陰影の違いは見ない)
         public float shareClumpTolerance;    // まとまった差の許容度 (0〜1): 大きいほど、差の塊を大きく・濃くまで許す
         public float shareLooseness;         // ずれ・陰影の緩さ (0〜1): 全体の誤差・面のずれの上限を最大 2 倍まで緩める
-        public bool featherAlongSurfaces;    // 共有したブロックのつなぎ目を、面に沿って (線・色の境目を越えずに) なじませる
 
         /// <summary>オリジナル維持度から共有の判定の項目を決める (100 = 元の見た目を保つ、0 = 多少違ってもきれいなら許す)。</summary>
         public void ApplyOriginalFidelity()
@@ -318,7 +309,6 @@ namespace SpriteVariantCompressor.Editor
             shareByLines = t > 0;
             shareClumpTolerance = t;
             shareLooseness = t;
-            featherAlongSurfaces = t > 0;
             mirrorFlipExceptDiff = t >= 0.5f;
             // 多少違ってもよいなら、RDO (LZ4 向け) も少しずつ使う (維持度 99 未満から。50 で 25、0 で 50)
             rdoLz4 = FidelityRdo;
