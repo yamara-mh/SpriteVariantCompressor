@@ -137,11 +137,16 @@ namespace SpriteVariantCompressor.Editor
 
         // ---- 自動調整 (有効なら、下の「調整される項目」は自動で決める)
         public bool autoTune;
-        public float autoTuneMinutes = 1f;   // 試行時間 (分)。この時間に収まるだけ試す (最低 1 回)
+        public float autoTuneMinutes = 5f;   // 試行時間 (分)。この時間に収まるだけ試す (最低 1 回)
+        public int autoTuneTrials = 3;       // 試行回数 (1〜40)。試行時間とどちらかに達したら打ち切る (試行の一覧に出る回数。最低 1 回)
         // 自動調整の目安 (目安の画質との差 dB、−10〜+10): 最低限 = すべての色違いがこれ以上、目標 = 1 つ以上の色違いがこれ以上。
         // 両方を満たした設定の中で一番小さいものを選ぶ。最初の設定 (最適加工・RDO・拡大記録の基準) も、高い方の値で画質寄り・容量寄りにする
         public float autoTuneMinDb = 0f;
         public float autoTuneGoalDb = 0f;
+        // 画質と容量の交換比 (0〜4、既定 1。0 = 使わない): 最低限を満たした試行から 1 つ選ぶ基準。「画質 1 % あたり容量 N % まで増えてよい」。
+        // 画質 1 % = 目安の方式 (元画像をそのまま ASTC) で容量を 1 % 増やしたときに上がる画質。目安の形式と 1 段細かい形式の画質・容量から求めるので、
+        // 画質の測り方・画像・色違いの数によらず同じ意味になる。画質は色違いの平均 (目安との差)
+        public float autoTuneTradeoff = 1f;
         // 判定精度 (0〜100、既定 100): 作るときの「判定のための作り」を速くする。低いほど判定を誤ることが増える (書き出す内容の圧縮品質は変えない)。
         // 拡大記録を描き戻した誤差で選ぶときの 1 回目 (崩れを見るためだけに作る) を速く作る: 100 未満で ASTC の圧縮品質を下げ、
         // 50 未満でパレットとインデックスの見直しも省く。自動調整では使わない (試行ごとに自動調整が決める)
@@ -150,6 +155,8 @@ namespace SpriteVariantCompressor.Editor
         public int JudgeCompressionQuality(int prec) => prec >= 100 ? compressionQuality : System.Math.Min(compressionQuality, Mathf.RoundToInt(Mathf.Lerp(30f, 50f, Mathf.Clamp01(prec / 50f))));
         /// <summary>画質を作業用の画像 (縮小した画像) と比べる (自動調整の半分の大きさの試行用。保存しない)。</summary>
         [System.NonSerialized] internal bool measureAtWorkScale;
+        /// <summary>目安の形式と 1 段違う形式でも目安を測る (自動調整の画質と容量の交換比に使う。保存しない)。</summary>
+        [System.NonSerialized] internal bool measureReferenceSlope;
         // オリジナル維持度 (0〜100): 元の見た目を保つか、多少違ってもきれいなら許すか。動かすと RDO と共有の判定
         // (shareByLines・shareClumpTolerance・shareLooseness・mirrorFlipExceptDiff) をまとめて決める
         public int originalFidelity = 100;

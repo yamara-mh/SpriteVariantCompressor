@@ -89,25 +89,41 @@
             "Lower builds faster (about 1 s at 50, 2–3 s below 50).",
             "The first pass breaks more, so more blocks tend to get magnified (+0–2 % size at 50, +3–6 % below 50). Lower it while trying things; 100 is recommended for the final build.");
         public static readonly LocText AutoTuneMinutes = S("試行時間 (分)", "Trial time (min)",
-            "自動調整で試す時間です (分。小数も可、既定 1.0)。この時間に収まるだけビルドを試します (1 回目は必ず行い、次の 1 回が時間内に終わりそうなら続けます)。1 回目は画像の特徴から決めた設定で、最後の 1 回は結果を見てインデックスやパレットを変えます。拡大記録がオンなら、選んだ設定で最後にもう一度作り直します (拡大する所を描き戻した誤差で選ぶため)。",
+            "自動調整で試す時間です (分。小数も可、既定 5.0)。この時間に収まるだけビルドを試します (1 回目は必ず行い、次の 1 回が時間内に終わりそうなら続けます)。「試行回数」に先に達したら、そこで打ち切ります。1 回目は画像の特徴から決めた設定で、最後の 1 回は結果を見てインデックスやパレットを変えます。拡大記録がオンなら、選んだ設定で最後にもう一度作り直します (拡大する所を描き戻した誤差で選ぶため)。",
             "長いほど多くの設定を試せ、より良い設定が見つかりやすくなります。",
             "長いほどビルドに時間がかかります。",
-            "How long auto-tune tries settings (minutes, decimals allowed, default 1.0). It keeps building trials while the next one is likely to finish in time (the first trial always runs). The first trial uses settings guessed from the image's features; the last one changes the index or palette based on the results. With magnifying on, the chosen settings are built once more at the end (magnified blocks are chosen by measured error).",
+            "How long auto-tune tries settings (minutes, decimals allowed, default 5.0). It keeps building trials while the next one is likely to finish in time (the first trial always runs). It stops earlier if \"Trial count\" is reached first. The first trial uses settings guessed from the image's features; the last one changes the index or palette based on the results. With magnifying on, the chosen settings are built once more at the end (magnified blocks are chosen by measured error).",
             "Longer tries more settings and is more likely to find better ones.",
             "Longer makes the build take longer.");
 
+        public static readonly LocText AutoTuneTrials = S("試行回数", "Trial count",
+            "自動調整で試すビルドの回数の上限です (1〜40、既定 3)。「試行時間」とどちらかに先に達したら打ち切ります。数えるのは、レポートの「自動調整で試した設定」に並ぶ回数です (精度を確かめるための 1 回・半分の大きさで傾向を見る試行も含みます)。",
+            "少なくすると早く終わります。",
+            "少ないと見直しが進まず、良い設定を見逃しやすくなります。",
+            "Upper limit on the number of builds auto-tune tries (1–40, default 3). It stops at whichever of this and \"Trial time\" comes first. Counted are the lines listed under \"Settings tried by auto-tune\" in the report (including the precision check and half-size probes).",
+            "Fewer finishes sooner.",
+            "Fewer leaves less room to revise, so good settings are missed more easily.");
+
+        public static readonly LocText AutoTuneTradeoff = S("画質と容量の交換比", "Quality-size exchange",
+            "最低限の画質を満たした試行の中から 1 つ選ぶ基準です (0〜4、既定 1。0 = 使わない)。「画質が 1 % 上がるなら、容量が N % 増えてもよい」の N です。\n画質 1 % … 目安の方式 (元画像をそのまま ASTC) で容量を 1 % 増やしたときに上がる画質。目安の形式と 1 段細かい形式で目安を測って求めるので、画質の測り方 (FLIP・SSIM・PSNR)・画像・色違いの数が違っても同じ意味になります。画質は色違いの平均 (目安との差) で比べます。\n1 … 目安の形式を細かくするのと同じ割合までなら画質を取ります / 0.5 … その半分の容量で同じ画質が上がるときだけ / 2 … その 2 倍まで\n0 にすると、最低限と目標を満たす中で一番小さいものを選びます。目標の画質は、交換比を使うときは見直しの向き (容量を減らすか、画質を上げるか) にだけ使います。",
+            "目標に少し届かないが小さい設定と、少し大きいが画質がずっと良い設定のどちらを選ぶかを、1 つの値で決められます。",
+            "大きくするほど、容量が増えても画質の良い設定を選びます。",
+            "How one trial is picked among those meeting the minimum quality (0–4, default 1; 0 = off). It is N in \"if quality rises 1 %, size may grow N %\".\n1 % of quality … what 1 % more size buys with the reference (each source simply compressed with ASTC). It is measured from the reference at its format and one step finer, so it means the same whatever the metric (FLIP, SSIM, PSNR), the image or the number of variants. Quality is the average over the variants (difference from the reference).\n1 … take quality at up to the rate of making the reference format finer / 0.5 … only when it costs half that / 2 … up to twice that\nAt 0, the smallest trial meeting both the minimum and the goal is chosen. While the exchange is used, the goal only steers the revisions (save size or raise quality).",
+            "One value decides between a slightly-short-of-the-goal small result and a slightly larger, much better one.",
+            "Higher picks better-looking results even when they are bigger.");
+
         public static readonly LocText AutoTuneMinDb = S("最低限の画質 (dB)", "Minimum quality (dB)",
-            "すべての色違いが、目安の画質 (元画像をそのまま「目安の画質」の形式 (既定 ASTC 8x8) にした場合) をこの値以上上回ることを最低限とします (−10〜+10 dB。既定 0 = 目安と同じ以上)。「目標の画質」と両方を満たした設定の中で、一番小さいものが選ばれます。最初の設定 (画像の最適加工度・RDO (LZ4 向け)・拡大記録の基準) も、最低限と目標の高い方で決まります (低いほど加工・RDO は強く、基準は大きく)。",
+            "すべての色違いが、目安の画質 (元画像をそのまま「目安の画質」の形式 (既定 ASTC 8x8) にした場合) をこの値以上上回ることを最低限とします (−10〜+10 dB。既定 0 = 目安と同じ以上)。満たした試行の中から「画質と容量の交換比」で選びます (0 なら「目標の画質」も満たした中で一番小さいもの)。最初の設定 (画像の最適加工度・RDO (LZ4 向け)・拡大記録の基準) も、最低限と目標の高い方で決まります (低いほど加工・RDO は強く、基準は大きく)。",
             "どの色違いも、決めた画質より下回らないようにできます。下げると容量を削れます。",
             "上げるほどインデックスが細かくなりやすく、容量が増えます。",
-            "Every variant must beat the reference quality (the source compressed as-is in the reference format, ASTC 8x8 by default) by at least this much (−10 to +10 dB; default 0 = at least as good as the reference). Of the settings that meet both this and the goal, the smallest is chosen. The initial settings (image optimization, RDO for LZ4, magnify criterion) also follow the higher of the minimum and the goal (lower: stronger optimization and RDO, a higher criterion).",
+            "Every variant must beat the reference quality (the source compressed as-is in the reference format, ASTC 8x8 by default) by at least this much (−10 to +10 dB; default 0 = at least as good as the reference). Among the trials that meet it, one is picked by \"Quality-size exchange\" (at 0, the smallest that also meets the goal). The initial settings (image optimization, RDO for LZ4, magnify criterion) also follow the higher of the minimum and the goal (lower: stronger optimization and RDO, a higher criterion).",
             "Keeps every variant from falling below the quality you set. Lower it to save space.",
             "Higher tends to pick a finer index and more data.");
         public static readonly LocText AutoTuneGoalDb = S("目標の画質 (dB)", "Goal quality (dB)",
-            "色違いのうち 1 つ以上が、目安の画質をこの値以上上回れば良しとします (−10〜+10 dB。既定 0)。色違いの中に、作りやすく画質の出やすいものがあれば、それで目標を満たせます。最低限より低くすると、最低限だけで決まります。",
+            "色違いのうち 1 つ以上が、目安の画質をこの値以上上回れば良しとします (−10〜+10 dB。既定 0)。色違いの中に、作りやすく画質の出やすいものがあれば、それで目標を満たせます。最低限より低くすると、最低限だけで決まります。「画質と容量の交換比」を使うときは、見直しの向き (足りていれば容量を減らす・足りなければ画質を上げる) を決めるのに使います。",
             "主に見せる色違いの画質を保ちつつ、ほかの色違いは最低限まで容量を削れます。",
             "上げるほどインデックスが細かくなりやすく、容量が増えます。",
-            "Good enough when at least one variant beats the reference quality by this much (−10 to +10 dB; default 0). A variant that is easy to reproduce can meet the goal on its own. Below the minimum, only the minimum matters.",
+            "Good enough when at least one variant beats the reference quality by this much (−10 to +10 dB; default 0). A variant that is easy to reproduce can meet the goal on its own. Below the minimum, only the minimum matters. With \"Quality-size exchange\" on, it decides which way revisions go (save size when met, raise quality when not).",
             "Keeps the quality of the main variant while the others save space down to the minimum.",
             "Higher tends to pick a finer index and more data.");
 
@@ -121,10 +137,10 @@
             "Larger numbers make noise at color edges, banding in gradients and blur more likely. HDR is slightly coarser for normal images (Unity's encoder).");
 
         public static readonly LocText GridSize = S("パレットの大きさ", "Palette size",
-            "色違いごとに作る「色見本 (パレット)」の 1 辺のマス数です。1 色違いあたり 16 x 16 で 1 KB、32 x 32 で 4 KB、64 x 64 で 16 KB です。",
+            "色違いごとに作る「色見本 (パレット)」の 1 辺のマス数です (8〜64)。無圧縮なら 1 色違いあたり 16 x 16 で 1 KB、32 x 32 で 4 KB、64 x 64 で 16 KB です。\nパレットを ASTC で圧縮するときは、圧縮のブロックの大きさの倍数にすると無駄がありません。倍数でないと、ブロックの倍数に切り上げた大きさの分の容量を使い、余ったマスは使われません (例: 6x6 で 32 → 36 x 36 分の容量)。",
             "マスが多いほど、細かい色の違いやたくさんの色を正確に表せます。",
             "マスが多いほどデータが増え、マップの座標が細かくなるぶん圧縮のずれの影響も受けやすくなります。色の少ない画像では無駄になります。",
-            "Number of cells along one side of each variant's color sample sheet (palette): 1 KB per variant at 16 x 16, 4 KB at 32 x 32, 16 KB at 64 x 64.",
+            "Number of cells along one side of each variant's color sample sheet (palette), 8–64. Uncompressed, it is 1 KB per variant at 16 x 16, 4 KB at 32 x 32, 16 KB at 64 x 64.\nWhen the palette is ASTC-compressed, a multiple of the compression block size wastes nothing. Otherwise the size is rounded up to a block multiple and the extra cells are unused (e.g. 32 with 6x6 costs 36 x 36).",
             "More cells represent fine color differences and many colors more accurately.",
             "More cells use more data and make the map more sensitive to compression errors. Wasted on images with few colors.");
 
@@ -259,10 +275,10 @@
             "Shared areas show the other side's picture as is, so they look slightly different (symmetric). Lower this if large areas are drawn differently.");
 
         public static readonly LocText MirrorFlipExceptDiff = S("線対称は共有を前提とする", "Assume mirror sharing",
-            "線対称の絵で、反対側と違う塊 (模様・バッジ・非対称な飾りなど。差の目立ち度が線対称の許容度を超える所を種に、半分以上でつながる全体) とそのまわり以外は、後の側の絵を、最初の側を反転したものそのものにします (全部の色違い・不透明度も)。塊から「塊のまわりのなじませ幅」の画素数かけて、元の絵から反転した絵へなめらかに移ります。オリジナル維持度を 50 以下にするとオンになります。",
+            "線対称の絵で、反対側と違う塊 (模様・バッジ・非対称な飾りなど。差の目立ち度が線対称の許容度を超える所を種に、半分以上でつながる全体) とそのまわり以外は、後の側の絵を、最初の側を反転したものそのものにします (全部の色違い・不透明度も)。塊から「塊のまわりのなじませ幅」の画素数かけて、元の絵から反転した絵へなめらかに移ります。オリジナル維持度を 50 以下にするとオンになります。自動調整・画像の特徴から値を設定 では、線対称の一致度 (%) がオリジナル維持度を超えたときにオンにします。",
             "陰影・描き込みの小さな違いが消えるので、ほとんどのブロックを反対側と共有でき、インデックスが小さくなります。",
             "後の側の小さな描き分け (塊にならない程度の違い) は失われ、反対側と同じ見た目になります。",
-            "For symmetric pictures, everything except blobs that differ from the other side (patterns, badges, asymmetric ornaments: seeded where the visibility of the difference exceeds the symmetry tolerance, grown over connected pixels at half of it or more) and their surroundings is replaced on the later side by the mirrored first side (all variants, including opacity). The picture blends from the original to the mirrored one over the \"blend width\". Turned on when Original fidelity is set to 50 or less.",
+            "For symmetric pictures, everything except blobs that differ from the other side (patterns, badges, asymmetric ornaments: seeded where the visibility of the difference exceeds the symmetry tolerance, grown over connected pixels at half of it or more) and their surroundings is replaced on the later side by the mirrored first side (all variants, including opacity). The picture blends from the original to the mirrored one over the \"blend width\". Turned on when Original fidelity is set to 50 or less. Auto-tune and \"Set values from the image\" turn it on when the symmetry match (%) exceeds Original fidelity.",
             "Small differences in shading and detail disappear, so most blocks can be shared with the other side and the index gets smaller.",
             "Small hand-drawn differences on the later side (not big enough to form a blob) are lost; it looks the same as the other side.");
 
@@ -346,10 +362,10 @@
             "Higher builds take longer. Lower it to around 50 only when building many sets for testing.");
 
         public static readonly LocText OptimizeImage = S("画像の最適加工度", "Image optimization",
-            "ビルドの最初に元画像を少しだけ描き直して、圧縮・共有・縮小記録をしやすくします (0〜100。既定 25)。全部の色違いをまとめて加工し、不透明度は変えません。\n・見分けにくい色の揺れ・ノイズ・ディザを均し、平らな所を同じ色にそろえます (グラデーションと意図した点は残します)\n・線対称の絵では、対になる画素のわずかな違いをそろえます\n・数画素だけ外れて縮小・共有できないブロックを描き直します\n・共有したブロックの、共有元にだけある点や、となりとの境目のずれをなじませます\n品質レポートの画質は加工前の元画像と比べます。区画のマップで画像をクリックすると、元画像・加工後・描画結果・差を見比べられます。",
+            "ビルドの最初に元画像を少しだけ描き直して、圧縮・共有・縮小記録をしやすくします (0〜100。既定 25)。全部の色違いをまとめて加工し、不透明度は変えません。\n・見分けにくい色の揺れ・ノイズ・ディザを均し、平らな所を同じ色にそろえます (グラデーションと意図した点は残します)\n・線対称の絵では、対になる画素のわずかな違いをそろえます\n・数画素だけ外れて縮小・共有できないブロックを描き直します\n・共有したブロックの、共有元にだけある点や、となりとの境目のずれをなじませます\n品質レポートの画質は加工前の元画像と比べます。区画のマップで画像をクリックすると、元画像・描画結果・差を見比べられます。",
             "ノイズやディザが消えて圧縮のノイズが減り、ブロックの共有・縮小記録もされやすくなります。",
             "元の画像と少し違う見た目になります (細かい質感・意図したディザも均されます)。上げすぎるとのっぺりします。",
-            "Slightly redraws the source images at the start of the build so they compress, share and shrink more easily (0–100, default 25). All variants are processed together, and opacity is unchanged.\n- Evens out barely visible color wobble, noise and dithering, and sets flat areas to one color (gradients and intended dots are kept)\n- In symmetric pictures, evens out slight differences between mirrored pixels\n- Redraws blocks that miss shrinking or sharing by only a few pixels\n- Blends dots that exist only in the source of a shared block, and offsets at its borders\nThe quality report compares with the unprocessed originals. Click an image in the area map to compare original, optimized, rendered and difference.",
+            "Slightly redraws the source images at the start of the build so they compress, share and shrink more easily (0–100, default 25). All variants are processed together, and opacity is unchanged.\n- Evens out barely visible color wobble, noise and dithering, and sets flat areas to one color (gradients and intended dots are kept)\n- In symmetric pictures, evens out slight differences between mirrored pixels\n- Redraws blocks that miss shrinking or sharing by only a few pixels\n- Blends dots that exist only in the source of a shared block, and offsets at its borders\nThe quality report compares with the unprocessed originals. Click an image in the area map to compare original, rendered and difference.",
             "Removes noise and dithering, reducing compression noise and making block sharing and shrinking more likely.",
             "The look differs slightly from the original (fine texture and intended dithering are smoothed too). Too high looks flat.");
 

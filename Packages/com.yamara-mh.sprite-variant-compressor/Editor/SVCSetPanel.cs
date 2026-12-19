@@ -112,7 +112,7 @@ namespace SpriteVariantCompressor.Editor
             _repaint = repaint;
             _gui = new SVCSettingsGUI
             {
-                repaint = repaint, record = Record, presetFolder = () => Path.GetDirectoryName(path)?.Replace('\\', '/'),
+                repaint = repaint, record = Record, legendOutside = true, presetFolder = () => Path.GetDirectoryName(path)?.Replace('\\', '/'),
                 previousResult = () =>
                 {
                     var d = SvcSetFile.ReadCached(path);
@@ -123,10 +123,19 @@ namespace SpriteVariantCompressor.Editor
 
         void Record() => Undo.RecordObject(_draft, "Sprite Variant Settings");
 
-        /// <summary>ビルドのボタンと、まだ反映していない変更の知らせ。</summary>
-        public void DrawBuildBar(SvcSetData data)
+        /// <summary>ビルドのボタンと、まだ反映していない変更の知らせ。settingsTab なら、ボタンの上に色の凡例・既定値に戻す・GPU で高速化 も出す。</summary>
+        public void DrawBuildBar(SvcSetData data, bool settingsTab)
         {
             _draft = SVCDraft.For(_path, data);
+            if (settingsTab)
+            {
+                _gui.settings = _draft.settings;
+                _gui.sources = _draft.sources;
+                _gui.DrawLegendAndReset();
+                _draft.settings = _gui.settings;
+                DrawFooter(_draft.settings);
+            }
+
             string problem = Validate();
             using (new EditorGUI.DisabledScope(problem != null))
             using (new EditorGUILayout.HorizontalScope())
@@ -171,7 +180,6 @@ namespace SpriteVariantCompressor.Editor
             _gui.sources = _draft.sources;
             _gui.Draw();
             _draft.settings = _gui.settings;
-            DrawFooter(_draft.settings);
             DrawPrediction();
         }
 

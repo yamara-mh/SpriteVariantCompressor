@@ -48,6 +48,6 @@ precision	expr	1	0={"precision":0};50={"precision":50};100 (既定)={}
 lz4AwareCost	tilesnoisy	1	オン (既定)={};オフ={"lz4AwareCost":false}
 originalFidelity	expr	1	0={"originalFidelity":0};50={"originalFidelity":50};100 (既定)={}
 noVariants	single	1	オフ (既定)={};オン={"noVariants":true}
-autoTune	expr	1	オフ (既定)={};オン (0.5 分)={"autoTune":true,"autoTuneMinutes":0.5}
-autoTuneMinDb	expr	1	−2 dB={"autoTune":true,"autoTuneMinutes":1,"autoTuneMinDb":-2,"autoTuneGoalDb":-2};0 dB (既定)={"autoTune":true,"autoTuneMinutes":1};+2 dB={"autoTune":true,"autoTuneMinutes":1,"autoTuneMinDb":2,"autoTuneGoalDb":2}
-autoTuneGoalDb	expr	1	0 dB (既定)={"autoTune":true,"autoTuneMinutes":1,"autoTuneMinDb":-2};+2 dB={"autoTune":true,"autoTuneMinutes":1,"autoTuneMinDb":-2,"autoTuneGoalDb":2}
+autoTune	expr	1	オフ (既定)={};オン (0.5 分)={"autoTune":true,"autoTuneMinutes":0.5,"autoTuneTrials":40,"autoTuneTradeoff":0}
+autoTuneMinDb	expr	1	−2 dB={"autoTune":true,"autoTuneMinutes":1,"autoTuneTrials":40,"autoTuneTradeoff":0,"autoTuneMinDb":-2,"autoTuneGoalDb":-2};0 dB (既定)={"autoTune":true,"autoTuneMinutes":1,"autoTuneTrials":40,"autoTuneTradeoff":0};+2 dB={"autoTune":true,"autoTuneMinutes":1,"autoTuneTrials":40,"autoTuneTradeoff":0,"autoTuneMinDb":2,"autoTuneGoalDb":2}
+autoTuneGoalDb	expr	1	0 dB (既定)={"autoTune":true,"autoTuneMinutes":1,"autoTuneTrials":40,"autoTuneTradeoff":0,"autoTuneMinDb":-2};+2 dB={"autoTune":true,"autoTuneMinutes":1,"autoTuneTrials":40,"autoTuneTradeoff":0,"autoTuneMinDb":-2,"autoTuneGoalDb":2}

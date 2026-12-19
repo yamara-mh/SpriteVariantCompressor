@@ -688,28 +688,6 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 // ---------------------------------------------------------- 画像の最適加工 (ノイズ・ディザを均し、ほぼ同じ色をそろえる)
-                byte[][] processedPng = null;
-                void MakeProcessedPng()
-                {
-                    if (MeasuredRefine.Current != null && MeasuredRefine.Current.pass1) return; // 1 回目は書き出さない
-                    // 区画のマップで見比べる用: 元画像の大きさに戻したもの
-                    processedPng = new byte[K][];
-                    for (int k = 0; k < K; k++)
-                    {
-                        // 縮小したとき・位置ズレの補正で余白を足したときは、元画像の大きさと合わないので透明から描く (加工した範囲の外は透明)
-                        var read = ds < 1f ? null : TextureUtil.ReadSourcePixels(sources[k], out _, out _);
-                        var full = read != null && read.Length == W * H ? (Color32[])read.Clone() : new Color32[W * H];
-                        for (int y = 0; y < chW; y++)
-                            for (int x = 0; x < cwW; x++)
-                            {
-                                int sx = x + crop.x, sy = y + crop.y;
-                                if (sx >= 0 && sy >= 0 && sx < W && sy < H) full[sy * W + sx] = src[k][y * cwW + x];
-                            }
-
-                        processedPng[k] = TextureUtil.EncodePng(full, W, H);
-                    }
-                }
-
                 // 最適加工は、拡大を描き戻した誤差で選ぶときの 2 回目では 1 回目の結果を使う (同じ設定・同じ画像なので同じになる)
                 var fbOpt = MeasuredRefine.Current;
                 if (settings.optimizeImage > 0 && bi == null && fbOpt != null && !fbOpt.pass1 && fbOpt.optimized != null &&
@@ -717,7 +695,6 @@ namespace SpriteVariantCompressor.Editor
                 {
                     src = fbOpt.optimized.Select(a => (Color32[])a.Clone()).ToArray();
                     log.Append(fbOpt.optimizedLog);
-                    MakeProcessedPng();
                     Lap("optimize images (reused)");
                 }
                 else if (settings.optimizeImage > 0 && bi == null)
@@ -734,11 +711,9 @@ namespace SpriteVariantCompressor.Editor
                     log.AppendLine(SVCLoc.T($"  最適加工: わずかなノイズを均した画素 {flatPx}", $"  optimization: smoothed faint noise in {flatPx} pixels"));
                     if (fbOpt != null && fbOpt.pass1)
                     {
-                        // 1 回目は書き出さないので、加工後の PNG は作らない
                         fbOpt.optimized = src.Select(a => (Color32[])a.Clone()).ToArray();
                         fbOpt.optimizedLog = log.ToString(logAt, log.Length - logAt);
                     }
-                    else MakeProcessedPng();
                     Lap("optimize images");
                 }
 
@@ -795,7 +770,6 @@ namespace SpriteVariantCompressor.Editor
                             if (fixX >= 0) flipped += FlipExceptDiff(src, cwW, chW, fixX, false, settings.mirrorDeltaE, settings.mirrorBlendWidth);
                             if (fixY >= 0) flipped += FlipExceptDiff(src, cwW, chW, fixY, true, settings.mirrorDeltaE, settings.mirrorBlendWidth);
                             log.AppendLine(SVCLoc.T($"  mirror: 差分以外を反転 ({flipped} 画素)", $"  mirror: flipped all but differences ({flipped} px)"));
-                            if (flipped > 0) MakeProcessedPng();
                         }
                     }
 
@@ -850,7 +824,6 @@ namespace SpriteVariantCompressor.Editor
                         {
                             ChooseLayout(src, cwW, chW, settings, log, out dice, out meshRects, fixX, fixY, variantDiff, variantResidual, out gridNote,
                                 s_relayoutSearch ? null : dice);
-                            MakeProcessedPng();
                         }
                     }
                     if (mirrorNote != null && gridNote != null) mirrorNote += SVCLoc.T("。", ". ") + gridNote;
@@ -872,7 +845,6 @@ namespace SpriteVariantCompressor.Editor
                     };
                     dice?.WriteTo(pd);
                     pd.meshRects = meshRects;
-                    pd.processedPng = processedPng; // 区画のマップの「加工後」を作り直すときにも使う
                     logText = log.ToString();
                     return pd;
                 }
@@ -887,7 +859,6 @@ namespace SpriteVariantCompressor.Editor
                         // 画像の最適加工: 共有先の境目を、同じ面のとなりの画素へなじませる
                         int seamPx = dice.HarmonizeShareSeams(src, cwW, chW, Mathf.Clamp(settings.optimizeImage, 0, 100) / 100f);
                         log.AppendLine(SVCLoc.T($"  layout: 最適加工 (共有先の境目 {seamPx} 画素をなじませた)", $"  layout: optimization (blended {seamPx} pixels at shared-block seams)"));
-                        if (seamPx > 0) MakeProcessedPng();
                     }
                     else if (settings.mirrorBlendWidth > 0 && dice.Reused > 0)
                         // つなぎ目を面に沿ってなじませる (塊のまわりのなじませ幅で。線・色の境目は越えない)
@@ -1808,6 +1779,8 @@ namespace SpriteVariantCompressor.Editor
 
                         Progress(SVCLoc.T("目安の画質を計測中", "Measuring the reference"), 0.82f + 0.12f * (k + 1) / K0);
                     }
+
+                    MeasureReferenceSlope(report, settings, sourcePaths, rawSrc, Ws, Hs, K0, 1f, SVCDownscale.Fit);
                 }
                 else report.baselineDistTextureBytes = report.baselineBytesTotal; // 圧縮していないので、圧縮されないものとみなす
 
@@ -1860,7 +1833,6 @@ namespace SpriteVariantCompressor.Editor
                     paletteAstc = plain ? null : paletteRaw,
                     paletteFormat = plain ? SVCPaletteFormat.Uncompressed : palFmt,
                     plain = plain,
-                    processedPng = processedPng,
                 };
 
                 dice?.WriteTo(data);
@@ -1935,9 +1907,9 @@ namespace SpriteVariantCompressor.Editor
                     report.variantBlockAreaRatio = baseArea > 0 ? (float)(alt / baseArea) : 0;
                 }
 
-                // 配布時の大きさ (画像): 実際にゲームに入る生データを Deflate で圧縮した大きさ
-                report.distTextureBytes = TextureUtil.DeflatedSize(data.indexAstc)
-                                          + (plain ? 0 : paletteRaw != null ? TextureUtil.DeflatedSize(paletteRaw) : TextureUtil.DeflatedSize(paletteF));
+                // 配布時の大きさ (画像): 実際にゲームに入る生データを LZ4 (Unity のビルド・AssetBundle が端末に置く形) で圧縮した大きさ
+                report.distTextureBytes = TextureUtil.Lz4HcSize(data.indexAstc)
+                                          + (plain ? 0 : paletteRaw != null ? TextureUtil.Lz4HcSize(paletteRaw) : TextureUtil.Lz4HcSize(paletteF));
                 report.opaquePixels = opaqueCount;
                 report.rdoBlocks = rdoReplaced;
                 report.lz4BeforeRdo = lz4Before;
@@ -2229,8 +2201,8 @@ namespace SpriteVariantCompressor.Editor
         const int TextureRuntimeBytes = 300;              // テクスチャ 1 枚の画素以外 (画素は GPU 上の大きさで数える)
         const int BaselineSpriteRuntimeMeshBytes = 3100;  // 目安: 元画像の Sprite (Tight メッシュ、ジャケットで 127 頂点) の頂点・三角形
         const int BaselinePhysicsPoints = 120;
-        // 画像以外をビルドで圧縮したときの大きさの比 (マテリアル・Sprite を Deflate で測ると約 0.26〜0.33)
-        const float OtherDeflateRatio = 0.3f;
+        // 画像以外をビルドで圧縮したときの大きさの比 (マテリアル・Sprite を Deflate で測ると約 0.26〜0.33。LZ4 はその 1.5 倍ほど)
+        const float OtherLz4Ratio = 0.45f;
 
         /// <summary>目安 (元画像をそのまま Sprite にしたもの) 1 枚あたりの画像以外の大きさ (Sprite + Physics Shape + テクスチャの画素以外)。</summary>
         public const int BaselineOtherBytesPerImage = SpriteBaseBytes + 4 * SpriteVertexBytes + PhysicsShapeBytes + TextureHeaderBytes;
@@ -2275,10 +2247,10 @@ namespace SpriteVariantCompressor.Editor
             int points = d.IsAddOn || d.physicsShapeCounts == null ? 0 : d.physicsShapeCounts.Sum();
             r.runtimeOtherBytes = (long)MaterialRuntimeBytes * mats + SetRuntimeBytes + (long)SpriteRuntimeBytes * sprites
                                   + (long)SpriteRuntimeQuadBytes * quads + (long)PhysicsRuntimePointBytes * points + (long)TextureRuntimeBytes * textures;
-            r.distOtherBytes = (long)(r.otherBytes * OtherDeflateRatio);
+            r.distOtherBytes = (long)(r.otherBytes * OtherLz4Ratio);
             int K = Math.Max(1, d.VariantCount);
             r.baselineOtherBytes = (long)K * BaselineOtherBytesPerImage;
-            r.baselineDistOtherBytes = (long)(r.baselineOtherBytes * OtherDeflateRatio);
+            r.baselineDistOtherBytes = (long)(r.baselineOtherBytes * OtherLz4Ratio);
             r.baselineRuntimeOtherBytes = (long)K * (SpriteRuntimeBytes + BaselineSpriteRuntimeMeshBytes + PhysicsRuntimePointBytes * BaselinePhysicsPoints + TextureRuntimeBytes);
         }
 
@@ -2320,7 +2292,7 @@ namespace SpriteVariantCompressor.Editor
         // 同じ元画像で設定だけ変えて何度もビルドするとき、毎回元画像を圧縮し直さない
         static readonly Dictionary<string, (float psnr, long deflated, float[] cells)> s_baselineCache = new Dictionary<string, (float psnr, long deflated, float[] cells)>();
 
-        /// <param name="deflated">圧縮後の生データを Deflate で圧縮した大きさ (配布時の目安)。</param>
+        /// <param name="deflated">圧縮後の生データを LZ4 で圧縮した大きさ (配布時の目安)。</param>
         /// <summary>
         /// 縮小したとき: 書き出す内容を元画像の大きさで (シェーダーと同じ計算で) 描いて元画像と比べ、psnr を置き換える。
         /// 目安も、元画像を同じやり方・同じ縮小率で縮小して圧縮し、元画像の大きさへ引き伸ばしたものを元画像と比べる
@@ -2374,6 +2346,30 @@ namespace SpriteVariantCompressor.Editor
                 }
                 else r.diffCellMedian[k] = r.cellsBelowBaseline[k] = float.NaN;
             }
+
+            MeasureReferenceSlope(r, settings, sourcePaths, hi, Whi, Hhi, K0, ds, dsMethod);
+        }
+
+        /// <summary>
+        /// 自動調整の画質と容量の交換比のために、目安の形式と 1 段違う形式 (細かい方。4x4 なら 5x5) でも目安を測る
+        /// (settings.measureReferenceSlope のときだけ。結果は保存しない)。
+        /// </summary>
+        static void MeasureReferenceSlope(SpriteVariantReport r, SpriteVariantBuildSettings settings, IList<string> sourcePaths, Color32[][] px, int w, int h, int K0,
+            float ds, SVCDownscale dsMethod)
+        {
+            r.referenceAltPsnr = null;
+            if (!settings.measureReferenceSlope) return;
+            int[] sizes = { 4, 5, 6, 8, 10, 12 };
+            int b = SVCFormats.Block(settings.baselineBlock), i = Array.IndexOf(sizes, b);
+            if (i < 0) return;
+            var alt = SVCFormats.With(sizes[i > 0 ? i - 1 : 1], SVCFormats.IsHdr(settings.baselineBlock));
+            var fmt = SVCFormats.ToTextureFormat(alt);
+            int sw = ds < 0.999f ? Downscaler.Size(w, ds) : w, sh = ds < 0.999f ? Downscaler.Size(h, ds) : h;
+            r.referenceAltBytesRatio = SVCFormats.Bytes(alt, sw, sh) / (float)Math.Max(1, SVCFormats.Bytes(settings.baselineBlock, sw, sh));
+            var v = new float[K0];
+            for (int k = 0; k < K0 && k < px.Length; k++)
+                v[k] = BaselinePsnr(sourcePaths[k], px[k], w, h, fmt, settings.compressionQuality, out _, out _, ds, dsMethod);
+            r.referenceAltPsnr = v;
         }
 
         static readonly Dictionary<string, (float spots, float bands)> s_baselineSpots = new Dictionary<string, (float spots, float bands)>();
@@ -2425,7 +2421,7 @@ namespace SpriteVariantCompressor.Editor
 
             float v = Quality.PsnrStraight(px, b, new Quality.Grid(0, 0, w, h), out cells, out float spots, out float bands);
             s_baselineSpots[key] = (spots, bands);
-            deflated = TextureUtil.DeflatedSize(raw);
+            deflated = TextureUtil.Lz4HcSize(raw);
             if (s_baselineCache.Count > 4096)
             {
                 s_baselineCache.Clear();

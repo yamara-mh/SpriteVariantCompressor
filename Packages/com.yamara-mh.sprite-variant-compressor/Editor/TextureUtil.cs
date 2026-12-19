@@ -250,7 +250,6 @@ namespace SpriteVariantCompressor.Editor
             return n > 0 && diff / (double)(n * 4) < 24.0;
         }
 
-        /// <summary>Deflate で圧縮した大きさ (配布時の大きさの目安。Unity のビルドの LZ4 だと少し大きめになる)。</summary>
         /// <summary>
         /// LZ4 (ブロック形式) で圧縮したときのおおよその大きさ。貪欲法 (4 バイトのハッシュ、64KB の窓)。
         /// AssetBundle の LZ4 圧縮とまったく同じではないが、置き換えの効果を比べる目安にする。
@@ -297,19 +296,88 @@ namespace SpriteVariantCompressor.Editor
             return size;
         }
 
-        public static long DeflatedSize(byte[] data)
+        /// <summary>
+        /// LZ4HC で圧縮したときのおおよその大きさ (配布時の目安)。Unity のビルド・AssetBundle (LZ4) が端末に置く形に合わせ、
+        /// 128 KB ごとに分けて (前のかたまりは参照しない)、ハッシュの鎖で長い一致を探し、1 つ先の方が長ければそちらを使う。
+        /// </summary>
+        public static long Lz4HcSize(byte[] d)
         {
-            if (data == null || data.Length == 0) return 0;
-            using (var ms = new MemoryStream())
+            if (d == null || d.Length == 0) return 0;
+            const int Chunk = 128 * 1024, HashBits = 16, MinMatch = 4, Window = 65535, Depth = 64;
+            var head = new int[1 << HashBits];
+            var prev = new int[Chunk];
+            long size = 0;
+            for (int c0 = 0; c0 < d.Length; c0 += Chunk)
             {
-                using (var ds = new System.IO.Compression.DeflateStream(ms, System.IO.Compression.CompressionLevel.Optimal, true))
-                    ds.Write(data, 0, data.Length);
-                return ms.Length;
+                int n = Math.Min(Chunk, d.Length - c0);
+                for (int i = 0; i < head.Length; i++) head[i] = -1;
+                uint Read(int p) => (uint)(d[c0 + p] | d[c0 + p + 1] << 8 | d[c0 + p + 2] << 16 | d[c0 + p + 3] << 24);
+                int Hash(int p) => (int)((Read(p) * 2654435761u) >> (32 - HashBits));
+                int inserted = 0;
+                void InsertUpTo(int p)
+                {
+                    for (; inserted < p && inserted + MinMatch <= n; inserted++)
+                    {
+                        int h = Hash(inserted);
+                        prev[inserted] = head[h];
+                        head[h] = inserted;
+                    }
+                }
+
+                int limit = n - 5; // LZ4 の最後の 5 バイトは必ずリテラル
+                int Longest(int p)
+                {
+                    if (p + MinMatch > limit) return 0;
+                    InsertUpTo(p);
+                    int best = 0, r = head[Hash(p)];
+                    for (int depth = 0; r >= 0 && p - r <= Window && depth < Depth; depth++, r = prev[r])
+                    {
+                        if (r >= p) continue;
+                        int len = 0;
+                        while (p + len < limit && d[c0 + r + len] == d[c0 + p + len]) len++;
+                        if (len > best) best = len;
+                    }
+                    return best >= MinMatch ? best : 0;
+                }
+
+                void Seq(int litLen, int matchLen)
+                {
+                    size += 1 + litLen + (litLen >= 15 ? (litLen - 15) / 255 + 1 : 0);
+                    if (matchLen > 0) size += 2 + (matchLen - 4 >= 15 ? (matchLen - 4 - 15) / 255 + 1 : 0);
+                }
+
+                int lit = 0, ip = 0;
+                while (ip < limit)
+                {
+                    int len = Longest(ip);
+                    if (len == 0)
+                    {
+                        lit++;
+                        ip++;
+                        continue;
+                    }
+
+                    // 1 つ先から始めた方が 2 以上長ければ、ここはリテラルにする
+                    if (Longest(ip + 1) > len + 1)
+                    {
+                        lit++;
+                        ip++;
+                        continue;
+                    }
+
+                    Seq(lit, len);
+                    lit = 0;
+                    ip += len;
+                }
+
+                Seq(lit + (n - ip), 0);
             }
+
+            return size;
         }
 
-        public static long DeflatedSize(Color32[] px) =>
-            px == null ? 0 : DeflatedSize(System.Runtime.InteropServices.MemoryMarshal.AsBytes(px.AsSpan()).ToArray());
+        public static long Lz4HcSize(Color32[] px) =>
+            px == null ? 0 : Lz4HcSize(System.Runtime.InteropServices.MemoryMarshal.AsBytes(px.AsSpan()).ToArray());
 
         public static byte[] EncodePng(Color32[] pixels, int width, int height)
         {
