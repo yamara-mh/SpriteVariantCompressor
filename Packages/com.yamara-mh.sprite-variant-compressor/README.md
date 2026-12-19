@@ -8,7 +8,7 @@
 
 に変換して容量を削減する Unity パッケージです。表示は専用シェーダーがインデックスからパレットを引いて行います。
 
-使い方と各設定の詳しい説明 (比較画像つき) は [使い方ガイド](Documentation~/Manual.md) にあります。
+使い方と各設定の詳しい説明 (比較画像つき) は [使い方ガイド (リポジトリのトップの README)](../../README.md) にあります。
 
 **URP 専用（Unity 6.3 / URP 17.3 以降）**。SpriteRenderer 用シェーダーは SRP Batcher に対応しており、セットや色違いをいくら混ぜて重ねても SetPass Call はほぼ増えません（[描画負荷](#描画負荷srp-batcher)）。
 
@@ -632,7 +632,7 @@ AI エージェント (Unity MCP の `execute_code` など) からは `SpriteVar
 package.json
 Runtime/         SpriteVariantSet, SpriteVariantRenderer, SpriteVariantImage, シェーダー (URP / HLSL)
 Editor/          ビルド (差分検出・並べ方・SOM・パレット・圧縮・品質計測), .svcset インポーター, インスペクタ, まとめて作るウィンドウ, 日英の文言
-Documentation~/  使い方ガイド (Manual.md、比較画像 images/)・AI エージェント向けガイド
+Documentation~/  使い方ガイドの画像 (images/)・AI エージェント向けガイド
 Samples~/        JacketDemo (5 色の画像)
 Tools~/          prototype (方式の検証用の Python コード)、docimages (ガイドの比較画像を作る)、release (.unitypackage を作る)
 ```

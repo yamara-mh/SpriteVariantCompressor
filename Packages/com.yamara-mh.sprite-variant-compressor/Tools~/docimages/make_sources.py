@@ -120,6 +120,60 @@ def pixel_hero(pal):
     return im
 
 
+def flat_char(hue):
+    """大きな面を 2 段の陰で塗ったアニメ塗りの図形 (単純な面が広い)。"""
+    W = H = 512
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    line = (35, 28, 30, 255)
+    body, body_d = hsv(hue, 0.55, 0.9) + (255,), hsv(hue, 0.6, 0.7) + (255,)
+    skin, skin_d = (250, 222, 200, 255), (232, 192, 170, 255)
+    d.rounded_rectangle((120, 230, 392, 490), 60, fill=body, outline=line, width=5)
+    d.rounded_rectangle((300, 236, 386, 484), 40, fill=body_d)
+    d.ellipse((136, 40, 376, 270), fill=skin, outline=line, width=5)
+    d.chord((136, 40, 376, 270), 300, 60, fill=skin_d)
+    d.ellipse((196, 140, 226, 180), fill=line)
+    d.ellipse((286, 140, 316, 180), fill=line)
+    d.arc((226, 190, 286, 230), 20, 160, fill=line, width=5)
+    d.rectangle((236, 300, 276, 470), fill=hsv(hue + 0.5, 0.5, 0.95) + (255,), outline=line, width=4)
+    return im
+
+
+def tiles(hue, noise, rnd):
+    """小さな花を 33 px おきに並べた模様 (ブロックの 16 px に対して 1 px ずつずれる)。noise なら細かなノイズ入り。"""
+    W = H = 384
+    im = Image.new('RGBA', (W, H), hsv(hue, 0.35, 0.92) + (255,))
+    d = ImageDraw.Draw(im)
+    petal, center, line = hsv(hue + 0.08, 0.7, 0.85) + (255,), (250, 220, 90, 255), (60, 40, 40, 255)
+    for gy in range(6, H - 20, 33):
+        for gx in range(6, W - 20, 33):
+            cx, cy = gx + 10, gy + 10
+            for a in range(5):
+                t = a * 2 * math.pi / 5
+                px_, py_ = cx + 6 * math.cos(t), cy + 6 * math.sin(t)
+                d.ellipse((px_ - 5, py_ - 5, px_ + 5, py_ + 5), fill=petal, outline=line)
+            d.ellipse((cx - 4, cy - 4, cx + 4, cy + 4), fill=center, outline=line)
+    if noise:
+        px = im.load()
+        for y in range(H):
+            for x in range(W):
+                r, g, b, a = px[x, y]
+                e = rnd.randint(-5, 5)
+                px[x, y] = (max(0, min(255, r + e)), max(0, min(255, g + e)), max(0, min(255, b + e)), a)
+    return im
+
+
+def noisy(im, rnd, amp):
+    px = im.load()
+    for y in range(im.height):
+        for x in range(im.width):
+            r, g, b, a = px[x, y]
+            if a == 255:
+                e = rnd.randint(-amp, amp)
+                px[x, y] = (max(0, min(255, r + e)), max(0, min(255, g + e)), max(0, min(255, b + e)), a)
+    return im
+
+
 def main(out):
     random.seed(1)
     # 線対称: 色違い 4 つ、3 つ目だけ左にバッジ
@@ -157,6 +211,19 @@ def main(out):
                     e = random.randint(-6, 6)
                     px[x, y] = (max(0, min(255, r + e)), max(0, min(255, g + e)), max(0, min(255, b + e)), a)
         save(im, os.path.join(out, 'noisy'), 'noisy_' + n)
+    # 単純な面の広いアニメ塗り: 色違い 3 つ
+    for i, h in enumerate([0.0, 0.33, 0.6]):
+        save(flat_char(h), os.path.join(out, 'flat'), 'flat_%d' % i)
+    # 繰り返し模様 (1 px ずつずれる): きれいなものと、ノイズ入り
+    rnd = random.Random(3)
+    for i, h in enumerate([0.95, 0.3, 0.55]):
+        save(tiles(h, False, rnd), os.path.join(out, 'tiles'), 'tiles_%d' % i)
+        save(tiles(h, True, rnd), os.path.join(out, 'tilesnoisy'), 'tilesnoisy_%d' % i)
+    # 線対称でノイズ入り (左右がわずかに違う): 色違い 3 つ
+    for i, h in enumerate([0.0, 0.33, 0.58]):
+        save(noisy(emblem(h, False), rnd, 6), os.path.join(out, 'symnoisy'), 'symnoisy_%d' % i)
+    # 単純描画: 1 枚だけ
+    save(jacket('teal'), os.path.join(out, 'single'), 'single_0')
     # 位置ズレ: ジャケットの 3 色、2 つ目を (+6, +4) ずらしたもの
     for i, n in enumerate(['amber', 'teal', 'violet']):
         im = jacket(n)

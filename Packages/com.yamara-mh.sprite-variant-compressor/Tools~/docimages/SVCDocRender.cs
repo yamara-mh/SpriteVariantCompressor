@@ -1,6 +1,6 @@
 // ドキュメントの比較画像を作るためのエディタ用スクリプト (Assets/…/Editor に一時的に置いて使う)。
 // SVCDocRender.Run("項目名", "元画像のフォルダ", "名前=上書きJSON;名前=上書きJSON", 拡大率)
-// 設定ごとに作り (ファイルは書かない)、Temp/svcdoc/<項目名>/ に描画結果・区画のマップ・容量と画質を書く。
+// 設定ごとに作り (ファイルは書かない)、SVCDocOut/<項目名>/ に描画結果・区画のマップ・容量と画質を書く。
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -23,7 +23,7 @@ public static class SVCDocRender
             .Select(AssetDatabase.GUIDToAssetPath).Where(p => Path.GetDirectoryName(p).Replace('\\', '/') == folder).OrderBy(p => p, StringComparer.Ordinal).ToList();
         var tex = paths.Select(AssetDatabase.LoadAssetAtPath<Texture2D>).ToList();
         var names = paths.Select(Path.GetFileNameWithoutExtension).ToList();
-        string dir = Path.Combine("Temp/svcdoc", item);
+        string dir = Path.Combine("SVCDocOut", item);
         Directory.CreateDirectory(dir);
         var info = new StringBuilder();
         foreach (var cfg in configs.Split(';'))
@@ -34,6 +34,15 @@ public static class SVCDocRender
             if (json.Length > 2) JsonUtility.FromJsonOverwrite(json, s);
             if (json.Contains("\"filterMode\"") && s.filterMode != SVCFilter.Bilinear) s.ApplyFilterDefaults(SVCFilter.Bilinear, s.filterMode);
             if (json.Contains("\"originalFidelity\"")) s.ApplyOriginalFidelity();
+            if (s.autoTune)
+            {
+                // 自動調整: 試して選んだ設定で作る (BuildData は自動調整をしない)
+                var tune = SpriteVariantAutoTuner.Tune(tex, paths, s, names);
+                s = tune.best;
+                s.autoTune = false;
+            }
+            if (Environment.GetEnvironmentVariable("SVCDOC_NOCACHE") == "1")
+                typeof(SpriteVariantBuilder).Assembly.GetType("SpriteVariantCompressor.Editor.BuildCache").GetMethod("Clear").Invoke(null, null);
             var t0 = DateTime.Now;
             var d = SpriteVariantBuilder.BuildData(tex, paths, s, names, out _);
             double sec = (DateTime.Now - t0).TotalSeconds;
@@ -56,6 +65,25 @@ public static class SVCDocRender
         }
         File.AppendAllText(Path.Combine(dir, "info.tsv"), info.ToString());
         return info.ToString();
+    }
+
+    /// <summary>
+    /// items.tsv (プロジェクトの直下に置く) の項目を順に作る。作り終えた項目 (info.tsv がある) は飛ばす。
+    /// バッチモード: Unity -batchmode -projectPath … -executeMethod SVCDocRender.RunAll -quit
+    /// </summary>
+    public static void RunAll()
+    {
+        foreach (var line in File.ReadAllLines("items.tsv"))
+        {
+            if (line.Length == 0 || line[0] == '#') continue;
+            var c = line.Split('\t');
+            if (File.Exists(Path.Combine("SVCDocOut", c[0], "info.tsv"))) continue;
+            var cfg = c[3].Split(';').Select((x, i) => "c" + i + "=" + x.Substring(x.IndexOf('=') + 1));
+            var t0 = DateTime.Now;
+            try { Run(c[0], "Assets/_SVCDoc/" + c[1], string.Join(";", cfg), int.Parse(c[2])); }
+            catch (Exception e) { Debug.LogError("SVCDOC " + c[0] + " failed: " + e); continue; }
+            Debug.Log($"SVCDOC {c[0]} {(DateTime.Now - t0).TotalSeconds:F0}s");
+        }
     }
 
     static void Write(string path, Color32[] px, int w, int h)
