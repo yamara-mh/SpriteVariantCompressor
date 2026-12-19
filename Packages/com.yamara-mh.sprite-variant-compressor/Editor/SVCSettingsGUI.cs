@@ -19,6 +19,8 @@ namespace SpriteVariantCompressor.Editor
         public IList<Texture2D> sources = Array.Empty<Texture2D>();
         /// <summary>プリセットのアセットを編集している。</summary>
         public bool isPreset;
+        /// <summary>色の凡例と「既定値に戻す」を Draw の最後に描かない (DrawLegendAndReset を呼び出し側が描く)。</summary>
+        public bool legendOutside;
         public Action repaint;
         /// <summary>値を変える直前に呼ぶ (Undo 用)。</summary>
         public Action record;
@@ -114,15 +116,19 @@ namespace SpriteVariantCompressor.Editor
 
             // ================================================================ 画像ごと
             G("auto", ImageTab, "おまかせ", "Let it decide",
-                summary: () => settings.autoTune ? SVCLoc.T($"自動調整 {settings.autoTuneMinutes:0.##} 分", $"auto-tune {settings.autoTuneMinutes:0.##} min") : SVCLoc.T("自動調整 オフ", "auto-tune off"),
+                summary: () => settings.autoTune ? SVCLoc.T($"自動調整 {settings.autoTuneMinutes:0.##} 分・{settings.autoTuneTrials} 回", $"auto-tune {settings.autoTuneMinutes:0.##} min, {settings.autoTuneTrials} trials") : SVCLoc.T("自動調整 オフ", "auto-tune off"),
                 foot: DrawSuggestButtons);
             P(SVCTexts.AutoTune, null, "autoTune", l => settings.autoTune = EditorGUILayout.Toggle(l, settings.autoTune));
             P(SVCTexts.AutoTuneMinutes, Kind.Quality, "autoTuneMinutes",
                 l => settings.autoTuneMinutes = Mathf.Max(0.05f, Round(EditorGUILayout.FloatField(l, settings.autoTuneMinutes), 0.01f)), visible: () => settings.autoTune);
+            P(SVCTexts.AutoTuneTrials, Kind.Quality, "autoTuneTrials",
+                l => settings.autoTuneTrials = EditorGUILayout.IntSlider(l, settings.autoTuneTrials, 1, SpriteVariantAutoTuner.MaxTrials), visible: () => settings.autoTune);
             P(SVCTexts.AutoTuneMinDb, Kind.Tradeoff, "autoTuneMinDb", l => settings.autoTuneMinDb = Round(EditorGUILayout.Slider(l, settings.autoTuneMinDb, -10f, 10f), 0.1f),
                 after: () => Ends(SVCLoc.T("← 容量優先", "← Smaller"), SVCLoc.T("画質優先 →", "Better quality →")));
             P(SVCTexts.AutoTuneGoalDb, Kind.Tradeoff, "autoTuneGoalDb", l => settings.autoTuneGoalDb = Round(EditorGUILayout.Slider(l, settings.autoTuneGoalDb, -10f, 10f), 0.1f),
                 after: () => Ends(SVCLoc.T("← 容量優先", "← Smaller"), SVCLoc.T("画質優先 →", "Better quality →")));
+            P(SVCTexts.AutoTuneTradeoff, Kind.Tradeoff, "autoTuneTradeoff", l => settings.autoTuneTradeoff = Round(EditorGUILayout.Slider(l, settings.autoTuneTradeoff, 0f, 4f), 0.05f),
+                after: () => Ends(SVCLoc.T("← 容量優先 (0 = 使わない)", "← Smaller (0 = off)"), SVCLoc.T("画質優先 →", "Better quality →")));
             P(SVCTexts.ShareNatural, Kind.Tradeoff, "originalFidelity", l =>
                 {
                     EditorGUI.BeginChangeCheck();
@@ -136,9 +142,8 @@ namespace SpriteVariantCompressor.Editor
             P(SVCTexts.IndexBlock, Kind.Tradeoff, "indexBlock", l => settings.indexBlock = FormatPopup(l, settings.indexBlock), auto: true, byBase: true);
             P(SVCTexts.NoVariants, null, "noVariants", l => settings.noVariants = EditorGUILayout.Toggle(l, settings.noVariants),
                 visible: () => (isPreset || sources.Count == 1) && !settings.HasBase);
-            P(SVCTexts.GridSize, Kind.Tradeoff, "gridSize", l => settings.gridSize = EditorGUILayout.IntPopup(l, settings.gridSize,
-                new[] { new GUIContent("16 x 16"), new GUIContent("32 x 32"), new GUIContent("48 x 48"), new GUIContent("64 x 64") }, new[] { 16, 32, 48, 64 }),
-                auto: true, byBase: true, visible: () => !PlainActive);
+            P(SVCTexts.GridSize, Kind.Tradeoff, "gridSize", l => settings.gridSize = EditorGUILayout.IntSlider(l, settings.gridSize, 8, 64),
+                auto: true, byBase: true, visible: () => !PlainActive, after: DrawGridSizeNote);
             P(SVCTexts.PaletteFormat, Kind.Tradeoff, "paletteFormat",
                 l => settings.paletteFormat = (SVCPaletteFormat)EditorGUILayout.IntPopup(l, (int)settings.paletteFormat, PaletteFormatLabels, PaletteFormatValues),
                 auto: true, visible: () => !PlainActive);
@@ -290,21 +295,29 @@ namespace SpriteVariantCompressor.Editor
                 if (finding && hits == 0)
                     EditorGUILayout.HelpBox(_activeQuery.Length > 0 ? SVCLoc.T("見つかりません。", "Nothing found.") : _activeOnlyLocked ? SVCLoc.T("固定した項目はありません。項目名を右クリックすると固定できます。", "No locked settings. Right-click a setting to lock it.")
                         : SVCLoc.T("変えた項目はありません。", "No settings were changed."), MessageType.None);
-                DrawKindLegend();
-                using (new EditorGUILayout.HorizontalScope())
-                    if (GUILayout.Button(_preset != null ? SVCLoc.T("プリセットの値に戻す", "Reset to the preset") : SVCTexts.ResetDefaults.Text, GUILayout.Width(160)) &&
-                        EditorUtility.DisplayDialog("Sprite Variant Compressor", SVCLoc.T("固定した項目を除くすべての設定を戻しますか？", "Reset every setting except the locked ones?"), SVCLoc.T("戻す", "Reset"), SVCLoc.T("やめる", "Cancel")))
-                    {
-                        record?.Invoke();
-                        SVCPresets.CopyAll(_base, settings, settings.lockedFields);
-                        GUI.FocusControl(null);
-                        GUI.changed = true;
-                    }
+                if (!legendOutside) DrawLegendAndReset();
             }
             finally
             {
                 EditorGUIUtility.labelWidth = oldWidth;
             }
+        }
+
+        /// <summary>色の凡例と「既定値に戻す」(legendOutside なら、呼び出し側が好きな所で描く)。</summary>
+        public void DrawLegendAndReset()
+        {
+            _groups ??= MakeGroups();
+            if (Event.current.type == EventType.Layout || _ref == null) Refresh();
+            DrawKindLegend();
+            using (new EditorGUILayout.HorizontalScope())
+                if (GUILayout.Button(_preset != null ? SVCLoc.T("プリセットの値に戻す", "Reset to the preset") : SVCTexts.ResetDefaults.Text, GUILayout.Width(160)) &&
+                    EditorUtility.DisplayDialog("Sprite Variant Compressor", SVCLoc.T("固定した項目を除くすべての設定を戻しますか？", "Reset every setting except the locked ones?"), SVCLoc.T("戻す", "Reset"), SVCLoc.T("やめる", "Cancel")))
+                {
+                    record?.Invoke();
+                    SVCPresets.CopyAll(_base, settings, settings.lockedFields);
+                    GUI.FocusControl(null);
+                    GUI.changed = true;
+                }
         }
 
         /// <summary>どの項目を出すか・既定値から変わっているかを決める (Layout のときだけ。描いている途中で項目の数が変わらないように)。</summary>
@@ -682,6 +695,29 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
+        /// <summary>パレットの大きさがパレットの圧縮のブロックの倍数でなければ、知らせと、一番近い倍数にするボタン。</summary>
+        void DrawGridSizeNote()
+        {
+            if (settings.autoTune || settings.HasBase || settings.paletteFormat == SVCPaletteFormat.Uncompressed) return;
+            int b = (int)settings.paletteFormat, g = settings.gridSize;
+            if (b <= 1 || g % b == 0) return;
+            int stride = SVCFormats.PaletteStride(g, settings.paletteFormat);
+            int near = Mathf.Clamp(Mathf.RoundToInt(g / (float)b) * b, b, 64 / b * b);
+            if (near < 8) near += b;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.HelpBox(SVCLoc.T($"パレットの大きさ {g} は、パレットの圧縮 (ASTC {b}x{b}) のブロックの倍数ではありません。{stride} x {stride} 分の容量を使い、余った所は使われません。",
+                    $"Palette size {g} is not a multiple of the palette compression block (ASTC {b}x{b}). It costs {stride} x {stride} and the extra cells are unused."), MessageType.Info);
+                if (GUILayout.Button(SVCLoc.T($"{near} にする", $"Use {near}"), GUILayout.Width(80), GUILayout.Height(38)))
+                {
+                    record?.Invoke();
+                    settings.gridSize = near;
+                    GUI.FocusControl(null);
+                    GUI.changed = true;
+                }
+            }
+        }
+
         /// <summary>画像の特徴・最低限と目標の画質・維持度から値を決める (ビルドしない) と、おすすめの項目。</summary>
         void DrawSuggestButtons()
         {
@@ -689,8 +725,12 @@ namespace SpriteVariantCompressor.Editor
             {
                 string fmt = SVCFormats.Label(settings.baselineBlock);
                 EditorGUILayout.LabelField(SVCLoc.T(
-                    $"目標: すべての色違いが {fmt} {settings.autoTuneMinDb:+0.0;-0.0} dB 以上、1 つ以上の色違いが {fmt} {settings.autoTuneGoalDb:+0.0;-0.0} dB 以上。満たす中で一番小さい設定を選びます。",
-                    $"Target: every variant at {fmt} {settings.autoTuneMinDb:+0.0;-0.0} dB or better, at least one at {fmt} {settings.autoTuneGoalDb:+0.0;-0.0} dB or better. The smallest settings that meet it are chosen."), EditorStyles.wordWrappedMiniLabel);
+                    $"目標: すべての色違いが {fmt} {settings.autoTuneMinDb:+0.0;-0.0} dB 以上、1 つ以上の色違いが {fmt} {settings.autoTuneGoalDb:+0.0;-0.0} dB 以上。" + (settings.autoTuneTradeoff > 0
+                        ? $"最低限を満たした中から、画質 1 % あたり容量 {settings.autoTuneTradeoff:0.##} % まで増えてよいとして選びます。"
+                        : "満たす中で一番小さい設定を選びます。"),
+                    $"Target: every variant at {fmt} {settings.autoTuneMinDb:+0.0;-0.0} dB or better, at least one at {fmt} {settings.autoTuneGoalDb:+0.0;-0.0} dB or better. " + (settings.autoTuneTradeoff > 0
+                        ? $"Among trials meeting the minimum, up to {settings.autoTuneTradeoff:0.##} % more size per 1 % of quality is accepted."
+                        : "The smallest settings that meet it are chosen.")), EditorStyles.wordWrappedMiniLabel);
             }
 
             if (isPreset || sources.Count == 0) return;

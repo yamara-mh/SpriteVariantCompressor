@@ -15,12 +15,12 @@ PKG = os.path.join(ROOT, 'Packages', 'com.yamara-mh.sprite-variant-compressor')
 
 # 既定値の書き方 (設定の既定値と同じ。表示用)
 DEFAULTS = {
-    'autoTune': 'オフ', 'autoTuneMinutes': '1.0 分', 'autoTuneMinDb': '0 dB (−10〜+10)', 'autoTuneGoalDb': '0 dB (−10〜+10)', 'originalFidelity': '100 (0〜100)',
+    'autoTune': 'オフ', 'autoTuneMinutes': '5.0 分', 'autoTuneTrials': '3 回 (1〜40)', 'autoTuneMinDb': '0 dB (−10〜+10)', 'autoTuneGoalDb': '0 dB (−10〜+10)', 'autoTuneTradeoff': '1 (0〜4。0 = 使わない)', 'originalFidelity': '100 (0〜100)',
     'indexBlock': 'ASTC 8x8', 'noVariants': 'オフ (元画像が 1 枚のときだけ出る)',
-    'gridSize': '32 (16 / 32 / 48 / 64)', 'paletteFormat': 'ASTC 4x4', 'rdoLz4': '0 (0〜100)', 'uniformBlockDeltaE': 'ΔE 1 (0〜5)',
+    'gridSize': '32 (8〜64)', 'paletteFormat': 'ASTC 4x4', 'rdoLz4': '0 (0〜100)', 'uniformBlockDeltaE': 'ΔE 1 (0〜5)',
     'downscale': '1 (0.1〜1)', 'downscaleMethod': '復元に合わせて強調', 'optimizeImage': '25 (0〜100)', 'cropToContent': 'オフ',
     'useSkinning': 'オフ', 'alignVariants': 'オン', 'diceBlockSize': '16 px', 'reuseBlocks': 'オン', 'shareDeltaE': 'ΔE 3 (0〜30)',
-    'mirrorDeltaE': 'ΔE 10 (0〜50)', 'mirrorFlipExceptDiff': 'オフ (オリジナル維持度 50 以下でオン)', 'noiseTolerance': '50 %',
+    'mirrorDeltaE': 'ΔE 10 (0〜50)', 'mirrorFlipExceptDiff': 'オフ (オリジナル維持度 50 以下でオン。自動調整では線対称の一致度が維持度を超えたらオン)', 'noiseTolerance': '50 %',
     'shareByLines': 'オフ (オリジナル維持度 100 未満でオン)',
     'shareClumpTolerance': '0 (0〜1。オリジナル維持度で決まる)', 'shareLooseness': '0 (0〜1。オリジナル維持度で決まる)',
     'mirrorBlendWidth': '4 px (0〜16)', 'shiftShare': 'オン',
@@ -91,7 +91,7 @@ FILES = [
     ('settings-project.md', 'プロジェクト共通の設定', ['描き方', 'Sprite', 'いっしょに作るマテリアル', '画質の目安と測り方', 'ビルドの丁寧さ']),
 ]
 # README に載せる代表的な項目
-README_ITEMS = ['autoTune', 'autoTuneMinDb', 'autoTuneGoalDb', 'originalFidelity', 'indexBlock', 'gridSize', 'downscale', 'filterMode']
+README_ITEMS = ['autoTune', 'autoTuneMinDb', 'autoTuneGoalDb', 'autoTuneTradeoff', 'originalFidelity', 'indexBlock', 'gridSize', 'downscale', 'filterMode']
 DOC = 'Docs'
 
 
