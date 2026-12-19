@@ -29,6 +29,9 @@ namespace SpriteVariantCompressor.Editor
             }).ToArray();
         }
 
+        /// <summary>縮小した画像を元の大きさへ引き伸ばす (描くときと同じバイリニア。乗算済みの色で)。</summary>
+        internal static Color32[] Stretch(Color32[] img, int nw, int nh, int W, int H) => Unpremul(Bilinear(Premul(img), nw, nh, W, H));
+
         /// <summary>縮小したあとの画素数。</summary>
         public static int Size(int n, float scale) => Math.Max(1, (int)Math.Round(n * scale));
 

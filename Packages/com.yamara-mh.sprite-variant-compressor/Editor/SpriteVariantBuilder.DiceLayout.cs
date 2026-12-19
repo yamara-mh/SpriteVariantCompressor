@@ -443,8 +443,6 @@ namespace SpriteVariantCompressor.Editor
                 /// <summary>線対称の許容度 (目立ち度の上限 ΔE): 反転して重ねた差がこれ以下の所を対称な位置で共有する (左右・上下)。0 で使わない。</summary>
                 public float mirrorDiffTolerance = 20f;
                 public float shareDeltaE = 15f; // 共有の許容誤差 (目立ち度の上限 ΔE)
-                /// <summary>共有の中心の緩さ (0〜3): ブロックの中心ほど判定を緩める度合い (中心で 1 + この値 倍)。辺 (つなぎ目) は少し厳しくする。</summary>
-                public float shareCenterLoose = 1f;
                 /// <summary>共有の判定を「線の途切れ・まとまった差」で行う (細かな差は見ない)。false = 画素ごとの見た目の差で。</summary>
                 public bool shareByLines;
                 /// <summary>まとまった差の許容度 (0〜1)・ずれと陰影の緩さ (0〜1)。</summary>
@@ -462,7 +460,7 @@ namespace SpriteVariantCompressor.Editor
                 public byte[] magnifyPick;
                 /// <summary>描き戻すと許容誤差を超えた縮小の所 (画素ごと)。ここにかかる区間は縮小しない。</summary>
                 public bool[] noShrink;
-                public float sameSpotTolerance = 15f, variantSpread; // 同一箇所の許容誤差 (目立ち度の上限 ΔE)
+                public float sameSpotTolerance = 15f; // 同一箇所の許容誤差 (目立ち度の上限 ΔE)
                 public float[][] variantResidual; // 色違いごとの、ほかの色違いから予測した色との差 (画素ごと、0〜1)
                 public List<SVCBlockEdit> edits; // ブロックごとの指定 (後の指定ほど優先)
 
@@ -1322,9 +1320,9 @@ namespace SpriteVariantCompressor.Editor
                     int diffAllow = (int)Math.Floor(tol * AreaRef);
 
                     // 辺からの距離による重み (許容する差の倍率): ブロックの辺 (つなぎ目になる一番外の 1 列) は少し厳しく (EdgeStrictness 倍)、
-                    // 中心ほど緩く (中心で 1 + 共有の中心の緩さ 倍)。つなぎ目の段差は目立つが、中心の少しのずれ (線画・輪郭の 1〜2 画素のぶれなど) は目立ちにくい。
+                    // 中心ほど緩く (中心で CenterLooseness + 1 = 2 倍)。つなぎ目の段差は目立つが、中心の少しのずれ (線画・輪郭の 1〜2 画素のぶれなど) は目立ちにくい。
                     // 周り 1px (バイリニアののりしろ) は 1 倍
-                    float centerLoose = Mathf.Clamp(p.shareCenterLoose, 0f, 3f);
+                    const float centerLoose = CenterLooseness;
                     var wTab = new float[E * E];
                     var invW2 = new float[E * E];
                     var nearR = new int[E * E];
@@ -1781,7 +1779,7 @@ namespace SpriteVariantCompressor.Editor
 
                         int alt = 0;
                         for (int k = 0; k < KK; k++)
-                            if (cnt[k] >= 16 && cnt[k] >= opqN * 0.15f * AreaRef / (B * B) && (p.variantResidual == null || sq[k] > p.sameSpotTolerance * (1 - p.variantSpread)))
+                            if (cnt[k] >= 16 && cnt[k] >= opqN * 0.15f * AreaRef / (B * B) && (p.variantResidual == null || sq[k] > p.sameSpotTolerance))
                                 alt |= 1 << k;
                         // 明らかにものが違う塊が 1 画素でもかかる色違いも
                         destBlobs ??= ConfirmedVariantBlobs(vd, p.variantResidual, w, h, p.sameSpotTolerance);
@@ -3071,7 +3069,7 @@ namespace SpriteVariantCompressor.Editor
                         }
 
                         for (int k = 0; k < KV; k++)
-                            if ((near >> k & 1) != 0 && (c.cand >> k & 1) != 0 && c.rms[k] > p.sameSpotTolerance * (1 - p.variantSpread)) alt |= 1 << k;
+                            if ((near >> k & 1) != 0 && (c.cand >> k & 1) != 0 && c.rms[k] > p.sameSpotTolerance) alt |= 1 << k;
                         // 明らかにものが違う塊 (バッジなど) が 1 画素でもかかる色違いも、そのブロックを専用にする
                         bool guardedC = guard.Any(g => g.y0 == c.y0 && g.x0 < c.x0 + c.w && g.x0 + B > c.x0);
                         // ブロックの指定 (色違い特有)
@@ -3961,60 +3959,6 @@ namespace SpriteVariantCompressor.Editor
                             outK[qq] = new Color32((byte)Mathf.Clamp(Mathf.RoundToInt(c.r + ar), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(c.g + ag), 0, 255),
                                 (byte)Mathf.Clamp(Mathf.RoundToInt(c.b + ab), 0, 255), c.a);
                         }
-                    }
-
-                    res[k] = outK;
-                }
-
-                return res;
-            }
-
-            public Color32[][] FeatherShareSeams(Color32[][] work, int w, int h, int width = 8)
-            {
-                var res = new Color32[work.Length][];
-                for (int k = 0; k < work.Length; k++)
-                {
-                    var src = work[k];
-                    var delta = new float[w * h * 4];
-                    var isDup = new bool[w * h];
-                    bool any = false;
-                    for (int y = 0; y < h; y++)
-                        for (int x = 0; x < w; x++)
-                        {
-                            int r = RectOf(x, y, k);
-                            if (r < 0 || (rects[r * Stride + 6] & ReuseFlag) == 0) continue;
-                            int q = y * w + x;
-                            isDup[q] = true;
-                            int t = WorkToAtlas(x, y, k);
-                            if (t < 0) continue;
-                            AtlasToWork(t % atlasWidth, t / atlasWidth, out int sx, out int sy);
-                            if (sx < 0 || sy < 0 || sx >= w || sy >= h) continue;
-                            var o = src[q];
-                            var d = src[sy * w + sx];
-                            if (o.a == 0 || d.a == 0) continue;
-                            delta[q * 4] = d.r - o.r;
-                            delta[q * 4 + 1] = d.g - o.g;
-                            delta[q * 4 + 2] = d.b - o.b;
-                            any = true;
-                        }
-
-                    if (!any)
-                    {
-                        res[k] = src;
-                        continue;
-                    }
-
-                    int br = Math.Max(1, (width + 1) / 2); // 2 回の箱ぼかしで、だいたい幅 width 画素
-                    var blur = BoxBlur(BoxBlur(delta, w, h, br), w, h, br);
-                    var outK = (Color32[])src.Clone();
-                    for (int q = 0; q < w * h; q++)
-                    {
-                        if (isDup[q] || outK[q].a == 0) continue;
-                        float dr = blur[q * 4], dg = blur[q * 4 + 1], db = blur[q * 4 + 2];
-                        if (Math.Abs(dr) + Math.Abs(dg) + Math.Abs(db) < 0.5f) continue;
-                        var c = outK[q];
-                        outK[q] = new Color32((byte)Mathf.Clamp(Mathf.RoundToInt(c.r + dr), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(c.g + dg), 0, 255),
-                            (byte)Mathf.Clamp(Mathf.RoundToInt(c.b + db), 0, 255), c.a);
                     }
 
                     res[k] = outK;

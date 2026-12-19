@@ -87,7 +87,7 @@ return SpriteVariantCompressor.Editor.SpriteVariantAgent.BuildByRegex(
 
 1. `Describe(path, false)` で設定・容量・画質を知る。
 2. `ExportImages(path, "Temp/svc")` で `_map.png` と `_diff.png` を見る。枠の色: 縮小 赤・拡大 青・共有元 緑・共有先 黄・色違い特有 白・目安を下回る区画 紫。
-3. 全体の傾向は `Build` で設定を変える (例: 拡大が多すぎる → `magnifyLambda` (0.005〜0.2) を上げる、共有で崩れる → `shareDeltaE` を下げる)。
+3. 全体の傾向は `Build` で設定を変える (例: 拡大が多すぎる → `magnifyLambda` (0.01〜0.2) を上げる、共有で崩れる → `shareDeltaE` を下げる)。
 4. 個別の所は `Describe` の `blocks` で位置を確かめ、`AddEditsAndBuild` で指定する。
 5. もう一度 2 で見比べ、`indexBytes` と `psnr` が前より良いか確かめる。悪くなった指定は `GetEdits` で一覧を取り、`clear:true` で除いて足し直す。
 

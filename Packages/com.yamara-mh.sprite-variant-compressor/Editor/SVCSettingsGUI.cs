@@ -119,8 +119,10 @@ namespace SpriteVariantCompressor.Editor
             P(SVCTexts.AutoTune, null, "autoTune", l => settings.autoTune = EditorGUILayout.Toggle(l, settings.autoTune));
             P(SVCTexts.AutoTuneMinutes, Kind.Quality, "autoTuneMinutes",
                 l => settings.autoTuneMinutes = Mathf.Max(0.05f, Round(EditorGUILayout.FloatField(l, settings.autoTuneMinutes), 0.01f)), visible: () => settings.autoTune);
-            P(SVCTexts.AutoTuneBalance, Kind.Tradeoff, "autoTuneBalance", l => settings.autoTuneBalance = EditorGUILayout.Slider(l, settings.autoTuneBalance, 0f, 1f),
-                after: () => Ends(SVCLoc.T("← サイズ重視", "← Smaller"), SVCLoc.T("画質重視 →", "Better quality →")));
+            P(SVCTexts.AutoTuneMinDb, Kind.Tradeoff, "autoTuneMinDb", l => settings.autoTuneMinDb = Round(EditorGUILayout.Slider(l, settings.autoTuneMinDb, -10f, 10f), 0.1f),
+                after: () => Ends(SVCLoc.T("← 容量優先", "← Smaller"), SVCLoc.T("画質優先 →", "Better quality →")));
+            P(SVCTexts.AutoTuneGoalDb, Kind.Tradeoff, "autoTuneGoalDb", l => settings.autoTuneGoalDb = Round(EditorGUILayout.Slider(l, settings.autoTuneGoalDb, -10f, 10f), 0.1f),
+                after: () => Ends(SVCLoc.T("← 容量優先", "← Smaller"), SVCLoc.T("画質優先 →", "Better quality →")));
             P(SVCTexts.ShareNatural, Kind.Tradeoff, "originalFidelity", l =>
                 {
                     EditorGUI.BeginChangeCheck();
@@ -128,8 +130,6 @@ namespace SpriteVariantCompressor.Editor
                     if (EditorGUI.EndChangeCheck()) settings.ApplyOriginalFidelity();
                 }, visible: Sharing, onReset: () => settings.ApplyOriginalFidelity(),
                 after: () => Ends(SVCLoc.T("← 多少違ってもきれいなら", "← Clean is enough"), SVCLoc.T("元の見た目を維持 →", "Keep the original look →")));
-            P(SVCTexts.AutoTuneDownscale, Kind.Tradeoff, "autoTuneDownscale", l => settings.autoTuneDownscale = EditorGUILayout.Toggle(l, settings.autoTuneDownscale),
-                byBase: true, visible: () => settings.autoTune);
 
             G("compress", ImageTab, "圧縮とパレット", "Compression and palette", summary: () =>
                 $"{SVCFormats.Label(settings.indexBlock)}" + (PlainActive ? "" : SVCLoc.T($"・パレット {settings.gridSize}", $", palette {settings.gridSize}")));
@@ -157,7 +157,7 @@ namespace SpriteVariantCompressor.Editor
                     new GUIContent(SVCLoc.T("Lanczos (くっきり。線・文字)", "Lanczos (sharp; lines, text)")), new GUIContent(SVCLoc.T("最近傍 (色を混ぜない。ドット絵)", "Nearest (no blending; pixel art)")),
                 },
                 new[] { (int)SVCDownscale.Fit, (int)SVCDownscale.Area, (int)SVCDownscale.Lanczos, (int)SVCDownscale.Nearest }),
-                auto: true, byBase: true, visible: () => settings.downscale < 1f || settings.autoTuneDownscale);
+                auto: true, byBase: true, visible: () => settings.downscale < 1f);
             P(SVCTexts.OptimizeImage, Kind.Tradeoff, "optimizeImage", l => settings.optimizeImage = EditorGUILayout.IntSlider(l, settings.optimizeImage, 0, 100), auto: true, byBase: true);
             P(SVCTexts.Crop, Kind.PerImage, "cropToContent", l => settings.cropToContent = EditorGUILayout.Toggle(l, settings.cropToContent), byBase: true);
             P(SVCTexts.UseSkinning, null, "useSkinning", l => settings.useSkinning = EditorGUILayout.Toggle(l, settings.useSkinning),
@@ -175,16 +175,12 @@ namespace SpriteVariantCompressor.Editor
             P(SVCTexts.MirrorFlipExceptDiff, Kind.Tradeoff, "mirrorFlipExceptDiff", l => settings.mirrorFlipExceptDiff = EditorGUILayout.Toggle(l, settings.mirrorFlipExceptDiff),
                 detail: true, auto: true, byBase: true, visible: () => Sharing() && settings.mirrorDeltaE > 0);
             P(SVCTexts.NoiseTolerance, Kind.Tradeoff, "noiseTolerance", l => settings.noiseTolerance = PercentSlider(l, settings.noiseTolerance, 100f), detail: true, auto: true, byBase: true, visible: Sharing);
-            P(SVCTexts.ShareCenterLooseness, Kind.Tradeoff, "shareCenterLooseness", l => settings.shareCenterLooseness = EditorGUILayout.Slider(l, settings.shareCenterLooseness, 0f, 3f),
-                detail: true, byBase: true, visible: Sharing);
             P(SVCTexts.ShareByLines, Kind.Tradeoff, "shareByLines", l => settings.shareByLines = EditorGUILayout.Toggle(l, settings.shareByLines), detail: true, auto: true, byBase: true, visible: Sharing);
             P(SVCTexts.ShareClumpTolerance, Kind.Tradeoff, "shareClumpTolerance", l => settings.shareClumpTolerance = Round(EditorGUILayout.Slider(l, settings.shareClumpTolerance, 0f, 1f), 0.01f),
                 detail: true, auto: true, byBase: true, visible: () => Sharing() && settings.shareByLines);
             P(SVCTexts.ShareLooseness, Kind.Tradeoff, "shareLooseness", l => settings.shareLooseness = Round(EditorGUILayout.Slider(l, settings.shareLooseness, 0f, 1f), 0.01f),
                 detail: true, auto: true, byBase: true, visible: Sharing);
             P(SVCTexts.MirrorBlendWidth, Kind.Quality, "mirrorBlendWidth", l => settings.mirrorBlendWidth = EditorGUILayout.IntSlider(l, settings.mirrorBlendWidth, 0, 16), detail: true, byBase: true, visible: Sharing);
-            P(SVCTexts.FeatherAlongSurfaces, Kind.Quality, "featherAlongSurfaces", l => settings.featherAlongSurfaces = EditorGUILayout.Toggle(l, settings.featherAlongSurfaces),
-                detail: true, auto: true, byBase: true, visible: Sharing);
             P(SVCTexts.ShiftShare, Kind.PerImage, "shiftShare", l => settings.shiftShare = EditorGUILayout.Toggle(l, settings.shiftShare), detail: true, byBase: true, visible: Sharing);
 
             G("detailLevel", ImageTab, "場所ごとの細かさ", "Detail by area", summary: () => !Packed() ? SVCLoc.T("詰めないので使わない", "not used without packing")
@@ -195,7 +191,7 @@ namespace SpriteVariantCompressor.Editor
                 visible: () => Packed() && settings.shrinkSimpleAreas);
             P(SVCTexts.MagnifyComplexAreas, Kind.Quality, "magnifyComplexAreas", l => settings.magnifyComplexAreas = EditorGUILayout.Toggle(l, settings.magnifyComplexAreas), byBase: true, visible: Packed);
             bool Magnify() => Packed() && settings.magnifyComplexAreas;
-            P(SVCTexts.MagnifyLambda, Kind.Tradeoff, "magnifyLambda", l => settings.magnifyLambda = Round(EditorGUILayout.Slider(l, settings.magnifyLambda, 0.005f, 0.2f), 0.001f), auto: true, byBase: true, visible: Magnify);
+            P(SVCTexts.MagnifyLambda, Kind.Tradeoff, "magnifyLambda", l => settings.magnifyLambda = Round(EditorGUILayout.Slider(l, settings.magnifyLambda, 0.01f, 0.2f), 0.001f), auto: true, byBase: true, visible: Magnify);
             P(SVCTexts.MagnifyMode, Kind.Tradeoff, "magnifyMode", l => MagnifyModePopup(settings), detail: true, byBase: true, visible: Magnify,
                 after: () => MagnifyModeInfo(settings));
             P(SVCTexts.SeamBlend, Kind.Quality, "seamBlend", l => settings.seamBlend = PercentSlider(l, settings.seamBlend, 100f), detail: true, byBase: true,
@@ -207,7 +203,6 @@ namespace SpriteVariantCompressor.Editor
             P(SVCTexts.DifferenceThreshold, Kind.Tradeoff, "differenceThreshold", l => settings.differenceThreshold = EditorGUILayout.Slider(l, settings.differenceThreshold, 0.02f, 0.9f), detail: true, auto: true);
             P(SVCTexts.DifferenceMinPixels, Kind.Tradeoff, "differenceMinPixels", l => settings.differenceMinPixels = EditorGUILayout.IntSlider(l, settings.differenceMinPixels, 1, 256), detail: true, auto: true);
             P(SVCTexts.DifferenceDilate, Kind.PerImage, "differenceDilate", l => settings.differenceDilate = EditorGUILayout.IntSlider(l, settings.differenceDilate, 0, 8), detail: true, auto: true);
-            P(SVCTexts.VariantSpread, Kind.Quality, "variantSpread", l => settings.variantSpread = PercentSlider(l, settings.variantSpread, 100f), detail: true, auto: true);
 
             G("train", ImageTab, "パレットの学習 (ふだんは触らなくてよい)", "Palette training (normally leave as is)", closed: true);
             P(SVCTexts.PaletteRefinePasses, Kind.Quality, "paletteRefinePasses", l => settings.paletteRefinePasses = EditorGUILayout.IntSlider(l, settings.paletteRefinePasses, 0, 3), auto: true, byBase: true);
@@ -234,8 +229,6 @@ namespace SpriteVariantCompressor.Editor
             }, after: () => PaddingInfo(settings));
             P(SVCTexts.SnapPaletteCoords, Kind.Tradeoff, "snapPaletteCoords", l => settings.snapPaletteCoords = EditorGUILayout.Toggle(l, settings.snapPaletteCoords), visible: () => !settings.noVariants);
             P(SVCTexts.NoPadding, Kind.Tradeoff, "noPadding", l => settings.noPadding = EditorGUILayout.Toggle(l, settings.noPadding), detail: true, auto: true, byBase: true);
-            P(SVCTexts.EdgeInset, Kind.Tradeoff, "edgeInset", l => settings.edgeInset = EditorGUILayout.Slider(l, settings.edgeInset, 0f, 0.5f), detail: true, byBase: true,
-                visible: () => settings.filterMode == SVCFilter.Point || settings.noPadding);
 
             G("sprite", ProjectTab, "Sprite", "Sprite", summary: () => settings.pixelsPerUnit > 0 ? $"PPU {settings.pixelsPerUnit:0.##}" : SVCLoc.T("PPU は元画像と同じ", "PPU as source"));
             P(SVCTexts.PixelsPerUnit, null, "pixelsPerUnit", l =>
@@ -689,15 +682,15 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
-        /// <summary>画像の特徴・バランス・維持度から値を決める (ビルドしない) と、おすすめの項目。</summary>
+        /// <summary>画像の特徴・最低限と目標の画質・維持度から値を決める (ビルドしない) と、おすすめの項目。</summary>
         void DrawSuggestButtons()
         {
             if (settings.autoTune)
             {
-                float m = SpriteVariantAutoTuner.TargetMargin(settings.autoTuneBalance);
+                string fmt = SVCFormats.Label(settings.baselineBlock);
                 EditorGUILayout.LabelField(SVCLoc.T(
-                    $"目標: すべての色違いで、目安の画質 ({settings.baselineBlock}) より {m:+0.00;-0.00} dB 以上きれいに。",
-                    $"Target: every variant at least {m:+0.00;-0.00} dB better than the reference ({settings.baselineBlock})."), EditorStyles.wordWrappedMiniLabel);
+                    $"目標: すべての色違いが {fmt} {settings.autoTuneMinDb:+0.0;-0.0} dB 以上、1 つ以上の色違いが {fmt} {settings.autoTuneGoalDb:+0.0;-0.0} dB 以上。満たす中で一番小さい設定を選びます。",
+                    $"Target: every variant at {fmt} {settings.autoTuneMinDb:+0.0;-0.0} dB or better, at least one at {fmt} {settings.autoTuneGoalDb:+0.0;-0.0} dB or better. The smallest settings that meet it are chosen."), EditorStyles.wordWrappedMiniLabel);
             }
 
             if (isPreset || sources.Count == 0) return;
