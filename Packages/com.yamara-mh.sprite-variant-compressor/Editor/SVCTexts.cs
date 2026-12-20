@@ -113,10 +113,10 @@
             "Higher picks better-looking results even when they are bigger.");
 
         public static readonly LocText AutoTuneMinDb = S("最低限の画質 (dB)", "Minimum quality (dB)",
-            "すべての色違いが、目安の画質 (元画像をそのまま「目安の画質」の形式 (既定 ASTC 8x8) にした場合) をこの値以上上回ることを最低限とします (−10〜+10 dB。既定 0 = 目安と同じ以上)。満たした試行の中から「画質と容量の交換比」で選びます (0 なら「目標の画質」も満たした中で一番小さいもの)。最初の設定 (画像の最適加工度・RDO (LZ4 向け)・拡大記録の基準) も、最低限と目標の高い方で決まります (低いほど加工・RDO は強く、基準は大きく)。",
+            "すべての色違いが、目安の画質 (元画像をそのまま「目安の画質」の形式 (既定 ASTC 8x8) にした場合) をこの値以上上回ることを最低限とします (−10〜+10 dB。既定 −1 = 目安より 1 dB 低いまで)。満たした試行の中から「画質と容量の交換比」で選びます (0 なら「目標の画質」も満たした中で一番小さいもの)。最初の設定 (画像の最適加工度・RDO (LZ4 向け)・拡大記録の基準) も、最低限と目標の高い方で決まります (低いほど加工・RDO は強く、基準は大きく)。",
             "どの色違いも、決めた画質より下回らないようにできます。下げると容量を削れます。",
             "上げるほどインデックスが細かくなりやすく、容量が増えます。",
-            "Every variant must beat the reference quality (the source compressed as-is in the reference format, ASTC 8x8 by default) by at least this much (−10 to +10 dB; default 0 = at least as good as the reference). Among the trials that meet it, one is picked by \"Quality-size exchange\" (at 0, the smallest that also meets the goal). The initial settings (image optimization, RDO for LZ4, magnify criterion) also follow the higher of the minimum and the goal (lower: stronger optimization and RDO, a higher criterion).",
+            "Every variant must beat the reference quality (the source compressed as-is in the reference format, ASTC 8x8 by default) by at least this much (−10 to +10 dB; default −1 = up to 1 dB below the reference). Among the trials that meet it, one is picked by \"Quality-size exchange\" (at 0, the smallest that also meets the goal). The initial settings (image optimization, RDO for LZ4, magnify criterion) also follow the higher of the minimum and the goal (lower: stronger optimization and RDO, a higher criterion).",
             "Keeps every variant from falling below the quality you set. Lower it to save space.",
             "Higher tends to pick a finer index and more data.");
         public static readonly LocText AutoTuneGoalDb = S("目標の画質 (dB)", "Goal quality (dB)",
@@ -201,10 +201,10 @@
             "Shrunk areas blur a little (within the tolerance). Splitting spans adds quads (only when it pays off). With Point filtering, shrunk areas are drawn as coarse pixels. Not available without packing or with Full Rect.");
 
         public static readonly LocText ShrinkMaxStep = S("許容色変化量 (ΔE)", "Allowed color step (ΔE)",
-            "縮小記録の唯一の基準です (ΔE、0〜25。既定 3)。となりの画素との色の差がこれ以下の所だけを縮小し、引き伸ばしたときにどの画素もこれ以上変わらない一番低い解像度にします (全部の色違いのうち最大の差で見ます。不透明度の差は × 100 で合わせます)。縮小した所どうしの共有も、違いがこれ以下のときだけ行います。",
+            "縮小記録の唯一の基準です (ΔE、0〜25。既定 2、ポイントでは 1)。となりの画素との色の差がこれ以下の所だけを縮小し、引き伸ばしたときにどの画素もこれ以上変わらない一番低い解像度にします (全部の色違いのうち最大の差で見ます。不透明度の差は × 100 で合わせます)。縮小した所どうしの共有も、違いがこれ以下のときだけ行います。",
             "大きくすると、より多くの所をより低い解像度にでき、インデックスが小さくなります。",
             "大きくすると、なだらかな所の色の段差やぼやけが見えやすくなります。小さくすると縮小される所が減ります。",
-            "The only criterion for shrinking (ΔE, 0–25, default 3). Only areas where the color difference to the neighboring pixels is at most this are shrunk, to the lowest resolution at which no pixel changes by more than this after stretching back (the largest difference over all variants; opacity difference counts × 100). Shrunk areas are shared with each other only within this difference too.",
+            "The only criterion for shrinking (ΔE, 0–25, default 2; 1 for Point). Only areas where the color difference to the neighboring pixels is at most this are shrunk, to the lowest resolution at which no pixel changes by more than this after stretching back (the largest difference over all variants; opacity difference counts × 100). Shrunk areas are shared with each other only within this difference too.",
             "Larger lets more areas use lower resolutions, so the index gets smaller.",
             "Larger makes steps and blur in smooth areas easier to see. Smaller shrinks fewer areas.");
 

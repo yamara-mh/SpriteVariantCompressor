@@ -11,6 +11,9 @@ namespace SpriteVariantCompressor.Editor
     // 画像の加工・インデックスの ASTC のブロックの置き換え (単色・RDO)・色違いごとの違いの塊
     public static partial class SpriteVariantBuilder
     {
+        /// <summary>ほぼ不透明とみなす不透明度 (書き出しで 250 前後になっている画像もあるため 255 にしない)。</summary>
+        const int SolidAlpha = 240;
+
         /// <summary>
         /// RDO: ASTC のブロック (16 バイト) を、ラスタ順で前にある似たブロック (左・上・左上・右上・最近の別のブロック) のバイト列に置き換える。
         /// ASTC のブロックは位置によらず同じ色に展開されるので、置き換え後の展開結果はコピー元の展開結果そのもの。
@@ -421,7 +424,7 @@ namespace SpriteVariantCompressor.Editor
             for (int i = 0; i < n; i++)
             {
                 bool o = true;
-                for (int k = 0; k < K && o; k++) o = src[k][i].a == 255;
+                for (int k = 0; k < K && o; k++) o = src[k][i].a >= SolidAlpha;
                 opaque[i] = o;
             }
 

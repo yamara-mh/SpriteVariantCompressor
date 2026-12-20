@@ -36,6 +36,9 @@ namespace SpriteVariantCompressor.Editor
         // なめらかな所の境目の線: 元画像がなめらかな所のうち、描画結果だけに ΔE 3 を超える段差のある画素の割合 (色違いごと。Quality.BandRatio)
         public float[] bandRatio = Array.Empty<float>();
         public float[] baselineBandRatio = Array.Empty<float>();
+        // 画像の最適加工をしたとき: 加工後の画像との画質 (dB。圧縮でどれだけ再現できたか) と、加工後の画像との色の差が大きい画素の割合 (色違いごと。無ければ空)
+        public float[] psnrProcessed = Array.Empty<float>();
+        public float[] spotRatioProcessed = Array.Empty<float>();
         // インデックスの内訳: 描く四角形の数、縮小・共有・色違いごとのブロックの面積の割合 (共通の区間の面積に対して)
         public int indexQuads;
         public float shrunkAreaRatio, reusedAreaRatio, variantBlockAreaRatio, magnifiedAreaRatio;
@@ -153,6 +156,9 @@ namespace SpriteVariantCompressor.Editor
         // ---- 単純描画 (パレット不使用)。インデックスに色をそのまま入れる
         public bool plain;
         [NonSerialized] public bool isPreview; // ビルド前の予測 (並べ方だけ)
+        // 画像の最適加工をしたとき、加工後の元画像 (区画のマップで見比べる用。色違いごと)。人が見るためだけのものなので .svcset には書かず、
+        // このコンピューターの Library にだけ置く (SVCProcessedCache。無ければ区画のマップから作り直せる)
+        [NonSerialized] public byte[][] processedPng;
 
         // ---- インデックスのダイシング。diceRects = 区間ごとの (x0, y0, w, h, ax, ay, t): 切り取った範囲での位置と大きさ、
         // アトラス (インデックス画像) での位置 (のりしろの内側)、向き (共有するブロックの反転・回転・縮小率。DiceLayout を参照)
@@ -297,6 +303,8 @@ namespace SpriteVariantCompressor.Editor
             data.indexAstcBase64 = B64(data.indexAstc);
             data.palettePngBase64 = B64(data.palettePng);
             data.paletteAstcBase64 = B64(data.paletteAstc);
+            // 加工後の元画像は人が見るためだけのものなので、.svcset には書かずに Library に置く (.svcset を小さく・読み込みを速く)
+            if (data.processedPng != null) SVCProcessedCache.Save(data.inputHash, data.processedPng);
             try
             {
                 // 改行・字下げなし (大量の .svcset を扱うので、小さく・速く読めるように)
@@ -319,6 +327,7 @@ namespace SpriteVariantCompressor.Editor
             data.indexAstc = Bytes(data.indexAstcBase64);
             data.palettePng = Bytes(data.palettePngBase64);
             data.paletteAstc = Bytes(data.paletteAstcBase64);
+            data.processedPng = SVCProcessedCache.Load(data.inputHash);
             data.indexPngBase64 = data.indexAstcBase64 = null;
             data.palettePngBase64 = data.paletteAstcBase64 = null;
             return data;
@@ -378,4 +387,40 @@ namespace SpriteVariantCompressor.Editor
         // ------------------------------------------------------------
     }
 
+    /// <summary>
+    /// 加工後の元画像 (画像の最適加工) の置き場: このコンピューターの Library/SpriteVariantCompressor/Processed/ に、
+    /// .svcset の inputHash (元画像・設定のハッシュ) ごとに PNG で置く。人が区画のマップで見比べるためだけのもの。
+    /// </summary>
+    public static class SVCProcessedCache
+    {
+        const string Dir = "Library/SpriteVariantCompressor/Processed";
+
+        static string PathOf(string hash, int k) => $"{Dir}/{hash}_{k}.png";
+
+        public static void Save(string hash, byte[][] pngs)
+        {
+            if (string.IsNullOrEmpty(hash) || pngs == null) return;
+            try
+            {
+                Directory.CreateDirectory(Dir);
+                for (int k = 0; k < pngs.Length; k++)
+                    if (pngs[k] != null) File.WriteAllBytes(PathOf(hash, k), pngs[k]);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[SpriteVariantCompressor] " + e.Message);
+            }
+        }
+
+        /// <summary>置いてあれば色違いの数だけの PNG (1 つでも欠けていれば null)。</summary>
+        public static byte[][] Load(string hash)
+        {
+            if (string.IsNullOrEmpty(hash) || !File.Exists(PathOf(hash, 0))) return null;
+            var list = new List<byte[]>();
+            for (int k = 0; File.Exists(PathOf(hash, k)); k++) list.Add(File.ReadAllBytes(PathOf(hash, k)));
+            return list.Count > 0 ? list.ToArray() : null;
+        }
+
+        public static bool Has(string hash) => !string.IsNullOrEmpty(hash) && File.Exists(PathOf(hash, 0));
+    }
 }
