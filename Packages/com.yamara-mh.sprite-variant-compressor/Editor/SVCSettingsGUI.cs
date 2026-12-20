@@ -19,8 +19,10 @@ namespace SpriteVariantCompressor.Editor
         public IList<Texture2D> sources = Array.Empty<Texture2D>();
         /// <summary>プリセットのアセットを編集している。</summary>
         public bool isPreset;
-        /// <summary>色の凡例と「既定値に戻す」を Draw の最後に描かない (DrawLegendAndReset を呼び出し側が描く)。</summary>
+        /// <summary>色の凡例を Draw の最後に描かない (DrawLegend を呼び出し側が描く)。</summary>
         public bool legendOutside;
+        /// <summary>「既定値に戻す」を Draw の最後に描かない (DrawResetButton を呼び出し側が描く。「詳しいヒント」の行の左)。</summary>
+        public bool resetOutside;
         public Action repaint;
         /// <summary>値を変える直前に呼ぶ (Undo 用)。</summary>
         public Action record;
@@ -164,11 +166,6 @@ namespace SpriteVariantCompressor.Editor
                 new[] { (int)SVCDownscale.Fit, (int)SVCDownscale.Area, (int)SVCDownscale.Lanczos, (int)SVCDownscale.Nearest }),
                 auto: true, byBase: true, visible: () => settings.downscale < 1f);
             P(SVCTexts.OptimizeImage, Kind.Tradeoff, "optimizeImage", l => settings.optimizeImage = EditorGUILayout.IntSlider(l, settings.optimizeImage, 0, 100), auto: true, byBase: true);
-            bool Optimizing() => settings.optimizeImage > 0;
-            P(SVCTexts.ReshapeDots, Kind.PerImage, "reshapeDots", l => settings.reshapeDots = EditorGUILayout.Toggle(l, settings.reshapeDots), detail: true, byBase: true, visible: Optimizing);
-            P(SVCTexts.ReshapeEdges, Kind.PerImage, "reshapeEdges", l => settings.reshapeEdges = EditorGUILayout.Toggle(l, settings.reshapeEdges), detail: true, byBase: true, visible: Optimizing);
-            P(SVCTexts.ReshapeAlpha, Kind.PerImage, "reshapeAlpha", l => settings.reshapeAlpha = EditorGUILayout.Toggle(l, settings.reshapeAlpha), detail: true, byBase: true, visible: Optimizing);
-            P(SVCTexts.ReshapeBlocks, Kind.PerImage, "reshapeBlocks", l => settings.reshapeBlocks = EditorGUILayout.Toggle(l, settings.reshapeBlocks), detail: true, byBase: true, visible: Optimizing);
             P(SVCTexts.Crop, Kind.PerImage, "cropToContent", l => settings.cropToContent = EditorGUILayout.Toggle(l, settings.cropToContent), byBase: true);
             P(SVCTexts.UseSkinning, null, "useSkinning", l => settings.useSkinning = EditorGUILayout.Toggle(l, settings.useSkinning),
                 visible: () => !settings.HasBase && string.IsNullOrEmpty(settings.subAssetPattern));
@@ -300,7 +297,10 @@ namespace SpriteVariantCompressor.Editor
                 if (finding && hits == 0)
                     EditorGUILayout.HelpBox(_activeQuery.Length > 0 ? SVCLoc.T("見つかりません。", "Nothing found.") : _activeOnlyLocked ? SVCLoc.T("固定した項目はありません。項目名を右クリックすると固定できます。", "No locked settings. Right-click a setting to lock it.")
                         : SVCLoc.T("変えた項目はありません。", "No settings were changed."), MessageType.None);
-                if (!legendOutside) DrawLegendAndReset();
+                if (!legendOutside) DrawLegend();
+                if (!resetOutside)
+                    using (new EditorGUILayout.HorizontalScope())
+                        DrawResetButton();
             }
             finally
             {
@@ -308,21 +308,28 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
-        /// <summary>色の凡例と「既定値に戻す」(legendOutside なら、呼び出し側が好きな所で描く)。</summary>
-        public void DrawLegendAndReset()
+        /// <summary>色の凡例 (legendOutside なら、呼び出し側が好きな所で描く)。</summary>
+        public void DrawLegend()
         {
             _groups ??= MakeGroups();
             if (Event.current.type == EventType.Layout || _ref == null) Refresh();
             DrawKindLegend();
-            using (new EditorGUILayout.HorizontalScope())
-                if (GUILayout.Button(_preset != null ? SVCLoc.T("プリセットの値に戻す", "Reset to the preset") : SVCTexts.ResetDefaults.Text, GUILayout.Width(160)) &&
-                    EditorUtility.DisplayDialog("Sprite Variant Compressor", SVCLoc.T("固定した項目を除くすべての設定を戻しますか？", "Reset every setting except the locked ones?"), SVCLoc.T("戻す", "Reset"), SVCLoc.T("やめる", "Cancel")))
-                {
-                    record?.Invoke();
-                    SVCPresets.CopyAll(_base, settings, settings.lockedFields);
-                    GUI.FocusControl(null);
-                    GUI.changed = true;
-                }
+        }
+
+        /// <summary>「既定値に戻す」のボタン (横並びの中に置く)。戻したら true。</summary>
+        public bool DrawResetButton()
+        {
+            _groups ??= MakeGroups();
+            if (Event.current.type == EventType.Layout || _ref == null) Refresh();
+            var label = new GUIContent(_preset != null ? SVCLoc.T("プリセットの値に戻す", "Reset to the preset") : SVCTexts.ResetDefaults.Text, SVCTexts.ResetDefaults.Tooltip);
+            if (!GUILayout.Button(label, GUILayout.ExpandWidth(false)) ||
+                !EditorUtility.DisplayDialog("Sprite Variant Compressor", SVCLoc.T("固定した項目を除くすべての設定を戻しますか？", "Reset every setting except the locked ones?"), SVCLoc.T("戻す", "Reset"), SVCLoc.T("やめる", "Cancel")))
+                return false;
+            record?.Invoke();
+            SVCPresets.CopyAll(_base, settings, settings.lockedFields);
+            GUI.FocusControl(null);
+            GUI.changed = true;
+            return true;
         }
 
         /// <summary>どの項目を出すか・既定値から変わっているかを決める (Layout のときだけ。描いている途中で項目の数が変わらないように)。</summary>
@@ -442,6 +449,23 @@ namespace SpriteVariantCompressor.Editor
             SVCPresets.Assign(settings, p, a == 0);
             GUI.FocusControl(null);
             GUI.changed = true;
+            Repaint();
+        }
+
+        /// <summary>自動調整の下限・上限を決める (value が null なら外す)。下限が上限を超えたら、もう一方を同じ値にする。</summary>
+        void SetBound(FieldInfo f, bool upper, float? value)
+        {
+            record?.Invoke();
+            settings.autoBounds.RemoveAll(x => x.field == f.Name && x.upper == upper);
+            if (value.HasValue)
+            {
+                var other = settings.autoBounds.FirstOrDefault(x => x.field == f.Name && x.upper != upper);
+                if (other != null && (upper ? other.value > value.Value : other.value < value.Value)) other.value = value.Value;
+                settings.autoBounds.Add(new SVCAutoBound { field = f.Name, upper = upper, value = value.Value });
+                settings.autoBounds.Sort((x, y) => x.field != y.field ? string.CompareOrdinal(x.field, y.field) : x.upper.CompareTo(y.upper)); // git の差分が並び順で変わらないように
+            }
+
+            GUI.FocusControl(null);
             Repaint();
         }
 
@@ -625,6 +649,22 @@ namespace SpriteVariantCompressor.Editor
                     GUI.Label(new Rect(r.x + EditorGUIUtility.labelWidth - 15, r.y + 1, 16, 16), LockIcon, GUIStyle.none);
                     GUI.color = old;
                 }
+
+                // 自動調整の下限・上限は、項目名の右寄りに小さく (例: 32〜64、≥ 6x6)
+                if (p.auto && p.fields.Length == 1 && !p.own && !p.preset)
+                {
+                    var f = p.fields[0];
+                    var lo = settings.autoBounds.FirstOrDefault(x => x.field == f.Name && !x.upper);
+                    var hi = settings.autoBounds.FirstOrDefault(x => x.field == f.Name && x.upper);
+                    if (lo != null || hi != null)
+                    {
+                        string t = lo != null && hi != null ? $"{SVCPresets.BoundLabel(f, lo.value)}〜{SVCPresets.BoundLabel(f, hi.value)}"
+                            : lo != null ? $"≥ {SVCPresets.BoundLabel(f, lo.value)}" : $"≤ {SVCPresets.BoundLabel(f, hi.value)}";
+                        var style = s_boundStyle ??= new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleRight };
+                        GUI.Label(new Rect(r.x, r.y, EditorGUIUtility.labelWidth - 2, EditorGUIUtility.singleLineHeight),
+                            new GUIContent(t, SVCLoc.T("自動調整の下限・上限 (項目名を右クリックで変える)", "Auto-tune range (right-click the name to change)")), style);
+                    }
+                }
             }
 
             using (new EditorGUI.DisabledScope(!p.usable))
@@ -649,6 +689,7 @@ namespace SpriteVariantCompressor.Editor
         }
 
         static GUIContent s_lockIcon;
+        static GUIStyle s_boundStyle;
         static GUIContent LockIcon => s_lockIcon ??= new GUIContent(EditorGUIUtility.IconContent("AssemblyLock").image);
 
         void ParamMenu(Param p)
@@ -661,6 +702,21 @@ namespace SpriteVariantCompressor.Editor
             m.AddSeparator("");
             if (p.preset) m.AddDisabledItem(new GUIContent(SVCLoc.T("プリセットで固定されています", "Locked by the preset")), true);
             else m.AddItem(new GUIContent(SVCLoc.T("固定する (自動調整などで変えない)", "Lock (auto-tune etc. won't change it)")), p.own, () => SetLock(new[] { p }, !p.own));
+            if (p.auto && p.fields.Length == 1 && SVCPresets.Boundable(p.fields[0]))
+            {
+                var f = p.fields[0];
+                float now = SVCPresets.BoundNumber(f.GetValue(settings));
+                string nowText = SVCPresets.BoundLabel(f, now);
+                foreach (bool upper in new[] { false, true })
+                {
+                    var own = settings.autoBounds.FirstOrDefault(x => x.field == f.Name && x.upper == upper);
+                    string what = upper ? SVCLoc.T("上限", "maximum") : SVCLoc.T("下限", "minimum");
+                    if (own != null)
+                        m.AddItem(new GUIContent(SVCLoc.T($"自動調整の{what}を外す (今は {SVCPresets.BoundLabel(f, own.value)})", $"Clear the auto-tune {what} (now {SVCPresets.BoundLabel(f, own.value)})")), true, () => SetBound(f, upper, null));
+                    else
+                        m.AddItem(new GUIContent(SVCLoc.T($"自動調整の{what}に設定 ({nowText})", $"Set as the auto-tune {what} ({nowText})")), false, () => SetBound(f, upper, now));
+                }
+            }
             if (Finding)
                 m.AddItem(new GUIContent(SVCLoc.T("この項目のあるまとまりを開く", "Show in its group")), false, () =>
                 {

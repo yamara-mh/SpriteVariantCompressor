@@ -113,10 +113,10 @@
             "Higher picks better-looking results even when they are bigger.");
 
         public static readonly LocText AutoTuneMinDb = S("最低限の画質 (dB)", "Minimum quality (dB)",
-            "すべての色違いが、目安の画質 (元画像をそのまま「目安の画質」の形式 (既定 ASTC 8x8) にした場合) をこの値以上上回ることを最低限とします (−10〜+10 dB。既定 0 = 目安と同じ以上)。満たした試行の中から「画質と容量の交換比」で選びます (0 なら「目標の画質」も満たした中で一番小さいもの)。最初の設定 (画像の最適加工度・RDO (LZ4 向け)・拡大記録の基準) も、最低限と目標の高い方で決まります (低いほど加工・RDO は強く、基準は大きく)。",
+            "すべての色違いが、目安の画質 (元画像をそのまま「目安の画質」の形式 (既定 ASTC 8x8) にした場合) をこの値以上上回ることを最低限とします (−10〜+10 dB。既定 −1 = 目安より 1 dB 低いまで)。満たした試行の中から「画質と容量の交換比」で選びます (0 なら「目標の画質」も満たした中で一番小さいもの)。最初の設定 (画像の最適加工度・RDO (LZ4 向け)・拡大記録の基準) も、最低限と目標の高い方で決まります (低いほど加工・RDO は強く、基準は大きく)。",
             "どの色違いも、決めた画質より下回らないようにできます。下げると容量を削れます。",
             "上げるほどインデックスが細かくなりやすく、容量が増えます。",
-            "Every variant must beat the reference quality (the source compressed as-is in the reference format, ASTC 8x8 by default) by at least this much (−10 to +10 dB; default 0 = at least as good as the reference). Among the trials that meet it, one is picked by \"Quality-size exchange\" (at 0, the smallest that also meets the goal). The initial settings (image optimization, RDO for LZ4, magnify criterion) also follow the higher of the minimum and the goal (lower: stronger optimization and RDO, a higher criterion).",
+            "Every variant must beat the reference quality (the source compressed as-is in the reference format, ASTC 8x8 by default) by at least this much (−10 to +10 dB; default −1 = up to 1 dB below the reference). Among the trials that meet it, one is picked by \"Quality-size exchange\" (at 0, the smallest that also meets the goal). The initial settings (image optimization, RDO for LZ4, magnify criterion) also follow the higher of the minimum and the goal (lower: stronger optimization and RDO, a higher criterion).",
             "Keeps every variant from falling below the quality you set. Lower it to save space.",
             "Higher tends to pick a finer index and more data.");
         public static readonly LocText AutoTuneGoalDb = S("目標の画質 (dB)", "Goal quality (dB)",
@@ -201,10 +201,10 @@
             "Shrunk areas blur a little (within the tolerance). Splitting spans adds quads (only when it pays off). With Point filtering, shrunk areas are drawn as coarse pixels. Not available without packing or with Full Rect.");
 
         public static readonly LocText ShrinkMaxStep = S("許容色変化量 (ΔE)", "Allowed color step (ΔE)",
-            "縮小記録の唯一の基準です (ΔE、0〜25。既定 3)。となりの画素との色の差がこれ以下の所だけを縮小し、引き伸ばしたときにどの画素もこれ以上変わらない一番低い解像度にします (全部の色違いのうち最大の差で見ます。不透明度の差は × 100 で合わせます)。縮小した所どうしの共有も、違いがこれ以下のときだけ行います。",
+            "縮小記録の唯一の基準です (ΔE、0〜25。既定 2、ポイントでは 1)。となりの画素との色の差がこれ以下の所だけを縮小し、引き伸ばしたときにどの画素もこれ以上変わらない一番低い解像度にします (全部の色違いのうち最大の差で見ます。不透明度の差は × 100 で合わせます)。縮小した所どうしの共有も、違いがこれ以下のときだけ行います。",
             "大きくすると、より多くの所をより低い解像度にでき、インデックスが小さくなります。",
             "大きくすると、なだらかな所の色の段差やぼやけが見えやすくなります。小さくすると縮小される所が減ります。",
-            "The only criterion for shrinking (ΔE, 0–25, default 3). Only areas where the color difference to the neighboring pixels is at most this are shrunk, to the lowest resolution at which no pixel changes by more than this after stretching back (the largest difference over all variants; opacity difference counts × 100). Shrunk areas are shared with each other only within this difference too.",
+            "The only criterion for shrinking (ΔE, 0–25, default 2; 1 for Point). Only areas where the color difference to the neighboring pixels is at most this are shrunk, to the lowest resolution at which no pixel changes by more than this after stretching back (the largest difference over all variants; opacity difference counts × 100). Shrunk areas are shared with each other only within this difference too.",
             "Larger lets more areas use lower resolutions, so the index gets smaller.",
             "Larger makes steps and blur in smooth areas easier to see. Smaller shrinks fewer areas.");
 
@@ -368,38 +368,6 @@
             "Slightly redraws the source images at the start of the build so they compress, share and shrink more easily (0–100, default 25). All variants are processed together, and opacity is unchanged.\n- Evens out barely visible color wobble, noise and dithering, and sets flat areas to one color (gradients and intended dots are kept)\n- In symmetric pictures, evens out slight differences between mirrored pixels\n- Redraws blocks that miss shrinking or sharing by only a few pixels\n- Blends dots that exist only in the source of a shared block, and offsets at its borders\nThe quality report compares with the unprocessed originals. Click an image in the area map to compare original, rendered and difference.",
             "Removes noise and dithering, reducing compression noise and making block sharing and shrinking more likely.",
             "The look differs slightly from the original (fine texture and intended dithering are smoothed too). Too high looks flat.");
-
-        public static readonly LocText ReshapeDots = S("孤立した点を消す", "Remove isolated dots",
-            "最適加工で、まわりと違う 1〜2 画素の小さな点を、まわりの色で塗ります (最適加工度 35 未満は 1 画素、35 以上は 2 画素まで)。全部の色違いをまとめて見て、全部の色違いで同じ位置の色で塗ります。\n残すもの: 線としてつながっている所 (1px の線)、まわりも点ばかりの所 (ディザ・細かい質感)、2 色の境目の中間色、全部の色違いでまわりと大きく違う点 (目のハイライトなど。最適加工度が高いほど基準が下がる)。既定はオフ (同梱のジャケットなどでは、容量・画質ともはっきりした効果がありませんでした)。",
-            "1 ドットのノイズのためにインデックスの座標が飛ばなくなり、まわりの圧縮のノイズが減ります。",
-            "意図した小さな点が消えることがあります (コントラストの弱いもの)。",
-            "During optimization, paints small dots of 1–2 pixels that differ from their surroundings with the surrounding color (1 pixel below optimization 35, up to 2 at 35 or more). All variants are judged together and painted from the same position.\nKept: pixels connected as a line (1 px lines), areas where the surroundings are dots too (dithering, fine texture), in-between colors at two-color edges, and dots that differ strongly from their surroundings in every variant (eye highlights and the like; the bar lowers as optimization rises). Off by default (no clear size or quality gain on the bundled jacket and similar art).",
-            "Index coordinates no longer jump for single-pixel noise, so compression noise around it drops.",
-            "Intended small dots may disappear (low-contrast ones).");
-
-        public static readonly LocText ReshapeEdges = S("線・色の境目を描き直す", "Redraw lines and color edges",
-            "最適加工で、線や色の境目のまわりのノイズ・にじみ・1 画素の凸凹を除き、なめらかにした境目をアンチエイリアスして描き直します。\n1. L0 勾配最小化 (領域融合) で、画像をほぼ同じ色の面に分けます (全部の色違いで同じ分け方)。\n2. 境目の近くの画素ごとに、7 × 7 の範囲の面 (4 つまで) の「その面らしさ」をならし、境目の線から画素が覆われる割合を求めて、近くの面の色で塗り直します。面の色はその画素の近くの平均なので陰影は残ります。\n欠けを防ぐため、面の中の画素は自分の面の割合を半分より下げません (輪郭から 1 画素飛び出した凸凹だけは消します)。細い線・模様など、どの面の色の間にもない画素とそのまわりは変えません。既定はオフ。",
-            "線のまわりのノイズ・にじみが消えて線がくっきりし、インデックスの座標がなめらかに変わるので、圧縮のノイズも出にくくなります。",
-            "元画像との差は大きくなります。最適加工度を上げると細い線がとぎれることがあります。",
-            "During optimization, removes noise, smudges and single-pixel bumps around lines and color edges, and redraws the smoothed edges with anti-aliasing.\n1. L0 gradient minimization (region fusion) splits the image into nearly flat regions (the same split for every variant).\n2. For each pixel near an edge, the membership of each region (up to 4) in the surrounding 7 × 7 is smoothed, and the share of the pixel covered from the edge line decides how the nearby region colors are mixed. Region colors are local averages, so shading stays.\nTo avoid chipping, a pixel inside a region never drops below half of its own region (only single-pixel bumps off an outline are removed). Fine lines, patterns and other pixels that lie between no region colors, and their surroundings, are left unchanged. Off by default.",
-            "Noise and smudges around lines disappear so lines look crisp, and index coordinates change smoothly, which reduces compression noise.",
-            "The difference from the original grows. At high optimization, thin lines may break.");
-
-        public static readonly LocText ReshapeAlpha = S("輪郭のガタつきも整える", "Smooth the outline too",
-            "「線・色の境目を描き直す」を、透明との境目 (シルエット) にも使います。不透明度が変わります (もともと透明な画素は透明のまま)。孤立した点・ブロックの中の小さな塊を消すときも、半透明の所を対象にします。Physics Shape・ピボット・メッシュの輪郭は、加工前の元画像から作るので変わりません。",
-            "シルエットの階段状のガタつきが減り、輪郭の圧縮のノイズが減ります。",
-            "輪郭が少しやわらかくなります。",
-            "Applies \"Redraw lines and color edges\" to edges against transparency (the silhouette) as well. Opacity changes (originally transparent pixels stay transparent). Dot and clump removal also covers semi-transparent areas. The physics shape, pivot and mesh outline are made from the unprocessed sources, so they don't change.",
-            "Fewer stair steps in the silhouette, less compression noise along the outline.",
-            "The outline gets slightly softer.");
-
-        public static readonly LocText ReshapeBlocks = S("ブロックの中の小さな色の塊をそろえる", "Merge small clumps within blocks",
-            "最適加工で、インデックスの圧縮のブロック (インデックスの圧縮が 8x8 なら 8 × 8 画素) の中に色の塊が 3 つ以上あるとき、ごく小さい塊 (最適加工度で 1〜4 画素) を、まわりの色にそろえます。「孤立した点を消す」と同じ見分け方で、線・ディザ・境目の中間色・意図した点は残します。ブロックの位置は作業用の画像の原点から数えます (ブロックの境目の位置を探す設定とは少しずれることがあります)。",
-            "ブロックの中の色が減り、ASTC で表しやすくなります。",
-            "小さな描き込みが消えることがあります。",
-            "During optimization, when a block of the index compression (8 × 8 pixels for 8x8) contains three or more color clumps, tiny clumps (1–4 pixels by optimization) are painted with the surrounding color. Lines, dithering, in-between edge colors and intended dots are kept as in \"Remove isolated dots\". Blocks are counted from the work image's origin (they may differ slightly from the searched block grid).",
-            "Fewer colors per block, which ASTC represents more easily.",
-            "Small drawn details may disappear.");
 
         public static readonly LocText Lz4AwareCost = S("LZ4 で圧縮したあとの大きさで損得を判断", "Judge costs after LZ4",
             "縮小・共有・区間の分け方などの損得を、AssetBundle の LZ4 で圧縮したあとの大きさで判断します。Sprite の頂点・三角形のデータは LZ4 でよく縮み (約 55 %)、インデックスの ASTC はあまり縮まない (約 85 %) ので、四角形 1 つの重みを約 0.65 倍にします。",

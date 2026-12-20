@@ -15,16 +15,16 @@ PKG = os.path.join(ROOT, 'Packages', 'com.yamara-mh.sprite-variant-compressor')
 
 # 既定値の書き方 (設定の既定値と同じ。表示用)
 DEFAULTS = {
-    'autoTune': 'オフ', 'autoTuneMinutes': '5.0 分', 'autoTuneTrials': '3 回 (1〜40)', 'autoTuneMinDb': '0 dB (−10〜+10)', 'autoTuneGoalDb': '0 dB (−10〜+10)', 'autoTuneTradeoff': '1 (0〜4。0 = 使わない)', 'originalFidelity': '100 (0〜100)',
+    'autoTune': 'オフ', 'autoTuneMinutes': '5.0 分', 'autoTuneTrials': '3 回 (1〜40)', 'autoTuneMinDb': '−1 dB (−10〜+10)', 'autoTuneGoalDb': '0 dB (−10〜+10)', 'autoTuneTradeoff': '1 (0〜4。0 = 使わない)', 'originalFidelity': '100 (0〜100)',
     'indexBlock': 'ASTC 8x8', 'noVariants': 'オフ (元画像が 1 枚のときだけ出る)',
     'gridSize': '32 (8〜64)', 'paletteFormat': 'ASTC 4x4', 'rdoLz4': '0 (0〜100)', 'uniformBlockDeltaE': 'ΔE 1 (0〜5)',
-    'downscale': '1 (0.1〜1)', 'downscaleMethod': '復元に合わせて強調', 'optimizeImage': '25 (0〜100)', 'reshapeDots': 'オフ', 'reshapeEdges': 'オフ', 'reshapeAlpha': 'オフ', 'reshapeBlocks': 'オフ', 'cropToContent': 'オフ',
+    'downscale': '1 (0.1〜1)', 'downscaleMethod': '復元に合わせて強調', 'optimizeImage': '25 (0〜100)', 'cropToContent': 'オフ',
     'useSkinning': 'オフ', 'alignVariants': 'オン', 'diceBlockSize': '16 px', 'reuseBlocks': 'オン', 'shareDeltaE': 'ΔE 3 (0〜30)',
     'mirrorDeltaE': 'ΔE 10 (0〜50)', 'mirrorFlipExceptDiff': 'オフ (オリジナル維持度 50 以下でオン。自動調整では線対称の一致度が維持度を超えたらオン)', 'noiseTolerance': '50 %',
     'shareByLines': 'オフ (オリジナル維持度 100 未満でオン)',
     'shareClumpTolerance': '0 (0〜1。オリジナル維持度で決まる)', 'shareLooseness': '0 (0〜1。オリジナル維持度で決まる)',
     'mirrorBlendWidth': '4 px (0〜16)', 'shiftShare': 'オン',
-    'shrinkSimpleAreas': 'オン', 'shrinkDeltaE': 'ΔE 3 (0〜25。ポイントでは ΔE 1)', 'magnifyComplexAreas': 'オン',
+    'shrinkSimpleAreas': 'オン', 'shrinkDeltaE': 'ΔE 2 (0〜25。ポイントでは ΔE 1)', 'magnifyComplexAreas': 'オン',
     'magnifyLambda': '0.02 (0.01〜0.2)', 'magnifyMode': 'ブロック基準',
     'seamBlend': '100 %', 'sameSpotDeltaE': 'ΔE 5 (0〜30)', 'differenceThreshold': '0.3 (0.02〜0.9)', 'differenceMinPixels': '8 px (1〜256)',
     'differenceDilate': '2 px (0〜8)', 'paletteRefinePasses': '1 回 (0〜3)', 'somContrastWeight': '32 (0〜64)',

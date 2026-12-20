@@ -25,16 +25,16 @@ namespace SpriteVariantCompressor.Editor
         {
             var importer = (SpriteVariantSetImporter)target;
             string path = importer.assetPath;
-            SVCLoc.LanguagePopup();
-
             var data = SvcSetFile.ReadCached(path);
+            _panel ??= new SVCSetPanel(path, Repaint);
+            // 「既定値に戻す」は設定を出しているときだけ、「詳しいヒント」の行の左に
+            SVCLoc.LanguagePopup(data != null && (!data.IsBuilt || Tab == 0) ? () => _panel.DrawResetButton(data) : (Action)null);
             if (data == null)
             {
                 EditorGUILayout.HelpBox(SVCLoc.T(".svcset を読み込めませんでした。", "Could not read the .svcset file."), MessageType.Error);
                 return;
             }
 
-            _panel ??= new SVCSetPanel(path, Repaint);
             _panel.DrawBuildBar(data, !data.IsBuilt || Tab == 0);
             if (data.IsBuilt)
             {

@@ -216,9 +216,15 @@ namespace SpriteVariantCompressor.Editor
             string keep = settings.autoTune && settings.keepFields != null ? string.Join(",", settings.keepFields.OrderBy(x => x, StringComparer.Ordinal)) : "";
             hs.presetGuid = "";
             hs.lockedFields.Clear();
+            // 下限・上限は自動調整の結果だけ変える
+            var bounds = settings.boundsResolved ?? settings.autoBounds;
+            string bound = settings.autoTune && bounds != null && bounds.Count > 0
+                ? string.Join(",", bounds.Select(x => $"{x.field}{(x.upper ? "<=" : ">=")}{x.value.ToString(System.Globalization.CultureInfo.InvariantCulture)}").OrderBy(x => x, StringComparer.Ordinal)) : "";
+            hs.autoBounds.Clear();
             // 使っていない項目は文字列に入れない (結果に関わらないので、作り直しにならないように)
-            h.Append(JsonUtility.ToJson(hs).Replace("\"presetGuid\":\"\",\"lockedFields\":[],", "").Replace("\"useSkinning\":false,", ""));
+            h.Append(JsonUtility.ToJson(hs).Replace("\"presetGuid\":\"\",\"lockedFields\":[],\"autoBounds\":[],", "").Replace("\"useSkinning\":false,", ""));
             if (keep.Length > 0) h.Append(keep);
+            if (bound.Length > 0) h.Append(bound);
             h.Append(sourcePaths.Count);
             foreach (var p in sourcePaths)
             {
@@ -709,26 +715,8 @@ namespace SpriteVariantCompressor.Editor
                         log.AppendLine(SVCLoc.T($"  最適加工: 3 色の混合点 {strayMix}・珍しい色の点 {strayRare} 画素を、まわりの色で塗った", $"  optimization: filled {strayMix} three-color mix points and {strayRare} rare-color dots with surrounding colors"));
                     }
 
-                    if (settings.reshapeDots)
-                    {
-                        int dots = ReshapeDots(src, cwW, chW, so, so >= 0.35f ? 2 : 1, 0, 0, settings.reshapeAlpha);
-                        log.AppendLine(SVCLoc.T($"  最適加工: 孤立した点 {dots} 画素を、まわりの色で塗った", $"  optimization: filled {dots} isolated dot pixels with surrounding colors"));
-                    }
-
                     int flatPx = SmoothFlatNoise(src, cwW, chW, so);
                     log.AppendLine(SVCLoc.T($"  最適加工: わずかなノイズを均した画素 {flatPx}", $"  optimization: smoothed faint noise in {flatPx} pixels"));
-                    if (settings.reshapeEdges || settings.reshapeAlpha)
-                    {
-                        int edgePx = ReshapeEdges(src, cwW, chW, so, settings.reshapeAlpha);
-                        log.AppendLine(SVCLoc.T($"  最適加工: 線・色の境目を描き直した画素 {edgePx}", $"  optimization: redrew {edgePx} pixels at lines and color edges"));
-                    }
-
-                    if (settings.reshapeBlocks)
-                    {
-                        int bk = Math.Max(4, SVCFormats.Block(settings.indexBlock));
-                        int blockPx = ReshapeDots(src, cwW, chW, so, 0, bk, 1 + Mathf.RoundToInt(3 * so), settings.reshapeAlpha);
-                        log.AppendLine(SVCLoc.T($"  最適加工: ブロックの中の小さな色の塊 {blockPx} 画素をまわりの色にそろえた", $"  optimization: merged {blockPx} pixels of small clumps inside blocks"));
-                    }
                     if (fbOpt != null && fbOpt.pass1)
                     {
                         fbOpt.optimized = src.Select(a => (Color32[])a.Clone()).ToArray();
@@ -1701,6 +1689,15 @@ namespace SpriteVariantCompressor.Editor
                                         break;
                                     }
                             }
+                        }
+
+                        // 自動調整の下限・上限 (外れたら、範囲の中で一番近い形式)
+                        if (SVCPresets.Range(settings, nameof(settings.paletteFormat), out float plo, out float phi) && ((int)steps[i] < plo || (int)steps[i] > phi))
+                        {
+                            int best = -1;
+                            for (int c = 0; c < steps.Length; c++)
+                                if ((int)steps[c] >= plo && (int)steps[c] <= phi && Eval(steps[c]) != null && (best < 0 || Math.Abs(c - i) < Math.Abs(best - i))) best = c;
+                            if (best >= 0) i = best;
                         }
 
                         palFmt = steps[i];

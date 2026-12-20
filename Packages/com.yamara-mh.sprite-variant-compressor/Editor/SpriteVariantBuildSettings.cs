@@ -93,6 +93,15 @@ namespace SpriteVariantCompressor.Editor
     /// ブロックごとの指定。範囲 (作業用の画像の座標: 元画像から「切り取った範囲」(report.indexRect) の左下を原点、右・上が正) に
     /// 1 画素でもかかるブロックすべてに効く。後の指定ほど優先。ブロックの大きさ・境目が変わっても、範囲で指定しているので近いブロックに効く。
     /// </summary>
+    /// <summary>自動調整の下限・上限 (項目名を右クリックして「自動調整の下限に設定」「自動調整の上限に設定」)。</summary>
+    [Serializable]
+    public sealed class SVCAutoBound
+    {
+        public string field;   // この型のフィールドの名前
+        public bool upper;     // true = 上限、false = 下限
+        public float value;    // 数の項目はその値、インデックスの圧縮はブロックの一辺、パレットの圧縮は列挙の値 (無圧縮 = 0)
+    }
+
     [Serializable]
     public sealed class SVCBlockEdit
     {
@@ -132,6 +141,10 @@ namespace SpriteVariantCompressor.Editor
         public List<string> lockedFields = new List<string>();
         // ビルド中だけ使う: 変えてはいけない項目 (プリセットとセットで固定したものの両方。SVCPresets.Resolve が決める。無ければ null)
         [NonSerialized] internal HashSet<string> keepFields;
+        // このセットで決めた、自動調整 (と「画像の特徴から値を設定」) で決める値の下限・上限。固定した項目には使わない
+        public List<SVCAutoBound> autoBounds = new List<SVCAutoBound>();
+        // ビルド中だけ使う: プリセットの下限・上限も合わせたもの (SVCPresets.Resolve が決める。無ければ autoBounds を使う)
+        [NonSerialized] internal List<SVCAutoBound> boundsResolved;
 
         public bool HasBase => !string.IsNullOrEmpty(baseSetGuid);
 
@@ -141,7 +154,7 @@ namespace SpriteVariantCompressor.Editor
         public int autoTuneTrials = 3;       // 試行回数 (1〜40)。試行時間とどちらかに達したら打ち切る (試行の一覧に出る回数。最低 1 回)
         // 自動調整の目安 (目安の画質との差 dB、−10〜+10): 最低限 = すべての色違いがこれ以上、目標 = 1 つ以上の色違いがこれ以上。
         // 両方を満たした設定の中で一番小さいものを選ぶ。最初の設定 (最適加工・RDO・拡大記録の基準) も、高い方の値で画質寄り・容量寄りにする
-        public float autoTuneMinDb = 0f;
+        public float autoTuneMinDb = -1f;
         public float autoTuneGoalDb = 0f;
         // 画質と容量の交換比 (0〜4、既定 1。0 = 使わない): 最低限を満たした試行から 1 つ選ぶ基準。「画質 1 % あたり容量 N % まで増えてよい」。
         // 画質 1 % = 目安の方式 (元画像をそのまま ASTC) で容量を 1 % 増やしたときに上がる画質。目安の形式と 1 段細かい形式の画質・容量から求めるので、
@@ -192,7 +205,7 @@ namespace SpriteVariantCompressor.Editor
         public bool shrinkSimpleAreas = true;
         // 縮小記録の許容色変化量 (ΔE、0〜25): その向きのとなりの画素との色の差がこれ以下で、引き伸ばしたときにどの画素もこれ以上
         // 変わらない (ΔE。不透明度の差は × 100 で合わせる) 一番低い解像度にする
-        public float shrinkDeltaE = 3f;
+        public float shrinkDeltaE = 2f;
         // 複雑な箇所を拡大記録: 拡大なしで一度作って描き戻し、誤差の減り ÷ 増える容量が大きいブロックを高い解像度で
         // インデックスに入れて作り直す (圧縮のノイズが目立たなくなる。2 回作る)。描き戻すと縮小記録の許容色変化量を超えた縮小の所は、
         // 作り直すときに通常の記録にする
@@ -206,10 +219,6 @@ namespace SpriteVariantCompressor.Editor
         public int optimizeImage = 25;
         // 最適加工の描き直し (最適加工度が 1 以上のとき。強さは最適加工度で決まる)。ASTC が得意な形に描き直す (元画像との差は増える)。
         // 同梱のジャケット・手元の衣装の画像では、容量・画質とも効果がはっきりしなかったので既定はどれもオフ
-        public bool reshapeDots;           // 孤立した点 (1〜2 画素) を消す。線の一部・ディザ・意図した点 (全部の色違いでコントラストの強い点) は残す
-        public bool reshapeEdges;          // 線・色の境目のまわりのノイズ・凸凹を除き、なめらかにした境目をアンチエイリアスして描き直す (L0 勾配最小化で面に分けてから)
-        public bool reshapeAlpha;          // 輪郭 (透明との境目) のガタつきも整える (不透明度が変わる。Physics Shape・メッシュの輪郭は加工前のまま)
-        public bool reshapeBlocks;         // インデックスの圧縮のブロックの中に色の塊が 3 つ以上あれば、小さな塊をまわりの色にそろえる
         // RDO (レート歪み最適化) の度合い (0〜100): わずかに画質を犠牲にして、インデックスの ASTC のブロック列を LZ4 で縮みやすくする
         public int rdoLz4 = 0;
         // 単色とみなす色の差 (ΔE、0 = しない): インデックスの ASTC のブロックのうち、全色違いで描いた色がブロックの中のある画素の色から
@@ -259,7 +268,7 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>補間のしかたごとの既定値: 縮小記録の許容色変化量 (ポイントは粗い画素がそのまま見えるので厳しく)。</summary>
-        public static float DefaultShrinkDeltaE(SVCFilter f) => f == SVCFilter.Point ? 1f : 3f;
+        public static float DefaultShrinkDeltaE(SVCFilter f) => f == SVCFilter.Point ? 1f : 2f;
         /// <summary>補間のしかたごとの既定値: 縮小のしかた (ポイントは引き伸ばすときに混ざらないので、強調すると縁が見える)。</summary>
         public static SVCDownscale DefaultDownscaleMethod(SVCFilter f) => f == SVCFilter.Point ? SVCDownscale.Nearest : SVCDownscale.Fit;
         /// <summary>補間のしかたごとの既定値: のりしろを用いない (ポイントならとなりの区間の色を拾わないので不要)。</summary>
@@ -350,6 +359,7 @@ namespace SpriteVariantCompressor.Editor
         {
             var c = (SpriteVariantBuildSettings)MemberwiseClone();
             c.lockedFields = lockedFields != null ? new List<string>(lockedFields) : new List<string>();
+            c.autoBounds = autoBounds?.Select(b => new SVCAutoBound { field = b.field, upper = b.upper, value = b.value }).ToList() ?? new List<SVCAutoBound>();
             c.blockEdits = blockEdits?.Select(e => e.Clone()).ToList() ?? new List<SVCBlockEdit>();
             return c;
         }
