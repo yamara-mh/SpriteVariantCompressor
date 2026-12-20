@@ -94,19 +94,19 @@ namespace SpriteVariantCompressor
             }
         }
 
-        /// <summary>描くときの補間 (0 = ポイント、1 = バイリニア)。</summary>
+        /// <summary>描くときの補間 (0 = ポイント、1 = バイリニア、2 = FSR 1 (EASU))。</summary>
         public int filter = 1;
 
         /// <summary>描き方のフラグ (1 = パレットの位置を丸める)。</summary>
         public int flags;
 
-        /// <summary>インデックス画像のサイズ (幅, 高さ)、補間 (z: 0 = バイリニア、1 = ポイント)、フラグ (w)。</summary>
+        /// <summary>インデックス画像のサイズ (幅, 高さ)、補間 (z: 0 = バイリニア、1 = ポイント、2 = FSR 1 (EASU))、フラグ (w)。</summary>
         public Vector4 IndexParams
         {
             get
             {
                 var tex = sprite != null ? sprite.texture : null;
-                return new Vector4(tex != null ? tex.width : 1, tex != null ? tex.height : 1, filter == 0 ? 1 : 0, flags);
+                return new Vector4(tex != null ? tex.width : 1, tex != null ? tex.height : 1, filter == 0 ? 1 : filter == 2 ? 2 : 0, flags);
             }
         }
 

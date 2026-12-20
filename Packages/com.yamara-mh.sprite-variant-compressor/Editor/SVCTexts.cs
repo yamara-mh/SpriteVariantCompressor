@@ -458,12 +458,12 @@
             "Size of text and controls in this window (100–200 %). Saved on this computer.");
 
         public static readonly LocText FilterMode = S("フィルターモード", "Filter mode",
-            "このパッケージはインデックスを色にしてから混ぜるので、混ぜる画素の数だけインデックスとパレットを読みます (普通の画像のバイリニアは GPU が 4 画素をまとめて読むので 1 回)。バイリニア … 近くの 4 画素を混ぜる (読み込み 4 + 4) / ポイント … 一番近い 1 画素をそのまま描く (1 + 1。ドット絵向け)。等倍で描くときはどれも同じ見た目です。",
-            "ポイントはドット絵がくっきりし、読み込みも 4 分の 1 です。",
-            "ポイントは画素の形が目立ちます。ポイントで縮小記録した所は粗い画素で描かれます。",
-            "Indices are turned into colors before blending, so the index and palette are read once per blended pixel (a normal bilinear image is one read, since the GPU reads the 4 pixels at once). Bilinear … blends the 4 nearest pixels (4 + 4 reads) / Point … draws the nearest pixel as is (1 + 1, for pixel art). All look the same at 1:1.",
-            "Point keeps pixel art crisp with a quarter of the reads.",
-            "Point shows pixels. Areas shrunk with Point are drawn as coarse pixels.");
+            "このパッケージはインデックスを色にしてから混ぜるので、混ぜる画素の数だけインデックスとパレットを読みます (普通の画像のバイリニアは GPU が 4 画素をまとめて読むので 1 回)。バイリニア … 近くの 4 画素を混ぜる (読み込み 4 + 4) / ポイント … 一番近い 1 画素をそのまま描く (1 + 1。ドット絵向け) / FSR 1 … 拡大して描く所 (縮小率・縮小記録した所、画面に大きく出したとき) だけ、AMD FidelityFX Super Resolution 1 の拡大 (EASU) で、まわり 12 画素から境目の向きを求めて境目に沿って混ぜる (12 + 12。まわりが同じ色なら 1 + 1)。それ以外はバイリニアと同じです。等倍で描くときはどれも同じ見た目です。",
+            "ポイントはドット絵がくっきりし、読み込みも 4 分の 1 です。FSR 1 は拡大した所の線・境目がぼけにくく、リンギング (境目のまわりの縞) も出ません。縮小率を 1 未満にしたセットでは、試した絵で画質 −0.1〜+1.1 dB・容量 0〜−15 % でした。",
+            "ポイントは画素の形が目立ちます。ポイントで縮小記録した所は粗い画素で描かれます。FSR 1 は拡大した所の読み込みが 3 倍ほどになります。縮小率 1 では縮小記録した所しか変わらず、効果はほとんどありません。",
+            "Indices are turned into colors before blending, so the index and palette are read once per blended pixel (a normal bilinear image is one read, since the GPU reads the 4 pixels at once). Bilinear … blends the 4 nearest pixels (4 + 4 reads) / Point … draws the nearest pixel as is (1 + 1, for pixel art) / FSR 1 … only where the image is magnified (downscaled or shrunk areas, or when drawn larger on screen), uses the AMD FidelityFX Super Resolution 1 upscaler (EASU): it finds the edge direction from 12 nearby pixels and blends along the edge (12 + 12 reads; 1 + 1 where they all match). Elsewhere it is the same as Bilinear. All look the same at 1:1.",
+            "Point keeps pixel art crisp with a quarter of the reads. FSR 1 keeps lines and edges sharper where magnified, without ringing. With downscale below 1, the tested images gave −0.1 to +1.1 dB quality and 0 to −15 % size.",
+            "Point shows pixels. Areas shrunk with Point are drawn as coarse pixels. FSR 1 reads about 3 times as much where magnified. At downscale 1 only shrunk areas change, so it has little effect.");
 
         public static readonly LocText SnapPaletteCoords = S("パレットの位置を丸める", "Snap palette lookups",
             "インデックスが指すパレットの位置を、一番近いマスの中心に丸めて読みます。オフなら値どおりの位置で読み、マスの間の色も混ぜて使います (ASTC の誤差でわずかにずれた分も、となりのマスの色が少し混ざります)。",

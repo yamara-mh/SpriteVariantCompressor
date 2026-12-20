@@ -27,7 +27,7 @@ SAMPLER(sampler_PaletteTex);
 
 // レイアウトは全シェーダー・全パスで同一にすること (SRP Batcher の条件)
 CBUFFER_START(UnityPerMaterial)
-    float4 _IndexParams;    // (幅, 高さ, 補間: 0 = バイリニア、1 = ポイント, フラグ SVC_FLAG_*)
+    float4 _IndexParams;    // (幅, 高さ, 補間: 0 = バイリニア、1 = ポイント、2 = FSR 1 (EASU), フラグ SVC_FLAG_*)
     float4 _PaletteParams;  // (G, K, 1/テクスチャの幅, 1/テクスチャの高さ)。圧縮したパレットは段ごとに広げてある (段の間隔 = 高さ / K)
     half4 _Color;
     float _Variant;         // バリアント番号 (SpriteRenderer は Renderer Shader User Value、uGUI は UV1 を足す)
@@ -66,6 +66,94 @@ inline half4 SVC_Texel(int2 t, float variant)
     return c;
 }
 
+// ---- FSR 1 (EASU) の拡大 (_IndexParams.z = 2 で、拡大して描く所だけ)
+// AMD FidelityFX Super Resolution 1 の EASU (Edge Adaptive Spatial Upsampling) の考え方を、インデックスを色にしてから混ぜる形に書き直したもの。
+// 元: https://github.com/GPUOpen-Effects/FidelityFX-FSR  MIT License, Copyright (c) 2021 Advanced Micro Devices, Inc.
+// まわり 12 テクセルの明るさから境目の向き・強さを求め、境目に沿って伸ばした Lanczos 2 に近い重みで混ぜる。
+// 結果は真ん中の 4 テクセルの最小〜最大に収める (リンギングが出ず、のりしろ 1 テクセルの外の色がその範囲を超えて混ざらない)。
+// ビルド側の同じ計算: Editor/Easu.cs
+//     b c
+//   e f g h
+//   i j k l
+//     n o
+static const int2 SVC_EasuTap[12] = { int2(0, -1), int2(1, -1), int2(-1, 0), int2(0, 0), int2(1, 0), int2(2, 0),
+                                     int2(-1, 1), int2(0, 1), int2(1, 1), int2(2, 1), int2(0, 2), int2(1, 2) };
+
+void SVC_EasuSet(inout float2 dir, inout float len, float w, float lA, float lB, float lC, float lD, float lE)
+{
+    float dc = lD - lC, cb = lC - lB, dx = lD - lB;
+    float lx = saturate(abs(dx) / max(max(abs(dc), abs(cb)), 1e-8));
+    float ec = lE - lC, ca = lC - lA, dy = lE - lA;
+    float ly = saturate(abs(dy) / max(max(abs(ec), abs(ca)), 1e-8));
+    dir += float2(dx, dy) * w;
+    len += (lx * lx + ly * ly) * w;
+}
+
+half4 SVC_Easu(int2 i0, float2 f, float variant)
+{
+    int2 mx = int2(_IndexParams.xy) - 1;
+    bool plain = _PaletteParams.x < 0.5;
+    half4 idx[12];
+    [unroll] for (int t0 = 0; t0 < 12; t0++) idx[t0] = LOAD_TEXTURE2D_LOD(_MainTex, clamp(i0 + SVC_EasuTap[t0], 0, mx), 0);
+    bool same = true;
+    [unroll] for (int t1 = 0; t1 < 12; t1++) same = same && all(idx[t1] == idx[3]);
+
+    half4 res;
+    // 12 テクセルとも同じ値 (ベタ塗りの所) なら 1 回だけ読む
+    UNITY_BRANCH
+    if (same)
+    {
+        res = plain ? half4(idx[3].rgb * idx[3].a, idx[3].a) : SVC_Lookup(idx[3], variant);
+    }
+    else
+    {
+        float4 c[12];
+        float l[12];
+        [unroll] for (int t2 = 0; t2 < 12; t2++)
+        {
+            c[t2] = plain ? float4(idx[t2].rgb * idx[t2].a, idx[t2].a) : (float4)SVC_Lookup(idx[t2], variant);
+            l[t2] = 0.5 * c[t2].r + c[t2].g + 0.5 * c[t2].b;
+        }
+
+        float2 dir = 0;
+        float len = 0;
+        SVC_EasuSet(dir, len, (1 - f.x) * (1 - f.y), l[0], l[2], l[3], l[4], l[7]);
+        SVC_EasuSet(dir, len, f.x * (1 - f.y), l[1], l[3], l[4], l[5], l[8]);
+        SVC_EasuSet(dir, len, (1 - f.x) * f.y, l[3], l[6], l[7], l[8], l[10]);
+        SVC_EasuSet(dir, len, f.x * f.y, l[4], l[7], l[8], l[9], l[11]);
+
+        float dr = dot(dir, dir);
+        dir = dr < 1.0 / 32768.0 ? float2(1, 0) : dir * rsqrt(max(dr, 1e-12));
+        len *= 0.5;
+        len *= len;
+        float stretch = dot(dir, dir) / max(abs(dir.x), abs(dir.y));
+        float2 len2 = float2(1 + (stretch - 1) * len, 1 - 0.5 * len);
+        float lob = 0.5 + ((1.0 / 4.0 - 0.04) - 0.5) * len;
+        float clp = 1.0 / lob;
+
+        float4 acc = 0;
+        float aw = 0;
+        [unroll] for (int t3 = 0; t3 < 12; t3++)
+        {
+            float2 off = float2(SVC_EasuTap[t3]) - f;
+            float2 v = float2(dot(off, dir), dot(off, float2(-dir.y, dir.x))) * len2;
+            float d2 = min(dot(v, v), clp);
+            float wB = 2.0 / 5.0 * d2 - 1, wA = lob * d2 - 1;
+            wB *= wB;
+            wA *= wA;
+            float w = (25.0 / 16.0 * wB - (25.0 / 16.0 - 1.0)) * wA;
+            acc += c[t3] * w;
+            aw += w;
+        }
+
+        float4 mn = min(min(c[3], c[4]), min(c[7], c[8]));
+        float4 mxc = max(max(c[3], c[4]), max(c[7], c[8]));
+        res = (half4)clamp(acc / aw, mn, mxc);
+    }
+
+    return res;
+}
+
 inline half4 SVC_Bilerp(half4 c00, half4 c10, half4 c01, half4 c11, float2 f)
 {
     return lerp(lerp(c00, c10, f.x), lerp(c01, c11, f.x), f.y);
@@ -94,6 +182,11 @@ inline half4 SVC_Sample(float2 uv, float variant)
     if (single)
     {
         c = SVC_Texel((int2)floor(p + 0.5), variant);
+    }
+    else if (_IndexParams.z > 1.5 && max(fw.x, fw.y) < 0.999)
+    {
+        // FSR 1 (EASU): 拡大して描く所 (1 テクセルが 1 画面画素より大きい) だけ
+        c = SVC_Easu(i0, f, variant);
     }
     else if (_PaletteParams.x < 0.5)
     {

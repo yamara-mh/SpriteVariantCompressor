@@ -60,6 +60,7 @@ namespace SpriteVariantCompressor.Editor
     {
         Point = 0,     // 一番近い 1 画素 (読み込み: インデックス 1 + パレット 1)
         Bilinear = 1,  // 近い 4 画素を混ぜる (4 + 4)
+        Easu = 2,      // 拡大して描く所は FSR 1 (EASU) で境目をくっきり (12 + 12)。それ以外はバイリニア
     }
 
     /// <summary>縮小のしかた (「縮小率」)。どれも、描くときに引き伸ばしても元に近く見えるもの。</summary>
@@ -234,7 +235,7 @@ namespace SpriteVariantCompressor.Editor
         // ---- 描画用の Sprite・テクスチャ (画像のインポート設定に相当)
         public SVCFilter filterMode = SVCFilter.Bilinear; // Point なら補間せずに画素をそのまま描く (ドット絵向け)
         /// <summary>知らない値をバイリニアに直す (読み込んだ設定用)。</summary>
-        public void FixFilter() { if (filterMode != SVCFilter.Point) filterMode = SVCFilter.Bilinear; }
+        public void FixFilter() { if (filterMode != SVCFilter.Point && filterMode != SVCFilter.Easu) filterMode = SVCFilter.Bilinear; }
         public bool snapPaletteCoords = true;     // パレットを読む位置を整数 (マスの中心) に丸める (オフ: インデックスの値どおりにマスの間も混ぜる)
         /// <summary>
         /// 縮小記録・拡大記録が使える。補間のしかたによらず使える (ポイントでは、拡大記録した所は細かい画素のまま、
