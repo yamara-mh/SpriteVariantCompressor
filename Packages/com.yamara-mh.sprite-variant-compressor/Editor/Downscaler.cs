@@ -10,11 +10,18 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     internal static class Downscaler
     {
+        /// <summary>
+        /// 描くときの補間が FSR 1 (EASU) か (ビルドの間だけ。SpriteVariantBuilder が入れる)。オンなら「復元に合わせて強調」は
+        /// EASU に近い Lanczos 2 で引き伸ばしたときに元に一番近くなるように縮小し、引き伸ばし (目安・縮小で失われた分) は EASU でする。
+        /// </summary>
+        internal static bool easu;
+
         public static Color32[][] Apply(Color32[][] src, int W, int H, float scale, SVCDownscale method, out int nw, out int nh)
         {
             nw = Size(W, scale);
             nh = Size(H, scale);
             int w2 = nw, h2 = nh;
+            bool lanczos = easu;
             return src.Select(img =>
             {
                 var pm = Premul(img);
@@ -22,7 +29,7 @@ namespace SpriteVariantCompressor.Editor
                 {
                     SVCDownscale.Nearest => Nearest(pm, W, H, w2, h2),
                     SVCDownscale.Lanczos => Separable(pm, W, H, w2, h2, LanczosWeights),
-                    SVCDownscale.Fit => FitBilinear(pm, W, H, w2, h2),
+                    SVCDownscale.Fit => FitBilinear(pm, W, H, w2, h2, lanczos),
                     _ => Separable(pm, W, H, w2, h2, AreaWeights),
                 };
                 return Unpremul(small);
@@ -30,7 +37,10 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>縮小した画像を元の大きさへ引き伸ばす (描くときと同じバイリニア。乗算済みの色で)。</summary>
-        internal static Color32[] Stretch(Color32[] img, int nw, int nh, int W, int H) => Unpremul(Bilinear(Premul(img), nw, nh, W, H));
+        internal static Color32[] Stretch(Color32[] img, int nw, int nh, int W, int H) => Unpremul(Up(Premul(img), nw, nh, W, H));
+
+        /// <summary>描くときと同じ補間で引き伸ばす (乗算済みの色。バイリニアか FSR 1 (EASU))。</summary>
+        internal static float[] Up(float[] d, int nw, int nh, int W, int H) => easu ? Easu.Stretch(d, nw, nh, W, H) : Bilinear(d, nw, nh, W, H);
 
         /// <summary>縮小したあとの画素数。</summary>
         public static int Size(int n, float scale) => Math.Max(1, (int)Math.Round(n * scale));
@@ -193,16 +203,16 @@ namespace SpriteVariantCompressor.Editor
         /// |U d − 元|² + FitKeep |d − エリア平均|² を、色 ≤ 不透明度 ≤ 1、色は元の絵の近くの色の範囲 ± FitOver の中で小さくする (加速つき射影勾配法)。U は縦・横に分かれるので、
         /// UᵀU は縦・横それぞれ 3 画素分の重みで済む。不透明な所・透明な所の不透明度は変えない (外側に出さない・内側を透かさない)。
         /// </summary>
-        static float[] FitBilinear(float[] f, int W, int H, int nw, int nh)
+        static float[] FitBilinear(float[] f, int W, int H, int nw, int nh, bool lanczos = false)
         {
             var d0 = Separable(f, W, H, nw, nh, AreaWeights);
-            var tx = Transposed(W, nw);
-            var ty = Transposed(H, nh);
+            var tx = Transposed(W, nw, lanczos);
+            var ty = Transposed(H, nh, lanczos);
             var gx = Gram(tx, W);
             var gy = Gram(ty, H);
             var b = Apply(f, W, nw, nh, tx, ty);
             float lam = FitKeep * (W / (float)nw) * (H / (float)nh);
-            float step = 1f / (gx.Max(g => g.wt.Sum()) * gy.Max(g => g.wt.Sum()) + lam);
+            float step = 1f / (gx.Max(g => g.wt.Sum(Math.Abs)) * gy.Max(g => g.wt.Sum(Math.Abs)) + lam);
             var (lo, hi) = LocalRange(f, W, H, nw, nh);
             var d = (float[])d0.Clone();
             var y = (float[])d0.Clone();
@@ -257,7 +267,7 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>バイリニアの引き伸ばし (m テクセル → n 画素) の転置: テクセルごとの、それを使う画素と重み。</summary>
-        static (int[] idx, float[] wt)[] Transposed(int n, int m)
+        static (int[] idx, float[] wt)[] Transposed(int n, int m, bool lanczos = false)
         {
             var map = Enumerable.Range(0, m).Select(_ => new System.Collections.Generic.SortedDictionary<int, float>()).ToArray();
             for (int x = 0; x < n; x++)
@@ -272,8 +282,24 @@ namespace SpriteVariantCompressor.Editor
                     q[x] = o + w;
                 }
 
-                Add(i, 1 - f);
-                Add(i + 1, f);
+                if (!lanczos)
+                {
+                    Add(i, 1 - f);
+                    Add(i + 1, f);
+                    continue;
+                }
+
+                // Lanczos 2 (となり 2 テクセルずつ。重みの和を 1 に)
+                float sum = 0;
+                var w = new float[4];
+                for (int t = 0; t < 4; t++)
+                {
+                    double d = f - (t - 1);
+                    w[t] = Math.Abs(d) < 1e-6 ? 1f : (float)(2 * Math.Sin(Math.PI * d) * Math.Sin(Math.PI * d / 2) / (Math.PI * Math.PI * d * d));
+                    sum += w[t];
+                }
+
+                for (int t = 0; t < 4; t++) Add(i - 1 + t, w[t] / sum);
             }
 
             return map.Select(q => (q.Keys.ToArray(), q.Values.ToArray())).ToArray();
@@ -290,7 +316,7 @@ namespace SpriteVariantCompressor.Editor
                 for (int k = 0; k < t[i].idx.Length; k++) row[t[i].idx[k]] = t[i].wt[k];
                 var idx = new System.Collections.Generic.List<int>();
                 var wt = new System.Collections.Generic.List<float>();
-                for (int j = Math.Max(0, i - 2); j <= Math.Min(m - 1, i + 2); j++)
+                for (int j = Math.Max(0, i - 4); j <= Math.Min(m - 1, i + 4); j++)
                 {
                     float s = 0;
                     for (int k = 0; k < t[j].idx.Length; k++) s += row[t[j].idx[k]] * t[j].wt[k];
@@ -459,7 +485,7 @@ namespace SpriteVariantCompressor.Editor
             var psnr = new float[hi.Length];
             for (int k = 0; k < hi.Length; k++)
             {
-                var up = Downscaler.Bilinear(Downscaler.Premul(small[k]), wS, hS, hw, hh);
+                var up = Downscaler.Up(Downscaler.Premul(small[k]), wS, hS, hw, hh);
                 var f = hi[k];
                 var e = errHi[k] = new float[hw * hh];
                 double se = 0;

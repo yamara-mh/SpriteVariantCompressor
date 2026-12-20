@@ -224,14 +224,15 @@ namespace SpriteVariantCompressor.Editor
             P(SVCTexts.Seed, null, "seed", l => settings.seed = EditorGUILayout.IntField(l, settings.seed), auto: true, byBase: true);
 
             // ================================================================ プロジェクト共通
-            G("draw", ProjectTab, "描き方", "Drawing", summary: () => settings.filterMode == SVCFilter.Point ? SVCLoc.T("ポイント", "Point") : SVCLoc.T("バイリニア", "Bilinear"));
+            G("draw", ProjectTab, "描き方", "Drawing", summary: () => settings.filterMode == SVCFilter.Point ? SVCLoc.T("ポイント", "Point") : settings.filterMode == SVCFilter.Easu ? "FSR 1" : SVCLoc.T("バイリニア", "Bilinear"));
             P(SVCTexts.FilterMode, null, "filterMode", l =>
             {
                 settings.FixFilter();
                 var old = settings.filterMode;
                 settings.filterMode = (SVCFilter)EditorGUILayout.IntPopup(l, (int)settings.filterMode,
-                    new[] { new GUIContent(SVCLoc.T("バイリニア (4 画素を混ぜる)", "Bilinear (blend 4 pixels)")), new GUIContent(SVCLoc.T("ポイント (補間なし)", "Point (no filter)")) },
-                    new[] { (int)SVCFilter.Bilinear, (int)SVCFilter.Point });
+                    new[] { new GUIContent(SVCLoc.T("バイリニア (4 画素を混ぜる)", "Bilinear (blend 4 pixels)")), new GUIContent(SVCLoc.T("ポイント (補間なし)", "Point (no filter)")),
+                        new GUIContent(SVCLoc.T("FSR 1 (拡大する所の境目をくっきり)", "FSR 1 (crisp edges where magnified)")) },
+                    new[] { (int)SVCFilter.Bilinear, (int)SVCFilter.Point, (int)SVCFilter.Easu });
                 if (settings.filterMode != old) OnFilterChanged(settings, old);
             }, after: () => PaddingInfo(settings));
             P(SVCTexts.SnapPaletteCoords, Kind.Tradeoff, "snapPaletteCoords", l => settings.snapPaletteCoords = EditorGUILayout.Toggle(l, settings.snapPaletteCoords), visible: () => !settings.noVariants);

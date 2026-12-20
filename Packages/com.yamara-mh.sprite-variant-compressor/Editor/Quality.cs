@@ -158,6 +158,10 @@ namespace SpriteVariantCompressor.Editor
             public bool snap;
             /// <summary>補間しない (フィルターモードがポイント): 一番近い 1 テクセルを読む (シェーダーの SVC_Texel(floor(p + 0.5)))。</summary>
             public bool point;
+            /// <summary>拡大して描く所 (テクセルが画素より大きい所) は FSR 1 (EASU) で補間する (シェーダーの SVC_Easu)。</summary>
+            public bool easu;
+            /// <summary>pos の横の画素数 (となりの画素の位置から、拡大して描く所かを決めるのに使う。PsnrReconstruction・ReconImage が入れる)。</summary>
+            internal int posWidth;
 
             public ReconSource(float[] pos, int width, int height, Color32[] index, Color32[] palette, int G)
             {
@@ -185,6 +189,7 @@ namespace SpriteVariantCompressor.Editor
             bool other = UsedMetric != SVCMetric.Psnr;
             var oP = new float[W * H * 4];
             var dP = new float[W * H * 4];
+            src.posWidth = W;
             for (int i = 0; i < W * H; i++)
             {
                 SampleAt(src, i, variant, out float r, out float g, out float b, out float a);
@@ -213,6 +218,7 @@ namespace SpriteVariantCompressor.Editor
         public static Color32[] ReconImage(int W, int H, ReconSource src, int variant, int ox, int oy, int w, int h)
         {
             var res = new Color32[w * h];
+            src.posWidth = W;
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
                 {
@@ -249,6 +255,20 @@ namespace SpriteVariantCompressor.Editor
                 return;
             }
 
+            if (s.easu && Magnified(s, pos, i))
+            {
+                var c = s_taps ??= new Vector4[12];
+                for (int t = 0; t < 12; t++)
+                {
+                    Texel(s, x0 + Easu.TapX[t], y0 + Easu.TapY[t], variant, out float tr, out float tg, out float tb, out float ta);
+                    c[t] = new Vector4(tr, tg, tb, ta);
+                }
+
+                Easu.Sample(c, fx, fy, out r, out g, out b, out a);
+                ClampPremultiplied(ref r, ref g, ref b, ref a);
+                return;
+            }
+
             Texel(s, x0, y0, variant, out float r00, out float g00, out float b00, out float a00);
             Texel(s, x0 + 1, y0, variant, out float r10, out float g10, out float b10, out float a10);
             Texel(s, x0, y0 + 1, variant, out float r01, out float g01, out float b01, out float a01);
@@ -259,6 +279,32 @@ namespace SpriteVariantCompressor.Editor
             b = b00 * w00 + b10 * w10 + b01 * w01 + b11 * w11;
             a = a00 * w00 + a10 * w10 + a01 * w01 + a11 * w11;
             ClampPremultiplied(ref r, ref g, ref b, ref a);
+        }
+
+        [ThreadStatic] static Vector4[] s_taps;
+
+        /// <summary>
+        /// 画素 i のまわりで、テクセルが画素より大きいか (拡大して描く所。シェーダーの fwidth(p) &lt; 1)。
+        /// となりの画素 (同じ区間の中: 位置の差が 2 テクセル未満) との位置の差から求める。
+        /// </summary>
+        static bool Magnified(ReconSource s, float[] pos, int i)
+        {
+            int W = s.posWidth;
+            if (W <= 0) return false;
+            int n = pos.Length / 2, x = i % W;
+            float Step(int j, int axis)
+            {
+                if (j < 0 || j >= n || pos[j * 2] < 0) return float.NaN;
+                float d = Math.Abs(pos[j * 2 + axis] - pos[i * 2 + axis]) + Math.Abs(pos[j * 2 + 1 - axis] - pos[i * 2 + 1 - axis]);
+                return d < 2f ? d : float.NaN;
+            }
+
+            float sx = x + 1 < W ? Step(i + 1, 0) : float.NaN;
+            if (float.IsNaN(sx) && x > 0) sx = Step(i - 1, 0);
+            float sy = Step(i + W, 1);
+            if (float.IsNaN(sy)) sy = Step(i - W, 1);
+            if (float.IsNaN(sx) && float.IsNaN(sy)) return false;
+            return Math.Max(float.IsNaN(sx) ? 0 : sx, float.IsNaN(sy) ? 0 : sy) < 0.999f;
         }
 
         /// <summary>インデックス画像のテクセル (x, y) (画像の外は端に寄せる) を段 variant で描いたときの色 (乗算済み)。</summary>
