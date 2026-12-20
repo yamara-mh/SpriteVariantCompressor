@@ -298,149 +298,436 @@ namespace SpriteVariantCompressor.Editor
             return true;
         }
 
-        /// <summary>
-        /// 2 色の境目のガタつき (階段状・ジグザグ) を、なめらかな線とみなしてアンチエイリアスした中間色で描き直す。
-        /// 境目の近くの画素ごとに 5 × 5 の窓を見て、
-        /// - 窓の色が 2 色 (A・B) とその間の色だけでできていて (全部の色違いで、A と B を結ぶ線分から離れた画素が無い)、
-        /// - A 側・B 側がどちらも 6 画素以上ある (1px の線・小さな点は対象にしない)
-        /// ときだけ、窓の中の「B らしさ」(0〜1、全部の色違いをまとめて線分に投影) をガウスでぼかしてから、幅 1 画素の傾きで
-        /// 0〜1 に戻す (= 境目をなめらかにしてから描き直す)。色は A + (B − A) × 新しい B らしさ (全部の色違いで同じ割合)。
-        /// 3 色が接する所・模様・グラデーションは窓が 2 色にならないので変わらない。
-        /// allowAlpha なら透明との境目 (シルエット) も同じように描き直す (もともと透明な画素は透明のまま)。
-        /// 戻り値 = 変えた画素の数。
-        /// </summary>
-        internal static int ReshapeEdges(Color32[][] src, int w, int h, float s, bool allowAlpha)
+        /// <summary>p の色を、a と b の色を結ぶ線分 (全部の色違いで同じ割合) に当てはめた割合 t (0〜1)。r = 線分からの距離 (色違いの中で一番大きいもの)。</summary>
+        static float SegmentFit(JointImage img, int p, int a, int b, out float r)
         {
-            if (s <= 0 || w < 5 || h < 5) return 0;
-            var img = new JointImage(src, w, h);
-            int K = img.K, D = K * 4, n = w * h;
+            int K = img.K, D = K * 4;
             var v = img.v;
-            const float EdgeT = 40f;
-            float fitT = 18f + 10f * s;
-            float sigma = 0.5f + 0.5f * s;
-            float gain = sigma * Mathf.Sqrt(2f * Mathf.PI); // ぼかした境目の傾き (中心で 1 / (σ√2π)) を 1 画素あたり 1 に戻す
-            var gw = new float[25];
+            double uu = 0, uv = 0;
+            for (int j = 0; j < D; j++)
             {
-                int j = 0;
-                for (int dy = -2; dy <= 2; dy++)
-                    for (int dx = -2; dx <= 2; dx++)
-                        gw[j++] = Mathf.Exp(-(dx * dx + dy * dy) / (2f * sigma * sigma));
+                float e = v[b * D + j] - v[a * D + j];
+                uu += e * e;
+                uv += e * (v[p * D + j] - v[a * D + j]);
             }
 
-            bool Usable(int p) => allowAlpha || img.Opaque(p);
+            float t = uu < 1 ? 0 : Mathf.Clamp01((float)(uv / uu));
+            double m = 0;
+            for (int k = 0; k < K; k++)
+            {
+                double e2 = 0;
+                for (int c = 0; c < 4; c++)
+                {
+                    int j = k * 4 + c;
+                    double d = v[p * D + j] - (v[a * D + j] + t * (v[b * D + j] - v[a * D + j]));
+                    e2 += d * d;
+                }
 
-            // 境目の近く (となりとの差が EdgeT 以上の画素から 2 画素以内)
-            var edge = new bool[n];
+                m = Math.Max(m, e2);
+            }
+
+            r = (float)Math.Sqrt(m);
+            return t;
+        }
+
+        /// <summary>
+        /// L0 勾配最小化の領域融合 (Nguyen & Brown, "Fast and Effective L0 Gradient Minimization by Region Fusion", ICCV 2015)。
+        /// 画像を、ほぼ同じ色の塊 (区分的に一定な領域) に分ける。全部の色違いの乗算済み RGBA (0〜1) をまとめた 1 つの色で比べるので、
+        /// 分け方は全部の色違いで同じになる。となりの塊 i・j は、w_i w_j |Y_i − Y_j|² ≤ β c_ij (w_i + w_j) のとき 1 つにする
+        /// (w = 画素数、Y = 平均の色、c = 接している辺の数)。β は 0 から lambda まで少しずつ上げる。
+        /// 戻り値 = 画素ごとの塊の番号、size = 塊の画素数 (番号の位置)。
+        /// </summary>
+        static int[] L0RegionFusion(JointImage img, float lambda, out int[] size)
+        {
+            int w = img.W, h = img.H, n = w * h, D = img.K * 4;
+            var Y = new float[n * D];
+            for (int i = 0; i < n * D; i++) Y[i] = img.v[i] / 255f;
+            var wt = new int[n];
+            var parent = new int[n];
+            var alive = new bool[n];
+            var nb = new List<int>[n];
+            var cn = new List<int>[n];
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
                 {
                     int p = y * w + x;
-                    if ((x + 1 < w && img.Dist(p, p + 1) >= EdgeT) || (y + 1 < h && img.Dist(p, p + w) >= EdgeT))
+                    wt[p] = 1;
+                    parent[p] = p;
+                    alive[p] = true;
+                    nb[p] = new List<int>(4);
+                    cn[p] = new List<int>(4);
+                    if (x > 0) Link(p, p - 1);
+                    if (x < w - 1) Link(p, p + 1);
+                    if (y > 0) Link(p, p - w);
+                    if (y < h - 1) Link(p, p + w);
+                }
+
+            void Link(int a, int b)
+            {
+                nb[a].Add(b);
+                cn[a].Add(1);
+            }
+
+            const int Iter = 60;
+            var order = new List<int>(n);
+            for (int i = 0; i < n; i++) order.Add(i);
+            for (int it = 0; it <= Iter; it++)
+            {
+                float beta = Mathf.Pow(it / (float)Iter, 2.2f) * lambda;
+                foreach (int i in order)
+                {
+                    if (!alive[i]) continue;
+                    for (int q = 0; q < nb[i].Count; q++)
                     {
-                        for (int dy = -2; dy <= 3; dy++)
-                            for (int dx = -2; dx <= 3; dx++)
+                        int j = nb[i][q];
+                        double d = 0;
+                        int oi = i * D, oj = j * D;
+                        for (int c = 0; c < D; c++)
+                        {
+                            float e = Y[oi + c] - Y[oj + c];
+                            d += e * e;
+                        }
+
+                        if ((double)wt[i] * wt[j] * d > beta * cn[i][q] * (double)(wt[i] + wt[j])) continue;
+                        // j を i にまとめる
+                        float a = wt[i] / (float)(wt[i] + wt[j]);
+                        for (int c = 0; c < D; c++) Y[oi + c] = Y[oi + c] * a + Y[oj + c] * (1 - a);
+                        wt[i] += wt[j];
+                        alive[j] = false;
+                        parent[j] = i;
+                        nb[i].RemoveAt(q);
+                        cn[i].RemoveAt(q);
+                        q--;
+                        for (int r = 0; r < nb[j].Count; r++)
+                        {
+                            int k = nb[j][r];
+                            if (k == i) continue;
+                            int cjk = cn[j][r];
+                            // k の側: j → i
+                            int kj = nb[k].IndexOf(j), ki = nb[k].IndexOf(i);
+                            if (ki >= 0)
                             {
-                                int qx = x + dx, qy = y + dy;
-                                if (qx >= 0 && qy >= 0 && qx < w && qy < h) edge[qy * w + qx] = true;
+                                cn[k][ki] += cjk;
+                                nb[k].RemoveAt(kj);
+                                cn[k].RemoveAt(kj);
                             }
+                            else nb[k][kj] = i;
+
+                            // i の側
+                            int ik = nb[i].IndexOf(k);
+                            if (ik >= 0) cn[i][ik] += cjk;
+                            else
+                            {
+                                nb[i].Add(k);
+                                cn[i].Add(cjk);
+                            }
+                        }
+
+                        nb[j] = null;
+                        cn[j] = null;
                     }
                 }
 
+                order.RemoveAll(i => !alive[i]);
+            }
+
+            var root = new int[n];
+            size = new int[n];
+            for (int i = 0; i < n; i++)
+            {
+                int r = i;
+                while (parent[r] != r) r = parent[r];
+                root[i] = r;
+                size[r]++;
+            }
+
+            return root;
+        }
+
+        /// <summary>
+        /// 線・色の境目を描き直す: まわりのノイズ・にじみ・階段状のガタつきを除き、なめらかな境目をアンチエイリアスして描く。
+        /// 1. L0 勾配最小化 (領域融合) で、画像をほぼ同じ色の塊に分ける (全部の色違いで同じ分け方)。小さな塊 (10 画素未満) はノイズ・にじみ・中間色とみなす
+        /// 2. 境目の近くの画素ごとに、7 × 7 の範囲に大きな塊がちょうど 2 つ (A・B) あり、色の差が大きいときだけ描き直す。
+        ///    「B らしさ」(A の画素 = 0、B の画素 = 1、小さな塊の画素 = A と B を結ぶ線分への投影) をガウス (σ = 0.5〜0.7) でならし、
+        ///    0.5 の等高線までの距離 (= (f − 0.5) / |∇f|) から、画素が B に覆われる割合を求める (なめらかにした境目を、面積でアンチエイリアス)
+        /// 3. 色 = A の近くの色 + (B の近くの色 − A の近くの色) × 覆われる割合。A・B の色はその画素の近くの画素の平均なので、陰影は残る
+        /// 大きな塊の画素の「B らしさ」は 0.5 までしか変えない (境目をなめらかにしても、角・細い線が欠けない)。
+        /// 3 つ以上の塊が接する所・色の差が小さい所 (グラデーション) は変えない。
+        /// allowAlpha なら透明との境目も描き直す (もともと透明な画素は透明のまま)。戻り値 = 変えた画素の数。
+        /// </summary>
+        // 8 方向 (時計回り)
+        static readonly int[] Dx8 = { 1, 1, 0, -1, -1, -1, 0, 1 };
+        static readonly int[] Dy8 = { 0, 1, 1, 1, 0, -1, -1, -1 };
+
+        internal static int ReshapeEdges(Color32[][] src, int w, int h, float s, bool allowAlpha)
+        {
+            if (s <= 0 || w < 7 || h < 7) return 0;
+            var img = new JointImage(src, w, h);
+            int K = img.K, D = K * 4, n = w * h;
+            var v = img.v;
+            // L0 の強さは色違いの数に比例させる (色の差の 2 乗は色違いの数だけ足される)
+            var root = L0RegionFusion(img, K * (0.004f + 0.012f * s), out var size);
+            const int BigClump = 10;
+            const float EdgeT = 40f;
+            float sigma = 0.5f + 0.4f * Mathf.Clamp01(s * 2f);
+            var gk = new float[25];
+            {
+                int j = 0;
+                float sum = 0;
+                for (int dy = -2; dy <= 2; dy++)
+                    for (int dx = -2; dx <= 2; dx++)
+                        sum += gk[j++] = Mathf.Exp(-(dx * dx + dy * dy) / (2f * sigma * sigma));
+                for (int i = 0; i < 25; i++) gk[i] /= sum;
+            }
+
+            bool Big(int p) => size[root[p]] >= BigClump;
+            bool Usable(int p) => allowAlpha || img.Opaque(p);
+
             var outV = new float[n * D];
             var done = new bool[n];
-            System.Threading.Tasks.Parallel.For(2, h - 2, y =>
+
+            // 小さな塊の画素の見分け: となり (3 × 3) の大きな塊の色の間 (線分の近く) にあれば「つなぎの画素」(中間色・にじみ・ノイズ)、
+            // そうでなければ「描き込み」(細い線・模様など。描き直さない)。つなぎの画素は、近い 2 つの塊への割合 (ta, tb) を持つ
+            const float FitT = 36f;
+            var linkA = new int[n];
+            var linkB = new int[n];
+            var linkT = new float[n];
+            var feature = new bool[n];
+            System.Threading.Tasks.Parallel.For(1, h - 1, y =>
             {
-                var win = new int[25];
-                var t = new float[25];
-                var A = new double[D];
-                var B = new double[D];
-                for (int x = 2; x < w - 2; x++)
+                var gs = new List<int>(9);
+                var gp = new List<int>(9);
+                for (int x = 1; x < w - 1; x++)
                 {
                     int p = y * w + x;
-                    if (!edge[p] || !img.AnyVisible(p) || !Usable(p)) continue;
-                    bool ok = true;
-                    int j = 0;
-                    for (int dy = -2; dy <= 2 && ok; dy++)
-                        for (int dx = -2; dx <= 2; dx++)
+                    linkA[p] = linkB[p] = -1;
+                    if (Big(p) || !img.AnyVisible(p)) continue;
+                    gs.Clear();
+                    gp.Clear();
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++)
                         {
                             int q = p + dy * w + dx;
-                            if (!Usable(q))
+                            if (!Big(q) || gs.Contains(root[q])) continue;
+                            gs.Add(root[q]);
+                            gp.Add(q);
+                        }
+
+                    float best = float.MaxValue;
+                    for (int a = 0; a < gs.Count; a++)
+                    {
+                        // 1 つの塊の色に近い (ノイズ)
+                        float d1 = img.Dist(p, gp[a]);
+                        if (d1 < best)
+                        {
+                            best = d1;
+                            linkA[p] = gs[a];
+                            linkB[p] = -1;
+                            linkT[p] = 0;
+                        }
+
+                        for (int b = a + 1; b < gs.Count; b++)
+                        {
+                            float t = SegmentFit(img, p, gp[a], gp[b], out float r);
+                            if (r < best)
+                            {
+                                best = r;
+                                linkA[p] = gs[a];
+                                linkB[p] = gs[b];
+                                linkT[p] = t;
+                            }
+                        }
+                    }
+
+                    if (gs.Count == 0 || best > FitT) feature[p] = true;
+                }
+            });
+
+            System.Threading.Tasks.Parallel.For(3, h - 3, y =>
+            {
+                const int MaxSlot = 4;
+                // 窓の中の大きな塊を、色の近いものどうし 1 つの「面」にまとめる (グラデーションで分かれた塊を同じ面とみなす)
+                var gid = new int[16];
+                var gslot = new int[16];
+                var rep = new int[MaxSlot];
+                var col = new double[MaxSlot, D];
+                var cnt = new int[MaxSlot];
+                var u = new float[MaxSlot, 49];
+                var cov = new float[MaxSlot];
+                int nIds = 0;
+                int SlotOf(int g)
+                {
+                    int i = Array.IndexOf(gid, g, 0, nIds);
+                    return i >= 0 ? gslot[i] : -1;
+                }
+                for (int x = 3; x < w - 3; x++)
+                {
+                    int p = y * w + x;
+                    if (!img.AnyVisible(p) || !Usable(p) || feature[p]) continue;
+                    // 7 × 7 の大きな塊 (面にまとめて 4 つまで)。中心の 5 × 5 に描き込みの画素があれば描き直さない
+                    int ng = 0;
+                    nIds = 0;
+                    bool ok = true;
+                    for (int dy = -3; dy <= 3 && ok; dy++)
+                        for (int dx = -3; dx <= 3; dx++)
+                        {
+                            int q = p + dy * w + dx;
+                            if (!Usable(q) || (feature[q] && Math.Abs(dx) <= 2 && Math.Abs(dy) <= 2))
                             {
                                 ok = false;
                                 break;
                             }
 
-                            win[j++] = q;
+                            if (!Big(q)) continue;
+                            int g = root[q];
+                            if (Array.IndexOf(gid, g, 0, nIds) >= 0) continue;
+                            if (nIds == gid.Length)
+                            {
+                                ok = false;
+                                break;
+                            }
+
+                            int sl = -1;
+                            for (int a = 0; a < ng && sl < 0; a++)
+                                if (img.Dist(q, rep[a]) < EdgeT * 0.6f) sl = a;
+                            if (sl < 0)
+                            {
+                                if (ng == MaxSlot)
+                                {
+                                    ok = false;
+                                    break;
+                                }
+
+                                sl = ng;
+                                rep[ng++] = q;
+                            }
+
+                            gid[nIds] = g;
+                            gslot[nIds++] = sl;
                         }
 
-                    if (!ok) continue;
-                    // A = 窓の平均から一番遠い画素、B = A から一番遠い画素
-                    var mean = new double[D];
-                    foreach (int q in win)
-                        for (int c = 0; c < D; c++) mean[c] += v[q * D + c] / 25.0;
-                    int ia = Farthest(win, mean), ib;
-                    for (int c = 0; c < D; c++) A[c] = v[ia * D + c];
-                    ib = Farthest(win, A);
-                    for (int c = 0; c < D; c++) B[c] = v[ib * D + c];
-                    // 2 回: 端の色を、それぞれの側の画素の平均にして求め直す
-                    for (int it = 0; it < 2 && ok; it++)
+                    if (!ok || ng == 0) continue;
+                    // 塊の近くの色 (7 × 7 の中のその塊の画素の平均。陰影を残す)
+                    for (int g = 0; g < ng; g++)
                     {
-                        if (!Project(win, A, B, t, fitT, out _)) ok = false;
-                        if (!ok) break;
-                        var nA = new double[D];
-                        var nB = new double[D];
-                        int na = 0, nb = 0;
-                        for (int i = 0; i < 25; i++)
-                        {
-                            if (t[i] < 0.25f)
-                            {
-                                na++;
-                                for (int c = 0; c < D; c++) nA[c] += v[win[i] * D + c];
-                            }
-                            else if (t[i] > 0.75f)
-                            {
-                                nb++;
-                                for (int c = 0; c < D; c++) nB[c] += v[win[i] * D + c];
-                            }
-                        }
-
-                        if (na < 5 || nb < 5)
-                        {
-                            ok = false;
-                            break;
-                        }
-
-                        for (int c = 0; c < D; c++)
-                        {
-                            A[c] = nA[c] / na;
-                            B[c] = nB[c] / nb;
-                        }
+                        cnt[g] = 0;
+                        for (int c = 0; c < D; c++) col[g, c] = 0;
                     }
 
-                    if (!ok) continue;
-                    if (!Project(win, A, B, t, fitT, out float contrast) || contrast < EdgeT) continue;
-                    // 両側が 6 画素以上 (1px の線・小さな点は対象にしない)
-                    int sa = 0, sb = 0;
-                    for (int i = 0; i < 25; i++)
-                        if (t[i] < 0.5f) sa++;
-                        else sb++;
-                    // 細い線・小さな点の近くは残す: 窓の中心を通る縦・横・斜めの 5 画素で、B らしさが山・谷になっていれば (両端より 0.4 以上高い・低い所がある)
-                    if (Ridge(t)) continue;
+                    for (int dy = -3; dy <= 3; dy++)
+                        for (int dx = -3; dx <= 3; dx++)
+                        {
+                            int q = p + dy * w + dx;
+                            int g = Big(q) ? SlotOf(root[q]) : -1;
+                            int j = (dy + 3) * 7 + dx + 3;
+                            for (int a = 0; a < ng; a++) u[a, j] = 0;
+                            if (g >= 0)
+                            {
+                                u[g, j] = 1;
+                                // 近い画素ほど重く (2 画素以内を 4 倍)
+                                int wgt = Math.Abs(dx) <= 2 && Math.Abs(dy) <= 2 ? 4 : 1;
+                                cnt[g] += wgt;
+                                for (int c = 0; c < D; c++) col[g, c] += v[q * D + c] * wgt;
+                                continue;
+                            }
 
-                    if (sa < 6 || sb < 6) continue;
-                    double num = 0, den = 0;
-                    for (int i = 0; i < 25; i++)
+                            if (feature[q]) continue; // 窓の外側の描き込み: どの塊にも数えない
+                            int ia = linkA[q] >= 0 ? SlotOf(linkA[q]) : -1;
+                            int ib = linkB[q] >= 0 ? SlotOf(linkB[q]) : -1;
+                            float t = linkT[q];
+                            if (ia >= 0 && ia == ib) u[ia, j] += 1;
+                            else
+                            {
+                                if (ia >= 0) u[ia, j] += ib >= 0 ? 1 - t : 1;
+                                if (ib >= 0) u[ib, j] += t;
+                            }
+                        }
+
+                    for (int g = 0; g < ng; g++)
+                        for (int c = 0; c < D; c++) col[g, c] /= Math.Max(1, cnt[g]);
+
+                    // 色の差が小さい境目 (グラデーションの途中など) は描き直さない
+                    float contrast = 0;
+                    for (int a = 0; a < ng; a++)
+                        for (int b = a + 1; b < ng; b++)
+                            for (int k = 0; k < K; k++)
+                            {
+                                double ck = 0;
+                                for (int c = 0; c < 4; c++)
+                                {
+                                    double e = col[b, k * 4 + c] - col[a, k * 4 + c];
+                                    ck += e * e;
+                                }
+
+                                contrast = Math.Max(contrast, (float)Math.Sqrt(ck));
+                            }
+
+                    bool noisyPixel = !Big(p);
+                    if (ng == 1 && !noisyPixel) continue;
+                    if (ng >= 2 && contrast < EdgeT) continue;
+
+                    // 塊ごとに、ならした「その塊らしさ」の 0.5 の等高線から、画素が覆われる割合を求める
+                    float sum = 0;
+                    int own = Big(p) ? SlotOf(root[p]) : -1;
+                    for (int g = 0; g < ng; g++)
                     {
-                        num += gw[i] * Mathf.Clamp01(t[i]);
-                        den += gw[i];
+                        float F(int cx, int cy)
+                        {
+                            float f = 0;
+                            int j = 0;
+                            for (int dy = -2; dy <= 2; dy++)
+                                for (int dx = -2; dx <= 2; dx++)
+                                    f += gk[j++] * u[g, (cy + dy + 3) * 7 + cx + dx + 3];
+                            return f;
+                        }
+
+                        float f0 = F(0, 0);
+                        float gx = (F(1, 0) - F(-1, 0)) * 0.5f, gy = (F(0, 1) - F(0, -1)) * 0.5f;
+                        float grad = Mathf.Sqrt(gx * gx + gy * gy);
+                        float c0 = grad < 1e-4f ? (f0 >= 0.5f ? 1 : 0) : Mathf.Clamp01((f0 - 0.5f) / grad + 0.5f);
+                        cov[g] = c0;
                     }
 
-                    float tn = Mathf.Clamp01(((float)(num / den) - 0.5f) * gain + 0.5f);
-                    for (int c = 0; c < D; c++) outV[p * D + c] = (float)(A[c] + (B[c] - A[c]) * tn);
+                    // 大きな塊の画素は、自分の塊の割合を 0.5 より下げない (角・細い線を欠かさない)。
+                    // ただし、輪郭から 1 画素飛び出した凸凹 (まわり 8 画素のうち同じ面が片側にだけ 3 つ以下) は消してよい。
+                    // 同じ面が反対側どうしにもある画素 (細い線の途中) は凸凹ではない
+                    bool bump = false;
+                    if (own >= 0)
+                    {
+                        int sameN = 0, dirs = 0;
+                        for (int d = 0; d < 8; d++)
+                            if (u[own, (Dy8[d] + 3) * 7 + Dx8[d] + 3] >= 1f)
+                            {
+                                sameN++;
+                                dirs |= 1 << d;
+                            }
+
+                        bump = sameN >= 1 && sameN <= 3;
+                        for (int a = 0; a < 8 && bump; a++)
+                            for (int b = a + 1; b < 8 && bump; b++)
+                                if ((dirs >> a & 1) != 0 && (dirs >> b & 1) != 0 && Math.Min(b - a, 8 - (b - a)) >= 3) bump = false;
+                    }
+
+                    if (own >= 0 && !bump)
+                    {
+                        float others = 0;
+                        for (int g = 0; g < ng; g++)
+                            if (g != own) others += cov[g];
+                        cov[own] = Math.Max(cov[own], others);
+                    }
+
+                    for (int g = 0; g < ng; g++) sum += cov[g];
+                    if (sum < 1e-4f) continue;
+                    for (int c = 0; c < D; c++)
+                    {
+                        double o = 0;
+                        for (int g = 0; g < ng; g++) o += col[g, c] * cov[g];
+                        outV[p * D + c] = (float)(o / sum);
+                    }
+
                     done[p] = true;
                 }
             });
-
             int changed = 0;
             for (int p = 0; p < n; p++)
             {
@@ -465,99 +752,6 @@ namespace SpriteVariantCompressor.Editor
             }
 
             return changed;
-
-            bool Ridge(float[] tw)
-            {
-                // 窓は 5 × 5 (行ごと)。縦・横・斜め 2 本
-                for (int d = 0; d < 4; d++)
-                {
-                    float a0 = 0, a4 = 0, mx = float.MinValue, mn = float.MaxValue;
-                    for (int i = 0; i < 5; i++)
-                    {
-                        int r = d == 0 ? 2 : i, c = d == 1 ? 2 : d == 3 ? 4 - i : i;
-                        float tv = Mathf.Clamp01(tw[r * 5 + c]);
-                        if (i == 0) a0 = tv;
-                        else if (i == 4) a4 = tv;
-                        else
-                        {
-                            mx = Math.Max(mx, tv);
-                            mn = Math.Min(mn, tv);
-                        }
-                    }
-
-                    if (mx - a0 > 0.4f && mx - a4 > 0.4f) return true;
-                    if (a0 - mn > 0.4f && a4 - mn > 0.4f) return true;
-                }
-
-                return false;
-            }
-
-            int Farthest(int[] wnd, double[] from)
-            {
-                int best = wnd[0];
-                double bd = -1;
-                foreach (int q in wnd)
-                {
-                    double d = 0;
-                    for (int c = 0; c < D; c++)
-                    {
-                        double e = v[q * D + c] - from[c];
-                        d += e * e;
-                    }
-
-                    if (d > bd)
-                    {
-                        bd = d;
-                        best = q;
-                    }
-                }
-
-                return best;
-            }
-
-            // 窓の画素を A → B の線分に投影 (全部の色違いをまとめて)。線分から fitT より離れた画素があれば false。contrast = 色違いの中で一番大きい |B − A|
-            bool Project(int[] wnd, double[] a, double[] b, float[] tOut, float tol, out float contrast)
-            {
-                double uu = 0;
-                contrast = 0;
-                for (int k = 0; k < K; k++)
-                {
-                    double ck = 0;
-                    for (int c = 0; c < 4; c++)
-                    {
-                        double u = b[k * 4 + c] - a[k * 4 + c];
-                        ck += u * u;
-                    }
-
-                    uu += ck;
-                    contrast = Math.Max(contrast, (float)Math.Sqrt(ck));
-                }
-
-                if (uu < 1) return false;
-                for (int i = 0; i < wnd.Length; i++)
-                {
-                    int q = wnd[i];
-                    double uv = 0;
-                    for (int c = 0; c < D; c++) uv += (b[c] - a[c]) * (v[q * D + c] - a[c]);
-                    double tt = uv / uu;
-                    tOut[i] = (float)tt;
-                    double tc = Math.Max(0, Math.Min(1, tt));
-                    for (int k = 0; k < K; k++)
-                    {
-                        double e = 0;
-                        for (int c = 0; c < 4; c++)
-                        {
-                            int m = k * 4 + c;
-                            double r = v[q * D + m] - (a[m] + tc * (b[m] - a[m]));
-                            e += r * r;
-                        }
-
-                        if (e > tol * tol) return false;
-                    }
-                }
-
-                return true;
-            }
         }
     }
 }

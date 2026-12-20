@@ -377,19 +377,19 @@
             "Index coordinates no longer jump for single-pixel noise, so compression noise around it drops.",
             "Intended small dots may disappear (low-contrast ones).");
 
-        public static readonly LocText ReshapeEdges = S("色の境目のガタつきを整える", "Smooth jagged color edges",
-            "最適加工で、2 色の境目が階段状・ジグザグになっている所を、なめらかな線とみなしてアンチエイリアスした中間色で描き直します。境目の近くの画素ごとに 5 × 5 の範囲を見て、2 色とその中間色だけでできていて、どちらの色も 6 画素以上あるときだけ、境目をぼかしてから幅 1 画素で描き直します (ぼかす幅は最適加工度で 0.5〜1 画素)。全部の色違いで同じ割合で描き直すので、色違いの間で形はずれません。\n変えないもの: 3 色が接する所・模様・グラデーション・1px の線・小さな点。既定はオフ。",
-            "インデックスの座標がブロックの中でなめらかに変わるようになり、境目に無関係な色が出たり、まわりの画質が落ちたりしにくくなります。",
-            "境目が少しやわらかくなり、とがった角が少し丸くなります。元画像との差は大きくなります。",
-            "During optimization, redraws stair-stepped or zigzag two-color edges as smooth lines with anti-aliased in-between colors. For each pixel near an edge it looks at a 5 × 5 area, and only when that area consists of two colors and their mixes, with at least 6 pixels of each, it blurs the edge and redraws it 1 pixel wide (blur 0.5–1 pixel by optimization). Every variant is redrawn in the same proportion, so shapes don't drift between variants.\nUnchanged: where three colors meet, patterns, gradients, 1 px lines and small dots. Off by default.",
-            "Index coordinates change smoothly within blocks, so unrelated colors at edges and quality loss around them become less likely.",
-            "Edges get slightly softer and sharp corners slightly rounder. The difference from the original grows.");
+        public static readonly LocText ReshapeEdges = S("線・色の境目を描き直す", "Redraw lines and color edges",
+            "最適加工で、線や色の境目のまわりのノイズ・にじみ・1 画素の凸凹を除き、なめらかにした境目をアンチエイリアスして描き直します。\n1. L0 勾配最小化 (領域融合) で、画像をほぼ同じ色の面に分けます (全部の色違いで同じ分け方)。\n2. 境目の近くの画素ごとに、7 × 7 の範囲の面 (4 つまで) の「その面らしさ」をならし、境目の線から画素が覆われる割合を求めて、近くの面の色で塗り直します。面の色はその画素の近くの平均なので陰影は残ります。\n欠けを防ぐため、面の中の画素は自分の面の割合を半分より下げません (輪郭から 1 画素飛び出した凸凹だけは消します)。細い線・模様など、どの面の色の間にもない画素とそのまわりは変えません。既定はオフ。",
+            "線のまわりのノイズ・にじみが消えて線がくっきりし、インデックスの座標がなめらかに変わるので、圧縮のノイズも出にくくなります。",
+            "元画像との差は大きくなります。最適加工度を上げると細い線がとぎれることがあります。",
+            "During optimization, removes noise, smudges and single-pixel bumps around lines and color edges, and redraws the smoothed edges with anti-aliasing.\n1. L0 gradient minimization (region fusion) splits the image into nearly flat regions (the same split for every variant).\n2. For each pixel near an edge, the membership of each region (up to 4) in the surrounding 7 × 7 is smoothed, and the share of the pixel covered from the edge line decides how the nearby region colors are mixed. Region colors are local averages, so shading stays.\nTo avoid chipping, a pixel inside a region never drops below half of its own region (only single-pixel bumps off an outline are removed). Fine lines, patterns and other pixels that lie between no region colors, and their surroundings, are left unchanged. Off by default.",
+            "Noise and smudges around lines disappear so lines look crisp, and index coordinates change smoothly, which reduces compression noise.",
+            "The difference from the original grows. At high optimization, thin lines may break.");
 
         public static readonly LocText ReshapeAlpha = S("輪郭のガタつきも整える", "Smooth the outline too",
-            "「色の境目のガタつきを整える」を、透明との境目 (シルエット) にも使います。不透明度が変わります (もともと透明な画素は透明のまま)。孤立した点・ブロックの中の小さな塊を消すときも、半透明の所を対象にします。Physics Shape・ピボット・メッシュの輪郭は、加工前の元画像から作るので変わりません。",
+            "「線・色の境目を描き直す」を、透明との境目 (シルエット) にも使います。不透明度が変わります (もともと透明な画素は透明のまま)。孤立した点・ブロックの中の小さな塊を消すときも、半透明の所を対象にします。Physics Shape・ピボット・メッシュの輪郭は、加工前の元画像から作るので変わりません。",
             "シルエットの階段状のガタつきが減り、輪郭の圧縮のノイズが減ります。",
             "輪郭が少しやわらかくなります。",
-            "Applies \"Smooth jagged color edges\" to edges against transparency (the silhouette) as well. Opacity changes (originally transparent pixels stay transparent). Dot and clump removal also covers semi-transparent areas. The physics shape, pivot and mesh outline are made from the unprocessed sources, so they don't change.",
+            "Applies \"Redraw lines and color edges\" to edges against transparency (the silhouette) as well. Opacity changes (originally transparent pixels stay transparent). Dot and clump removal also covers semi-transparent areas. The physics shape, pivot and mesh outline are made from the unprocessed sources, so they don't change.",
             "Fewer stair steps in the silhouette, less compression noise along the outline.",
             "The outline gets slightly softer.");
 

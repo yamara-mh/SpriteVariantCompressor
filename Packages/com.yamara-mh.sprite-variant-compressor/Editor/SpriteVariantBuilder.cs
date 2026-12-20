@@ -720,7 +720,7 @@ namespace SpriteVariantCompressor.Editor
                     if (settings.reshapeEdges || settings.reshapeAlpha)
                     {
                         int edgePx = ReshapeEdges(src, cwW, chW, so, settings.reshapeAlpha);
-                        log.AppendLine(SVCLoc.T($"  最適加工: 境目のガタつきを整えた画素 {edgePx}", $"  optimization: smoothed jagged edges in {edgePx} pixels"));
+                        log.AppendLine(SVCLoc.T($"  最適加工: 線・色の境目を描き直した画素 {edgePx}", $"  optimization: redrew {edgePx} pixels at lines and color edges"));
                     }
 
                     if (settings.reshapeBlocks)
