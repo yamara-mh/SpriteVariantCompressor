@@ -369,6 +369,38 @@
             "Removes noise and dithering, reducing compression noise and making block sharing and shrinking more likely.",
             "The look differs slightly from the original (fine texture and intended dithering are smoothed too). Too high looks flat.");
 
+        public static readonly LocText ReshapeDots = S("孤立した点を消す", "Remove isolated dots",
+            "最適加工で、まわりと違う 1〜2 画素の小さな点を、まわりの色で塗ります (最適加工度 35 未満は 1 画素、35 以上は 2 画素まで)。全部の色違いをまとめて見て、全部の色違いで同じ位置の色で塗ります。\n残すもの: 線としてつながっている所 (1px の線)、まわりも点ばかりの所 (ディザ・細かい質感)、2 色の境目の中間色、全部の色違いでまわりと大きく違う点 (目のハイライトなど。最適加工度が高いほど基準が下がる)。既定はオフ (同梱のジャケットなどでは、容量・画質ともはっきりした効果がありませんでした)。",
+            "1 ドットのノイズのためにインデックスの座標が飛ばなくなり、まわりの圧縮のノイズが減ります。",
+            "意図した小さな点が消えることがあります (コントラストの弱いもの)。",
+            "During optimization, paints small dots of 1–2 pixels that differ from their surroundings with the surrounding color (1 pixel below optimization 35, up to 2 at 35 or more). All variants are judged together and painted from the same position.\nKept: pixels connected as a line (1 px lines), areas where the surroundings are dots too (dithering, fine texture), in-between colors at two-color edges, and dots that differ strongly from their surroundings in every variant (eye highlights and the like; the bar lowers as optimization rises). Off by default (no clear size or quality gain on the bundled jacket and similar art).",
+            "Index coordinates no longer jump for single-pixel noise, so compression noise around it drops.",
+            "Intended small dots may disappear (low-contrast ones).");
+
+        public static readonly LocText ReshapeEdges = S("色の境目のガタつきを整える", "Smooth jagged color edges",
+            "最適加工で、2 色の境目が階段状・ジグザグになっている所を、なめらかな線とみなしてアンチエイリアスした中間色で描き直します。境目の近くの画素ごとに 5 × 5 の範囲を見て、2 色とその中間色だけでできていて、どちらの色も 6 画素以上あるときだけ、境目をぼかしてから幅 1 画素で描き直します (ぼかす幅は最適加工度で 0.5〜1 画素)。全部の色違いで同じ割合で描き直すので、色違いの間で形はずれません。\n変えないもの: 3 色が接する所・模様・グラデーション・1px の線・小さな点。既定はオフ。",
+            "インデックスの座標がブロックの中でなめらかに変わるようになり、境目に無関係な色が出たり、まわりの画質が落ちたりしにくくなります。",
+            "境目が少しやわらかくなり、とがった角が少し丸くなります。元画像との差は大きくなります。",
+            "During optimization, redraws stair-stepped or zigzag two-color edges as smooth lines with anti-aliased in-between colors. For each pixel near an edge it looks at a 5 × 5 area, and only when that area consists of two colors and their mixes, with at least 6 pixels of each, it blurs the edge and redraws it 1 pixel wide (blur 0.5–1 pixel by optimization). Every variant is redrawn in the same proportion, so shapes don't drift between variants.\nUnchanged: where three colors meet, patterns, gradients, 1 px lines and small dots. Off by default.",
+            "Index coordinates change smoothly within blocks, so unrelated colors at edges and quality loss around them become less likely.",
+            "Edges get slightly softer and sharp corners slightly rounder. The difference from the original grows.");
+
+        public static readonly LocText ReshapeAlpha = S("輪郭のガタつきも整える", "Smooth the outline too",
+            "「色の境目のガタつきを整える」を、透明との境目 (シルエット) にも使います。不透明度が変わります (もともと透明な画素は透明のまま)。孤立した点・ブロックの中の小さな塊を消すときも、半透明の所を対象にします。Physics Shape・ピボット・メッシュの輪郭は、加工前の元画像から作るので変わりません。",
+            "シルエットの階段状のガタつきが減り、輪郭の圧縮のノイズが減ります。",
+            "輪郭が少しやわらかくなります。",
+            "Applies \"Smooth jagged color edges\" to edges against transparency (the silhouette) as well. Opacity changes (originally transparent pixels stay transparent). Dot and clump removal also covers semi-transparent areas. The physics shape, pivot and mesh outline are made from the unprocessed sources, so they don't change.",
+            "Fewer stair steps in the silhouette, less compression noise along the outline.",
+            "The outline gets slightly softer.");
+
+        public static readonly LocText ReshapeBlocks = S("ブロックの中の小さな色の塊をそろえる", "Merge small clumps within blocks",
+            "最適加工で、インデックスの圧縮のブロック (インデックスの圧縮が 8x8 なら 8 × 8 画素) の中に色の塊が 3 つ以上あるとき、ごく小さい塊 (最適加工度で 1〜4 画素) を、まわりの色にそろえます。「孤立した点を消す」と同じ見分け方で、線・ディザ・境目の中間色・意図した点は残します。ブロックの位置は作業用の画像の原点から数えます (ブロックの境目の位置を探す設定とは少しずれることがあります)。",
+            "ブロックの中の色が減り、ASTC で表しやすくなります。",
+            "小さな描き込みが消えることがあります。",
+            "During optimization, when a block of the index compression (8 × 8 pixels for 8x8) contains three or more color clumps, tiny clumps (1–4 pixels by optimization) are painted with the surrounding color. Lines, dithering, in-between edge colors and intended dots are kept as in \"Remove isolated dots\". Blocks are counted from the work image's origin (they may differ slightly from the searched block grid).",
+            "Fewer colors per block, which ASTC represents more easily.",
+            "Small drawn details may disappear.");
+
         public static readonly LocText Lz4AwareCost = S("LZ4 で圧縮したあとの大きさで損得を判断", "Judge costs after LZ4",
             "縮小・共有・区間の分け方などの損得を、AssetBundle の LZ4 で圧縮したあとの大きさで判断します。Sprite の頂点・三角形のデータは LZ4 でよく縮み (約 55 %)、インデックスの ASTC はあまり縮まない (約 85 %) ので、四角形 1 つの重みを約 0.65 倍にします。",
             "配布サイズ (LZ4 の AssetBundle) が少し小さくなります。処理時間はほぼ変わりません。",

@@ -14,6 +14,10 @@ uniformBlockDeltaE	単色とみなす色の差 (ΔE)
 downscale	縮小率
 downscaleMethod	縮小のしかた
 optimizeImage	画像の最適加工度
+reshapeDots	孤立した点を消す
+reshapeEdges	色の境目のガタつきを整える
+reshapeAlpha	輪郭のガタつきも整える
+reshapeBlocks	ブロックの中の小さな色の塊をそろえる
 cropToContent	透明な外側を切り取る
 useSkinning	Skinning Editor のデータを使う
 alignVariants	位置ズレを確認・補正

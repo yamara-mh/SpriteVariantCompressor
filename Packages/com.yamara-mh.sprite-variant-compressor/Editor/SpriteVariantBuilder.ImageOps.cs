@@ -421,7 +421,7 @@ namespace SpriteVariantCompressor.Editor
             for (int i = 0; i < n; i++)
             {
                 bool o = true;
-                for (int k = 0; k < K && o; k++) o = src[k][i].a == 255;
+                for (int k = 0; k < K && o; k++) o = src[k][i].a >= SolidAlpha;
                 opaque[i] = o;
             }
 

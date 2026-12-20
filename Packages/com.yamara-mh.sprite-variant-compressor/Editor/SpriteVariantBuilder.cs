@@ -688,6 +688,7 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 // ---------------------------------------------------------- 画像の最適加工 (ノイズ・ディザを均し、ほぼ同じ色をそろえる)
+                var preOptimize = src;
                 // 最適加工は、拡大を描き戻した誤差で選ぶときの 2 回目では 1 回目の結果を使う (同じ設定・同じ画像なので同じになる)
                 var fbOpt = MeasuredRefine.Current;
                 if (settings.optimizeImage > 0 && bi == null && fbOpt != null && !fbOpt.pass1 && fbOpt.optimized != null &&
@@ -702,13 +703,32 @@ namespace SpriteVariantCompressor.Editor
                     int logAt = log.Length;
                     Progress(SVCLoc.T("画像を最適加工中", "Optimizing images"), 0.02f);
                     src = OptimizeImages(src, cwW, chW, Mathf.Clamp(settings.optimizeImage, 0, 100) / 100f, settings.reuseBlocks && settings.meshType != SVCMeshType.FullRect);
+                    float so = Mathf.Clamp(settings.optimizeImage, 0, 100) / 100f;
                     {
-                        RemoveStrayPixels(src, cwW, chW, Mathf.Clamp(settings.optimizeImage, 0, 100) / 100f, out int strayMix, out int strayRare);
+                        RemoveStrayPixels(src, cwW, chW, so, out int strayMix, out int strayRare);
                         log.AppendLine(SVCLoc.T($"  最適加工: 3 色の混合点 {strayMix}・珍しい色の点 {strayRare} 画素を、まわりの色で塗った", $"  optimization: filled {strayMix} three-color mix points and {strayRare} rare-color dots with surrounding colors"));
                     }
 
-                    int flatPx = SmoothFlatNoise(src, cwW, chW, Mathf.Clamp(settings.optimizeImage, 0, 100) / 100f);
+                    if (settings.reshapeDots)
+                    {
+                        int dots = ReshapeDots(src, cwW, chW, so, so >= 0.35f ? 2 : 1, 0, 0, settings.reshapeAlpha);
+                        log.AppendLine(SVCLoc.T($"  最適加工: 孤立した点 {dots} 画素を、まわりの色で塗った", $"  optimization: filled {dots} isolated dot pixels with surrounding colors"));
+                    }
+
+                    int flatPx = SmoothFlatNoise(src, cwW, chW, so);
                     log.AppendLine(SVCLoc.T($"  最適加工: わずかなノイズを均した画素 {flatPx}", $"  optimization: smoothed faint noise in {flatPx} pixels"));
+                    if (settings.reshapeEdges || settings.reshapeAlpha)
+                    {
+                        int edgePx = ReshapeEdges(src, cwW, chW, so, settings.reshapeAlpha);
+                        log.AppendLine(SVCLoc.T($"  最適加工: 境目のガタつきを整えた画素 {edgePx}", $"  optimization: smoothed jagged edges in {edgePx} pixels"));
+                    }
+
+                    if (settings.reshapeBlocks)
+                    {
+                        int bk = Math.Max(4, SVCFormats.Block(settings.indexBlock));
+                        int blockPx = ReshapeDots(src, cwW, chW, so, 0, bk, 1 + Mathf.RoundToInt(3 * so), settings.reshapeAlpha);
+                        log.AppendLine(SVCLoc.T($"  最適加工: ブロックの中の小さな色の塊 {blockPx} 画素をまわりの色にそろえた", $"  optimization: merged {blockPx} pixels of small clumps inside blocks"));
+                    }
                     if (fbOpt != null && fbOpt.pass1)
                     {
                         fbOpt.optimized = src.Select(a => (Color32[])a.Clone()).ToArray();
@@ -718,7 +738,8 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 // 輪郭 (Physics Shape 用) は切り取った範囲の座標で作る
-                byte[] outlineAlpha = bi != null ? null : UnionAlpha(src, new RectInt(0, 0, cwW, chW), cwW);
+                // (最適加工の前の不透明度で作る: 輪郭のガタつきを整えても、Physics Shape・メッシュの輪郭は変わらない)
+                byte[] outlineAlpha = bi != null ? null : UnionAlpha(preOptimize, new RectInt(0, 0, cwW, chW), cwW);
 
                 // ---------------------------------------------------------- ダイシング
                 // 作業用の画像をブロックに分け、どれかの色違いで不透明な画素があるブロックだけを、上下左右 1px の
@@ -845,9 +866,34 @@ namespace SpriteVariantCompressor.Editor
                     };
                     dice?.WriteTo(pd);
                     pd.meshRects = meshRects;
+                    pd.processedPng = ProcessedPng(ProcessedFull()); // 区画のマップの「加工後」を作り直すときにも使う
                     logText = log.ToString();
                     return pd;
                 }
+
+                // 加工後の画像 (元画像の座標。区画のマップの「加工後」と、品質レポートの「加工後との画質」に使う)
+                Color32[][] processedFull = null;
+                Color32[][] ProcessedFull()
+                {
+                    if (bi != null || settings.optimizeImage <= 0 || ds < 0.999f) return null;
+                    var res = new Color32[K0][];
+                    for (int k = 0; k < K0; k++)
+                    {
+                        var full = (Color32[])orig[k].Clone();
+                        for (int y = 0; y < chW; y++)
+                            for (int x = 0; x < cwW; x++)
+                            {
+                                int sx = x + crop.x, sy = y + crop.y;
+                                if (sx >= 0 && sy >= 0 && sx < W0 && sy < H0) full[sy * W0 + sx] = src[k][y * cwW + x];
+                            }
+
+                        res[k] = full;
+                    }
+
+                    return res;
+                }
+
+                byte[][] ProcessedPng(Color32[][] full) => full?.Select(f => TextureUtil.EncodePng(f, W0, H0)).ToArray();
 
                 int canvasW = cwW, canvasH = chW;
                 var wOrigX = new int[canvasW * canvasH];
@@ -863,6 +909,7 @@ namespace SpriteVariantCompressor.Editor
                     else if (settings.mirrorBlendWidth > 0 && dice.Reused > 0)
                         // つなぎ目を面に沿ってなじませる (塊のまわりのなじませ幅で。線・色の境目は越えない)
                         src = dice.FeatherShareSeamsAlongSurfaces(src, cwW, chW, settings.mirrorBlendWidth);
+                    processedFull = ProcessedFull();
                     dice.PointMagnify = settings.filterMode == SVCFilter.Point;
                     dice.Detail = detail;
                     src = dice.ToAtlas(src, cwW, chW, settings.seamBlend, settings.shrinkDeltaE);
@@ -882,6 +929,7 @@ namespace SpriteVariantCompressor.Editor
                 }
                 else
                 {
+                    processedFull = ProcessedFull();
                     for (int p = 0; p < canvasW * canvasH; p++)
                     {
                         wOrigX[p] = p % canvasW + crop.x;
@@ -1745,6 +1793,15 @@ namespace SpriteVariantCompressor.Editor
                         report.psnr[k] = Quality.PsnrReconstruction(OrigFor(k), W0, H0, ctx, k, GridOf(k), out cellsOut[k], out report.spotRatio[k], out report.bandRatio[k]));
                     log.AppendLine($"  bands: {string.Join(", ", report.bandRatio.Select(v => v.ToString("P2")))}");
                     report.psnrCellMedian = cellsOut.Select(Quality.Median).ToArray();
+                    // 加工後の画像との画質 (= 圧縮でどれだけ再現できたか) と、大きな誤差の画素の割合
+                    if (processedFull != null)
+                    {
+                        report.psnrProcessed = new float[K0];
+                        report.spotRatioProcessed = new float[K0];
+                        var pf = processedFull;
+                        System.Threading.Tasks.Parallel.For(0, K0, k =>
+                            report.psnrProcessed[k] = Quality.PsnrReconstruction(pf[k], W0, H0, ctx, k, GridOf(k), out _, out report.spotRatioProcessed[k], out _));
+                    }
                 }
 
                 Lap("quality");
@@ -1833,6 +1890,7 @@ namespace SpriteVariantCompressor.Editor
                     paletteAstc = plain ? null : paletteRaw,
                     paletteFormat = plain ? SVCPaletteFormat.Uncompressed : palFmt,
                     plain = plain,
+                    processedPng = MeasuredRefine.Current != null && MeasuredRefine.Current.pass1 ? null : ProcessedPng(processedFull),
                 };
 
                 dice?.WriteTo(data);

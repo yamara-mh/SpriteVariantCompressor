@@ -164,6 +164,11 @@ namespace SpriteVariantCompressor.Editor
                 new[] { (int)SVCDownscale.Fit, (int)SVCDownscale.Area, (int)SVCDownscale.Lanczos, (int)SVCDownscale.Nearest }),
                 auto: true, byBase: true, visible: () => settings.downscale < 1f);
             P(SVCTexts.OptimizeImage, Kind.Tradeoff, "optimizeImage", l => settings.optimizeImage = EditorGUILayout.IntSlider(l, settings.optimizeImage, 0, 100), auto: true, byBase: true);
+            bool Optimizing() => settings.optimizeImage > 0;
+            P(SVCTexts.ReshapeDots, Kind.PerImage, "reshapeDots", l => settings.reshapeDots = EditorGUILayout.Toggle(l, settings.reshapeDots), detail: true, byBase: true, visible: Optimizing);
+            P(SVCTexts.ReshapeEdges, Kind.PerImage, "reshapeEdges", l => settings.reshapeEdges = EditorGUILayout.Toggle(l, settings.reshapeEdges), detail: true, byBase: true, visible: Optimizing);
+            P(SVCTexts.ReshapeAlpha, Kind.PerImage, "reshapeAlpha", l => settings.reshapeAlpha = EditorGUILayout.Toggle(l, settings.reshapeAlpha), detail: true, byBase: true, visible: Optimizing);
+            P(SVCTexts.ReshapeBlocks, Kind.PerImage, "reshapeBlocks", l => settings.reshapeBlocks = EditorGUILayout.Toggle(l, settings.reshapeBlocks), detail: true, byBase: true, visible: Optimizing);
             P(SVCTexts.Crop, Kind.PerImage, "cropToContent", l => settings.cropToContent = EditorGUILayout.Toggle(l, settings.cropToContent), byBase: true);
             P(SVCTexts.UseSkinning, null, "useSkinning", l => settings.useSkinning = EditorGUILayout.Toggle(l, settings.useSkinning),
                 visible: () => !settings.HasBase && string.IsNullOrEmpty(settings.subAssetPattern));

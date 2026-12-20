@@ -18,7 +18,7 @@ DEFAULTS = {
     'autoTune': 'オフ', 'autoTuneMinutes': '5.0 分', 'autoTuneTrials': '3 回 (1〜40)', 'autoTuneMinDb': '0 dB (−10〜+10)', 'autoTuneGoalDb': '0 dB (−10〜+10)', 'autoTuneTradeoff': '1 (0〜4。0 = 使わない)', 'originalFidelity': '100 (0〜100)',
     'indexBlock': 'ASTC 8x8', 'noVariants': 'オフ (元画像が 1 枚のときだけ出る)',
     'gridSize': '32 (8〜64)', 'paletteFormat': 'ASTC 4x4', 'rdoLz4': '0 (0〜100)', 'uniformBlockDeltaE': 'ΔE 1 (0〜5)',
-    'downscale': '1 (0.1〜1)', 'downscaleMethod': '復元に合わせて強調', 'optimizeImage': '25 (0〜100)', 'cropToContent': 'オフ',
+    'downscale': '1 (0.1〜1)', 'downscaleMethod': '復元に合わせて強調', 'optimizeImage': '25 (0〜100)', 'reshapeDots': 'オフ', 'reshapeEdges': 'オフ', 'reshapeAlpha': 'オフ', 'reshapeBlocks': 'オフ', 'cropToContent': 'オフ',
     'useSkinning': 'オフ', 'alignVariants': 'オン', 'diceBlockSize': '16 px', 'reuseBlocks': 'オン', 'shareDeltaE': 'ΔE 3 (0〜30)',
     'mirrorDeltaE': 'ΔE 10 (0〜50)', 'mirrorFlipExceptDiff': 'オフ (オリジナル維持度 50 以下でオン。自動調整では線対称の一致度が維持度を超えたらオン)', 'noiseTolerance': '50 %',
     'shareByLines': 'オフ (オリジナル維持度 100 未満でオン)',
