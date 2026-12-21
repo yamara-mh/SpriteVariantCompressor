@@ -27,7 +27,7 @@ SAMPLER(sampler_PaletteTex);
 
 // レイアウトは全シェーダー・全パスで同一にすること (SRP Batcher の条件)
 CBUFFER_START(UnityPerMaterial)
-    float4 _IndexParams;    // (幅, 高さ, 補間: 0 = バイリニア、1 = ポイント、2 = FSR 1 (EASU), フラグ SVC_FLAG_*)
+    float4 _IndexParams;    // (幅, 高さ, 補間: 0 = バイリニア、1 = ポイント、2 + 倍率 = FSR 1 (EASU。1 画面画素あたりのテクセルが倍率以下の所), フラグ SVC_FLAG_*)
     float4 _PaletteParams;  // (G, K, 1/テクスチャの幅, 1/テクスチャの高さ)。圧縮したパレットは段ごとに広げてある (段の間隔 = 高さ / K)
     half4 _Color;
     float _Variant;         // バリアント番号 (SpriteRenderer は Renderer Shader User Value、uGUI は UV1 を足す)
@@ -66,7 +66,7 @@ inline half4 SVC_Texel(int2 t, float variant)
     return c;
 }
 
-// ---- FSR 1 (EASU) の拡大 (_IndexParams.z = 2 で、拡大して描く所だけ)
+// ---- FSR 1 (EASU) の拡大 (_IndexParams.z = 2 + 倍率 で、1 画面画素あたりのテクセルが倍率以下の所だけ)
 // AMD FidelityFX Super Resolution 1 の EASU (Edge Adaptive Spatial Upsampling) の考え方を、インデックスを色にしてから混ぜる形に書き直したもの。
 // 元: https://github.com/GPUOpen-Effects/FidelityFX-FSR  MIT License, Copyright (c) 2021 Advanced Micro Devices, Inc.
 // まわり 12 テクセルの明るさから境目の向き・強さを求め、境目に沿って伸ばした Lanczos 2 に近い重みで混ぜる。
@@ -183,9 +183,9 @@ inline half4 SVC_Sample(float2 uv, float variant)
     {
         c = SVC_Texel((int2)floor(p + 0.5), variant);
     }
-    else if (_IndexParams.z > 1.5 && max(fw.x, fw.y) < 0.999)
+    else if (_IndexParams.z > 1.5 && max(fw.x, fw.y) <= _IndexParams.z - 2.0 + 0.001)
     {
-        // FSR 1 (EASU): 拡大して描く所 (1 テクセルが 1 画面画素より大きい) だけ
+        // FSR 1 (EASU): 1 画面画素あたりのテクセルが「FSR 1 を使う倍率」以下の所だけ
         c = SVC_Easu(i0, f, variant);
     }
     else if (_PaletteParams.x < 0.5)

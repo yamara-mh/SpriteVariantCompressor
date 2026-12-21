@@ -235,6 +235,7 @@ namespace SpriteVariantCompressor.Editor
                     new[] { (int)SVCFilter.Bilinear, (int)SVCFilter.Point, (int)SVCFilter.Easu });
                 if (settings.filterMode != old) OnFilterChanged(settings, old);
             }, after: () => PaddingInfo(settings));
+            P(SVCTexts.EasuMaxScale, null, "easuMaxScale", l => settings.easuMaxScale = EditorGUILayout.Slider(l, settings.easuMaxScale, 0.1f, 1f), visible: () => settings.filterMode == SVCFilter.Easu);
             P(SVCTexts.SnapPaletteCoords, Kind.Tradeoff, "snapPaletteCoords", l => settings.snapPaletteCoords = EditorGUILayout.Toggle(l, settings.snapPaletteCoords), visible: () => !settings.noVariants);
             P(SVCTexts.NoPadding, Kind.Tradeoff, "noPadding", l => settings.noPadding = EditorGUILayout.Toggle(l, settings.noPadding), detail: true, auto: true, byBase: true);
 

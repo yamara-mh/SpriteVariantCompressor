@@ -490,6 +490,10 @@ namespace SpriteVariantCompressor.Editor
             return data;
         }
 
+
+        /// <summary>手動で選んだパレットの圧縮を細かくする、なめらかな所の境目の線の割合の下限。</summary>
+        const float ManualBandLimit = 0.01f;
+
         /// <summary>中身を 1 回だけ作る (拡大記録を描き戻した誤差で選ぶときは、MeasuredRefine.Build から 2 回呼ばれる)。</summary>
         internal static SvcSetData BuildDataOnce(IList<Texture2D> sources, IList<string> sourcePaths,
             SpriteVariantBuildSettings settings, IList<string> variantNames, out string logText)
@@ -717,6 +721,9 @@ namespace SpriteVariantCompressor.Editor
                         log.AppendLine(SVCLoc.T($"  最適加工: 3 色の混合点 {strayMix}・珍しい色の点 {strayRare} 画素を、まわりの色で塗った", $"  optimization: filled {strayMix} three-color mix points and {strayRare} rare-color dots with surrounding colors"));
                     }
 
+                    if (LastGentleShare >= GentleShare)
+                        log.AppendLine(SVCLoc.T($"  最適加工: なだらかなグラデーションが多い ({LastGentleShare:P0}) ので、その所の細かな揺れ (ディザの役) は均さなかった",
+                            $"  optimization: mostly gentle gradients ({LastGentleShare:P0}), so their fine variation (acting as dither) was kept"));
                     int flatPx = SmoothFlatNoise(src, cwW, chW, so);
                     log.AppendLine(SVCLoc.T($"  最適加工: わずかなノイズを均した画素 {flatPx}", $"  optimization: smoothed faint noise in {flatPx} pixels"));
                     if (fbOpt != null && fbOpt.pass1)
@@ -1608,12 +1615,15 @@ namespace SpriteVariantCompressor.Editor
 
                 // ---------------------------------------------------------- パレットの圧縮。画質の計測・プレビュー・.svcset のパレットの色は、圧縮して展開した色にする
                 byte[] paletteRaw = null;
+                string palNote = null;
                 var palFmt = plain || paletteF == null ? SVCPaletteFormat.Uncompressed : settings.paletteFormat;
                 // マスの使われ方 (圧縮で、よく使うマスとグラデーションで隣り合うマスの色を優先して保つ)
                 var usage = palFmt == SVCPaletteFormat.Uncompressed && !settings.autoTune || plain || paletteF == null || decodedF == null || decodedF.Length < N
                     ? null : PaletteEncoder.Measure(decodedF, cw, ch, G, KR, X, care, settings.snapPaletteCoords, piece, Neighbors);
-                if (!plain && paletteF != null && settings.autoTune && settings.measureQuality && settings.measureBaseline &&
-                    (settings.keepFields == null || !settings.keepFields.Contains(nameof(settings.paletteFormat)))) // 固定したらその形式のまま
+                bool palLocked = settings.keepFields != null && settings.keepFields.Contains(nameof(settings.paletteFormat)) ||
+                                 settings.lockedFields != null && settings.lockedFields.Contains(nameof(settings.paletteFormat));
+                if (!plain && paletteF != null && settings.measureQuality && settings.measureBaseline && !palLocked && // 固定したらその形式のまま
+                    (settings.autoTune || palFmt != SVCPaletteFormat.Uncompressed))
                 {
                     // 自動調整: パレットの圧縮はインデックスが決まったあとの処理なので、作り直さずに画質だけ測って決める。
                     // 最低限・目標 (目安との差。すべての色違い / 1 つ以上の色違い) と、目立つ点の上限を満たす中で一番粗い形式にする。最初の値 (画像の複雑さから) の近くから調べる
@@ -1630,7 +1640,7 @@ namespace SpriteVariantCompressor.Editor
                         if (evals.TryGetValue(f, out var e)) return e;
                         var pal = PaletteEncoder.Compress(srcPal, G, KR, f, settings.compressionQuality, usage, out byte[] raw, out _);
                         if (pal == null || (f != SVCPaletteFormat.Uncompressed && raw == null)) return null;
-                        var c = new Quality.ReconSource(o2a, cw, ch, decodedF, pal, G) { posByVariant = o2aV, snap = settings.snapPaletteCoords, point = settings.filterMode == SVCFilter.Point, easu = settings.filterMode == SVCFilter.Easu };
+                        var c = new Quality.ReconSource(o2a, cw, ch, decodedF, pal, G) { posByVariant = o2aV, snap = settings.snapPaletteCoords, point = settings.filterMode == SVCFilter.Point, easu = settings.filterMode == SVCFilter.Easu, easuMaxScale = settings.easuMaxScale };
                         var ps = new float[K0];
                         var sp = new float[K0];
                         var bd = new float[K0];
@@ -1669,7 +1679,23 @@ namespace SpriteVariantCompressor.Editor
                         float BandLim(SVCPaletteFormat f) => f == SVCPaletteFormat.ASTC_4x4 ? bandLim * 4 : bandLim;
                         bool Ok(SVCPaletteFormat f) => Eval(f) is var e && e != null && e.Value.margin >= 0 && e.Value.spots <= spotLim && e.Value.bands <= BandLim(f);
                         int i = Math.Max(0, Array.IndexOf(steps, settings.paletteFormat));
-                        if (Ok(steps[i]))
+                        if (!settings.autoTune)
+                        {
+                            // 手動で選んだ形式: なめらかな所の境目の線が、無圧縮の 2 倍 (と目安から決まる上限) を超えるなら、超えない所まで細かくする
+                            // (パレットの圧縮で近い色どうしが別々の方向へずれると、広いグラデーションに段の線・色の偏りが出る。パレットは小さいので容量の差はわずか)
+                            // 線がはっきり多い (1 % 以上) ときだけ。細かくして増える容量は、インデックス (圧縮前) の 6 % まで (小さな絵ではパレットの割合が大きいので変えない)
+                            float manLim = Math.Max(Math.Max(SpriteVariantAutoTuner.BandLimitFor(baseBands), refE.Value.bands * 2f), ManualBandLimit);
+                            long budget = (long)(SVCFormats.Bytes(ifmt, cw, ch) * 0.06);
+                            long palB0 = SVCFormats.PaletteBytes(G, KR, steps[i]);
+                            int i0 = i;
+                            while (i > 0 && Eval(steps[i]) is var em && em != null && em.Value.bands > manLim &&
+                                   SVCFormats.PaletteBytes(G, KR, steps[i - 1]) - palB0 <= budget) i--;
+                            if (i != i0)
+                                palNote = SVCLoc.T(
+                                    $"パレットの圧縮 {SVCFormats.Label(steps[i0])} ではなめらかな所に境目の線が増える ({Eval(steps[i0]).Value.bands:P2}。無圧縮 {refE.Value.bands:P2}) ため、{SVCFormats.Label(steps[i])} で作りました (形式を「固定する」と、選んだ形式のままにします)。",
+                                    $"Palette compression {SVCFormats.Label(steps[i0])} adds lines in smooth areas ({Eval(steps[i0]).Value.bands:P2}; uncompressed {refE.Value.bands:P2}), so {SVCFormats.Label(steps[i])} was used (lock the format to keep your choice).");
+                        }
+                        else if (Ok(steps[i]))
                         {
                             while (i + 1 < steps.Length && Ok(steps[i + 1])) i++;
                         }
@@ -1694,7 +1720,7 @@ namespace SpriteVariantCompressor.Editor
                         }
 
                         // 自動調整の下限・上限 (外れたら、範囲の中で一番近い形式)
-                        if (SVCPresets.Range(settings, nameof(settings.paletteFormat), out float plo, out float phi) && ((int)steps[i] < plo || (int)steps[i] > phi))
+                        if (settings.autoTune && SVCPresets.Range(settings, nameof(settings.paletteFormat), out float plo, out float phi) && ((int)steps[i] < plo || (int)steps[i] > phi))
                         {
                             int best = -1;
                             for (int c = 0; c < steps.Length; c++)
@@ -1706,8 +1732,8 @@ namespace SpriteVariantCompressor.Editor
                         var chosen = Eval(palFmt).Value;
                         paletteF = chosen.pal;
                         paletteRaw = palFmt == SVCPaletteFormat.Uncompressed ? null : chosen.raw;
-                        settings.paletteFormat = palFmt; // .svcset の設定に、決めた形式を残す
-                        log.AppendLine($"  palette compression (auto): {palFmt}");
+                        if (settings.autoTune) settings.paletteFormat = palFmt; // .svcset の設定に、決めた形式を残す (手動の設定は書き換えない)
+                        log.AppendLine($"  palette compression ({(settings.autoTune ? "auto" : "checked")}): {palFmt}");
                     }
                 }
                 else if (palFmt != SVCPaletteFormat.Uncompressed)
@@ -1786,7 +1812,7 @@ namespace SpriteVariantCompressor.Editor
                     report.spotRatio = new float[K0];
                     report.bandRatio = new float[K0];
                     var ctx = new Quality.ReconSource(o2a, cw, ch, decodedF, paletteF, G)
-                    { posByVariant = o2aV, snap = settings.snapPaletteCoords, point = settings.filterMode == SVCFilter.Point, easu = settings.filterMode == SVCFilter.Easu };
+                    { posByVariant = o2aV, snap = settings.snapPaletteCoords, point = settings.filterMode == SVCFilter.Point, easu = settings.filterMode == SVCFilter.Easu, easuMaxScale = settings.easuMaxScale };
 
                     System.Threading.Tasks.Parallel.For(0, K0, k =>
                         report.psnr[k] = Quality.PsnrReconstruction(OrigFor(k), W0, H0, ctx, k, GridOf(k), out cellsOut[k], out report.spotRatio[k], out report.bandRatio[k]));
@@ -1843,6 +1869,7 @@ namespace SpriteVariantCompressor.Editor
                 Lap("baseline");
                 report.notes = usedDecodedF ? "" : SVCLoc.T("ASTC の展開結果を取得できず、圧縮前の座標で推定しました。",
                     "Could not decode ASTC; palettes were solved against uncompressed coordinates.");
+                if (palNote != null) report.notes = (report.notes.Length > 0 ? report.notes + "\n" : "") + palNote;
                 if (downscalePsnr != null)
                 {
                     // 画質は元画像の大きさで描いて元画像と比べる (縮小で失われた分を含む)。縮小だけで失われた分も書いておく
@@ -2441,7 +2468,7 @@ namespace SpriteVariantCompressor.Editor
         }
 
         static string BaselineKey(string sourcePath, int w, int h, TextureFormat fmt, int quality, float ds, SVCDownscale dsMethod) =>
-            $"{SubAssets.SourceKey(sourcePath)}|{fmt}|{quality}|{w}x{h}|{Quality.UsedMetric}" + (ds < 0.999f ? $"|ds {ds:0.####} {dsMethod}" + (Downscaler.easu ? " easu" : "") : "");
+            $"{SubAssets.SourceKey(sourcePath)}|{fmt}|{quality}|{w}x{h}|{Quality.UsedMetric}" + (ds < 0.999f ? $"|ds {ds:0.####} {dsMethod}" + (Downscaler.easu ? " easu" + Downscaler.BackProjectIterations : "") : "");
 
         /// <summary>
         /// 目安の画質: 元画像 px をそのまま圧縮して元画像と比べる。ds が 1 未満なら、同じやり方 (dsMethod)・同じ縮小率で縮小してから圧縮し、

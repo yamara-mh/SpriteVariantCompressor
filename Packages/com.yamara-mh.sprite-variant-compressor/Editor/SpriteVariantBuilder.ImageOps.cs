@@ -892,9 +892,103 @@ namespace SpriteVariantCompressor.Editor
             return changed;
         }
 
+
+        /// <summary>なだらかなグラデーションとみなす、ぼかした色の傾き (ΔE / 画素) の範囲。</summary>
+        const float GentleLo = 0.02f, GentleHi = 1f;
+        const int GentleRadius = 7, GentleStep = 4;
+        /// <summary>
+        /// なだらかなグラデーションの画素が、不透明な画素のこの割合以上の絵 (背景画など、広いグラデーションが大半) だけ守る。
+        /// 陰影の範囲が狭い絵 (衣装・小物) では、揺れを均した方が容量・画質ともに良いことが多いため。
+        /// </summary>
+        const float GentleShare = 0.6f;
+        /// <summary>直前の GentleGradients で求めた、なだらかなグラデーションの画素の割合 (ログ用)。</summary>
+        internal static float LastGentleShare;
+
+        /// <summary>
+        /// なだらかなグラデーションの画素 (画像の最適加工で均さない所): 色違いごとに L*a*b* を 15 × 15 でぼかし、±4 画素の差から傾きを求め、
+        /// どれかの色違いの傾きが範囲 (GentleLo〜GentleHi) にあり、どの色違いも範囲を超えない (輪郭・模様の近くでない) 不透明な画素。
+        /// そうした画素が少ない絵では null (守らない)。
+        /// こうした所の細かな揺れはディザの役をしていて、均すとパレットの色の段がそのまま出て、境目の線 (バンディング) になる。
+        /// 平らな所 (傾きがほぼ無い) は均しても段にならないので均す。
+        /// </summary>
+        static bool[] GentleGradients(Color32[][] src, int w, int h)
+        {
+            int K = src.Length, n = w * h;
+            var gmax = new float[n];
+            var opaque = new bool[n];
+            for (int i = 0; i < n; i++) opaque[i] = true;
+            int r = GentleRadius, d = GentleStep;
+            for (int k = 0; k < K; k++)
+            {
+                var px = src[k];
+                var lab = new float[n * 3];
+                System.Threading.Tasks.Parallel.For(0, n, i =>
+                {
+                    var c = px[i];
+                    if (c.a < 250) opaque[i] = false;
+                    DiceLayout.ToLab(c.r / 255f, c.g / 255f, c.b / 255f, out lab[i * 3], out lab[i * 3 + 1], out lab[i * 3 + 2]);
+                });
+                // 箱でぼかす (横・縦。端は端の画素をくり返す)
+                var tmp = new float[n * 3];
+                var blur = new float[n * 3];
+                System.Threading.Tasks.Parallel.For(0, h, y =>
+                {
+                    for (int x = 0; x < w; x++)
+                        for (int c = 0; c < 3; c++)
+                        {
+                            float s = 0;
+                            for (int t = -r; t <= r; t++) s += lab[(y * w + Math.Min(w - 1, Math.Max(0, x + t))) * 3 + c];
+                            tmp[(y * w + x) * 3 + c] = s / (2 * r + 1);
+                        }
+                });
+                System.Threading.Tasks.Parallel.For(0, h, y =>
+                {
+                    for (int x = 0; x < w; x++)
+                        for (int c = 0; c < 3; c++)
+                        {
+                            float s = 0;
+                            for (int t = -r; t <= r; t++) s += tmp[(Math.Min(h - 1, Math.Max(0, y + t)) * w + x) * 3 + c];
+                            blur[(y * w + x) * 3 + c] = s / (2 * r + 1);
+                        }
+                });
+                System.Threading.Tasks.Parallel.For(0, h, y =>
+                {
+                    int y0 = Math.Max(0, y - d), y1 = Math.Min(h - 1, y + d);
+                    for (int x = 0; x < w; x++)
+                    {
+                        int x0 = Math.Max(0, x - d), x1 = Math.Min(w - 1, x + d);
+                        float g2 = 0;
+                        for (int c = 0; c < 3; c++)
+                        {
+                            float gx = (blur[(y * w + x1) * 3 + c] - blur[(y * w + x0) * 3 + c]) / Math.Max(1, x1 - x0);
+                            float gy = (blur[(y1 * w + x) * 3 + c] - blur[(y0 * w + x) * 3 + c]) / Math.Max(1, y1 - y0);
+                            g2 += gx * gx + gy * gy;
+                        }
+
+                        float g = (float)Math.Sqrt(g2);
+                        int i = y * w + x;
+                        if (g > gmax[i]) gmax[i] = g;
+                    }
+                });
+            }
+
+            var keep = new bool[n];
+            int kept = 0, op = 0;
+            for (int i = 0; i < n; i++)
+            {
+                keep[i] = opaque[i] && gmax[i] >= GentleLo && gmax[i] <= GentleHi;
+                if (keep[i]) kept++;
+                if (opaque[i]) op++;
+            }
+
+            LastGentleShare = op > 0 ? kept / (float)op : 0;
+            return LastGentleShare >= GentleShare ? keep : null;
+        }
+
         static Color32[][] OptimizeImages(Color32[][] src, int w, int h, float strength, bool symmetrize)
         {
             int K = src.Length, n = w * h;
+            var keep = GentleGradients(src, w, h);
             float sigma = 0.015f + 0.1f * strength;
             int iters = 1 + Mathf.RoundToInt(2 * strength);
             var f = new float[K][];
@@ -933,6 +1027,7 @@ namespace SpriteVariantCompressor.Editor
                         bool any = false;
                         for (int k = 0; k < K && !any; k++) any = f[k][p * 4 + 3] > 0;
                         if (!any) continue;
+                        if (keep != null && keep[p]) continue; // なだらかなグラデーションの揺れは残す (ディザの役)
                         double ws = 0;
                         var acc = new double[K * 3];
                         var sa = new double[K]; // 重みを付けた不透明度の和 (色違いごと)

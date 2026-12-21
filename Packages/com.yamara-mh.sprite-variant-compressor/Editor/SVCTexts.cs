@@ -147,10 +147,10 @@
         public static readonly LocText PaletteFormat = S("パレットの圧縮", "Palette compression",
             "色違いごとの「色見本 (パレット)」を、スマホ向けの ASTC 形式で圧縮するかです。パレットはなめらかな色の地図なので、圧縮しても崩れにくく、容量の大きな部分 (セット全体の 2〜6 割) を減らせます。\n無圧縮 … 1 マス 4 バイト (32 x 32 で 1 色違いあたり 4 KB) / 4x4 … 4 分の 1 / 6x6 … 約 9 分の 1 / 8x8 … 16 分の 1 / 12x12 … 約 36 分の 1\n自動調整がオンなら、画像の複雑さから出発点を決め (単純 8x8・ふつう 6x6・色が豊か 4x4)、ビルドの中で目標の画質を満たす一番粗い形式を測って選びます (作り直しは不要なので速い)。\n品質レポートの画質は、圧縮して展開したパレットで測ります。PC 向け (ASTC が使えない GPU) には、圧縮して展開した色を無圧縮で持ちます。",
             "数字を大きくするほどパレットが小さくなります。",
-            "数字を大きくするほど、パレットの色が少しずつずれます (無圧縮と比べて、4x4 で 0.4〜1.0 dB ほど)。色の差が大きいパレットほどずれやすいです。",
+            "数字を大きくするほど、パレットの色が少しずつずれます (無圧縮と比べて、4x4 で 0.4〜1.0 dB ほど)。色の差が大きいパレットほどずれやすく、広いグラデーションに境目の線が出ることがあります。自動調整がオフでも、選んだ形式で境目の線がはっきり増える (なめらかな所の 1 % 以上で、無圧縮の 2 倍以上) ときは、増える容量がインデックスの 6 % 以内なら細かい形式で作り、品質レポートに書きます (項目を「固定する」と、選んだ形式のままにします)。",
             "Whether each variant's color sample sheet (palette) is compressed with ASTC for mobile. Palettes are smooth color maps, so they survive compression well, and they are a large part of the set (20-60%).\nUncompressed … 4 bytes per cell (4 KB per variant at 32 x 32) / 4x4 … a quarter / 6x6 … about 1/9 / 8x8 … 1/16 / 12x12 … about 1/36\nWith auto-tune on, the starting point comes from the image complexity (simple 8x8, normal 6x6, rich colors 4x4), and the coarsest format that meets the target is measured and chosen during the build (fast, no rebuild).\nThe quality report measures the compressed-and-decoded palette. For PC (GPUs without ASTC), the decoded colors are stored uncompressed.",
             "Larger numbers make the palette smaller.",
-            "Larger numbers shift the palette colors slightly (about 0.4-1.0 dB at 4x4 compared with uncompressed). Palettes with large color differences shift more.");
+            "Larger numbers shift the palette colors slightly (about 0.4-1.0 dB at 4x4 compared with uncompressed). Palettes with large color differences shift more and can put lines into wide gradients. Even with auto-tune off, when the chosen format clearly adds lines (over 1% of smooth areas and over twice uncompressed), a finer format is used if it adds at most 6% of the index size, and the quality report says so (lock the field to keep your choice).");
 
         public static readonly LocText Crop = S("透明な外側を切り取る", "Crop transparent border",
             "すべての色違いで完全に透明な外側の部分を切り取ってからインデックスを作ります。表示される位置はずれません。",
@@ -364,10 +364,10 @@
         public static readonly LocText OptimizeImage = S("画像の最適加工度", "Image optimization",
             "ビルドの最初に元画像を少しだけ描き直して、圧縮・共有・縮小記録をしやすくします (0〜100。既定 25)。全部の色違いをまとめて加工し、不透明度は変えません。\n・見分けにくい色の揺れ・ノイズ・ディザを均し、平らな所を同じ色にそろえます (グラデーションと意図した点は残します)\n・線対称の絵では、対になる画素のわずかな違いをそろえます\n・数画素だけ外れて縮小・共有できないブロックを描き直します\n・共有したブロックの、共有元にだけある点や、となりとの境目のずれをなじませます\n品質レポートの画質は加工前の元画像と比べます。区画のマップで画像をクリックすると、元画像・描画結果・差を見比べられます。",
             "ノイズやディザが消えて圧縮のノイズが減り、ブロックの共有・縮小記録もされやすくなります。",
-            "元の画像と少し違う見た目になります (細かい質感・意図したディザも均されます)。上げすぎるとのっぺりします。",
+            "元の画像と少し違う見た目になります (細かい質感・意図したディザも均されます)。上げすぎるとのっぺりします。絵の大半 (6 割以上) がなだらかなグラデーション (背景画など) なら、その所の細かな揺れは均しません (ディザの役をしていて、均すとパレットの色の段が境目の線になるため)。",
             "Slightly redraws the source images at the start of the build so they compress, share and shrink more easily (0–100, default 25). All variants are processed together, and opacity is unchanged.\n- Evens out barely visible color wobble, noise and dithering, and sets flat areas to one color (gradients and intended dots are kept)\n- In symmetric pictures, evens out slight differences between mirrored pixels\n- Redraws blocks that miss shrinking or sharing by only a few pixels\n- Blends dots that exist only in the source of a shared block, and offsets at its borders\nThe quality report compares with the unprocessed originals. Click an image in the area map to compare original, rendered and difference.",
             "Removes noise and dithering, reducing compression noise and making block sharing and shrinking more likely.",
-            "The look differs slightly from the original (fine texture and intended dithering are smoothed too). Too high looks flat.");
+            "The look differs slightly from the original (fine texture and intended dithering are smoothed too). Too high looks flat. When most of the picture (60% or more) is gentle gradients (such as backgrounds), their fine variation is kept (it acts as dithering; smoothing it turns palette steps into visible lines).");
 
         public static readonly LocText Lz4AwareCost = S("LZ4 で圧縮したあとの大きさで損得を判断", "Judge costs after LZ4",
             "縮小・共有・区間の分け方などの損得を、AssetBundle の LZ4 で圧縮したあとの大きさで判断します。Sprite の頂点・三角形のデータは LZ4 でよく縮み (約 55 %)、インデックスの ASTC はあまり縮まない (約 85 %) ので、四角形 1 つの重みを約 0.65 倍にします。",
@@ -464,6 +464,14 @@
             "Indices are turned into colors before blending, so the index and palette are read once per blended pixel (a normal bilinear image is one read, since the GPU reads the 4 pixels at once). Bilinear … blends the 4 nearest pixels (4 + 4 reads) / Point … draws the nearest pixel as is (1 + 1, for pixel art) / FSR 1 … only where the image is magnified (downscaled or shrunk areas, or when drawn larger on screen), uses the AMD FidelityFX Super Resolution 1 upscaler (EASU): it finds the edge direction from 12 nearby pixels and blends along the edge (12 + 12 reads; 1 + 1 where they all match). Elsewhere it is the same as Bilinear. All look the same at 1:1.",
             "Point keeps pixel art crisp with a quarter of the reads. FSR 1 keeps lines and edges sharper where magnified, without ringing. With downscale below 1, the tested images gave −0.1 to +1.1 dB quality and 0 to −15 % size.",
             "Point shows pixels. Areas shrunk with Point are drawn as coarse pixels. FSR 1 reads about 3 times as much where magnified. At downscale 1 only shrunk areas change, so it has little effect.");
+
+        public static readonly LocText EasuMaxScale = S("FSR 1 を使う倍率", "FSR 1 up to scale",
+            "描く大きさに対するテクセルの細かさ (1 画面画素に何テクセル入るか。縦横の大きい方) がこの値以下の所を FSR 1 で描き、それより細かい所はバイリニアで描きます。0.99 なら少しでも拡大して描く所だけ (縮小率を下げた所・縮小記録の所・カメラで拡大した所)。1 にすると等倍の所も FSR 1 にします (拡大記録の所はいつもバイリニア)。FSR 1 の重みは倍率によらず同じ (まわりのテクセルの並びだけで決まる) なので、元の画像が何倍だったかではなく、どこから使うかだけを決めます。",
+            "元の画像がすでに縮小されたもので、等倍で描くときも境目をくっきりさせたいときに 1 にできます。",
+            "等倍の所は画素の中心で描くとほぼ元のテクセルのままなので、1 にしても見た目はほとんど変わらず、読み込みだけ増えることがあります。",
+            "Parts drawn with at most this many texels per screen pixel (the larger of x and y) use FSR 1; finer parts use bilinear. 0.99 means only parts drawn magnified at all (downscaled sets, shrunk areas, camera zoom). 1 also covers parts drawn at 1:1 (magnified-record areas always use bilinear). FSR 1's weights don't depend on the scale (only on the surrounding texels), so this only sets where it's used, not how strong it is.",
+            "Set it to 1 when the source was already downscaled and you want crisp edges at 1:1 too.",
+            "At 1:1, sampling at pixel centers mostly returns the texel itself, so 1 may change little while adding reads.");
 
         public static readonly LocText SnapPaletteCoords = S("パレットの位置を丸める", "Snap palette lookups",
             "インデックスが指すパレットの位置を、一番近いマスの中心に丸めて読みます。オフなら値どおりの位置で読み、マスの間の色も混ぜて使います (ASTC の誤差でわずかにずれた分も、となりのマスの色が少し混ざります)。",
