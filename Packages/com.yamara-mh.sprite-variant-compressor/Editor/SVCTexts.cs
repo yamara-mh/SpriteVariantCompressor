@@ -209,10 +209,10 @@
             "Larger makes steps and blur in smooth areas easier to see. Smaller shrinks fewer areas.");
 
         public static readonly LocText MagnifyComplexAreas = S("複雑な箇所を拡大記録", "Magnify complex areas",
-            "圧縮で崩れやすい所を、高い解像度でインデックスに入れます。まず拡大なしで作って描き戻し、元画像からの崩れをブロックごとに測ります。次に、崩れが大きく、拡大すれば容量のわりによく直るブロックだけを拡大して作り直します (縦横・横だけ・縦だけのうち得なもの)。描くときは複数のテクセルの平均になるので、インデックスの圧縮のノイズが目立たなくなります。",
+            "圧縮で崩れやすい所を、高い解像度でインデックスに入れます。まず拡大なしで作って描き戻し、元画像からの崩れをブロックごとに測ります。次に、崩れが大きく、拡大すれば容量のわりによく直るブロックだけを拡大して作り直します (縦横・横だけ・縦だけのうち得なもの)。描くときは複数のテクセルの平均になるので、インデックスの圧縮のノイズが目立たなくなります。\n縮小率が 1 未満なら、拡大した所は元の解像度から作るので、縮小で失われた細かさも取り戻せます。元の解像度で描き戻した差のうち、画像全体の平均の 6 倍を超える所 (線・文字など、縮小で特に崩れる所) も崩れとして数えます (全体のぼけまで数えると、ほぼ全部を拡大して縮小しないより大きくなるため)。",
             "細かい模様・文字・輪郭の多い所の画質が上がります。",
             "拡大した所のインデックスの容量が増えます (縦横 1.5 倍で約 2 倍、2 倍で 4 倍)。2 回作るので、ビルドに時間がかかります。補間しない (Point) では、拡大した所を EPX (Scale2x) 式で作ります (等倍ではほぼ元の色、拡大して描くと斜めの輪郭がなめらか)。詰めない・Full Rect では使えません。",
-            "Stores areas that break easily under compression in the index at a higher resolution. The set is first built without magnifying and drawn back, measuring how much each block breaks. Then it is rebuilt, magnifying only blocks that break badly and improve well for the bytes added (both directions, horizontal only or vertical only, whichever pays off). Drawing averages several texels, so index compression noise is less visible.",
+            "Stores areas that break easily under compression in the index at a higher resolution. The set is first built without magnifying and drawn back, measuring how much each block breaks. Then it is rebuilt, magnifying only blocks that break badly and improve well for the bytes added (both directions, horizontal only or vertical only, whichever pays off). Drawing averages several texels, so index compression noise is less visible.\nWhen Downscale is below 1, magnified areas are built from the original resolution, so detail lost by downscaling comes back too. Of the difference drawn back at the original resolution, the part above 6× the image-wide average (lines, text and other spots downscaling breaks badly) also counts as breakage (counting the overall blur too would magnify nearly everything and end up larger than not downscaling).",
             "Improves quality where there are fine patterns, text or many outlines.",
             "The index takes more space in magnified areas (about 2× at 1.5× in each direction, 4× at 2×). Building takes longer because it builds twice. With Point filtering, magnified areas are built EPX (Scale2x) style (almost the original colors at 1:1, smoother diagonal edges when enlarged). Not available without packing or with Full Rect.");
 
@@ -304,10 +304,10 @@
             "Lower loses more details of the original (slight shading/tint differences; the difference from the original grows).");
 
         public static readonly LocText ShareByLines = S("線の途切れ・まとまった差で判定", "Judge by broken lines and clumps",
-            "共有の判定で、画素ごとの見た目の差ではなく、つなぎ目で線・輪郭が途切れるか (辺の画素で、輪郭や模様の所なのに色が大きく違う) と、まとまった差 (目立ち度が許容誤差を超える画素の塊) があるかだけを見ます。1 画素のずれの判定もしません (オリジナル維持度 100 未満でオン)。",
+            "共有の判定で、画素ごとの見た目の差ではなく、つなぎ目で線・輪郭が途切れるか (辺の画素で、輪郭や模様の所なのに色が大きく違う) と、まとまった差 (目立ち度が許容誤差を超える画素の塊) があるかだけを見ます。1 画素のずれの判定もしません (オリジナル維持度 100 未満でオン)。なめらかな所の面のずれ (ブロックごとの色のずれ) は、このときも調べます。",
             "陰影や色味のわずかな違い・細かなノイズのあるブロックも共有され、容量が減ります。",
             "元画像の細かな違いが失われます。",
-            "The sharing check looks only at whether lines/outlines break at the seam (edge pixels that are on an outline or pattern but differ a lot) and whether there is a clump of differences (pixels above the tolerance), not at each pixel's difference. The 1-pixel misalignment check is skipped too (on when Original fidelity is below 100).",
+            "The sharing check looks only at whether lines/outlines break at the seam (edge pixels that are on an outline or pattern but differ a lot) and whether there is a clump of differences (pixels above the tolerance), not at each pixel's difference. The 1-pixel misalignment check is skipped too (on when Original fidelity is below 100). Per-block color shifts in smooth areas are still checked.",
             "Blocks with slight shading/tint differences or fine noise are shared too, so the data shrinks.",
             "Fine differences from the original are lost.");
 
@@ -339,10 +339,10 @@
             "The neighbor block of the source becomes less likely to be shrunk, magnified or turned into a per-variant block.");
 
         public static readonly LocText ReuseTolerance = S("共有の許容誤差 (ΔE)", "Sharing tolerance (ΔE)",
-            "別の場所の同じ絵とみなす差の上限です (目立ち度の ΔE、0〜30。既定 3)。共有するとどの色違いも元のブロックの絵で描かれるので、どの色違いのどの画素でも目立ち度がこれ以下のときだけ共有します。\n目立ち度は、描かれる色と本当の色の見た目の差 (ΔE) です。1 画素の位置ずれで説明できる分と、輪郭・模様の所の差は割り引きます。平均ではなく最大で見るので、1 画素でも目立つ差があれば通りません。\nブロック全体の誤差と、全体の明るさのずれが小さいことも確かめます。インデックスを作る前の元画像で比べるので、パレットの誤差に左右されません。",
+            "別の場所の同じ絵とみなす差の上限です (目立ち度の ΔE、0〜30。既定 3)。共有するとどの色違いも元のブロックの絵で描かれるので、どの色違いのどの画素でも目立ち度がこれ以下のときだけ共有します。\n目立ち度は、描かれる色と本当の色の見た目の差 (ΔE) です。1 画素の位置ずれで説明できる分と、輪郭・模様の所の差は割り引きます。平均ではなく最大で見るので、1 画素でも目立つ差があれば通りません。\nブロック全体の誤差と、全体の明るさのずれが小さいことも確かめます。なめらかな所では、6 px 四方ごとの色の平均のずれが許容誤差の 3 割 (既定の 3 なら約 1 ΔE) を超えると共有しません (ブロックごとの面のずれは、四角い継ぎはぎに見えるため)。共有元にだけある点・線 (共有先の平らな所に持ち込まれる模様) は、元のまわりに本当の色があっても目立つ差として数えます。インデックスを作る前の元画像で比べるので、パレットの誤差に左右されません。",
             "大きくすると共有されるブロックが増え、インデックスが小さくなります。",
             "大きくすると、少し違う絵どうしが同じになり、細部が変わって見えることがあります。",
-            "The largest difference treated as the same picture elsewhere (visibility ΔE, 0–30, default 3). A shared block draws every variant with the source block's picture, so a block is shared only if visibility is at most this at every pixel of every variant.\nVisibility is the perceptual difference (ΔE) between the drawn and the true color. The part explained by a 1-pixel offset and differences on edges and patterns are discounted. It uses the maximum, not an average, so even one conspicuous pixel fails.\nThe block's overall error and brightness offset must also be small. The source images are compared before the index is made, so palette error doesn't affect it.",
+            "The largest difference treated as the same picture elsewhere (visibility ΔE, 0–30, default 3). A shared block draws every variant with the source block's picture, so a block is shared only if visibility is at most this at every pixel of every variant.\nVisibility is the perceptual difference (ΔE) between the drawn and the true color. The part explained by a 1-pixel offset and differences on edges and patterns are discounted. It uses the maximum, not an average, so even one conspicuous pixel fails.\nThe block's overall error and brightness offset must also be small. In smooth areas a block is not shared if the average color in any 6 px square shifts by more than 30 % of the tolerance (about 1 ΔE at the default 3), since per-block shifts look like a rectangular patchwork. Dots and lines that exist only in the source block (a pattern carried onto a flat area) count as conspicuous even if the true color appears near the source pixel. The source images are compared before the index is made, so palette error doesn't affect it.",
             "Larger shares more blocks, making the index smaller.",
             "Larger can merge slightly different pictures, changing small details.");
         public static readonly LocText NoVariants = S("単純描画 (パレット不使用)", "Simple drawing (no palette)",

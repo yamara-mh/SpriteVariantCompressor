@@ -1540,7 +1540,7 @@ namespace SpriteVariantCompressor.Editor
                                             }
                                         }
 
-                                        float vn = Visibility(lab[k], p1, lab[k], w, h, x2, y2, con[k][p1]);
+                                        float vn = VisibilityBoth(lab[k], p1, lab[k], w, h, x2, y2, x1, y1, con[k][p1]);
                                         if (vn > visT * objFactor * wq)
                                         {
                                             objCnt[k]++;
@@ -1570,7 +1570,7 @@ namespace SpriteVariantCompressor.Editor
                                 if (p1 >= 0 && d2 > visT2 * wq * wq)
                                 {
                                     // 位置のずれは、中心ほど広く許す (共有の中心の緩さ: 緩さ 1 ごとに中心で 1 画素広く。線・輪郭の 1〜2 画素のぶれ)
-                                    float v = Visibility(lab[k], p1, lab[k], w, h, x2, y2, con[k][p1], nearR[q / KK]);
+                                    float v = VisibilityBoth(lab[k], p1, lab[k], w, h, x2, y2, x1, y1, con[k][p1], nearR[q / KK]);
                                     if (v > visT * wq)
                                     {
                                         if (dg == null) return false;
@@ -1726,7 +1726,72 @@ namespace SpriteVariantCompressor.Editor
                             }
                         }
 
+                        // なめらかな所の面のずれ: 画素ごとの差は小さくても、ブロックごと色・明るさがずれると、四角い継ぎはぎが見える
+                        if (!fail && FlatShifted(dx, dy, sx, sy, t, visT))
+                        {
+                            if (dg == null) return false;
+                            fail = true;
+                        }
+
                         return !fail;
+                    }
+
+                    // なめらかな所の面のずれ (FlatShiftWindow 角の窓ごとの色の差の平均 (ΔE) が、許容誤差の FlatShiftRatio 倍を超える)。
+                    // 窓の中の、共有先の模様の強さ (まわりとの差の平均) で割り引く (模様の上の面のずれは見えにくい)。
+                    // 1 画素の位置ずれは窓の中で打ち消し合う (差の向きが逆) ので、線・輪郭のぶれでは外れない
+                    float[] fsBuf = null;
+                    bool FlatShifted(int dx, int dy, int sx, int sy, int t, float vis)
+                    {
+                        if (vis <= 0) return false;
+                        int S = Math.Min(B, FlatShiftWindow), st = Math.Max(1, S / 2);
+                        int n1 = B + 1;
+                        fsBuf ??= new float[n1 * n1 * 5];
+                        float lim = vis * FlatShiftRatio;
+                        for (int k = 0; k < KK; k++)
+                        {
+                            if ((closeSkip >> k & 1) != 0) continue;
+                            var f = lab[k];
+                            var ck = con[k];
+                            Array.Clear(fsBuf, 0, fsBuf.Length);
+                            // 積分画像 (チャンネル: 重み, ΔL, Δa, Δb, 模様の強さ × 重み)
+                            for (int j = 0; j < B; j++)
+                                for (int i = 0; i < B; i++)
+                                {
+                                    Xf(t, B, i, j, out int si, out int sj);
+                                    int x1 = dx + i, y1 = dy + j, x2 = sx + si, y2 = sy + sj;
+                                    float wgt = 0, l = 0, a = 0, b = 0, c = 0;
+                                    if (x1 >= 0 && y1 >= 0 && x1 < w && y1 < h && x2 >= 0 && y2 >= 0 && x2 < w && y2 < h)
+                                    {
+                                        int o1 = (y1 * w + x1) * 4, o2 = (y2 * w + x2) * 4;
+                                        wgt = Math.Min(f[o1 + 3], f[o2 + 3]);
+                                        l = (f[o2] - f[o1]) * wgt;
+                                        a = (f[o2 + 1] - f[o1 + 1]) * wgt;
+                                        b = (f[o2 + 2] - f[o1 + 2]) * wgt;
+                                        c = ck[y1 * w + x1] * wgt;
+                                    }
+
+                                    int o = ((j + 1) * n1 + i + 1) * 5, oU = (j * n1 + i + 1) * 5, oL = ((j + 1) * n1 + i) * 5, oUL = (j * n1 + i) * 5;
+                                    fsBuf[o] = wgt + fsBuf[oU] + fsBuf[oL] - fsBuf[oUL];
+                                    fsBuf[o + 1] = l + fsBuf[oU + 1] + fsBuf[oL + 1] - fsBuf[oUL + 1];
+                                    fsBuf[o + 2] = a + fsBuf[oU + 2] + fsBuf[oL + 2] - fsBuf[oUL + 2];
+                                    fsBuf[o + 3] = b + fsBuf[oU + 3] + fsBuf[oL + 3] - fsBuf[oUL + 3];
+                                    fsBuf[o + 4] = c + fsBuf[oU + 4] + fsBuf[oL + 4] - fsBuf[oUL + 4];
+                                }
+
+                            for (int y0 = 0; y0 + S <= B; y0 = y0 + S == B ? B : Math.Min(B - S, y0 + st))
+                            for (int x0 = 0; x0 + S <= B; x0 = x0 + S == B ? B : Math.Min(B - S, x0 + st))
+                            {
+                                float Sum(int ch) => fsBuf[((y0 + S) * n1 + x0 + S) * 5 + ch] - fsBuf[(y0 * n1 + x0 + S) * 5 + ch]
+                                                     - fsBuf[((y0 + S) * n1 + x0) * 5 + ch] + fsBuf[(y0 * n1 + x0) * 5 + ch];
+                                float wsum = Sum(0);
+                                if (wsum < S * S * 0.5f) continue;
+                                float ml = Sum(1) / wsum, ma = Sum(2) / wsum, mb = Sum(3) / wsum, mc = Sum(4) / wsum;
+                                float d = (float)Math.Sqrt(ml * ml + ma * ma + mb * mb) / (1f + mc / FlatShiftMaskDE);
+                                if (d > lim) return true;
+                            }
+                        }
+
+                        return false;
                     }
 
                     // 周り 1px のつながり: こちらの周り 1px と、元の周り 1px (向き t) の差の 2 乗和
@@ -4880,6 +4945,30 @@ namespace SpriteVariantCompressor.Editor
                         if (ox != 0 || oy != 0)
                             dmin = Math.Min(dmin, D(sx + ox, sy + oy));
                 return Masked(dmin + VisShiftKeep * (d0 - dmin), conT);
+            }
+
+            /// <summary>
+            /// 目立ち度 (両向き): Visibility に加えて、元の色が本当の絵のまわり (xT, yT の shiftR 画素以内) にも無いか調べる。
+            /// 元にだけある点・線 (本当の絵の平らな所に、元の模様が持ち込まれる) は、元のまわりに本当の色があっても目立つ。
+            /// </summary>
+            internal static float VisibilityBoth(float[] labT, int qT, float[] labS, int w, int h, int sx, int sy, int xT, int yT, float conT, int shiftR = 1)
+            {
+                float v = Visibility(labT, qT, labS, w, h, sx, sy, conT, shiftR);
+                if (sx < 0 || sy < 0 || sx >= w || sy >= h) return v;
+                int oS = (sy * w + sx) * 4;
+                float d0 = LabDE(labS, oS, labT, qT * 4);
+                if (d0 <= 0) return v;
+                float dmin = d0;
+                for (int oy = -shiftR; oy <= shiftR; oy++)
+                    for (int ox = -shiftR; ox <= shiftR; ox++)
+                    {
+                        if (ox == 0 && oy == 0) continue;
+                        int x = xT + ox, y = yT + oy;
+                        if (x < 0 || y < 0 || x >= w || y >= h) continue;
+                        dmin = Math.Min(dmin, LabDE(labS, oS, labT, (y * w + x) * 4));
+                    }
+
+                return Math.Max(v, Masked(dmin + VisShiftKeep * (d0 - dmin), conT));
             }
 
             /// <summary>乗算しない RGBA の絵 → (L, a, b, 不透明度)。</summary>

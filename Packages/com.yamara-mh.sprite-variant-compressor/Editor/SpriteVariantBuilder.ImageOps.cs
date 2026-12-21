@@ -911,6 +911,83 @@ namespace SpriteVariantCompressor.Editor
         /// こうした所の細かな揺れはディザの役をしていて、均すとパレットの色の段がそのまま出て、境目の線 (バンディング) になる。
         /// 平らな所 (傾きがほぼ無い) は均しても段にならないので均す。
         /// </summary>
+        /// <summary>
+        /// 半調にする画素: なだらかなグラデーションの多い絵 (GentleGradients) のとき、不透明で、となりとの色の差が
+        /// HalftoneEdgeDE 以下の画素 (輪郭・模様は混ぜない)。X は乗算済み RGBA (色違いごと)。当てはまらなければ null。
+        /// </summary>
+        static bool[] HalftoneMask(float[] X, float[] gw, int w, int h, int K, int[] piece, float gentleShare, System.Text.StringBuilder log)
+        {
+            int n = w * h, DR = K * 4;
+            var mask = new bool[n];
+            var lab = new float[K][];
+            var opq = new bool[n];
+            for (int k = 0; k < K; k++)
+            {
+                var l = lab[k] = new float[n * 3];
+                int kk = k;
+                System.Threading.Tasks.Parallel.For(0, n, p =>
+                {
+                    int o = p * DR + kk * 4;
+                    float a = X[o + 3], ia = a > 1e-4f ? 1f / a : 0f;
+                    DiceLayout.ToLab(Mathf.Clamp01(X[o] * ia), Mathf.Clamp01(X[o + 1] * ia), Mathf.Clamp01(X[o + 2] * ia), out l[p * 3], out l[p * 3 + 1], out l[p * 3 + 2]);
+                });
+            }
+
+            int cnt = 0, op = 0;
+            float e2 = HalftoneEdgeDE * HalftoneEdgeDE;
+            bool Care(int p, int k) => gw == null || gw[p * K + k] > 1e-5f;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int p = y * w + x;
+                    bool ok = true, any = false;
+                    for (int k = 0; k < K && ok; k++)
+                    {
+                        if (!Care(p, k)) continue;
+                        any = true;
+                        ok = X[p * DR + k * 4 + 3] >= 0.98f;
+                    }
+
+                    if (!ok || !any) continue;
+                    op++;
+                    for (int k = 0; k < K && ok; k++)
+                    {
+                        if (!Care(p, k)) continue;
+                        var l = lab[k];
+                        foreach (var (dx, dy) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+                        {
+                            int qx = x + dx, qy = y + dy;
+                            if (qx < 0 || qy < 0 || qx >= w || qy >= h) continue;
+                            int q = qy * w + qx;
+                            if (piece != null && piece[q] != piece[p]) continue;
+                            float a = l[p * 3] - l[q * 3], b = l[p * 3 + 1] - l[q * 3 + 1], c = l[p * 3 + 2] - l[q * 3 + 2];
+                            if (a * a + b * b + c * c > e2)
+                            {
+                                ok = false;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!ok) continue;
+                    mask[p] = true;
+                    cnt++;
+                }
+
+            log?.AppendLine($"  halftone index: gentle gradients {gentleShare * 100:F0} %, {cnt * 100f / Math.Max(1, op):F0} % of opaque pixels");
+            return mask;
+        }
+
+        /// <summary>なだらかなグラデーションの多い絵か (GentleGradients の割合が GentleShare 以上)。割合を share に返す。</summary>
+        internal static bool IsGentleImage(Color32[][] src, int w, int h, out float share)
+        {
+            float keep = LastGentleShare;
+            bool r = GentleGradients(src, w, h) != null;
+            share = LastGentleShare;
+            LastGentleShare = keep;
+            return r;
+        }
+
         static bool[] GentleGradients(Color32[][] src, int w, int h)
         {
             int K = src.Length, n = w * h;
