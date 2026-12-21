@@ -238,7 +238,68 @@ namespace SpriteVariantCompressor.Editor
                 t = t2;
             }
 
-            return d;
+            // 強く縮小したとき (0.6 倍以下) だけ: 弱い縮小では線形の近似で足りていて、強調が増えて容量が増える分の方が大きかった
+            return lanczos && BackProjectIterations > 0 && Math.Max(nw / (float)W, nh / (float)H) <= BackProjectMaxScale
+                ? BackProject(f, W, H, nw, nh, d, d0, lo, hi) : d;
+        }
+
+        /// <summary>FSR 1 (EASU) 向けの縮小の仕上げで、誤差を縮小して足し戻す回数の上限 (誤差が減らなくなったら止める)。</summary>
+        internal static int BackProjectIterations = 4;
+        const float BackProjectMaxScale = 0.6f;
+
+        /// <summary>
+        /// FSR 1 (EASU) で描くときの縮小の仕上げ: 反復逆投影 (Iterative Back-Projection, Irani・Peleg 1991)。
+        /// 上の最小二乗は EASU を Lanczos 2 の線形な引き伸ばしで近似しているので、実際の EASU (境目の向きで重みが変わる。非線形) で
+        /// 引き伸ばした誤差 (元 − EASU(d)) をエリア平均で縮小して d に足し戻すことをくり返し、EASU で描いた結果を元に近づける。
+        /// 色の範囲・不透明度の決まりは最小二乗と同じ。引き伸ばした誤差が減らなくなったら止め、一番良かったものを返す。
+        /// </summary>
+        static float[] BackProject(float[] f, int W, int H, int nw, int nh, float[] d, float[] d0, float[] lo, float[] hi)
+        {
+            double Err(float[] up)
+            {
+                double e = 0;
+                for (int i = 0; i < up.Length; i++)
+                {
+                    double v = up[i] - f[i];
+                    e += v * v;
+                }
+
+                return e;
+            }
+
+            var wx = AreaWeights(W, nw);
+            var wy = AreaWeights(H, nh);
+            var best = d;
+            var up = Easu.Stretch(d, nw, nh, W, H);
+            double bestE = Err(up);
+            var cur = d;
+            for (int it = 0; it < BackProjectIterations; it++)
+            {
+                var res = new float[f.Length];
+                for (int i = 0; i < res.Length; i++) res[i] = f[i] - up[i];
+                var dr = Apply(res, W, nw, nh, wx, wy);
+                var next = new float[cur.Length];
+                var c0 = cur;
+                System.Threading.Tasks.Parallel.For(0, nh, row =>
+                {
+                    for (int i = row * nw * 4; i < (row + 1) * nw * 4; i += 4)
+                    {
+                        float a0 = d0[i + 3];
+                        float a = a0 < 0.5f / 255f ? 0 : a0 >= 0.999f ? 1 : Mathf.Clamp01(c0[i + 3] + dr[i + 3]);
+                        next[i + 3] = a;
+                        for (int c = 0; c < 3; c++)
+                            next[i + c] = Mathf.Clamp(Mathf.Clamp(c0[i + c] + dr[i + c], lo[i + c] - FitOver, hi[i + c] + FitOver), 0, a);
+                    }
+                });
+                up = Easu.Stretch(next, nw, nh, W, H);
+                double e = Err(up);
+                if (e >= bestE) break;
+                best = next;
+                bestE = e;
+                cur = next;
+            }
+
+            return best;
         }
 
         /// <summary>テクセルごとの、元の絵の近く (真ん中の画素のまわり 3 × 3) の値の範囲。</summary>

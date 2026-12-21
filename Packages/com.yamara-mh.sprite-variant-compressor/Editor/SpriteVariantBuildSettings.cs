@@ -236,6 +236,8 @@ namespace SpriteVariantCompressor.Editor
         public SVCFilter filterMode = SVCFilter.Bilinear; // Point なら補間せずに画素をそのまま描く (ドット絵向け)
         /// <summary>知らない値をバイリニアに直す (読み込んだ設定用)。</summary>
         public void FixFilter() { if (filterMode != SVCFilter.Point && filterMode != SVCFilter.Easu) filterMode = SVCFilter.Bilinear; }
+        /// <summary>FSR 1 で描く所: 1 画面画素あたりのテクセル数 (縦横の大きい方) がこれ以下 (0.1〜1)。1 なら等倍の所も (拡大記録の所以外)。</summary>
+        public float easuMaxScale = 0.99f;
         public bool snapPaletteCoords = true;     // パレットを読む位置を整数 (マスの中心) に丸める (オフ: インデックスの値どおりにマスの間も混ぜる)
         /// <summary>
         /// 縮小記録・拡大記録が使える。補間のしかたによらず使える (ポイントでは、拡大記録した所は細かい画素のまま、

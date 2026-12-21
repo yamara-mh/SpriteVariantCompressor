@@ -892,9 +892,180 @@ namespace SpriteVariantCompressor.Editor
             return changed;
         }
 
+
+        /// <summary>なだらかなグラデーションとみなす、ぼかした色の傾き (ΔE / 画素) の範囲。</summary>
+        const float GentleLo = 0.02f, GentleHi = 1f;
+        const int GentleRadius = 7, GentleStep = 4;
+        /// <summary>
+        /// なだらかなグラデーションの画素が、不透明な画素のこの割合以上の絵 (背景画など、広いグラデーションが大半) だけ守る。
+        /// 陰影の範囲が狭い絵 (衣装・小物) では、揺れを均した方が容量・画質ともに良いことが多いため。
+        /// </summary>
+        const float GentleShare = 0.6f;
+        /// <summary>直前の GentleGradients で求めた、なだらかなグラデーションの画素の割合 (ログ用)。</summary>
+        internal static float LastGentleShare;
+
+        /// <summary>
+        /// なだらかなグラデーションの画素 (画像の最適加工で均さない所): 色違いごとに L*a*b* を 15 × 15 でぼかし、±4 画素の差から傾きを求め、
+        /// どれかの色違いの傾きが範囲 (GentleLo〜GentleHi) にあり、どの色違いも範囲を超えない (輪郭・模様の近くでない) 不透明な画素。
+        /// そうした画素が少ない絵では null (守らない)。
+        /// こうした所の細かな揺れはディザの役をしていて、均すとパレットの色の段がそのまま出て、境目の線 (バンディング) になる。
+        /// 平らな所 (傾きがほぼ無い) は均しても段にならないので均す。
+        /// </summary>
+        /// <summary>
+        /// 半調にする画素: なだらかなグラデーションの多い絵 (GentleGradients) のとき、不透明で、となりとの色の差が
+        /// HalftoneEdgeDE 以下の画素 (輪郭・模様は混ぜない)。X は乗算済み RGBA (色違いごと)。当てはまらなければ null。
+        /// </summary>
+        static bool[] HalftoneMask(float[] X, float[] gw, int w, int h, int K, int[] piece, float gentleShare, System.Text.StringBuilder log)
+        {
+            int n = w * h, DR = K * 4;
+            var mask = new bool[n];
+            var lab = new float[K][];
+            var opq = new bool[n];
+            for (int k = 0; k < K; k++)
+            {
+                var l = lab[k] = new float[n * 3];
+                int kk = k;
+                System.Threading.Tasks.Parallel.For(0, n, p =>
+                {
+                    int o = p * DR + kk * 4;
+                    float a = X[o + 3], ia = a > 1e-4f ? 1f / a : 0f;
+                    DiceLayout.ToLab(Mathf.Clamp01(X[o] * ia), Mathf.Clamp01(X[o + 1] * ia), Mathf.Clamp01(X[o + 2] * ia), out l[p * 3], out l[p * 3 + 1], out l[p * 3 + 2]);
+                });
+            }
+
+            int cnt = 0, op = 0;
+            float e2 = HalftoneEdgeDE * HalftoneEdgeDE;
+            bool Care(int p, int k) => gw == null || gw[p * K + k] > 1e-5f;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int p = y * w + x;
+                    bool ok = true, any = false;
+                    for (int k = 0; k < K && ok; k++)
+                    {
+                        if (!Care(p, k)) continue;
+                        any = true;
+                        ok = X[p * DR + k * 4 + 3] >= 0.98f;
+                    }
+
+                    if (!ok || !any) continue;
+                    op++;
+                    for (int k = 0; k < K && ok; k++)
+                    {
+                        if (!Care(p, k)) continue;
+                        var l = lab[k];
+                        foreach (var (dx, dy) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+                        {
+                            int qx = x + dx, qy = y + dy;
+                            if (qx < 0 || qy < 0 || qx >= w || qy >= h) continue;
+                            int q = qy * w + qx;
+                            if (piece != null && piece[q] != piece[p]) continue;
+                            float a = l[p * 3] - l[q * 3], b = l[p * 3 + 1] - l[q * 3 + 1], c = l[p * 3 + 2] - l[q * 3 + 2];
+                            if (a * a + b * b + c * c > e2)
+                            {
+                                ok = false;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!ok) continue;
+                    mask[p] = true;
+                    cnt++;
+                }
+
+            log?.AppendLine($"  halftone index: gentle gradients {gentleShare * 100:F0} %, {cnt * 100f / Math.Max(1, op):F0} % of opaque pixels");
+            return mask;
+        }
+
+        /// <summary>なだらかなグラデーションの多い絵か (GentleGradients の割合が GentleShare 以上)。割合を share に返す。</summary>
+        internal static bool IsGentleImage(Color32[][] src, int w, int h, out float share)
+        {
+            float keep = LastGentleShare;
+            bool r = GentleGradients(src, w, h) != null;
+            share = LastGentleShare;
+            LastGentleShare = keep;
+            return r;
+        }
+
+        static bool[] GentleGradients(Color32[][] src, int w, int h)
+        {
+            int K = src.Length, n = w * h;
+            var gmax = new float[n];
+            var opaque = new bool[n];
+            for (int i = 0; i < n; i++) opaque[i] = true;
+            int r = GentleRadius, d = GentleStep;
+            for (int k = 0; k < K; k++)
+            {
+                var px = src[k];
+                var lab = new float[n * 3];
+                System.Threading.Tasks.Parallel.For(0, n, i =>
+                {
+                    var c = px[i];
+                    if (c.a < 250) opaque[i] = false;
+                    DiceLayout.ToLab(c.r / 255f, c.g / 255f, c.b / 255f, out lab[i * 3], out lab[i * 3 + 1], out lab[i * 3 + 2]);
+                });
+                // 箱でぼかす (横・縦。端は端の画素をくり返す)
+                var tmp = new float[n * 3];
+                var blur = new float[n * 3];
+                System.Threading.Tasks.Parallel.For(0, h, y =>
+                {
+                    for (int x = 0; x < w; x++)
+                        for (int c = 0; c < 3; c++)
+                        {
+                            float s = 0;
+                            for (int t = -r; t <= r; t++) s += lab[(y * w + Math.Min(w - 1, Math.Max(0, x + t))) * 3 + c];
+                            tmp[(y * w + x) * 3 + c] = s / (2 * r + 1);
+                        }
+                });
+                System.Threading.Tasks.Parallel.For(0, h, y =>
+                {
+                    for (int x = 0; x < w; x++)
+                        for (int c = 0; c < 3; c++)
+                        {
+                            float s = 0;
+                            for (int t = -r; t <= r; t++) s += tmp[(Math.Min(h - 1, Math.Max(0, y + t)) * w + x) * 3 + c];
+                            blur[(y * w + x) * 3 + c] = s / (2 * r + 1);
+                        }
+                });
+                System.Threading.Tasks.Parallel.For(0, h, y =>
+                {
+                    int y0 = Math.Max(0, y - d), y1 = Math.Min(h - 1, y + d);
+                    for (int x = 0; x < w; x++)
+                    {
+                        int x0 = Math.Max(0, x - d), x1 = Math.Min(w - 1, x + d);
+                        float g2 = 0;
+                        for (int c = 0; c < 3; c++)
+                        {
+                            float gx = (blur[(y * w + x1) * 3 + c] - blur[(y * w + x0) * 3 + c]) / Math.Max(1, x1 - x0);
+                            float gy = (blur[(y1 * w + x) * 3 + c] - blur[(y0 * w + x) * 3 + c]) / Math.Max(1, y1 - y0);
+                            g2 += gx * gx + gy * gy;
+                        }
+
+                        float g = (float)Math.Sqrt(g2);
+                        int i = y * w + x;
+                        if (g > gmax[i]) gmax[i] = g;
+                    }
+                });
+            }
+
+            var keep = new bool[n];
+            int kept = 0, op = 0;
+            for (int i = 0; i < n; i++)
+            {
+                keep[i] = opaque[i] && gmax[i] >= GentleLo && gmax[i] <= GentleHi;
+                if (keep[i]) kept++;
+                if (opaque[i]) op++;
+            }
+
+            LastGentleShare = op > 0 ? kept / (float)op : 0;
+            return LastGentleShare >= GentleShare ? keep : null;
+        }
+
         static Color32[][] OptimizeImages(Color32[][] src, int w, int h, float strength, bool symmetrize)
         {
             int K = src.Length, n = w * h;
+            var keep = GentleGradients(src, w, h);
             float sigma = 0.015f + 0.1f * strength;
             int iters = 1 + Mathf.RoundToInt(2 * strength);
             var f = new float[K][];
@@ -933,6 +1104,7 @@ namespace SpriteVariantCompressor.Editor
                         bool any = false;
                         for (int k = 0; k < K && !any; k++) any = f[k][p * 4 + 3] > 0;
                         if (!any) continue;
+                        if (keep != null && keep[p]) continue; // なだらかなグラデーションの揺れは残す (ディザの役)
                         double ws = 0;
                         var acc = new double[K * 3];
                         var sa = new double[K]; // 重みを付けた不透明度の和 (色違いごと)

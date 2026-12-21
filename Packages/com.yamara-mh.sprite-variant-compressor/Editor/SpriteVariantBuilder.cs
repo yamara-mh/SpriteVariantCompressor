@@ -34,6 +34,25 @@ namespace SpriteVariantCompressor.Editor
         public static float EdgeStrictness = 0.8f;
         /// <summary>共有の判定で、ブロックの中心ほど差を許す度合い (中心で 1 + この値 倍)。中心付近の線画・輪郭の 1〜2 画素のぶれは目立ちにくいため。</summary>
         const float CenterLooseness = 1f;
+        /// <summary>なだらかなグラデーションの多い絵で、インデックスを半調 (誤差拡散) にする (パレットを読む位置を丸めるときだけ)。</summary>
+        internal static bool HalftoneIndex = true;
+        /// <summary>半調の誤差の測り方: 画素ごとの差の重み (まわり 3 × 3 の平均の差は 1)。</summary>
+        internal static float HalftonePixelWeight = 0.3f;
+        /// <summary>誤差拡散で次の画素へ持ち越す誤差の上限 (色の成分ごと、0〜1)。</summary>
+        internal static float HalftoneMaxCarry = 0.04f;
+        /// <summary>半調にしない、輪郭・模様の強さ (となりとの色の差 ΔE)。</summary>
+        internal static float HalftoneEdgeDE = 8f;
+        internal static bool HalftoneFinalSearch = true;
+        /// <summary>パレットを圧縮したあとに、展開した色でインデックスを選び直す度合い (0 = しない)。</summary>
+        internal static float PostPaletteRefine = 0.3f;
+        /// <summary>誤差拡散で選ぶマスの範囲 (狙いのマスから上下左右にこのマスまで)。</summary>
+        internal static int HalftoneRadius = 1;
+        /// <summary>共有の面のずれを見る窓の大きさ (画素)。</summary>
+        internal static int FlatShiftWindow = 6;
+        /// <summary>共有の面のずれの上限 (共有の許容誤差に対する倍率)。なめらかな所では、ブロックごとの 1 ΔE ほどの色のずれでも四角く見える。</summary>
+        internal static float FlatShiftRatio = 0.3f;
+        /// <summary>面のずれの割り引き: 共有先の模様の強さ (まわりとの差の平均 ΔE) がこれだけあると、ずれが半分に見える。</summary>
+        internal const float FlatShiftMaskDE = 5f;
         /// <summary>補間しない (ポイント) とき・のりしろが無いとき、描く四角形の UV を区間の内側へ寄せる量 (アトラスのテクセル)。
         /// 区間の端の画素で UV の計算の誤差がとなりの区間のテクセルを読み、ブロックの境目に線が出るのを防ぐ。</summary>
         const float EdgeInset = 0.05f;
@@ -490,6 +509,10 @@ namespace SpriteVariantCompressor.Editor
             return data;
         }
 
+
+        /// <summary>手動で選んだパレットの圧縮を細かくする、なめらかな所の境目の線の割合の下限。</summary>
+        const float ManualBandLimit = 0.01f;
+
         /// <summary>中身を 1 回だけ作る (拡大記録を描き戻した誤差で選ぶときは、MeasuredRefine.Build から 2 回呼ばれる)。</summary>
         internal static SvcSetData BuildDataOnce(IList<Texture2D> sources, IList<string> sourcePaths,
             SpriteVariantBuildSettings settings, IList<string> variantNames, out string logText)
@@ -696,6 +719,9 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 // ---------------------------------------------------------- 画像の最適加工 (ノイズ・ディザを均し、ほぼ同じ色をそろえる)
+                // なだらかなグラデーションの多い絵か (インデックスを半調にするかの目安。最適加工の前の作業用の画像で測る)
+                float gentleShare = 0;
+                bool gentleImage = HalftoneIndex && bi == null && !settings.noVariants && IsGentleImage(src, cwW, chW, out gentleShare);
                 var preOptimize = src;
                 // 最適加工は、拡大を描き戻した誤差で選ぶときの 2 回目では 1 回目の結果を使う (同じ設定・同じ画像なので同じになる)
                 var fbOpt = MeasuredRefine.Current;
@@ -717,6 +743,9 @@ namespace SpriteVariantCompressor.Editor
                         log.AppendLine(SVCLoc.T($"  最適加工: 3 色の混合点 {strayMix}・珍しい色の点 {strayRare} 画素を、まわりの色で塗った", $"  optimization: filled {strayMix} three-color mix points and {strayRare} rare-color dots with surrounding colors"));
                     }
 
+                    if (LastGentleShare >= GentleShare)
+                        log.AppendLine(SVCLoc.T($"  最適加工: なだらかなグラデーションが多い ({LastGentleShare:P0}) ので、その所の細かな揺れ (ディザの役) は均さなかった",
+                            $"  optimization: mostly gentle gradients ({LastGentleShare:P0}), so their fine variation (acting as dither) was kept"));
                     int flatPx = SmoothFlatNoise(src, cwW, chW, so);
                     log.AppendLine(SVCLoc.T($"  最適加工: わずかなノイズを均した画素 {flatPx}", $"  optimization: smoothed faint noise in {flatPx} pixels"));
                     if (fbOpt != null && fbOpt.pass1)
@@ -1246,8 +1275,15 @@ namespace SpriteVariantCompressor.Editor
                     return idx;
                 }
 
+                // ---- 半調 (なだらかなグラデーションの多い絵): マスの色の段 (元画像に無い境目の線) を、となりのマスの色を
+                // 細かく混ぜる誤差拡散で消す。誤差は「画素ごとの差 × HalftonePixelWeight + まわり 3 × 3 の平均の差」で測る
+                // (人の目は細かな混ざりを平均した色で見る。平均の色が合えば、段も面のずれも見えない)
+                bool[] htMask = snap && gentleImage ? HalftoneMask(X, gw, cw, ch, KR, piece, gentleShare, log) : null;
+                float[] htRes = htMask != null ? new float[N * DR] : null;
+
                 double[] BlockErrors(Color32[] dec)
                 {
+                    if (htMask != null) return BlockErrorsHalftone(dec);
                     var be = new double[blocks.Count];
                     System.Threading.Tasks.Parallel.For(0, blocks.Count, b =>
                     {
@@ -1263,6 +1299,133 @@ namespace SpriteVariantCompressor.Editor
                         be[b] = e;
                     });
                     return be;
+                }
+
+                double[] BlockErrorsHalftone(Color32[] dec)
+                {
+                    var be = new double[blocks.Count];
+                    var nodes = evalSom.Nodes;
+                    System.Threading.Tasks.Parallel.For(0, blocks.Count, b =>
+                    {
+                        var r = blocks[b];
+                        for (int y = r.yMin; y < r.yMax; y++)
+                            for (int x = r.xMin; x < r.xMax; x++)
+                            {
+                                int p = y * cw + x;
+                                int u = Mathf.Clamp(Mathf.RoundToInt(Gr(dec[p].r)), 0, G - 1), v = Mathf.Clamp(Mathf.RoundToInt(Gr(dec[p].a)), 0, G - 1);
+                                int no = (v * G + u) * DR, xo = p * DR;
+                                for (int d = 0; d < DR; d++)
+                                {
+                                    float wk = gw == null ? 1f : gw[p * KR + d / 4];
+                                    htRes[xo + d] = (nodes[no + d] - X[xo + d]) * (float)Math.Sqrt(wk);
+                                }
+                            }
+
+                        double e = 0;
+                        var acc = new float[DR];
+                        for (int y = r.yMin; y < r.yMax; y++)
+                            for (int x = r.xMin; x < r.xMax; x++)
+                            {
+                                int p = y * cw + x, xo = p * DR;
+                                double pe = 0;
+                                for (int d = 0; d < DR; d++) pe += htRes[xo + d] * htRes[xo + d];
+                                if (!htMask[p])
+                                {
+                                    e += pe;
+                                    continue;
+                                }
+
+                                Array.Clear(acc, 0, DR);
+                                int n = 0;
+                                for (int yy = Math.Max(r.yMin, y - 1); yy <= Math.Min(r.yMax - 1, y + 1); yy++)
+                                    for (int xx = Math.Max(r.xMin, x - 1); xx <= Math.Min(r.xMax - 1, x + 1); xx++)
+                                    {
+                                        int q = yy * cw + xx;
+                                        if (!htMask[q] || !Neighbors(p, q)) continue;
+                                        n++;
+                                        for (int d = 0; d < DR; d++) acc[d] += htRes[q * DR + d];
+                                    }
+
+                                double le = 0;
+                                for (int d = 0; d < DR; d++)
+                                {
+                                    float a = acc[d] / Math.Max(1, n);
+                                    le += a * a;
+                                }
+
+                                e += pe * HalftonePixelWeight + le;
+                            }
+
+                        be[b] = e;
+                    });
+                    return be;
+                }
+
+                // 誤差拡散 (Floyd–Steinberg、行ごとに向きを変える): 狙いの座標 (マスの中心) のまわり 3 × 3 のマスから、
+                // 前の画素の残りの誤差を足した色に一番近いマスを選ぶ。半調にしない画素 (輪郭・模様) と別の区間には誤差を渡さない
+                float[] Halftone(float[] tgt)
+                {
+                    var outF = (float[])tgt.Clone();
+                    var nodes = evalSom.Nodes;
+                    var carry = new float[N * DR];
+                    var want = new float[DR];
+                    var wv = new float[KR];
+                    float lim = HalftoneMaxCarry;
+                    for (int y = 0; y < ch; y++)
+                    {
+                        bool rev = (y & 1) == 1;
+                        for (int i = 0; i < cw; i++)
+                        {
+                            int x = rev ? cw - 1 - i : i, p = y * cw + x, xo = p * DR;
+                            if (!htMask[p]) continue;
+                            for (int k = 0; k < KR; k++) wv[k] = gw == null ? 1f : gw[p * KR + k];
+                            for (int d = 0; d < DR; d++) want[d] = X[xo + d] + Mathf.Clamp(carry[xo + d], -lim, lim);
+                            int u0 = Mathf.Clamp(Mathf.RoundToInt(tgt[p * 2]), 0, G - 1), v0 = Mathf.Clamp(Mathf.RoundToInt(tgt[p * 2 + 1]), 0, G - 1);
+                            int bu = u0, bv = v0;
+                            double best = double.MaxValue;
+                            int hr = HalftoneRadius;
+                            for (int dv = -hr; dv <= hr; dv++)
+                                for (int du = -hr; du <= hr; du++)
+                                {
+                                    int u = u0 + du, v = v0 + dv;
+                                    if (u < 0 || v < 0 || u >= G || v >= G) continue;
+                                    int no = (v * G + u) * DR;
+                                    double s = 0;
+                                    for (int d = 0; d < DR; d++)
+                                    {
+                                        float r = nodes[no + d] - want[d];
+                                        s += wv[d >> 2] * r * r;
+                                    }
+
+                                    if (du != 0 || dv != 0) s += 1e-7;
+                                    if (s < best)
+                                    {
+                                        best = s;
+                                        bu = u;
+                                        bv = v;
+                                    }
+                                }
+
+                            outF[p * 2] = bu;
+                            outF[p * 2 + 1] = bv;
+                            int nb = (bv * G + bu) * DR;
+                            void Give(int qx, int qy, float f)
+                            {
+                                if (qx < 0 || qy < 0 || qx >= cw || qy >= ch) return;
+                                int q = qy * cw + qx;
+                                if (!htMask[q] || !Neighbors(p, q)) return;
+                                for (int d = 0; d < DR; d++) carry[q * DR + d] += (want[d] - nodes[nb + d]) * f;
+                            }
+
+                            int fx = rev ? -1 : 1;
+                            Give(x + fx, y, 7 / 16f);
+                            Give(x - fx, y + 1, 3 / 16f);
+                            Give(x, y + 1, 5 / 16f);
+                            Give(x + fx, y + 1, 1 / 16f);
+                        }
+                    }
+
+                    return outF;
                 }
 
                 // 入力を 1 つ試し、良くなったブロックだけ採用する
@@ -1347,6 +1510,8 @@ namespace SpriteVariantCompressor.Editor
                         bestE = BlockErrors(decoded);
                         TryInput((float[])target.Clone());
                     }
+
+                    if (htMask != null) TryInput(Halftone(target));
 
                     float h = 0.5f * toGrid; // 8bit の半段
                     var blur = new float[N * 2];
@@ -1482,6 +1647,16 @@ namespace SpriteVariantCompressor.Editor
                     log.AppendLine($"  refine pass {pass}: error {before:F1} -> {after:F1}");
                 }
 
+                // 半調: パレットを解き直すと、マスの色が混ぜ方の前提からずれる (画素ごとの誤差を小さくする向きに動く)。
+                // できたパレットのまま、もう一度混ぜ方を選び直す (パレットは解き直さない)
+                if (htMask != null && decoded != index && HalftoneFinalSearch)
+                {
+                    evalSom = PaletteAsSom(palettePx);
+                    double before = BlockErrors(decoded).Sum();
+                    Search(1, false);
+                    log.AppendLine($"  halftone final search: error {before:F1} -> {BlockErrors(decoded).Sum():F1}");
+                }
+
                 // 組み合わせた画像を圧縮し直して、ブロックが独立に圧縮されていることを確かめる (判定のためだけに速く作るときは省く)
                 if (decoded != index && !quickJudge)
                 {
@@ -1608,12 +1783,15 @@ namespace SpriteVariantCompressor.Editor
 
                 // ---------------------------------------------------------- パレットの圧縮。画質の計測・プレビュー・.svcset のパレットの色は、圧縮して展開した色にする
                 byte[] paletteRaw = null;
+                string palNote = null;
                 var palFmt = plain || paletteF == null ? SVCPaletteFormat.Uncompressed : settings.paletteFormat;
                 // マスの使われ方 (圧縮で、よく使うマスとグラデーションで隣り合うマスの色を優先して保つ)
                 var usage = palFmt == SVCPaletteFormat.Uncompressed && !settings.autoTune || plain || paletteF == null || decodedF == null || decodedF.Length < N
                     ? null : PaletteEncoder.Measure(decodedF, cw, ch, G, KR, X, care, settings.snapPaletteCoords, piece, Neighbors);
-                if (!plain && paletteF != null && settings.autoTune && settings.measureQuality && settings.measureBaseline &&
-                    (settings.keepFields == null || !settings.keepFields.Contains(nameof(settings.paletteFormat)))) // 固定したらその形式のまま
+                bool palLocked = settings.keepFields != null && settings.keepFields.Contains(nameof(settings.paletteFormat)) ||
+                                 settings.lockedFields != null && settings.lockedFields.Contains(nameof(settings.paletteFormat));
+                if (!plain && paletteF != null && settings.measureQuality && settings.measureBaseline && !palLocked && // 固定したらその形式のまま
+                    (settings.autoTune || palFmt != SVCPaletteFormat.Uncompressed))
                 {
                     // 自動調整: パレットの圧縮はインデックスが決まったあとの処理なので、作り直さずに画質だけ測って決める。
                     // 最低限・目標 (目安との差。すべての色違い / 1 つ以上の色違い) と、目立つ点の上限を満たす中で一番粗い形式にする。最初の値 (画像の複雑さから) の近くから調べる
@@ -1630,7 +1808,7 @@ namespace SpriteVariantCompressor.Editor
                         if (evals.TryGetValue(f, out var e)) return e;
                         var pal = PaletteEncoder.Compress(srcPal, G, KR, f, settings.compressionQuality, usage, out byte[] raw, out _);
                         if (pal == null || (f != SVCPaletteFormat.Uncompressed && raw == null)) return null;
-                        var c = new Quality.ReconSource(o2a, cw, ch, decodedF, pal, G) { posByVariant = o2aV, snap = settings.snapPaletteCoords, point = settings.filterMode == SVCFilter.Point, easu = settings.filterMode == SVCFilter.Easu };
+                        var c = new Quality.ReconSource(o2a, cw, ch, decodedF, pal, G) { posByVariant = o2aV, snap = settings.snapPaletteCoords, point = settings.filterMode == SVCFilter.Point, easu = settings.filterMode == SVCFilter.Easu, easuMaxScale = settings.easuMaxScale };
                         var ps = new float[K0];
                         var sp = new float[K0];
                         var bd = new float[K0];
@@ -1669,7 +1847,23 @@ namespace SpriteVariantCompressor.Editor
                         float BandLim(SVCPaletteFormat f) => f == SVCPaletteFormat.ASTC_4x4 ? bandLim * 4 : bandLim;
                         bool Ok(SVCPaletteFormat f) => Eval(f) is var e && e != null && e.Value.margin >= 0 && e.Value.spots <= spotLim && e.Value.bands <= BandLim(f);
                         int i = Math.Max(0, Array.IndexOf(steps, settings.paletteFormat));
-                        if (Ok(steps[i]))
+                        if (!settings.autoTune)
+                        {
+                            // 手動で選んだ形式: なめらかな所の境目の線が、無圧縮の 2 倍 (と目安から決まる上限) を超えるなら、超えない所まで細かくする
+                            // (パレットの圧縮で近い色どうしが別々の方向へずれると、広いグラデーションに段の線・色の偏りが出る。パレットは小さいので容量の差はわずか)
+                            // 線がはっきり多い (1 % 以上) ときだけ。細かくして増える容量は、インデックス (圧縮前) の 6 % まで (小さな絵ではパレットの割合が大きいので変えない)
+                            float manLim = Math.Max(Math.Max(SpriteVariantAutoTuner.BandLimitFor(baseBands), refE.Value.bands * 2f), ManualBandLimit);
+                            long budget = (long)(SVCFormats.Bytes(ifmt, cw, ch) * 0.06);
+                            long palB0 = SVCFormats.PaletteBytes(G, KR, steps[i]);
+                            int i0 = i;
+                            while (i > 0 && Eval(steps[i]) is var em && em != null && em.Value.bands > manLim &&
+                                   SVCFormats.PaletteBytes(G, KR, steps[i - 1]) - palB0 <= budget) i--;
+                            if (i != i0)
+                                palNote = SVCLoc.T(
+                                    $"パレットの圧縮 {SVCFormats.Label(steps[i0])} ではなめらかな所に境目の線が増える ({Eval(steps[i0]).Value.bands:P2}。無圧縮 {refE.Value.bands:P2}) ため、{SVCFormats.Label(steps[i])} で作りました (形式を「固定する」と、選んだ形式のままにします)。",
+                                    $"Palette compression {SVCFormats.Label(steps[i0])} adds lines in smooth areas ({Eval(steps[i0]).Value.bands:P2}; uncompressed {refE.Value.bands:P2}), so {SVCFormats.Label(steps[i])} was used (lock the format to keep your choice).");
+                        }
+                        else if (Ok(steps[i]))
                         {
                             while (i + 1 < steps.Length && Ok(steps[i + 1])) i++;
                         }
@@ -1694,7 +1888,7 @@ namespace SpriteVariantCompressor.Editor
                         }
 
                         // 自動調整の下限・上限 (外れたら、範囲の中で一番近い形式)
-                        if (SVCPresets.Range(settings, nameof(settings.paletteFormat), out float plo, out float phi) && ((int)steps[i] < plo || (int)steps[i] > phi))
+                        if (settings.autoTune && SVCPresets.Range(settings, nameof(settings.paletteFormat), out float plo, out float phi) && ((int)steps[i] < plo || (int)steps[i] > phi))
                         {
                             int best = -1;
                             for (int c = 0; c < steps.Length; c++)
@@ -1706,8 +1900,8 @@ namespace SpriteVariantCompressor.Editor
                         var chosen = Eval(palFmt).Value;
                         paletteF = chosen.pal;
                         paletteRaw = palFmt == SVCPaletteFormat.Uncompressed ? null : chosen.raw;
-                        settings.paletteFormat = palFmt; // .svcset の設定に、決めた形式を残す
-                        log.AppendLine($"  palette compression (auto): {palFmt}");
+                        if (settings.autoTune) settings.paletteFormat = palFmt; // .svcset の設定に、決めた形式を残す (手動の設定は書き換えない)
+                        log.AppendLine($"  palette compression ({(settings.autoTune ? "auto" : "checked")}): {palFmt}");
                     }
                 }
                 else if (palFmt != SVCPaletteFormat.Uncompressed)
@@ -1723,6 +1917,45 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 Lap("palette compression");
+
+                // パレットを圧縮してずれた色を、インデックスで取り戻す: 展開したパレットの色で誤差を測り直し、
+                // インデックスのブロックを選び直す (パレットは解き直さない。ずれたマスの代わりに、色の近いとなりのマスを指す)
+                if (PostPaletteRefine > 0 && palFmt != SVCPaletteFormat.Uncompressed && rdoRaw != null && paletteF != null && settings.snapPaletteCoords && !judgeOnly && bi == null)
+                {
+                    var cells = CellErrors(paletteF, G, KR, X, gw, piece);
+                    var r1 = RefineIndex(rdoRaw, decodedF, cw, ch, ifmt, G, cells, PostPaletteRefine, log);
+                    if (r1 != null)
+                    {
+                        var dec1 = TextureUtil.DecodeRaw(r1, cw, ch, ifmt);
+                        // 選び直したブロックは、RDO で前のブロックと同じバイト列にした所も変わる。RDO をかけ直す
+                        if (lz4After > 0)
+                        {
+                            float limit = Mathf.Max(0.00003f, 0.002f * Mathf.Pow(settings.rdoLz4 / 100f, 2)) * KR;
+                            var dec2 = (Color32[])dec1.Clone();
+                            var r2 = AstcIndexEncoder.Rdo(r1, dec2, cw, ch, SVCFormats.Block(ifmt), G, cells, limit, out int rep2, out _);
+                            long l1 = TextureUtil.Lz4Size(r1), l2 = TextureUtil.Lz4Size(r2);
+                            if (rep2 > 0 && l2 < l1)
+                            {
+                                r1 = r2;
+                                dec1 = dec2;
+                                l1 = l2;
+                            }
+
+                            log.AppendLine($"  rdo again: replaced {rep2} blocks, lz4 {lz4After} -> {l1}");
+                            // LZ4 が大きく増えるなら選び直さない (配布の大きさを優先)
+                            if (l1 > lz4After * 1.02) r1 = null;
+                            else lz4After = l1;
+                        }
+
+                        if (r1 != null)
+                        {
+                            rdoRaw = r1;
+                            decodedF = indexF = dec1;
+                        }
+                    }
+
+                    Lap("index for compressed palette");
+                }
 
                 // ---------------------------------------------------------- report (CPU で再構成して PSNR)
                 var report = new SpriteVariantReport
@@ -1786,7 +2019,7 @@ namespace SpriteVariantCompressor.Editor
                     report.spotRatio = new float[K0];
                     report.bandRatio = new float[K0];
                     var ctx = new Quality.ReconSource(o2a, cw, ch, decodedF, paletteF, G)
-                    { posByVariant = o2aV, snap = settings.snapPaletteCoords, point = settings.filterMode == SVCFilter.Point, easu = settings.filterMode == SVCFilter.Easu };
+                    { posByVariant = o2aV, snap = settings.snapPaletteCoords, point = settings.filterMode == SVCFilter.Point, easu = settings.filterMode == SVCFilter.Easu, easuMaxScale = settings.easuMaxScale };
 
                     System.Threading.Tasks.Parallel.For(0, K0, k =>
                         report.psnr[k] = Quality.PsnrReconstruction(OrigFor(k), W0, H0, ctx, k, GridOf(k), out cellsOut[k], out report.spotRatio[k], out report.bandRatio[k]));
@@ -1843,6 +2076,7 @@ namespace SpriteVariantCompressor.Editor
                 Lap("baseline");
                 report.notes = usedDecodedF ? "" : SVCLoc.T("ASTC の展開結果を取得できず、圧縮前の座標で推定しました。",
                     "Could not decode ASTC; palettes were solved against uncompressed coordinates.");
+                if (palNote != null) report.notes = (report.notes.Length > 0 ? report.notes + "\n" : "") + palNote;
                 if (downscalePsnr != null)
                 {
                     // 画質は元画像の大きさで描いて元画像と比べる (縮小で失われた分を含む)。縮小だけで失われた分も書いておく
@@ -2441,7 +2675,7 @@ namespace SpriteVariantCompressor.Editor
         }
 
         static string BaselineKey(string sourcePath, int w, int h, TextureFormat fmt, int quality, float ds, SVCDownscale dsMethod) =>
-            $"{SubAssets.SourceKey(sourcePath)}|{fmt}|{quality}|{w}x{h}|{Quality.UsedMetric}" + (ds < 0.999f ? $"|ds {ds:0.####} {dsMethod}" + (Downscaler.easu ? " easu" : "") : "");
+            $"{SubAssets.SourceKey(sourcePath)}|{fmt}|{quality}|{w}x{h}|{Quality.UsedMetric}" + (ds < 0.999f ? $"|ds {ds:0.####} {dsMethod}" + (Downscaler.easu ? " easu" + Downscaler.BackProjectIterations : "") : "");
 
         /// <summary>
         /// 目安の画質: 元画像 px をそのまま圧縮して元画像と比べる。ds が 1 未満なら、同じやり方 (dsMethod)・同じ縮小率で縮小してから圧縮し、

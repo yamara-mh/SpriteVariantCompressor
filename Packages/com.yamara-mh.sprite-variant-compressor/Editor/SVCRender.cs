@@ -82,7 +82,7 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
-            var src = new Quality.ReconSource(pos, iw, ih, index, palette, data.gridSize) { snap = data.settings != null && data.settings.snapPaletteCoords, point = data.settings != null && data.settings.filterMode == SVCFilter.Point, easu = data.settings != null && data.settings.filterMode == SVCFilter.Easu };
+            var src = new Quality.ReconSource(pos, iw, ih, index, palette, data.gridSize) { snap = data.settings != null && data.settings.snapPaletteCoords, point = data.settings != null && data.settings.filterMode == SVCFilter.Point, easu = data.settings != null && data.settings.filterMode == SVCFilter.Easu, easuMaxScale = data.settings != null ? data.settings.easuMaxScale : 0.99f };
             outW = W;
             outH = H;
             return Quality.ReconImage(W, H, src, k, 0, 0, W, H);

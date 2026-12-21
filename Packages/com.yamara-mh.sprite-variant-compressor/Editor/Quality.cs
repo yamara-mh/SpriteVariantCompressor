@@ -160,6 +160,8 @@ namespace SpriteVariantCompressor.Editor
             public bool point;
             /// <summary>拡大して描く所 (テクセルが画素より大きい所) は FSR 1 (EASU) で補間する (シェーダーの SVC_Easu)。</summary>
             public bool easu;
+            /// <summary>FSR 1 で描く所: 1 画素あたりのテクセルがこれ以下 (設定の easuMaxScale)。</summary>
+            public float easuMaxScale = 0.99f;
             /// <summary>pos の横の画素数 (となりの画素の位置から、拡大して描く所かを決めるのに使う。PsnrReconstruction・ReconImage が入れる)。</summary>
             internal int posWidth;
 
@@ -304,7 +306,7 @@ namespace SpriteVariantCompressor.Editor
             float sy = Step(i + W, 1);
             if (float.IsNaN(sy)) sy = Step(i - W, 1);
             if (float.IsNaN(sx) && float.IsNaN(sy)) return false;
-            return Math.Max(float.IsNaN(sx) ? 0 : sx, float.IsNaN(sy) ? 0 : sy) < 0.999f;
+            return Math.Max(float.IsNaN(sx) ? 0 : sx, float.IsNaN(sy) ? 0 : sy) <= s.easuMaxScale + 0.001f;
         }
 
         /// <summary>インデックス画像のテクセル (x, y) (画像の外は端に寄せる) を段 variant で描いたときの色 (乗算済み)。</summary>
