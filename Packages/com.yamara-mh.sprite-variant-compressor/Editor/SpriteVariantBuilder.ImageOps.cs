@@ -112,6 +112,11 @@ namespace SpriteVariantCompressor.Editor
             return outRaw;
         }
 
+        /// <summary>なめらかなブロックで、平均の色のずれ (RMS、0〜255) をこの倍だけ誤差に足す。画素ごとの差が小さくても、ブロックごとの色のずれは四角く見えるため。</summary>
+        internal static float RdoFlatMean = 1f;
+        /// <summary>なめらかとみなすブロック: 元の色のばらつき (RMS、0〜255) がこれ以下 (2 倍で 0 になるように弱める)。</summary>
+        internal static float RdoFlatSpread = 4f;
+
         static byte[] RdoAstc(byte[] raw, Color32[] dec, Color32[] target, int w, int h, int bs, float maxIncrease, out int replaced)
         {
             replaced = 0;
@@ -152,6 +157,14 @@ namespace SpriteVariantCompressor.Editor
             }
             var tMean = new double[bx * by][];
             var dMean = new double[bx * by][];
+            var flat = new double[bx * by];
+            // 平均の色のずれ (RMS): ブロック b の元の色と、ブロック c の展開結果
+            double MeanGap(int b, int c)
+            {
+                double[] t = tMean[b], d = dMean[c];
+                return Math.Sqrt(((t[0] - d[0]) * (t[0] - d[0]) + (t[1] - d[1]) * (t[1] - d[1]) + (t[2] - d[2]) * (t[2] - d[2]) + (t[3] - d[3]) * (t[3] - d[3])) / 4);
+            }
+
             for (int b = 0; b < bx * by; b++)
             {
                 if (blockPx[b] == null) continue;
@@ -160,7 +173,10 @@ namespace SpriteVariantCompressor.Editor
                 var tp = new Color32[bs * bs];
                 for (int y = 0; y < bs; y++)
                 for (int x = 0; x < bs; x++) tp[y * bs + x] = target[(y0 + y) * w + x0 + x];
-                tMean[b] = Mean(tp);
+                var mt = tMean[b] = Mean(tp);
+                double v = 0;
+                foreach (var c in tp) v += (c.r - mt[0]) * (c.r - mt[0]) + (c.g - mt[1]) * (c.g - mt[1]) + (c.b - mt[2]) * (c.b - mt[2]) + (c.a - mt[3]) * (c.a - mt[3]);
+                flat[b] = RdoFlatMean * Math.Min(1, Math.Max(0, 2 - Math.Sqrt(v / (tp.Length * 4)) / RdoFlatSpread));
             }
             // 候補: LZ4 の窓 (64 KB = 4096 ブロック) の中の、前の別の内容のブロック (同じ内容は一番新しいものだけ)
             const int Window = 4000;
@@ -171,19 +187,17 @@ namespace SpriteVariantCompressor.Editor
             {
                 if (blockPx[b] != null && !(lastOf.TryGetValue(Key(b), out int last) && last >= b - Window))
                 {
-                    double e0 = Err(b, blockPx[b]);
+                    double e0 = Err(b, blockPx[b]) + flat[b] * MeanGap(b, b);
                     int best = -1;
                     double bestE = e0 + maxIncrease;
-                    var tm = tMean[b];
                     for (int ri = recent.Count - 1; ri >= 0; ri--)
                     {
                         int c = recent[ri];
                         if (c < b - Window) break;
                         if (blockPx[c] == null || lastOf[Key(c)] != c) continue;
-                        var dm = dMean[c];
-                        double lb = Math.Sqrt(((tm[0] - dm[0]) * (tm[0] - dm[0]) + (tm[1] - dm[1]) * (tm[1] - dm[1]) + (tm[2] - dm[2]) * (tm[2] - dm[2]) + (tm[3] - dm[3]) * (tm[3] - dm[3])) / 4);
-                        if (lb > bestE) continue;
-                        double e = Err(b, blockPx[c]);
+                        double gap = MeanGap(b, c);
+                        if (gap * (1 + flat[b]) > bestE) continue;
+                        double e = Err(b, blockPx[c]) + flat[b] * gap;
                         if (e <= bestE) { bestE = e; best = c; }
                     }
                     if (best >= 0)
