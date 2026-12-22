@@ -582,9 +582,20 @@ namespace SpriteVariantCompressor.Editor
                     if (ds < 0.999f)
                     {
                         Progress(SVCLoc.T("元画像を縮小中", "Downscaling sources"), 0.022f);
-                        src = Downscaler.Apply(src, W, H, ds, bs.downscaleMethod, out int nw, out int nh);
+                        var pm = src.Select(Downscaler.Premul).ToArray();
+                        float[][] smoothed = null, smoothWeight = null;
+                        // FSR 1 で描くとき: 階段・点線になった線を先にならす (そのまま縮小すると、EASU が段や濃淡のむらを強める)
+                        if (EdgeSmooth.Enabled && Downscaler.easu && bs.downscaleMethod != SVCDownscale.Nearest)
+                        {
+                            smoothed = new float[K][];
+                            smoothWeight = new float[K][];
+                            for (int k = 0; k < K; k++) pm[k] = EdgeSmooth.Apply(pm[k], W, H, out smoothed[k], out smoothWeight[k]);
+                            Lap("smooth along lines for FSR 1");
+                        }
+
+                        src = Downscaler.Apply(pm, smoothWeight, W, H, ds, bs.downscaleMethod, out int nw, out int nh);
                         // 縮小で失われた分 (縮小して描き戻した絵と元の差)。拡大記録で取り戻す所を選ぶのと、品質レポートに使う
-                        detail = new DetailSource { hi = srcHi.Select(Downscaler.Premul).ToArray(), hw = W, hh = H };
+                        detail = new DetailSource { hi = pm, hw = W, hh = H, smoothed = smoothed };
                         downscalePsnr = detail.MeasureLoss(src, nw, nh);
                         log.AppendLine($"  downscale {ds:0.###} ({bs.downscaleMethod}): {W}x{H} -> {nw}x{nh}, PSNR vs original {string.Join(", ", downscalePsnr.Select(v => v.ToString("F2")))} dB");
                         W = nw;
@@ -716,6 +727,7 @@ namespace SpriteVariantCompressor.Editor
                     detail.offX = Enumerable.Range(0, K).Select(k => crop.x - (alignOx?[k] ?? 0)).ToArray();
                     detail.offY = Enumerable.Range(0, K).Select(k => crop.y - (alignOy?[k] ?? 0)).ToArray();
                     if (MeasuredRefine.Current != null) MeasuredRefine.Current.detailLoss = detail.Loss(cwW, chW);
+                    if (MeasuredRefine.Current != null && detail.smoothed != null) MeasuredRefine.Current.smoothed = detail.ToWork(detail.smoothed, cwW, chW);
                 }
 
                 // ---------------------------------------------------------- 画像の最適加工 (ノイズ・ディザを均し、ほぼ同じ色をそろえる)

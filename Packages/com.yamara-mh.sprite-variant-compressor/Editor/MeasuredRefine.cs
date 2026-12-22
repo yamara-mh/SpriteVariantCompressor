@@ -31,6 +31,8 @@ namespace SpriteVariantCompressor.Editor
             public bool[] noShrink;
             /// <summary>縮小したとき: 画素ごとの、縮小で失われた細かさ (拡大記録は元の解像度から作るので、これも取り戻せる)。</summary>
             public float[] detailLoss;
+            /// <summary>FSR 1 で描くとき: 画素ごとの、縮小の前に線に沿ってならして変わった量 (階段・点線になった線がある所)。</summary>
+            public float[] smoothed;
             /// <summary>1 回目で最適加工した作業用の画像と、そのログ (2 回目はこれを使う)。</summary>
             public Color32[][] optimized;
             public string optimizedLog;
@@ -58,6 +60,9 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>縮小で失われた分のうち、画像全体の平均のこの倍を超える分だけを、拡大記録で取り戻す得として数える。</summary>
         internal static double DetailFloor = 6;
+
+        /// <summary>FSR 1 で描くとき、ならして変わった量 (色違い 1 つあたりの RGB の差の 2 乗の和) がこれを超える画素が、ブロックのこの割合以上なら拡大しない。</summary>
+        internal static double SmoothedPixel = 0.002, SmoothedShare = 0.04;
 
         /// <summary>この設定で 2 回作るか。</summary>
         internal static bool Enabled(SpriteVariantBuildSettings s) =>
@@ -199,7 +204,7 @@ namespace SpriteVariantCompressor.Editor
             }
 
             // ---- 拡大: 1 回目の境目のブロックごとに、そのまま記録した画素の誤差 × 減る割合 (得) と、増えるインデックスの容量 (損)
-            int magX = 0, magY = 0, magXY = 0, splitDests = 0, totalShares = 0, maxIn = 0;
+            int jagged = 0, magX = 0, magY = 0, magXY = 0, splitDests = 0, totalShares = 0, maxIn = 0;
             if (s.magnifyComplexAreas)
             {
                 int B = f.block;
@@ -243,7 +248,7 @@ namespace SpriteVariantCompressor.Editor
                         int x0 = Math.Max(0, bx), y0 = Math.Max(0, by), x1 = Math.Min(w, bx + B), y1 = Math.Min(h, by + B);
                         if (x1 <= x0 || y1 <= y0) continue;
                         double e = 0, ex = 0, ey = 0, dl = 0;
-                        int normal = 0, other = 0;
+                        int normal = 0, other = 0, jag = 0;
                         for (int y = y0; y < y1; y++)
                             for (int x = x0; x < x1; x++)
                             {
@@ -256,6 +261,7 @@ namespace SpriteVariantCompressor.Editor
                                 }
 
                                 normal++;
+                                if (f.smoothed != null && f.smoothed[q] > SmoothedPixel * K) jag++;
                                 if (recover > 0) dl += Math.Max(0, f.detailLoss[q] - lossFloor);
                                 for (int k = 0; k < K; k++)
                                 {
@@ -269,6 +275,13 @@ namespace SpriteVariantCompressor.Editor
                         int c = cy * nx + cx;
                         // そのまま記録したブロックだけ (縮小・共有の所は拡大しない)
                         ok[c] = normal > 0 && other * 4 <= normal;
+                        // 階段・点線になった線がある所は、FSR 1 なら細かく持つほど段が強まって線が濃くなる。縮小したまま EASU に任せる
+                        if (ok[c] && jag > 0 && jag >= SmoothedShare * normal)
+                        {
+                            ok[c] = false;
+                            jagged++;
+                        }
+
                         err[c] = e + dl * recover / Math.Max(1e-6, rho);
                         gx[c] = ex;
                         gy[c] = ey;
@@ -395,7 +408,7 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            log?.AppendLine($"  layout: measured refine (block {f.block}, grid {f.gridX},{f.gridY}): magnify {magXY} both + {magX} x + {magY} y blocks (×{s.MagnifyFactorFor(f.block):0.###}, λ {s.magnifyLambda:0.###}), shrink fallback {fallback}/{shrunk}, shares split {splitDests} of {totalShares} (max into one block {maxIn})");
+            log?.AppendLine($"  layout: measured refine (block {f.block}, grid {f.gridX},{f.gridY}): magnify {magXY} both + {magX} x + {magY} y blocks (×{s.MagnifyFactorFor(f.block):0.###}, λ {s.magnifyLambda:0.###}), {(f.smoothed != null ? $"jagged lines kept small {jagged} blocks, " : "")}shrink fallback {fallback}/{shrunk}, shares split {splitDests} of {totalShares} (max into one block {maxIn})");
         }
     }
 }

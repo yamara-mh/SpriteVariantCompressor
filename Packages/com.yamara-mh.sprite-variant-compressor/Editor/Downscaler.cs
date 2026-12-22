@@ -16,15 +16,21 @@ namespace SpriteVariantCompressor.Editor
         /// </summary>
         internal static bool easu;
 
-        public static Color32[][] Apply(Color32[][] src, int W, int H, float scale, SVCDownscale method, out int nw, out int nh)
+        public static Color32[][] Apply(Color32[][] src, int W, int H, float scale, SVCDownscale method, out int nw, out int nh) =>
+            Apply(src.Select(Premul).ToArray(), null, W, H, scale, method, out nw, out nh);
+
+        /// <summary>
+        /// src = 色違いごとの乗算済み RGBA。smooth = 線に沿ってならした割合 (EdgeSmooth。null = していない): ならした所は「合わせて強調」をせず
+        /// エリア平均にする (強調した縁を EASU がさらに強め、線のまわりに白い縁・濃い点が出るため)。
+        /// </summary>
+        internal static Color32[][] Apply(float[][] src, float[][] smooth, int W, int H, float scale, SVCDownscale method, out int nw, out int nh)
         {
             nw = Size(W, scale);
             nh = Size(H, scale);
             int w2 = nw, h2 = nh;
             bool lanczos = easu;
-            return src.Select(img =>
+            return src.Select((pm, k) =>
             {
-                var pm = Premul(img);
                 float[] small = method switch
                 {
                     SVCDownscale.Nearest => Nearest(pm, W, H, w2, h2),
@@ -32,8 +38,30 @@ namespace SpriteVariantCompressor.Editor
                     SVCDownscale.Fit => FitBilinear(pm, W, H, w2, h2, lanczos),
                     _ => Separable(pm, W, H, w2, h2, AreaWeights),
                 };
+                if (smooth != null && method == SVCDownscale.Fit) MixArea(small, pm, smooth[k], W, H, w2, h2);
                 return Unpremul(small);
             }).ToArray();
+        }
+
+        /// <summary>small の色を、weight の割合だけエリア平均に寄せる (weight は元の大きさ。覆う範囲とそのとなり 1 画素の最大を使う)。</summary>
+        static void MixArea(float[] small, float[] f, float[] weight, int W, int H, int nw, int nh)
+        {
+            var area = Separable(f, W, H, nw, nh, AreaWeights);
+            System.Threading.Tasks.Parallel.For(0, nh, y =>
+            {
+                int ya = Math.Max(0, (int)((long)y * H / nh) - 1), yb = Math.Min(H - 1, (int)((long)(y + 1) * H / nh) + 1);
+                for (int x = 0; x < nw; x++)
+                {
+                    int xa = Math.Max(0, (int)((long)x * W / nw) - 1), xb = Math.Min(W - 1, (int)((long)(x + 1) * W / nw) + 1);
+                    float m = 0;
+                    for (int py = ya; py <= yb; py++)
+                        for (int px = xa; px <= xb; px++)
+                            m = Math.Max(m, weight[py * W + px]);
+                    if (m <= 0) continue;
+                    int q = (y * nw + x) * 4;
+                    for (int c = 0; c < 3; c++) small[q + c] = Mathf.Min(small[q + c] + (area[q + c] - small[q + c]) * m, small[q + 3]);
+                }
+            });
         }
 
         /// <summary>縮小した画像を元の大きさへ引き伸ばす (描くときと同じバイリニア。乗算済みの色で)。</summary>
@@ -573,10 +601,16 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>作業用の画像の画素ごとの、縮小で失われた分 (覆う範囲の errHi の平均。色違いの合計)。拡大記録を元の解像度から作れば取り戻せる。</summary>
-        public float[] Loss(int w, int h)
+        public float[] Loss(int w, int h) => ToWork(errHi, w, h);
+
+        /// <summary>色違いごと、元の解像度の画素ごとの、線に沿ってならして変わった量 (EdgeSmooth。null = ならしていない)。</summary>
+        public float[][] smoothed;
+
+        /// <summary>元の解像度の画素ごとの値を、作業用の画像の画素ごとに (覆う範囲の平均。色違いの合計)。</summary>
+        public float[] ToWork(float[][] v, int w, int h)
         {
             var loss = new float[w * h];
-            if (errHi == null) return loss;
+            if (v == null) return loss;
             System.Threading.Tasks.Parallel.For(0, h, y =>
             {
                 for (int x = 0; x < w; x++)
@@ -584,7 +618,7 @@ namespace SpriteVariantCompressor.Editor
                     double tot = 0;
                     for (int k = 0; k < hi.Length; k++)
                     {
-                        var e = errHi[k];
+                        var e = v[k];
                         double xa = (x + offX[k]) * sx, xb = (x + 1 + offX[k]) * sx, ya = (y + offY[k]) * sy, yb = (y + 1 + offY[k]) * sy;
                         double s = 0, wsum = 0;
                         for (int py = Math.Max(0, (int)Math.Floor(ya)); py < Math.Min(hh, (int)Math.Ceiling(yb)); py++)
