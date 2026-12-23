@@ -214,6 +214,8 @@ namespace SpriteVariantCompressor.Editor
         public SVCMagnifyMode magnifyMode = SVCMagnifyMode.Block; // 拡大記録の倍率の決め方
         const float BlockFitMin = 1.2f;
         public float magnifyLambda = 0.02f; // 拡大記録の基準 (0.01〜0.2): 誤差の減り ÷ 増える容量がこれ以上のブロックを拡大する。小さいほど拡大する
+        // 繊細な模様の拡大記録 (0〜100、0 = しない): 織り目・斜線などの細かい模様と判定したブロックを、上の基準に関係なく拡大する。大きいほど薄い模様も拡大する
+        public int magnifyPattern = 50;
         // 解像度が違うブロックの境目で、解像度が高い側をなめらかにぼかしてなじませる度合い (0〜1。ぼかす幅 = 度合い × ブロックの大きさ)
         public float seamBlend = 1f;
         // 画像の最適加工度 (0〜100): ASTC・ブロックの共有で扱いやすいよう、ノイズ・ディザを均し、ほぼ同じ色をそろえる (最初に行う)
@@ -265,10 +267,18 @@ namespace SpriteVariantCompressor.Editor
             if (mode == SVCMagnifyMode.Size && orig > block) return (float)orig / block;
             // のりしろ込みで圧縮のブロックの倍数になる数のうち、元の解像度が入り、1.2 倍以上で一番小さいもの
             // (それより大きくしても、増える容量のわりに画質はほとんど上がらない)
-            int fb = Math.Max(1, SVCFormats.Block(indexBlock)), pad = noPadding ? 0 : 2;
+            int fb = Math.Max(1, SVCFormats.Block(indexBlock)), pad = Padding;
             int texels = Math.Max(orig, Mathf.CeilToInt(block * BlockFitMin - 1e-3f));
             return (float)((texels + pad + fb - 1) / fb * fb - pad) / block;
         }
+
+        /// <summary>
+        /// 区間の上下左右ののりしろの合計 (px)。FSR 1 は 2 画素先まで読むので、色違いなしなら 2 px ずつ (1 px だと区間の境目に細い筋が出る)、それ以外は 1 px ずつ
+        /// (色違いありは区間が細かく、2 px にすると容量が 1 割近く増えるので 1 px のまま)。
+        /// 追加の色違いは、ベースの区間をそのまま使うので関係しない。
+        /// </summary>
+        public int Padding => noPadding ? 0 : filterMode == SVCFilter.Easu && noVariants && !HasBase && WidePad ? 4 : 2;
+        internal static bool WidePad = true;
 
         /// <summary>補間のしかたごとの既定値: 縮小記録の許容色変化量 (ポイントは粗い画素がそのまま見えるので厳しく)。</summary>
         public static float DefaultShrinkDeltaE(SVCFilter f) => f == SVCFilter.Point ? 1f : 2f;

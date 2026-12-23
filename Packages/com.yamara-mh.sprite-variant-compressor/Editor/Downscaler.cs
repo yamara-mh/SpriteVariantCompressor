@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using UnityEngine;
 
@@ -28,8 +28,8 @@ namespace SpriteVariantCompressor.Editor
             nw = Size(W, scale);
             nh = Size(H, scale);
             int w2 = nw, h2 = nh;
-            bool lanczos = easu;
-            return src.Select((pm, k) =>
+            bool lanczos = easu, fit = shape && ShapeFit.Available;
+            var res = src.Select((pm, k) =>
             {
                 float[] small = method switch
                 {
@@ -39,10 +39,15 @@ namespace SpriteVariantCompressor.Editor
                     _ => Separable(pm, W, H, w2, h2, AreaWeights),
                 };
                 if (smooth != null && method == SVCDownscale.Fit) MixArea(small, pm, smooth[k], W, H, w2, h2);
-                if (method == SVCDownscale.Fit && KeepTexture > 0) RestoreTexture(small, pm, W, H, w2, h2);
-                return Unpremul(small);
+                if (method == SVCDownscale.Fit && !fit && KeepTexture > 0) RestoreTexture(small, pm, W, H, w2, h2);
+                return small;
             }).ToArray();
+            if (method == SVCDownscale.Fit && fit) ShapeFit.Apply(res, src, W, H, w2, h2, lanczos);
+            return res.Select(Unpremul).ToArray();
         }
+
+        /// <summary>縮小したあと、線・模様のつながりが元の絵に近くなるように仕上げるか (ビルドの間だけ。色違いなしのセットだけ。色違いがあるセットは、パレットの色数が足りず効果が出ない)。</summary>
+        internal static bool shape;
 
         /// <summary>細かい模様の明暗差を取り戻す強さ (0〜1。0 = しない)。</summary>
         internal static float KeepTexture = 0.5f;
@@ -125,7 +130,7 @@ namespace SpriteVariantCompressor.Editor
         internal static Color32[] Stretch(Color32[] img, int nw, int nh, int W, int H) => Unpremul(Up(Premul(img), nw, nh, W, H));
 
         /// <summary>描くときと同じ補間で引き伸ばす (乗算済みの色。バイリニアか FSR 1 (EASU))。</summary>
-        internal static float[] Up(float[] d, int nw, int nh, int W, int H) => easu ? Easu.Stretch(d, nw, nh, W, H) : Bilinear(d, nw, nh, W, H);
+        internal static float[] Up(float[] d, int nw, int nh, int W, int H) => easu ? EasuBurst.Stretch(d, nw, nh, W, H) : Bilinear(d, nw, nh, W, H);
 
         /// <summary>縮小したあとの画素数。</summary>
         public static int Size(int n, float scale) => Math.Max(1, (int)Math.Round(n * scale));
@@ -355,7 +360,7 @@ namespace SpriteVariantCompressor.Editor
             var wx = AreaWeights(W, nw);
             var wy = AreaWeights(H, nh);
             var best = d;
-            var up = Easu.Stretch(d, nw, nh, W, H);
+            var up = EasuBurst.Stretch(d, nw, nh, W, H);
             double bestE = Err(up);
             var cur = d;
             for (int it = 0; it < BackProjectIterations; it++)
@@ -376,7 +381,7 @@ namespace SpriteVariantCompressor.Editor
                             next[i + c] = Mathf.Clamp(Mathf.Clamp(c0[i + c] + dr[i + c], lo[i + c] - FitOver, hi[i + c] + FitOver), 0, a);
                     }
                 });
-                up = Easu.Stretch(next, nw, nh, W, H);
+                up = EasuBurst.Stretch(next, nw, nh, W, H);
                 double e = Err(up);
                 if (e >= bestE) break;
                 best = next;

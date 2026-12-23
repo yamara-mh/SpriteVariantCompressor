@@ -33,8 +33,15 @@ namespace SpriteVariantCompressor.Editor
             public float[] detailLoss;
             /// <summary>FSR 1 で描くとき: 画素ごとの、縮小の前に線に沿ってならして変わった量 (階段・点線になった線がある所)。</summary>
             public float[] smoothed;
+            /// <summary>画素ごとの、繊細な模様の明暗差 (FinePattern。色違いの平均)。</summary>
+            public float[] pattern;
             /// <summary>1 回目で最適加工した作業用の画像と、そのログ (2 回目はこれを使う)。</summary>
             public Color32[][] optimized;
+            /// <summary>1 回目で縮小した画像 (2 回目はこれを使う)。</summary>
+            public Color32[][] small;
+            public int smallW, smallH;
+            public DetailSource detail;
+            public float[] downscalePsnr;
             public string optimizedLog;
             /// <summary>1 回目の段階ごとの時間 (ログ用) と、1 回目のあとの描き戻し・指定作りの時間。</summary>
             public string pass1Times;
@@ -204,7 +211,7 @@ namespace SpriteVariantCompressor.Editor
             }
 
             // ---- 拡大: 1 回目の境目のブロックごとに、そのまま記録した画素の誤差 × 減る割合 (得) と、増えるインデックスの容量 (損)
-            int jagged = 0, magX = 0, magY = 0, magXY = 0, splitDests = 0, totalShares = 0, maxIn = 0;
+            int jagged = 0, patterned = 0, magX = 0, magY = 0, magXY = 0, splitDests = 0, totalShares = 0, maxIn = 0;
             if (s.magnifyComplexAreas)
             {
                 int B = f.block;
@@ -233,6 +240,17 @@ namespace SpriteVariantCompressor.Editor
                 // 四角形が分かれる (となりと拡大のしかたが違う) ときの、境目 1 つあたりの容量 (四角形の半分)
                 double quadHalf = SpriteVariantBuilder.SpriteQuadBytes * 0.5;
                 double Bytes(int tw, int th) => (double)DL.CellSize(tw, fb) * DL.CellSize(th, fb) * bpp / 8;
+                float patternMin = s.magnifyPattern > 0 ? FinePattern.Threshold(s.magnifyPattern) : float.MaxValue;
+                if (s.magnifyPattern > 0 && f.pattern == null)
+                {
+                    f.pattern = new float[n];
+                    foreach (var img in work)
+                    {
+                        var m = FinePattern.Map(Downscaler.Premul(img), w, h);
+                        for (int q = 0; q < n; q++) f.pattern[q] += m[q] / K;
+                    }
+                }
+
                 int Mod(int a, int m) => ((a % m) + m) % m;
                 int sx = Mod(f.gridX, B) - B, sy = Mod(f.gridY, B) - B;
                 int nx = (w - sx + B - 1) / B, ny = (h - sy + B - 1) / B;
@@ -240,6 +258,7 @@ namespace SpriteVariantCompressor.Editor
                 var gx = new double[nx * ny];
                 var gy = new double[nx * ny];
                 var ok = new bool[nx * ny];
+                var fine = new bool[nx * ny]; // 繊細な模様のブロック (基準に関係なく拡大する)
                 int Cell(int x, int y) => (y - sy) / B * nx + (x - sx) / B;
                 for (int cy = 0; cy < ny; cy++)
                     for (int cx = 0; cx < nx; cx++)
@@ -275,8 +294,9 @@ namespace SpriteVariantCompressor.Editor
                         int c = cy * nx + cx;
                         // そのまま記録したブロックだけ (縮小・共有の所は拡大しない)
                         ok[c] = normal > 0 && other * 4 <= normal;
+                        fine[c] = ok[c] && s.magnifyPattern > 0 && FinePattern.Block(f.pattern, w, x0, y0, x1, y1) >= patternMin;
                         // 階段・点線になった線がある所は、FSR 1 なら細かく持つほど段が強まって線が濃くなる。縮小したまま EASU に任せる
-                        if (ok[c] && jag > 0 && jag >= SmoothedShare * normal)
+                        if (ok[c] && !fine[c] && jag > 0 && jag >= SmoothedShare * normal)
                         {
                             ok[c] = false;
                             jagged++;
@@ -377,7 +397,12 @@ namespace SpriteVariantCompressor.Editor
                         int bx = sx + cx * B, by = sy + cy * B;
                         int x0 = Math.Max(0, bx), y0 = Math.Max(0, by), x1 = Math.Min(w, bx + B), y1 = Math.Min(h, by + B);
                         byte pick = 0;
-                        if (ok[c] && err[c] > 0 && x1 > x0 && y1 > y0)
+                        if (fine[c])
+                        {
+                            pick = 3;
+                            patterned++;
+                        }
+                        else if (ok[c] && err[c] > 0 && x1 > x0 && y1 > y0)
                         {
                             int cw = x1 - x0, ch = y1 - y0;
                             int mw = Math.Max(cw + 1, (int)Math.Round(cw * mf)), mh = Math.Max(ch + 1, (int)Math.Round(ch * mf));
@@ -408,7 +433,7 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            log?.AppendLine($"  layout: measured refine (block {f.block}, grid {f.gridX},{f.gridY}): magnify {magXY} both + {magX} x + {magY} y blocks (×{s.MagnifyFactorFor(f.block):0.###}, λ {s.magnifyLambda:0.###}), {(f.smoothed != null ? $"jagged lines kept small {jagged} blocks, " : "")}shrink fallback {fallback}/{shrunk}, shares split {splitDests} of {totalShares} (max into one block {maxIn})");
+            log?.AppendLine($"  layout: measured refine (block {f.block}, grid {f.gridX},{f.gridY}): magnify {magXY} both + {magX} x + {magY} y blocks (×{s.MagnifyFactorFor(f.block):0.###}, λ {s.magnifyLambda:0.###}), {(f.smoothed != null ? $"jagged lines kept small {jagged} blocks, " : "")}{(patterned > 0 ? $"fine patterns {patterned} blocks, " : "")}shrink fallback {fallback}/{shrunk}, shares split {splitDests} of {totalShares} (max into one block {maxIn})");
         }
     }
 }

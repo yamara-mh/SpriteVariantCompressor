@@ -32,6 +32,7 @@ shrinkSimpleAreas	単純な箇所を縮小記録
 shrinkDeltaE	許容色変化量 (ΔE)
 magnifyComplexAreas	複雑な箇所を拡大記録
 magnifyLambda	拡大記録の基準
+magnifyPattern	繊細な模様を拡大記録
 magnifyMode	倍率の決め方
 seamBlend	解像度の境目をなじませる度合い (%)
 sameSpotDeltaE	同一箇所の許容誤差 (ΔE)

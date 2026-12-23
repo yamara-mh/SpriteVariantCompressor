@@ -17,31 +17,31 @@ namespace SpriteVariantCompressor.Editor
             const int R = 4;
             if (W < 12 || H < 12) return 0;
             int N = W * H;
-            var lo = new float[N * 3];
+            float[] lo = SpriteVariantBuilder.DiceLayout.LabPremulImage(o), ld = SpriteVariantBuilder.DiceLayout.LabPremulImage(d);
             var bad = new bool[N];
             long opaque = 0;
             for (int p = 0; p < N; p++)
             {
-                float a = o[p * 4 + 3];
-                if (a < 0.998f) { bad[p] = true; continue; }
-                opaque++;
-                SpriteVariantBuilder.DiceLayout.ToLab(o[p * 4], o[p * 4 + 1], o[p * 4 + 2], out lo[p * 3], out lo[p * 3 + 1], out lo[p * 3 + 2]);
+                if (o[p * 4 + 3] < 0.998f) bad[p] = true;
+                else opaque++;
             }
 
             if (opaque == 0) return 0;
             // 3 × 3 の平均の隣どうしの差が大きい画素を除く
             var m = new float[N * 3];
-            for (int y = 1; y < H - 1; y++)
+            System.Threading.Tasks.Parallel.For(1, H - 1, y =>
+            {
                 for (int x = 1; x < W - 1; x++)
                 {
                     int p = y * W + x;
                     for (int c = 0; c < 3; c++)
                     {
                         float s = 0;
-                        for (int dy = -W; dy <= W; dy += W) s += lo[(p + dy - 1) * 3 + c] + lo[(p + dy) * 3 + c] + lo[(p + dy + 1) * 3 + c];
+                        for (int dy = -W; dy <= W; dy += W) s += lo[(p + dy - 1) * 4 + c] + lo[(p + dy) * 4 + c] + lo[(p + dy + 1) * 4 + c];
                         m[p * 3 + c] = s / 9f;
                     }
                 }
+            });
 
             float D2(int p, int q)
             {
@@ -66,21 +66,15 @@ namespace SpriteVariantCompressor.Editor
                     sum[(y + 1) * (W + 1) + x + 1] = sum[y * (W + 1) + x + 1] + row;
                 }
 
-            var ld = new float[N * 3];
-            for (int p = 0; p < N; p++)
-            {
-                float a = d[p * 4 + 3];
-                if (o[p * 4 + 3] < 0.998f || a <= 0) continue;
-                SpriteVariantBuilder.DiceLayout.ToLab(d[p * 4] / a, d[p * 4 + 1] / a, d[p * 4 + 2] / a, out ld[p * 3], out ld[p * 3 + 1], out ld[p * 3 + 2]);
-            }
-
             long smooth = 0, band = 0;
-            for (int y = R; y < H - R; y++)
+            System.Threading.Tasks.Parallel.For(R, H - R, y =>
+            {
+                long sm = 0, ba = 0;
                 for (int x = R; x < W - R; x++)
                 {
                     int x0 = x - R, x1 = x + R + 1, y0 = (y - R) * (W + 1), y1 = (y + R + 1) * (W + 1);
                     if (sum[y1 + x1] - sum[y1 + x0] - sum[y0 + x1] + sum[y0 + x0] > 0) continue;
-                    smooth++;
+                    sm++;
                     int p = y * W + x;
                     for (int dir = 0; dir < 2; dir++)
                     {
@@ -92,7 +86,7 @@ namespace SpriteVariantCompressor.Editor
                             for (int j = -2; j <= 2; j++)
                                 for (int i = -2; i <= 0; i++)
                                 {
-                                    int q0 = (p + j * side + i * along) * 3 + c, q1 = q0 + 9 * along;
+                                    int q0 = (p + j * side + i * along) * 4 + c, q1 = q0 + 12 * along;
                                     s += ld[q1] - lo[q1] - (ld[q0] - lo[q0]);
                                 }
 
@@ -101,10 +95,14 @@ namespace SpriteVariantCompressor.Editor
                         }
 
                         if (e <= BandStep * BandStep) continue;
-                        band++;
+                        ba++;
                         break;
                     }
                 }
+
+                System.Threading.Interlocked.Add(ref smooth, sm);
+                System.Threading.Interlocked.Add(ref band, ba);
+            });
 
             return band == 0 ? 0 : band / (float)Math.Max(smooth, Math.Max(1, opaque / 200));
         }

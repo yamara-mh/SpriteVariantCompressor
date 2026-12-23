@@ -153,6 +153,15 @@ namespace SpriteVariantCompressor.Editor
                         : shrink && !pinned ? new[] { (tr.Item1, tr.Item2, tr.Item3, tr.Item4, true), (tr.Item1, tr.Item2, tr.Item3, tr.Item4, false) }
                         : new[] { (tr.Item1, tr.Item2, tr.Item3, tr.Item4, shrink) }).ToList();
                 var made = new DiceLayout[trials.Count];
+                // 並べ方によらない下ごしらえは、並列に作り始める前に済ませる (中で並列に計算する。候補どうしで待ち合わせると 1 スレッドになる)
+                if (settings.reuseBlocks && trials.Count > 1)
+                {
+                    var q = p.Clone();
+                    q.prepareOnly = true;
+                    q.shrinkTolerance = shrink ? 0f : -1f;
+                    DiceLayout.Create(work, w, h, q);
+                }
+
                 void MakeTrial(int i)
                 {
                     var (gx, gy, mir, strict, sh) = trials[i];

@@ -98,7 +98,7 @@ https://github.com/yamara-mh/SpriteVariantCompressor.git?path=/Packages/com.yama
 
 1. **画像を用意する**: 色違いの PNG を、**同じ大きさ**でプロジェクトに入れます。インポート設定は何でも構いません (元のファイルを直接読みます)。
 2. **セットを作る**: Project ウィンドウで 5 枚をまとめて選び、右クリック → **Sprite Variant Compressor → Create Variant Set From Selection**。最初の画像と同じフォルダに `jacket_amber.svcset` のようなファイルができます。この時点では、元画像と設定だけが入っています。
-3. **ビルドする**: できた `.svcset` を選ぶと、インスペクタに設定が出ます。そのまま **ビルド** を押します。ジャケットなら 20〜30 秒で終わります。
+3. **ビルドする**: できた `.svcset` を選ぶと、インスペクタに設定が出ます。そのまま **ビルド** を押します。ジャケットなら 15 秒ほどで終わります。
 4. **結果を見る**: インスペクタの「結果」タブに、容量と画質のレポートが出ます。**シーンにプレビューを並べる** を押すと、全部の色違いがシーンに並びます (元画像が Sprite として読み込まれていれば、その上に元画像も並べるので見比べられます)。
 
 色違いの順番は、選んだ画像のパス順です。あとから変えるときは「色違い画像」の一覧で並べ替えて、ビルドし直します。
@@ -335,7 +335,7 @@ FSR 1 で縮小率が 1 未満なら、階段状の輪郭・点線になった�
 
 | 機能 | 使いどころ |
 | --- | --- |
-| [正規表現でまとめて作る](Packages/com.yamara-mh.sprite-variant-compressor/README.md#まとめて作る) | フォルダの中の大量の画像を、名前の規則で組に分けて一度に作る |
+| [まとめて作る](Packages/com.yamara-mh.sprite-variant-compressor/README.md#まとめて作る) | フォルダの中の大量の画像を、名前の規則か、画像を見比べて組に分けて一度に作る |
 | [サブアセット](Packages/com.yamara-mh.sprite-variant-compressor/README.md#1-つのセットに複数の-sprite-を入れる-サブアセット) | 頭・体・髪などの別々の絵を 1 つのセットにまとめ、テクスチャとマテリアルを 1 つにする |
 | [追加の色違い](Packages/com.yamara-mh.sprite-variant-compressor/README.md#追加の色違い-あとから-assetbundle-などで配る) | 配信済みのセットに、パレットだけ (1 色 1 KB) で新しい色を足す |
 | [単純描画](Packages/com.yamara-mh.sprite-variant-compressor/README.md#単純描画-パレット不使用) | 色違いが無い画像を、詰める・共有・縮小で普通の Sprite より小さくする |

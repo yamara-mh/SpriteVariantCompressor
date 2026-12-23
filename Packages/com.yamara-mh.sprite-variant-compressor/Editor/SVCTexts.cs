@@ -42,10 +42,10 @@
             "Everything gets softer (except magnified areas). The quality report draws at the original size and compares with the original. The reference is likewise the source downscaled the same way and ratio, compressed to ASTC, and stretched back to the original size (its size is the downscaled one too).");
 
         public static readonly LocText DownscaleMethod = S("縮小のしかた", "Downscale method",
-            "縮小率が 1 未満のときの縮小のしかたです。復元に合わせて強調 (既定) = 描くときにバイリニアで引き伸ばすとぼける輪郭・細い線を、その分だけ先に強調して縮小する (引き伸ばしたときに元に一番近い)。織り目など細かい模様は、薄くにじまないように明暗差も補います。エリア平均法 = 覆う範囲の平均 (やわらかい)、Lanczos = くっきり (線・文字)、最近傍 = 色を混ぜない (ドット絵)。自動調整では画像の特徴から決めます。",
+            "縮小率が 1 未満のときの縮小のしかたです。復元に合わせて強調 (既定) = 描くときにバイリニアで引き伸ばすとぼける輪郭・細い線を、その分だけ先に強調して縮小する (引き伸ばしたときに元に一番近い)。織り目など細かい模様は、薄くにじまないように明暗差も補います。色違いなしのセットでは、まわりが単純な所の細い輪郭線も、消えないように濃さを補います。エリア平均法 = 覆う範囲の平均 (やわらかい)、Lanczos = くっきり (線・文字)、最近傍 = 色を混ぜない (ドット絵)。自動調整では画像の特徴から決めます。",
             "絵に合ったものを選ぶと、縮小してもぼやけ・にじみが目立ちにくくなります。",
             "合わないものを選ぶと、ギザギザ (最近傍) などが出ます。復元に合わせて強調・Lanczos は、大きく拡大して表示すると輪郭に薄い縁取りが見えることがあります。",
-            "How sources are downscaled when Downscale is below 1. Emphasize for restoring (default) = pre-sharpens outlines and thin lines by the amount bilinear stretching will blur them, so the stretched result is closest to the original; the contrast of fine patterns such as weave is also restored so they do not fade. Area average = average of the covered area (soft); Lanczos = sharp (lines, text); Nearest = no color blending (pixel art). Auto-tune picks it from the image's features.",
+            "How sources are downscaled when Downscale is below 1. Emphasize for restoring (default) = pre-sharpens outlines and thin lines by the amount bilinear stretching will blur them, so the stretched result is closest to the original; the contrast of fine patterns such as weave is also restored so they do not fade. In sets without variants, thin outlines in plain surroundings are strengthened too so they do not vanish. Area average = average of the covered area (soft); Lanczos = sharp (lines, text); Nearest = no color blending (pixel art). Auto-tune picks it from the image's features.",
             "Picking one that suits the image keeps the softening and bleeding less visible.",
             "A poor match can add jaggies (Nearest). Emphasize and Lanczos can show faint halos along outlines when displayed much larger than the original.");
 
@@ -232,6 +232,13 @@
             "Lower values magnify more areas and improve quality.",
             "Lower values make the index larger.");
 
+        public static readonly LocText MagnifyPattern = S("繊細な模様を拡大記録", "Magnify fine patterns",
+            "織り目・斜線・格子など、1〜2 画素ごとに明暗が入れ替わる繊細な模様を見つけ、「拡大記録の基準」に関係なく拡大記録します (0〜100。既定 50、0 = しない)。\nまわりが細い筋で埋まっている所だけを模様とみなすので、1 本の輪郭線や文字は対象になりません。値は、模様とみなす明暗差の下限を決めます。50 なら明暗差 4% 以上、25 増やすごとに半分 (75 で 2%、100 で 1%)、25 減らすごとに 2 倍です。",
+            "縮小や圧縮で、模様がつぶれたり、ある所とない所ができたりするのを防ぎます。大きくすると、薄い模様も拡大します。",
+            "拡大した所の分だけインデックスが大きくなります。大きくしすぎると、布や木目のざらつきまで広く拡大します。",
+            "Finds fine patterns whose light and dark alternate every 1-2 pixels (weaves, hatching, lattices) and magnifies them regardless of \"Magnify criterion\" (0-100, default 50, 0 = off).\nOnly places filled with thin streaks count as a pattern, so single outlines and text are not included. The value sets the lowest contrast treated as a pattern: 4% at 50, halved for every +25 (2% at 75, 1% at 100) and doubled for every -25.",
+            "Keeps patterns from being crushed, or from surviving in some spots and vanishing in others. Higher values magnify fainter patterns too.",
+            "The index grows by the magnified areas. Too high also magnifies the grain of cloth and wood widely.");
 
         public static readonly LocText DiceBlockCustom = S("ブロックの一辺 (px)", "Block size (px)",
             "ダイシングのブロックの一辺を自由に指定します (8〜256)。実際の大きさは、インデックスの圧縮のブロック (ASTC 6x6 なら 6 px) の倍数からのりしろ 2 px を引いたものに切り上げます (圧縮のブロックをまたがないようにするため)。自動では、決まった候補を試したあと、一番良かった大きさのとなり (圧縮のブロック 1 つ分大きい・小さい) も試します。",
@@ -378,10 +385,10 @@
             "More quads (areas): the uncompressed size and vertex count may grow a little. More shrinking may lower quality slightly.");
 
         public static readonly LocText NoPadding = S("のりしろを用いない (ポイント推奨)", "No padding (Point recommended)",
-            "インデックスの区間のまわりに、となりの画素の色を入れた 1px ののりしろ (バイリニアでとなりの区間の色を拾わないためのもの) を作らず、区間を詰めて並べます。帯の高さも、のりしろの分だけ高くなります (圧縮のブロックの倍数)。補間しない (Point) では見た目は変わりません。",
+            "インデックスの区間のまわりに、となりの画素の色を入れた 1px ののりしろ (バイリニアでとなりの区間の色を拾わないためのもの。色違いなしで FSR 1 なら 2px) を作らず、区間を詰めて並べます。帯の高さも、のりしろの分だけ高くなります (圧縮のブロックの倍数)。補間しない (Point) では見た目は変わりません。",
             "インデックスが小さくなります (区間・帯ごとの 2px の分。目安 5〜10 %)。",
             "バイリニアでは、区間の境目でとなりの区間の色を半テクセル分拾い、境目に細い筋が出ることがあります (補間しない (Point) 向け)。追加の色違いではベースと同じです。",
-            "Packs index areas without the 1 px padding of neighbor colors around each area (which keeps bilinear filtering from picking up a neighboring area). Bands also grow by the padding (a multiple of the compression block). No visual change with Point filtering.",
+            "Packs index areas without the 1 px padding of neighbor colors around each area (which keeps bilinear filtering from picking up a neighboring area; 2 px with FSR 1 in sets without variants). Bands also grow by the padding (a multiple of the compression block). No visual change with Point filtering.",
             "Smaller index (2 px per area and band; roughly 5–10 %).",
             "With bilinear filtering, area borders pick up half a texel of the neighboring area and may show thin lines (meant for Point). Additional variants use the base's setting.");
 
@@ -417,14 +424,30 @@
             "Smaller download size (LZ4-compressed AssetBundles).",
             "Slightly lower quality. Runtime memory is unchanged. No effect on PC (BC7).");
 
-        public static readonly LocText BatchSection = new LocText("正規表現でまとめて作る", "Batch build with regex",
-            "フォルダの中の画像を、正規表現で「一緒に作る組」に分け、組ごとに .svcset を作ります。",
-            "Splits the images in a folder into groups with a regular expression and builds one .svcset per group.");
+        public static readonly LocText BatchSection = new LocText("まとめて作る", "Batch build",
+            "フォルダの中の画像を、名前 (正規表現) か、画像を見比べて「一緒に作る組」に分け、組ごとに .svcset を作ります。",
+            "Splits the images in a folder into groups, by name (regex) or by comparing the images, and builds one .svcset per group.");
 
         public static readonly LocText BatchFolder = new LocText("探すフォルダ", "Folder",
             "画像を探すフォルダ (Assets の中)。空なら Assets 全体。", "Folder to search for images (inside Assets). Empty = all of Assets.");
 
         public static readonly LocText BatchRecursive = new LocText("下のフォルダも探す", "Include subfolders", "オンなら、下のフォルダの画像も探します。", "When on, images in subfolders are included.");
+
+        public static readonly LocText BatchMode = new LocText("組の作り方", "Group by",
+            "名前 (正規表現) = 画像のパスに正規表現を当てて分けます。\n画像を見比べて自動 = 大きさが同じで、形・輪郭の位置・色の分かれ方が似ている画像を、色違いの組にします。名前は、組の中で辞書順の先頭の画像になります。似た画像の無い画像は使いません。",
+            "Names (regex) = splits by matching a regular expression against the image paths.\nCompare the images = groups images of the same size whose shape, outline positions and color regions look alike as color variants. The set is named after the first image in dictionary order. Images without a match are skipped.");
+
+        public static readonly LocText BatchSimilarity = new LocText("似ている度の下限 (%)", "Minimum similarity (%)",
+            "これ以上似ている画像を色違いの組にします (50〜100。既定 80)。色だけが違う画像はたいてい 90 以上、昼と夜のように明るさが大きく違うものは 80 前後、別の絵は 60 以下になります。別の絵が混ざるなら上げ、色違いが分かれてしまうなら下げてください。「組を確認」のあとに動かすと、すぐ分け直します。",
+            "Images at least this similar become color variants (50-100, default 80). Images that differ only in color usually score 90 or more, ones with very different lighting (day and night) around 80, and different pictures 60 or less. Raise it if unrelated pictures get mixed in, lower it if variants are split. Moving it after Preview groups regroups at once.");
+
+        public static readonly LocText BatchSubAssets = new LocText("サブアセットもまとめる", "Combine sub-assets",
+            "同じフォルダの組のうち、色違いの名前が共通で部品の名前だけが違うものを、1 つの .svcset (サブアセット) にまとめます。サブアセットの正規表現は組ごとに自動で入ります。\n例: red_1・blue_1 の組と red_2・blue_2 の組 → 色違い 2 × Sprite 2。1 枚だけの red_3 も加わります。\ncoat_1・coat_2 と hat_1・hat_2 のように、番号だけが共通のものは別の品物とみなします。部品が 8 個を超えるときもまとめません。",
+            "Combines groups in the same folder that share the variant names and differ only in the part name into one .svcset (sub-assets). The sub-asset regex is filled in for each group.\nExample: the groups red_1, blue_1 and red_2, blue_2 become 2 variants × 2 sprites. A lone red_3 is added too.\nGroups that share only numbers, such as coat_1, coat_2 and hat_1, hat_2, are treated as different items. More than 8 parts are not combined either.");
+
+        public static readonly LocText BatchAcrossFolders = new LocText("別のフォルダの画像とも組にする", "Group across folders",
+            "オンなら、red/coat.png と blue/coat.png のように、別のフォルダにある画像も色違いの組にします。オフなら、同じフォルダの画像だけを見比べます。",
+            "When on, images in different folders (red/coat.png and blue/coat.png) can be grouped too. When off, only images in the same folder are compared.");
 
         public static readonly LocText BatchPattern = new LocText("組の正規表現", "Group regex",
             "画像のパス (Assets/… の形) に当てる正規表現。当たらない画像は使いません。名前付きグループ set (?<set>…) の値が同じ画像を 1 組にします (無ければ 1 番目のグループ、それも無ければ当たった文字列全体)。組の中は、パスの順に色違い 0, 1, 2… になります。\n例: /(?<set>[^/]+?)_\\d+\\.png$ → coat_1.png・coat_2.png を「coat」の組に。",
@@ -443,7 +466,7 @@
 
         public static readonly LocText BatchPreview = new LocText("組を確認", "Preview groups", "作らずに、どう組に分けるかを一覧にします。", "Lists the groups without building.");
 
-        public static readonly LocText BatchBuild = new LocText("正規表現で一括ビルド", "Batch build with regex", "組ごとに .svcset を作ります (作る前に組の数を確認します)。", "Builds a .svcset for each group (asks first, showing the number of groups).");
+        public static readonly LocText BatchBuild = new LocText("一括ビルド", "Batch build", "組ごとに .svcset を作ります (作る前に組の数を確認します)。", "Builds a .svcset for each group (asks first, showing the number of groups).");
 
         public static readonly LocText Preset = new LocText("プリセット", "Preset",
             "写真用・課金スキン用など、用途ごとの設定をまとめたアセットです (Project の Create > Sprite Variant Compressor > Build Preset。git で共有できます)。プリセットで固定した項目は、いつもプリセットの値になり、自動調整も変えません。固定していない項目は、選んだときの最初の値になります。",

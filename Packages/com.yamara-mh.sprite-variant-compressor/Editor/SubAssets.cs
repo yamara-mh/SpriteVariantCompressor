@@ -219,12 +219,12 @@ namespace SpriteVariantCompressor.Editor
             return list.OrderByDescending(x => x.score).Select(x => x.pattern).Where(p => seen.Add(KeyOf(names, p))).ToList();
         }
 
-        static readonly char[] Separators = { '_', '-', ' ', '.', '(', ')', '[', ']' };
+        internal static readonly char[] Separators = { '_', '-', ' ', '.', '(', ')', '[', ']' };
 
         static bool IsNumber(string s) => s.All(char.IsDigit);
 
         /// <summary>名前を、区切り文字・数字・大文字の始まりで分ける (つなげると元に戻る。区切り文字は前の語に付ける)。</summary>
-        static List<string> Tokens(string s)
+        internal static List<string> Tokens(string s)
         {
             var r = new List<string>();
             int st = 0;
@@ -246,7 +246,7 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>正規表現にする: 区切り文字・数字で分かれるなら一般的な形、そうでなければ出てきた語を並べる。元の分け方と同じになるものを使う。</summary>
-        static string Build(IList<string> names, List<(string l, string r, string sep)> lr, List<string> ls, List<string> rs, bool subLeft)
+        internal static string Build(IList<string> names, List<(string l, string r, string sep)> lr, List<string> ls, List<string> rs, bool subLeft)
         {
             string ln = subLeft ? SubName : GroupName, rn = subLeft ? GroupName : SubName;
             string Alt(IEnumerable<string> v) => string.Join("|", v.OrderByDescending(x => x.Length).ThenBy(x => x, StringComparer.Ordinal).Select(Regex.Escape));
