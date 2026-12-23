@@ -40,8 +40,72 @@ namespace SpriteVariantCompressor.Editor
                 };
                 if (smooth != null && method == SVCDownscale.Fit) MixArea(small, pm, smooth[k], W, H, w2, h2);
                 if (method == SVCDownscale.Fit && KeepTexture > 0) RestoreTexture(small, pm, W, H, w2, h2);
+                if (method == SVCDownscale.Fit && lines && KeepLines > 0) RestoreLines(small, pm, W, H, w2, h2);
                 return Unpremul(small);
             }).ToArray();
+        }
+
+        /// <summary>細い線の濃さを取り戻すか (ビルドの間だけ。色違いなしのセットだけ)。</summary>
+        internal static bool lines;
+        /// <summary>まわりが単純な所の細い線の濃さを、元の絵のこの倍まで取り戻す (0 = しない)。</summary>
+        internal static float KeepLines = 1.2f;
+
+        /// <summary>
+        /// 1 画素の輪郭線は、縮小した 2 画素にまたがるとどちらにも薄く混ざって、消えたように見える。描くときと同じ補間で引き伸ばして、線と両どなりの色の差が
+        /// 元の絵より小さくなった分だけ、線に一番近い 1 画素を線の色へ寄せる (濃いままの線は変えないので、濃くなりすぎない)。
+        /// </summary>
+        static void RestoreLines(float[] small, float[] f, int W, int H, int nw, int nh)
+        {
+            var imp = SpriteVariantBuilder.LineImportance(f, W, H, out var line, out var sides);
+            float boost = SpriteVariantBuilder.LineBoost;
+            if (boost <= 0) return;
+            var (lo, hi) = LocalRange(f, W, H, nw, nh);
+            for (int it = 0; it < 4; it++)
+            {
+                var up = Up(small, nw, nh, W, H);
+                // 足りない濃さの割合。線に沿ってならす (画素の並びの都合で濃淡の点線にならないように)
+                float[] lack = new float[W * H], ts = new float[W * H];
+                System.Threading.Tasks.Parallel.For(0, W * H, q =>
+                {
+                    float t = (imp[q] - 1) / boost;
+                    if (t <= 0.05f) return;
+                    float have = 0, want = 0;
+                    int a = sides[q];
+                    for (int c = 0; c < 3; c++)
+                    {
+                        float l = line[q * 4 + c] / t; // line は目立ち度を掛けた差なので、割って元の差に戻す
+                        have += (up[q * 4 + c] - up[a * 4 + c]) * l;
+                        want += l * l;
+                    }
+
+                    ts[q] = t;
+                    lack[q] = t * Mathf.Clamp(KeepLines - have / Math.Max(want, 1e-6f), -0.5f, 1);
+                });
+                var tb = (float[])ts.Clone();
+                EdgeSmooth.Smooth(ref lack, W, H, 1.5f);
+                EdgeSmooth.Smooth(ref tb, W, H, 1.5f);
+                var add = new float[nw * nh * 4]; // RGB の足す量 × 重み、重み
+                for (int y = 0; y < H; y++)
+                    for (int x = 0; x < W; x++)
+                    {
+                        int q = y * W + x;
+                        float t = ts[q], lk = t > 0 ? lack[q] / (tb[q] + 1e-4f) : 0;
+                        if (lk <= 0) continue;
+                        float px = (x + 0.5f) * nw / W, py = (y + 0.5f) * nh / H;
+                        int tx = Math.Min((int)px, nw - 1), ty = Math.Min((int)py, nh - 1), o = (ty * nw + tx) * 4;
+                        // 画素の真ん中に近いほど重い
+                        float wt = t * (1.05f - Math.Max(Math.Abs(px - tx - 0.5f), Math.Abs(py - ty - 0.5f)) * 2);
+                        for (int c = 0; c < 3; c++) add[o + c] += wt * lk * line[q * 4 + c] / t;
+                        add[o + 3] += wt;
+                    }
+
+                for (int o = 0; o < small.Length; o += 4)
+                {
+                    if (add[o + 3] <= 0.05f) continue;
+                    float s = Math.Min(1, add[o + 3] * 2) / add[o + 3] * 0.7f;
+                    for (int c = 0; c < 3; c++) small[o + c] = Mathf.Clamp(Mathf.Clamp(small[o + c] + add[o + c] * s, Math.Min(small[o + c], lo[o + c]), Math.Max(small[o + c], hi[o + c])), 0, small[o + 3]);
+                }
+            }
         }
 
         /// <summary>細かい模様の明暗差を取り戻す強さ (0〜1。0 = しない)。</summary>

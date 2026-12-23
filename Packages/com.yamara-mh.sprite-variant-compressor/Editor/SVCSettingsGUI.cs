@@ -843,10 +843,10 @@ namespace SpriteVariantCompressor.Editor
             {
                 s.diceBlockSize = Mathf.Clamp(EditorGUILayout.DelayedIntField(SVCTexts.DiceBlockCustom, s.diceBlockSize), 8, 256);
                 int fbk = SVCFormats.Block(s.indexBlock);
-                int actual = SpriteVariantBuilder.DiceBlockActual(s.diceBlockSize, fbk, s.noPadding);
+                int actual = SpriteVariantBuilder.DiceBlockActual(s.diceBlockSize, fbk, s.Padding);
                 EditorGUILayout.LabelField(" ", s.noPadding
                     ? SVCLoc.T($"実際は {actual} px (圧縮のブロック {fbk} px の倍数)", $"actually {actual} px (multiple of the {fbk} px compression block)")
-                    : SVCLoc.T($"実際は {actual} px (圧縮のブロック {fbk} px の倍数 − のりしろ 2)", $"actually {actual} px (multiple of the {fbk} px compression block − 2 px margin)"), EditorStyles.miniLabel);
+                    : SVCLoc.T($"実際は {actual} px (圧縮のブロック {fbk} px の倍数 − のりしろ {s.Padding})", $"actually {actual} px (multiple of the {fbk} px compression block − {s.Padding} px margin)"), EditorStyles.miniLabel);
             }
         }
 
@@ -1033,7 +1033,7 @@ namespace SpriteVariantCompressor.Editor
             int fb = Math.Max(1, SVCFormats.Block(s.indexBlock));
             if (s.diceBlockSize % fb == 0) return;
             int near = Math.Max(fb, (int)Math.Round(s.diceBlockSize / (double)fb) * fb);
-            int actual = SpriteVariantBuilder.DiceBlockActual(s.diceBlockSize, fb, true);
+            int actual = SpriteVariantBuilder.DiceBlockActual(s.diceBlockSize, fb, 0);
             EditorGUILayout.HelpBox(SVCLoc.T(
                 $"のりしろを用いないときは、帯の高さが圧縮のブロック ({fb} px) の倍数そのものになるので、{s.diceBlockSize} px は {actual} px に切り上げて使われます。倍数で指定すると、思った大きさになります。",
                 $"Without padding, the band height is a multiple of the compression block ({fb} px), so {s.diceBlockSize} px is rounded up to {actual} px. Specify a multiple to get the size you expect."), MessageType.Info);
@@ -1047,7 +1047,7 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>ダイシングのブロックの実際の一辺 (自動なら 16 のときの値)。</summary>
         static int BlockSide(SpriteVariantBuildSettings s) =>
-            SpriteVariantBuilder.DiceBlockActual(s.diceBlockSize > 0 ? s.diceBlockSize : 16, Math.Max(1, SVCFormats.Block(s.indexBlock)), s.noPadding);
+            SpriteVariantBuilder.DiceBlockActual(s.diceBlockSize > 0 ? s.diceBlockSize : 16, Math.Max(1, SVCFormats.Block(s.indexBlock)), s.Padding);
 
         static void MagnifyModePopup(SpriteVariantBuildSettings s)
         {

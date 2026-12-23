@@ -482,13 +482,12 @@ namespace SpriteVariantCompressor.Editor
 
         [ThreadStatic] static bool s_layoutOnly;
 
-        /// <summary>ダイシングのブロックの大きさの指定 → 実際の一辺 (圧縮のブロックの倍数からのりしろ 2 を引いたもの)。</summary>
+        /// <summary>ダイシングのブロックの大きさの指定 → 実際の一辺 (圧縮のブロックの倍数からのりしろを引いたもの)。</summary>
         public static int DiceBlockActual(int requested, int formatBlock) => DiceLayout.CellSize(requested, formatBlock) - DiceLayout.Pad;
 
-        /// <summary>のりしろを使うかを指定したときの、ダイシングのブロックの実際の一辺。</summary>
-        public static int DiceBlockActual(int requested, int formatBlock, bool noPadding)
+        /// <summary>のりしろの合計 (SpriteVariantBuildSettings.Padding) を指定したときの、ダイシングのブロックの実際の一辺。</summary>
+        public static int DiceBlockActual(int requested, int formatBlock, int pad)
         {
-            int pad = noPadding ? 0 : 2;
             int b = Math.Max(1, formatBlock);
             return Math.Max(b, (requested + pad + b - 1) / b * b) - pad;
         }
@@ -535,9 +534,11 @@ namespace SpriteVariantCompressor.Editor
             }
 
             // のりしろ: 追加の色違いはベースの区間をそのまま使うので関係しない
-            DiceLayout.Pad = settings.noPadding ? 0 : 2;
+            DiceLayout.Pad = settings.Padding;
+            DiceLayout.FineWidths = settings.noVariants;
             // 描くときの補間 (縮小率の縮小・引き伸ばしを合わせる)
             Downscaler.easu = settings.filterMode == SVCFilter.Easu;
+            Downscaler.lines = settings.noVariants;
             s_quadCostScale = settings.lz4AwareCost ? Lz4QuadRatio / Lz4IndexRatio : 1;
             var log = new System.Text.StringBuilder();
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -582,22 +583,31 @@ namespace SpriteVariantCompressor.Editor
                     if (ds < 0.999f)
                     {
                         Progress(SVCLoc.T("元画像を縮小中", "Downscaling sources"), 0.022f);
-                        var pm = src.Select(Downscaler.Premul).ToArray();
-                        float[][] smoothed = null, smoothWeight = null;
-                        // FSR 1 で描くとき: 階段・点線になった線を先にならす (そのまま縮小すると、EASU が段や濃淡のむらを強める)
-                        if (EdgeSmooth.Enabled && Downscaler.easu && bs.downscaleMethod != SVCDownscale.Nearest)
+                        int nw, nh;
+                        var fbk = MeasuredRefine.Current;
+                        if (fbk != null && !fbk.pass1 && fbk.small != null)
+                            (src, nw, nh, detail, downscalePsnr) = (fbk.small, fbk.smallW, fbk.smallH, fbk.detail, fbk.downscalePsnr);
+                        else
                         {
-                            smoothed = new float[K][];
-                            smoothWeight = new float[K][];
-                            for (int k = 0; k < K; k++) pm[k] = EdgeSmooth.Apply(pm[k], W, H, out smoothed[k], out smoothWeight[k]);
-                            Lap("smooth along lines for FSR 1");
+                            var pm = src.Select(Downscaler.Premul).ToArray();
+                            float[][] smoothed = null, smoothWeight = null;
+                            // FSR 1 で描くとき: 階段・点線になった線を先にならす (そのまま縮小すると、EASU が段や濃淡のむらを強める)
+                            if (EdgeSmooth.Enabled && Downscaler.easu && bs.downscaleMethod != SVCDownscale.Nearest)
+                            {
+                                smoothed = new float[K][];
+                                smoothWeight = new float[K][];
+                                for (int k = 0; k < K; k++) pm[k] = EdgeSmooth.Apply(pm[k], W, H, out smoothed[k], out smoothWeight[k]);
+                                Lap("smooth along lines for FSR 1");
+                            }
+
+                            src = Downscaler.Apply(pm, smoothWeight, W, H, ds, bs.downscaleMethod, out nw, out nh);
+                            // 縮小で失われた分 (縮小して描き戻した絵と元の差)。拡大記録で取り戻す所を選ぶのと、品質レポートに使う
+                            detail = new DetailSource { hi = pm, hw = W, hh = H, smoothed = smoothed };
+                            downscalePsnr = detail.MeasureLoss(src, nw, nh);
+                            log.AppendLine($"  downscale {ds:0.###} ({bs.downscaleMethod}): {W}x{H} -> {nw}x{nh}, PSNR vs original {string.Join(", ", downscalePsnr.Select(v => v.ToString("F2")))} dB");
+                            if (fbk != null) (fbk.small, fbk.smallW, fbk.smallH, fbk.detail, fbk.downscalePsnr) = (src, nw, nh, detail, downscalePsnr);
                         }
 
-                        src = Downscaler.Apply(pm, smoothWeight, W, H, ds, bs.downscaleMethod, out int nw, out int nh);
-                        // 縮小で失われた分 (縮小して描き戻した絵と元の差)。拡大記録で取り戻す所を選ぶのと、品質レポートに使う
-                        detail = new DetailSource { hi = pm, hw = W, hh = H, smoothed = smoothed };
-                        downscalePsnr = detail.MeasureLoss(src, nw, nh);
-                        log.AppendLine($"  downscale {ds:0.###} ({bs.downscaleMethod}): {W}x{H} -> {nw}x{nh}, PSNR vs original {string.Join(", ", downscalePsnr.Select(v => v.ToString("F2")))} dB");
                         W = nw;
                         H = nh;
                     }
@@ -1095,6 +1105,7 @@ namespace SpriteVariantCompressor.Editor
                 Color32[] CompressIdx(Color32[] px, out string e) => SVCFormats.CompressIndex(px, cw, ch, ifmt, settings.compressionQuality, out e, out _);
 
                 Color32[] indexF, decodedF, paletteF;
+                float[] plainImp = null; // 色違いなし: 目立つ細い線の重み
                 byte[] plainRaw = null; // 色違いなし: 入力を変えて試した中から選んだブロックの並び
                 bool usedDecodedF;
                 if (bi != null)
@@ -1110,11 +1121,31 @@ namespace SpriteVariantCompressor.Editor
                 {
                     // パレットを使わない: 元画像の色をそのままインデックスとして圧縮する
                     indexF = (Color32[])src[0].Clone();
+                    float[] plainLine = null;
+                    var spare = dice == null ? null : FillSpare(indexF, cw, ch, SVCFormats.Block(ifmt), (x, y) => dice.PieceAt(x + crop.x, y + crop.y) >= 0);
+                    if (LineBoost > 0)
+                    {
+                        plainImp = LineImportance(indexF, cw, ch, out plainLine);
+                        if (LineEmphasis > 0)
+                            for (int i = 0; i < indexF.Length; i++)
+                                if (plainImp[i] > 1)
+                                    indexF[i] = new Color32((byte)Mathf.Clamp(Mathf.RoundToInt(indexF[i].r + LineEmphasis * plainLine[i * 4]), 0, 255),
+                                        (byte)Mathf.Clamp(Mathf.RoundToInt(indexF[i].g + LineEmphasis * plainLine[i * 4 + 1]), 0, 255),
+                                        (byte)Mathf.Clamp(Mathf.RoundToInt(indexF[i].b + LineEmphasis * plainLine[i * 4 + 2]), 0, 255), indexF[i].a);
+                    }
+
+                    if (spare != null)
+                    {
+                        // 描かない画素の誤差はほとんど数えない
+                        plainImp ??= Enumerable.Repeat(1f, indexF.Length).ToArray();
+                        for (int i = 0; i < spare.Length; i++) if (spare[i]) plainImp[i] = 0.02f;
+                    }
+
                     decodedF = CompressIdx(indexF, out _);
                     usedDecodedF = decodedF != null;
                     if (usedDecodedF && PlainRounds > 0)
                     {
-                        (decodedF, plainRaw) = SearchPlain(indexF, decodedF, cw, ch, ifmt, settings.compressionQuality, judgeOnly ? 0 : PlainRounds, log);
+                        (decodedF, plainRaw) = SearchPlain(indexF, decodedF, plainImp, plainLine, cw, ch, ifmt, settings.compressionQuality, judgeOnly ? 0 : PlainRounds, log);
                     }
 
                     decodedF ??= indexF;
@@ -1754,7 +1785,7 @@ namespace SpriteVariantCompressor.Editor
                                 r2 = AstcIndexEncoder.Rdo(raw0, dec2, cw, ch, SVCFormats.Block(ifmt), G, CellErrors(paletteF, G, KR, X, gw, piece), limit, out rdoReplaced, out double inc);
                                 grow = $", error +{inc:F2}";
                             }
-                            else r2 = RdoAstc(raw0, dec2, indexF, cw, ch, SVCFormats.Block(ifmt), settings.rdoLz4 / 100f * 0.03f * 255f, out rdoReplaced);
+                            else r2 = RdoAstc(raw0, dec2, indexF, plainImp, cw, ch, SVCFormats.Block(ifmt), settings.rdoLz4 / 100f * 0.03f * 255f, out rdoReplaced);
 
                             long l0 = TextureUtil.Lz4Size(raw0), l2 = TextureUtil.Lz4Size(r2);
                             log.AppendLine($"  rdo: replaced {rdoReplaced} blocks, lz4 {l0} -> {l2}{grow}{(l2 < l0 ? "" : " (not used)")}");
@@ -2602,6 +2633,8 @@ namespace SpriteVariantCompressor.Editor
         // 同じ元画像で設定だけ変えて何度もビルドするとき、毎回元画像を圧縮し直さない
         static readonly Dictionary<string, (float psnr, long deflated, float[] cells)> s_baselineCache = new Dictionary<string, (float psnr, long deflated, float[] cells)>();
 
+        static readonly Dictionary<string, long> s_fullSizeCache = new Dictionary<string, long>(); // 縮小しない元画像を圧縮した、配布時の大きさ
+
         /// <param name="deflated">圧縮後の生データを LZ4 で圧縮した大きさ (配布時の目安)。</param>
         /// <summary>
         /// 縮小したとき: 書き出す内容を元画像の大きさで (シェーダーと同じ計算で) 描いて元画像と比べ、psnr を置き換える。
@@ -2662,9 +2695,15 @@ namespace SpriteVariantCompressor.Editor
             if (!settings.autoTune)
                 for (int k = 0; k < K0 && k < hi.Length; k++)
                 {
-                    TextureUtil.CompressAndDecode(hi[k], Whi, Hhi, baseFmt, settings.compressionQuality, out _, out byte[] full);
-                    if (full == null) { r.fullSizeDistTextureBytes = 0; break; }
-                    r.fullSizeDistTextureBytes += TextureUtil.Lz4HcSize(full);
+                    string key = BaselineKey(sourcePaths[k], Whi, Hhi, baseFmt, settings.compressionQuality, 1f, dsMethod);
+                    if (!s_fullSizeCache.TryGetValue(key, out long bytes))
+                    {
+                        TextureUtil.CompressAndDecode(hi[k], Whi, Hhi, baseFmt, settings.compressionQuality, out _, out byte[] full);
+                        if (full == null) { r.fullSizeDistTextureBytes = 0; break; }
+                        s_fullSizeCache[key] = bytes = TextureUtil.Lz4HcSize(full);
+                    }
+
+                    r.fullSizeDistTextureBytes += bytes;
                 }
 
             MeasureReferenceSlope(r, settings, sourcePaths, hi, Whi, Hhi, K0, ds, dsMethod);
@@ -2704,7 +2743,7 @@ namespace SpriteVariantCompressor.Editor
         }
 
         static string BaselineKey(string sourcePath, int w, int h, TextureFormat fmt, int quality, float ds, SVCDownscale dsMethod) =>
-            $"{SubAssets.SourceKey(sourcePath)}|{fmt}|{quality}|{w}x{h}|{Quality.UsedMetric}" + (ds < 0.999f ? $"|ds {ds:0.####} {dsMethod}" + (Downscaler.easu ? " easu" + Downscaler.BackProjectIterations : "") : "");
+            $"{SubAssets.SourceKey(sourcePath)}|{fmt}|{quality}|{w}x{h}|{Quality.UsedMetric}" + (ds < 0.999f ? $"|ds {ds:0.####} {dsMethod}" + (Downscaler.easu ? " easu" + Downscaler.BackProjectIterations : "") + (Downscaler.lines ? " lines" : "") : "");
 
         /// <summary>
         /// 目安の画質: 元画像 px をそのまま圧縮して元画像と比べる。ds が 1 未満なら、同じやり方 (dsMethod)・同じ縮小率で縮小してから圧縮し、

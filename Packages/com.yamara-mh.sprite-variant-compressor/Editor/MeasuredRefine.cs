@@ -35,6 +35,11 @@ namespace SpriteVariantCompressor.Editor
             public float[] smoothed;
             /// <summary>1 回目で最適加工した作業用の画像と、そのログ (2 回目はこれを使う)。</summary>
             public Color32[][] optimized;
+            /// <summary>1 回目で縮小した画像 (2 回目はこれを使う)。</summary>
+            public Color32[][] small;
+            public int smallW, smallH;
+            public DetailSource detail;
+            public float[] downscalePsnr;
             public string optimizedLog;
             /// <summary>1 回目の段階ごとの時間 (ログ用) と、1 回目のあとの描き戻し・指定作りの時間。</summary>
             public string pass1Times;

@@ -407,12 +407,14 @@ namespace SpriteVariantCompressor.Editor
             public static int[] FullRect(int w, int h) => new[] { 0, 0, w, h, 0, 0, 0 };
 
             /// <summary>
-            /// 区間の上下左右ののりしろの合計 (2 = 1px ずつ、0 = のりしろなし)。ビルドの最初に設定から決める
+            /// 区間の上下左右ののりしろの合計 (2 = 1px ずつ、4 = 2px ずつ (FSR 1)、0 = のりしろなし)。ビルドの最初に設定から決める
             /// (エディターのビルドは 1 つずつ動くので静的に持つ。ビルドの中の並列の処理は同じ値を読む)。
             /// のりしろはバイリニアでとなりの区間の色を拾わないためのもの。補間しない (Point) なら要らない。
             /// </summary>
             public static int Pad = 2;
-            /// <summary>区間の内側の左上の、のりしろの分のずれ (0 か 1)。</summary>
+            /// <summary>アトラスの幅を圧縮のブロックごとに全部試すか (色違いなし: 大きな区間が少しだけ並ぶ)。</summary>
+            public static bool FineWidths;
+            /// <summary>区間の内側の左上の、のりしろの分のずれ (0〜2)。</summary>
             public static int PadHalf => Pad / 2;
 
             /// <summary>のりしろを足して圧縮のブロックの倍数にそろえた、アトラスの棚の高さ。帯の高さはこれ − のりしろ。</summary>
@@ -3644,6 +3646,10 @@ namespace SpriteVariantCompressor.Editor
                     // 縦長の大きな区間があると、正方形に近い幅では横が大きく余る (512 × 1136 の 1 枚が 776 × 1144 になる) ので、一番広い区間の幅も試す
                     var widths = new[] { 0, 0.7, 0.85, 1.0, 1.1, 1.25, 1.45, 1.75 }
                         .Select(f => Math.Max(maxW, (int)Math.Ceiling(Math.Sqrt(Math.Max(1, area)) * f / fb) * fb)).Distinct().ToList();
+                    // 区間が少なければ、間の幅も全部試す (大きな区間が並ぶと、数ブロックの違いで余りが大きく変わる)
+                    if (FineWidths && cells.Count <= 150)
+                        for (int bw = maxW; bw <= Math.Max(maxW, Math.Sqrt(area) * 1.8); bw += fb)
+                            if (!widths.Contains(bw)) widths.Add(bw);
                     foreach (int bw in widths)
                         for (int order = 0; order < 2; order++)
                         {
@@ -3903,8 +3909,8 @@ namespace SpriteVariantCompressor.Editor
                 int dx = ax - rects[o + 4], dy = ay - rects[o + 5];
                 int rw = rects[o + 2], rh = rects[o + 3], tw = TexW(rects[o + 6], rw), th = TexH(rects[o + 6], rh);
                 // 大きさを変えた区間は、テクセルの中心にある画素 (のりしろはとなりの画素)
-                if (tw != rw) dx = dx < 0 ? -1 : dx >= tw ? rw : (int)((dx + 0.5) * rw / tw);
-                if (th != rh) dy = dy < 0 ? -1 : dy >= th ? rh : (int)((dy + 0.5) * rh / th);
+                if (tw != rw) dx = dx == -1 ? -1 : dx == tw ? rw : (int)Math.Floor((dx + 0.5) * rw / tw);
+                if (th != rh) dy = dy == -1 ? -1 : dy == th ? rh : (int)Math.Floor((dy + 0.5) * rh / th);
 
                 x = Math.Min(Math.Max(rects[o] + dx, 0), workWidth - 1);
                 y = Math.Min(Math.Max(rects[o + 1] + dy, 0), workHeight - 1);
