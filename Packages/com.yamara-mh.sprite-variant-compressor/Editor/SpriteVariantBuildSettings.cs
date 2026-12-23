@@ -214,6 +214,8 @@ namespace SpriteVariantCompressor.Editor
         public SVCMagnifyMode magnifyMode = SVCMagnifyMode.Block; // 拡大記録の倍率の決め方
         const float BlockFitMin = 1.2f;
         public float magnifyLambda = 0.02f; // 拡大記録の基準 (0.01〜0.2): 誤差の減り ÷ 増える容量がこれ以上のブロックを拡大する。小さいほど拡大する
+        // 繊細な模様の拡大記録 (0〜100、0 = しない): 織り目・斜線などの細かい模様と判定したブロックを、上の基準に関係なく拡大する。大きいほど薄い模様も拡大する
+        public int magnifyPattern = 50;
         // 解像度が違うブロックの境目で、解像度が高い側をなめらかにぼかしてなじませる度合い (0〜1。ぼかす幅 = 度合い × ブロックの大きさ)
         public float seamBlend = 1f;
         // 画像の最適加工度 (0〜100): ASTC・ブロックの共有で扱いやすいよう、ノイズ・ディザを均し、ほぼ同じ色をそろえる (最初に行う)

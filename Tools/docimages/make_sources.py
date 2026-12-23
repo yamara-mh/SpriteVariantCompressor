@@ -241,7 +241,35 @@ def soft_glow(im, cx, cy, r, color):
     return im
 
 
+def plaid():
+    """斜線で塗った格子の布 (繊細な模様) と、無地の布・輪郭線。"""
+    W = H = 320
+    im = Image.new('RGBA', (W, H))
+    px = im.load()
+    for y in range(H):
+        for x in range(W):
+            u, v = x + 6 * math.sin(y / 60), y + 8 * math.sin(x / 70)
+            sh = 1 - 0.25 * y / H
+            a, b = (u % 80) < 34, (v % 80) < 34
+            navy, cream = (62, 66, 82), (228, 214, 190)
+            if a and b:
+                c = cream
+            elif a or b:
+                c = cream if (x + y) % 4 < 2 else navy
+            else:
+                c = navy
+            if 38 < (v % 80) < 42:
+                c = (170, 92, 58) if (x - y) % 3 else c
+            if y > 210 + 20 * math.sin(x / 50):
+                c = (206, 150, 96)
+            if abs(y - 210 - 20 * math.sin(x / 50)) < 1.2:
+                c = (60, 40, 34)
+            px[x, y] = tuple(int(t * sh) for t in c) + (255,)
+    return im
+
+
 def main(out):
+    save(plaid(), os.path.join(out, 'plaid'), 'plaid')
     random.seed(1)
     # 線対称: 色違い 4 つ、3 つ目だけ左にバッジ
     for i, h in enumerate([0.0, 0.33, 0.58, 0.8]):

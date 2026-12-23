@@ -4,13 +4,15 @@
     "references": [
         "SpriteVariantCompressor",
         "Unity.2D.Sprite.Editor",
-        "UnityEngine.UI"
+        "UnityEngine.UI",
+        "Unity.Burst",
+        "Unity.Mathematics"
     ],
     "includePlatforms": [
         "Editor"
     ],
     "excludePlatforms": [],
-    "allowUnsafeCode": false,
+    "allowUnsafeCode": true,
     "overrideReferences": false,
     "precompiledReferences": [],
     "autoReferenced": true,

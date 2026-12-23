@@ -43,6 +43,9 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>半調にしない、輪郭・模様の強さ (となりとの色の差 ΔE)。</summary>
         internal static float HalftoneEdgeDE = 8f;
         internal static bool HalftoneFinalSearch = true;
+        /// <summary>インデックスのブロックを、色にしたあとの誤差で直接作り直すか (しなければ、入力を変えて何度も圧縮して選ぶ) と、最初・2 回目からの丁寧さ。</summary>
+        internal static bool DirectIndex = true;
+        internal static float DirectFirst = 0.3f, DirectNext = 0.3f;
         /// <summary>パレットを圧縮したあとに、展開した色でインデックスを選び直す度合い (0 = しない)。</summary>
         internal static float PostPaletteRefine = 0.3f;
         /// <summary>誤差拡散で選ぶマスの範囲 (狙いのマスから上下左右にこのマスまで)。</summary>
@@ -79,7 +82,7 @@ namespace SpriteVariantCompressor.Editor
         const float NaturalLooseness = 2f;
 
         /// <summary>作られるものが変わった版。入力ハッシュに入るので、画面だけの変更では上げない (全部作り直しになるため)。</summary>
-        public const string BuilderVersion = "0.70.0";
+        public const string BuilderVersion = "0.86.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -502,12 +505,14 @@ namespace SpriteVariantCompressor.Editor
         public static SvcSetData BuildData(IList<Texture2D> sources, IList<string> sourcePaths,
             SpriteVariantBuildSettings settings, IList<string> variantNames, out string logText)
         {
+            BurstOps.Warm();
             string lg = null;
             var data = MeasuredRefine.Build(settings, () => BuildDataOnce(sources, sourcePaths, settings, variantNames, out lg));
+            Flip.ClearCache();
+            BurstOps.ClearPool();
             logText = lg;
             return data;
         }
-
 
         /// <summary>手動で選んだパレットの圧縮を細かくする、なめらかな所の境目の線の割合の下限。</summary>
         const float ManualBandLimit = 0.01f;
@@ -538,7 +543,7 @@ namespace SpriteVariantCompressor.Editor
             DiceLayout.FineWidths = settings.noVariants;
             // 描くときの補間 (縮小率の縮小・引き伸ばしを合わせる)
             Downscaler.easu = settings.filterMode == SVCFilter.Easu;
-            Downscaler.lines = settings.noVariants;
+            Downscaler.shape = settings.noVariants;
             s_quadCostScale = settings.lz4AwareCost ? Lz4QuadRatio / Lz4IndexRatio : 1;
             var log = new System.Text.StringBuilder();
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -736,6 +741,8 @@ namespace SpriteVariantCompressor.Editor
                     detail.sy = Hhi / (double)Hs;
                     detail.offX = Enumerable.Range(0, K).Select(k => crop.x - (alignOx?[k] ?? 0)).ToArray();
                     detail.offY = Enumerable.Range(0, K).Select(k => crop.y - (alignOy?[k] ?? 0)).ToArray();
+                    if (MeasuredRefine.Current != null && settings.magnifyPattern > 0 && MeasuredRefine.Current.pattern == null)
+                        MeasuredRefine.Current.pattern = detail.ToWork(detail.hi.Select(f => FinePattern.Map(f, Whi, Hhi)).ToArray(), cwW, chW).Select(v => v / K).ToArray();
                     if (MeasuredRefine.Current != null) MeasuredRefine.Current.detailLoss = detail.Loss(cwW, chW);
                     if (MeasuredRefine.Current != null && detail.smoothed != null) MeasuredRefine.Current.smoothed = detail.ToWork(detail.smoothed, cwW, chW);
                 }
@@ -1544,6 +1551,27 @@ namespace SpriteVariantCompressor.Editor
                     return outF;
                 }
 
+                // 直接の探索: 1 回だけふつうに圧縮し、そのブロックを「色にしたあとの誤差」が小さくなるように作り直す (AstcIndexEncoder)。
+                // 入力を変えて何十回も圧縮し直すより、速くて誤差も小さい。半調のときは、まわりとの平均も見る下の探索を使う
+                byte[] directRaw = null;
+                bool direct = DirectIndex && snap && htMask == null;
+                bool SearchDirect(bool fresh)
+                {
+                    if (fresh)
+                    {
+                        index = Quantize(target);
+                        decoded = SVCFormats.CompressIndex(index, cw, ch, ifmt, settings.compressionQuality, out err, out directRaw);
+                        if (decoded == null || directRaw == null) return direct = false;
+                    }
+
+                    var r = RefineIndex(directRaw, decoded, cw, ch, ifmt, new AstcIndexEncoder.CellTable(evalSom.Nodes, G, KR, X, gw, piece), fresh ? DirectFirst : DirectNext, log);
+                    if (r == null) return true;
+                    directRaw = r;
+                    decoded = TextureUtil.DecodeRaw(r, cw, ch, ifmt);
+                    index = (Color32[])decoded.Clone();
+                    return true;
+                }
+
                 void Search(int rounds, bool fresh)
                 {
                     if (fresh)
@@ -1617,7 +1645,7 @@ namespace SpriteVariantCompressor.Editor
 
                 Color32[] SolvePalettes()
                 {
-                    string key = BuildCache.Key("pal", BuildCache.Hash(decoded), BuildCache.Hash(X), BuildCache.Hash(gw),
+                    string key = BuildCache.Key("pal", direct ? BuildCache.Hash(piece) : 0, BuildCache.Hash(decoded), BuildCache.Hash(X), BuildCache.Hash(gw),
                         BuildCache.Hash(evalSom.Nodes), G, KR, settings.paletteSmoothness);
                     if (BuildCache.TryGet(key, out Color32[] cachedPal)) return (Color32[])cachedPal.Clone();
                     var result = SolvePalettesCore();
@@ -1643,7 +1671,7 @@ namespace SpriteVariantCompressor.Editor
                         for (int p = 0; p < N; p++)
                         {
                             Array.Copy(X, p * DR + k * 4, xk, p * 4, 4);
-                            wk[p] = gw == null ? 1f : gw[p * KR + k] + 1e-6f;
+                            wk[p] = direct && piece != null && piece[p] < 0 ? 0f : gw == null ? 1f : gw[p * KR + k] + 1e-6f; // 使わない場所は何を指しているか分からない
                         }
 
                         for (int i = 0; i < G * G; i++) Array.Copy(evalSom.Nodes, i * DR + k * 4, initK, i * 4, 4);
@@ -1670,7 +1698,7 @@ namespace SpriteVariantCompressor.Editor
                     return e;
                 }
 
-                Search(3, true);
+                if (!direct || !SearchDirect(true)) Search(3, true);
                 if (decoded == null)
                 {
                     Debug.LogWarning("[SpriteVariantCompressor] ASTC の展開結果を取得できなかったため、圧縮前の座標でパレットを推定します: " + err);
@@ -1687,10 +1715,15 @@ namespace SpriteVariantCompressor.Editor
                 {
                     evalSom = PaletteAsSom(palettePx);
                     double before = BlockErrors(decoded).Sum();
-                    target = ProjectAndSmooth(evalSom);
-                    if (snap)
-                        for (int i = 0; i < target.Length; i++) target[i] = Mathf.Round(target[i]);
-                    Search(2, false);
+                    if (direct) SearchDirect(false);
+                    else
+                    {
+                        target = ProjectAndSmooth(evalSom);
+                        if (snap)
+                            for (int i = 0; i < target.Length; i++) target[i] = Mathf.Round(target[i]);
+                        Search(2, false);
+                    }
+
                     double after = BlockErrors(decoded).Sum();
                     palettePx = SolvePalettes();
                     log.AppendLine($"  refine pass {pass}: error {before:F1} -> {after:F1}");
@@ -1707,7 +1740,8 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 // 組み合わせた画像を圧縮し直して、ブロックが独立に圧縮されていることを確かめる (判定のためだけに速く作るときは省く)
-                if (decoded != index && !quickJudge)
+                if (direct) plainRaw = directRaw;
+                else if (decoded != index && !quickJudge)
                 {
                     var check = CompressIdx(index, out _);
                     if (check != null)
@@ -1745,7 +1779,7 @@ namespace SpriteVariantCompressor.Editor
                     if (byColor && !judgeOnly)
                         foreach (float effort in new[] { 1f, 0.3f }) // 2 回目は、合わせ直したパレットでの仕上げなので軽く
                         {
-                            var r0 = RefineIndex(raw0, decodedF, cw, ch, ifmt, G, CellErrors(paletteF, G, KR, X, gw, piece), effort, log);
+                            var r0 = RefineIndex(raw0, decodedF, cw, ch, ifmt, new AstcIndexEncoder.CellTable(paletteF, G, KR, X, gw, piece), effort, log);
                             if (r0 == null) break;
                             raw0 = rdoRaw = r0;
                             decodedF = indexF = TextureUtil.DecodeRaw(r0, cw, ch, ifmt);
@@ -1782,7 +1816,7 @@ namespace SpriteVariantCompressor.Editor
                             {
                                 // 色にしたあとの誤差で選ぶ。度合い 0 でも、誤差がほとんど増えない置き換えはする
                                 float limit = Mathf.Max(0.00003f, 0.002f * Mathf.Pow(settings.rdoLz4 / 100f, 2)) * KR;
-                                r2 = AstcIndexEncoder.Rdo(raw0, dec2, cw, ch, SVCFormats.Block(ifmt), G, CellErrors(paletteF, G, KR, X, gw, piece), limit, out rdoReplaced, out double inc);
+                                r2 = AstcIndexEncoder.Rdo(raw0, dec2, cw, ch, SVCFormats.Block(ifmt), new AstcIndexEncoder.CellTable(paletteF, G, KR, X, gw, piece), limit, out rdoReplaced, out double inc);
                                 grow = $", error +{inc:F2}";
                             }
                             else r2 = RdoAstc(raw0, dec2, indexF, plainImp, cw, ch, SVCFormats.Block(ifmt), settings.rdoLz4 / 100f * 0.03f * 255f, out rdoReplaced);
@@ -1972,8 +2006,8 @@ namespace SpriteVariantCompressor.Editor
                 // インデックスのブロックを選び直す (パレットは解き直さない。ずれたマスの代わりに、色の近いとなりのマスを指す)
                 if (PostPaletteRefine > 0 && palFmt != SVCPaletteFormat.Uncompressed && rdoRaw != null && paletteF != null && settings.snapPaletteCoords && !judgeOnly && bi == null)
                 {
-                    var cells = CellErrors(paletteF, G, KR, X, gw, piece);
-                    var r1 = RefineIndex(rdoRaw, decodedF, cw, ch, ifmt, G, cells, PostPaletteRefine, log);
+                    var cells = new AstcIndexEncoder.CellTable(paletteF, G, KR, X, gw, piece);
+                    var r1 = RefineIndex(rdoRaw, decodedF, cw, ch, ifmt, cells, PostPaletteRefine, log);
                     if (r1 != null)
                     {
                         var dec1 = TextureUtil.DecodeRaw(r1, cw, ch, ifmt);
@@ -1982,7 +2016,7 @@ namespace SpriteVariantCompressor.Editor
                         {
                             float limit = Mathf.Max(0.00003f, 0.002f * Mathf.Pow(settings.rdoLz4 / 100f, 2)) * KR;
                             var dec2 = (Color32[])dec1.Clone();
-                            var r2 = AstcIndexEncoder.Rdo(r1, dec2, cw, ch, SVCFormats.Block(ifmt), G, cells, limit, out int rep2, out _);
+                            var r2 = AstcIndexEncoder.Rdo(r1, dec2, cw, ch, SVCFormats.Block(ifmt), cells, limit, out int rep2, out _);
                             long l1 = TextureUtil.Lz4Size(r1), l2 = TextureUtil.Lz4Size(r2);
                             if (rep2 > 0 && l2 < l1)
                             {
@@ -2358,57 +2392,13 @@ namespace SpriteVariantCompressor.Editor
             throw new InvalidOperationException(SVCLoc.T("ベースのセットのたどりが深すぎます", "Base set chain is too deep"));
         }
 
-        /// <summary>画素が各マスを指したときの、色にしたあとの誤差 (2 乗和) を表に書く関数を作る (アトラスの使わない場所は全部 0)。</summary>
-        static Action<int, float[], int> CellErrors(Color32[] palette, int G, int K, float[] X, float[] gw, int[] piece)
-        {
-            int D = K * 4, GG = G * G;
-            var nodes = new float[GG * D];
-            float far = 0.05f * K;
-            for (int k = 0; k < K; k++)
-                for (int i = 0; i < GG; i++)
-                {
-                    var c = palette[k * GG + i];
-                    int o = i * D + k * 4;
-                    nodes[o] = c.r / 255f;
-                    nodes[o + 1] = c.g / 255f;
-                    nodes[o + 2] = c.b / 255f;
-                    nodes[o + 3] = c.a / 255f;
-                }
-
-            return (p, tab, o) =>
-            {
-                if (piece != null && piece[p] < 0)
-                {
-                    Array.Clear(tab, o, GG);
-                    return;
-                }
-
-                int xo = p * D;
-                for (int i = 0; i < GG; i++)
-                {
-                    float s = 0;
-                    int no = i * D;
-                    for (int k = 0; k < K; k++)
-                    {
-                        int a = no + k * 4, b = xo + k * 4;
-                        float d0 = nodes[a] - X[b], d1 = nodes[a + 1] - X[b + 1], d2 = nodes[a + 2] - X[b + 2], d3 = nodes[a + 3] - X[b + 3];
-                        float e = d0 * d0 + d1 * d1 + d2 * d2 + d3 * d3;
-                        s += gw == null ? e : e * gw[p * K + k];
-                        if (s > far) break; // ずっと遠いマスは選ばれないので、途中までの値で足りる
-                    }
-
-                    tab[o + i] = s;
-                }
-            };
-        }
-
         /// <summary>
         /// パレットで色にしたあとの誤差が小さくなるように、インデックスの ASTC のブロックを作り直す (AstcIndexEncoder)。良くならなければ null。
         /// </summary>
-        static byte[] RefineIndex(byte[] raw, Color32[] decoded, int cw, int ch, SVCFormat fmt, int G, Action<int, float[], int> errors, float effort, System.Text.StringBuilder log)
+        static byte[] RefineIndex(byte[] raw, Color32[] decoded, int cw, int ch, SVCFormat fmt, AstcIndexEncoder.CellTable errors, float effort, System.Text.StringBuilder log)
         {
             var dec = (Color32[])decoded.Clone();
-            var r = AstcIndexEncoder.Refine(raw, dec, cw, ch, SVCFormats.Block(fmt), G, errors, effort, out int n, out double before, out double after);
+            var r = AstcIndexEncoder.Refine(raw, dec, cw, ch, SVCFormats.Block(fmt), errors, effort, out int n, out double before, out double after);
             var chk = n > 0 ? TextureUtil.DecodeRaw(r, cw, ch, fmt) : null;
             int bad = 0;
             if (chk != null)
@@ -2743,7 +2733,7 @@ namespace SpriteVariantCompressor.Editor
         }
 
         static string BaselineKey(string sourcePath, int w, int h, TextureFormat fmt, int quality, float ds, SVCDownscale dsMethod) =>
-            $"{SubAssets.SourceKey(sourcePath)}|{fmt}|{quality}|{w}x{h}|{Quality.UsedMetric}" + (ds < 0.999f ? $"|ds {ds:0.####} {dsMethod}" + (Downscaler.easu ? " easu" + Downscaler.BackProjectIterations : "") + (Downscaler.lines ? " lines" : "") : "");
+            $"{SubAssets.SourceKey(sourcePath)}|{fmt}|{quality}|{w}x{h}|{Quality.UsedMetric}" + (ds < 0.999f ? $"|ds {ds:0.####} {dsMethod}" + (Downscaler.easu ? " easu" + Downscaler.BackProjectIterations : "") + (Downscaler.shape ? " shape" : "") : "");
 
         /// <summary>
         /// 目安の画質: 元画像 px をそのまま圧縮して元画像と比べる。ds が 1 未満なら、同じやり方 (dsMethod)・同じ縮小率で縮小してから圧縮し、

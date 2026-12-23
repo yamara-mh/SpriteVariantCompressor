@@ -24,6 +24,7 @@ AI エージェント (Claude Code・Codex など) が、画像を見ながら�
 | `AddEditsAndBuild(path, editsJson, clear = false)` | ブロックの指定を足して作り直す。`clear` なら、すでにある指定を消してから | Describe (ブロックなし) |
 | `GetEdits(path)` | 今のブロックの指定 | `{"items":[...]}` |
 | `BuildByRegex(folder, pattern, output = "{dir}/{set}", overridesJson = null, skipIfUpToDate = true, dryRun = false, recursive = true)` | 正規表現でまとめて作る (下) | 組ごとの結果 `{"items":[...]}` |
+| `BuildBySimilarity(folder, threshold = 0.8, output = "{dir}/{set}", overridesJson = null, skipIfUpToDate = true, dryRun = false, recursive = true, acrossFolders = false, subAssets = true)` | 画像を見比べて色違いの組を作り、まとめて作る (下) | 組ごとの結果 `{"items":[...]}` |
 
 .svcset のインスペクタを開いていれば、作り直したあと自動で設定を読み直します。プリセットで固定した項目は、上書きしてもプリセットの値になります。
 
@@ -39,6 +40,8 @@ return SpriteVariantCompressor.Editor.SpriteVariantAgent.BuildByRegex(
 ```
 
 戻り値の各組: `set`・`output`・`images`・`status` (`built` / `skipped` (変更なし) / `planned` (dryRun) / `error`)・`error`・`indexBytes`・`paletteBytes`・`minPsnr`。
+
+名前に規則が無いときは `BuildBySimilarity` を使う。大きさが同じで、形・輪郭の位置・色の分かれ方が似ている画像を色違いの組にする。`threshold` (0〜1) は似ている度の下限で、色だけが違う画像はたいてい 0.9 以上、明るさが大きく違うものは 0.8 前後、別の絵は 0.6 以下。組の名前は辞書順で先頭の画像。`subAssets` なら同じ色違いの別の部品を 1 つにまとめ、その組の `subAssetPattern` に使う正規表現が入る。まず `dryRun: true` で組を確かめる。
 
 ## 座標
 

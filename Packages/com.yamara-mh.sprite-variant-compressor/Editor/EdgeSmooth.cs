@@ -274,30 +274,6 @@ namespace SpriteVariantCompressor.Editor
             return k;
         }
 
-        static float[] Blur(float[] f, int W, int H, float[] kx, float[] ky)
-        {
-            var t = new float[W * H];
-            var o = new float[W * H];
-            int rx = kx.Length / 2, ry = ky.Length / 2;
-            Parallel.For(0, H, y =>
-            {
-                for (int x = 0; x < W; x++)
-                {
-                    float s = 0;
-                    for (int d = -rx; d <= rx; d++) s += f[y * W + Math.Min(Math.Max(x + d, 0), W - 1)] * kx[d + rx];
-                    t[y * W + x] = s;
-                }
-            });
-            Parallel.For(0, H, y =>
-            {
-                for (int d = -ry; d <= ry; d++)
-                {
-                    int s = Math.Min(Math.Max(y + d, 0), H - 1) * W, q = y * W;
-                    float k = ky[d + ry];
-                    for (int x = 0; x < W; x++) o[q + x] += t[s + x] * k;
-                }
-            });
-            return o;
-        }
+        static float[] Blur(float[] f, int W, int H, float[] kx, float[] ky) => BurstOps.Blur(f, W, H, kx, ky);
     }
 }

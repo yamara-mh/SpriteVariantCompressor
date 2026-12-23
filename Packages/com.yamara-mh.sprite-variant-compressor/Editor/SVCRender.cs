@@ -58,7 +58,8 @@ namespace SpriteVariantCompressor.Editor
             scale = Math.Max(1, scale);
             int W = sw * scale, H = sh * scale;
             var pos = new float[W * H * 2];
-            for (int y = 0; y < H; y++)
+            System.Threading.Tasks.Parallel.For(0, H, y =>
+            {
                 for (int x = 0; x < W; x++)
                 {
                     int i = (y * W + x) * 2;
@@ -81,6 +82,7 @@ namespace SpriteVariantCompressor.Editor
                         pos[i + 1] = wyc;
                     }
                 }
+            });
 
             var src = new Quality.ReconSource(pos, iw, ih, index, palette, data.gridSize) { snap = data.settings != null && data.settings.snapPaletteCoords, point = data.settings != null && data.settings.filterMode == SVCFilter.Point, easu = data.settings != null && data.settings.filterMode == SVCFilter.Easu, easuMaxScale = data.settings != null ? data.settings.easuMaxScale : 0.99f };
             outW = W;

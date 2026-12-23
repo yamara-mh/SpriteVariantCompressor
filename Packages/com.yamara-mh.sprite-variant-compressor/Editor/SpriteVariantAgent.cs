@@ -421,6 +421,7 @@ namespace SpriteVariantCompressor.Editor
             public string error;
             public int indexBytes, paletteBytes;
             public float minPsnr;
+            public string subAssetPattern; // BuildBySimilarity が決めたサブアセットの正規表現 (空 = 分けない)
         }
 
         [Serializable]
@@ -436,10 +437,20 @@ namespace SpriteVariantCompressor.Editor
         /// dryRun = true なら作らずに組を返す。戻り値は組ごとの結果の JSON ({"items":[...]})。
         /// </summary>
         public static string BuildByRegex(string folder, string pattern, string output = null, string overridesJson = null,
-            bool skipIfUpToDate = true, bool dryRun = false, bool recursive = true)
+            bool skipIfUpToDate = true, bool dryRun = false, bool recursive = true) =>
+            BuildGroups(SVCBatch.Plan(folder, pattern, output, recursive), overridesJson, skipIfUpToDate, dryRun);
+
+        /// <summary>
+        /// 画像を見比べて色違いの組を作り、まとめて作る (SVCSimilarImages)。threshold = 似ている度の下限 (0〜1)。組の名前は辞書順で先頭の画像。
+        /// acrossFolders = 別のフォルダの画像とも組にする、subAssets = 同じ色違いの別の部品を 1 つの .svcset にまとめる。ほかは BuildByRegex と同じ。
+        /// </summary>
+        public static string BuildBySimilarity(string folder, float threshold = SVCSimilarImages.DefaultThreshold, string output = null, string overridesJson = null,
+            bool skipIfUpToDate = true, bool dryRun = false, bool recursive = true, bool acrossFolders = false, bool subAssets = true) =>
+            BuildGroups(SVCSimilarImages.Plan(folder, threshold, output, recursive, acrossFolders, subAssets, out _), overridesJson, skipIfUpToDate, dryRun);
+
+        static string BuildGroups(List<SVCBatch.Group> groups, string overridesJson, bool skipIfUpToDate, bool dryRun)
         {
-            var groups = SVCBatch.Plan(folder, pattern, output, recursive);
-            var items = groups.Select(g => new BatchItem { set = g.set, output = g.output, images = g.images, status = "planned" }).ToArray();
+            var items = groups.Select(g => new BatchItem { set = g.set, output = g.output, images = g.images, subAssetPattern = g.subAssetPattern, status = "planned" }).ToArray();
             if (!dryRun && groups.Count > 0)
             {
                 var s = new SpriteVariantBuildSettings();

@@ -133,7 +133,7 @@ namespace SpriteVariantCompressor.Editor
             _draft.settings = _gui.settings;
         }
 
-        /// <summary>ビルドのボタンと、まだ反映していない変更の知らせ。settingsTab なら、ボタンの上に色の凡例・GPU で高速化 も出す。</summary>
+        /// <summary>ビルドのボタンと、まだ反映していない変更の知らせ。settingsTab なら、ボタンの上に色の凡例、下に GPU で高速化 も出す。</summary>
         public void DrawBuildBar(SvcSetData data, bool settingsTab)
         {
             _draft = SVCDraft.For(_path, data);
@@ -143,7 +143,6 @@ namespace SpriteVariantCompressor.Editor
                 _gui.sources = _draft.sources;
                 _gui.DrawLegend();
                 _draft.settings = _gui.settings;
-                DrawFooter(_draft.settings);
             }
 
             string problem = Validate();
@@ -155,6 +154,7 @@ namespace SpriteVariantCompressor.Editor
                 if (GUILayout.Button(SVCTexts.PredictMap, GUILayout.Height(28), GUILayout.Width(150))) EditorApplication.delayCall += Predict;
             }
 
+            if (settingsTab) DrawFooter(_draft.settings);
             if (problem != null) EditorGUILayout.HelpBox(problem, MessageType.Warning);
             if (!data.IsBuilt)
             {
