@@ -39,8 +39,65 @@ namespace SpriteVariantCompressor.Editor
                     _ => Separable(pm, W, H, w2, h2, AreaWeights),
                 };
                 if (smooth != null && method == SVCDownscale.Fit) MixArea(small, pm, smooth[k], W, H, w2, h2);
+                if (method == SVCDownscale.Fit && KeepTexture > 0) RestoreTexture(small, pm, W, H, w2, h2);
                 return Unpremul(small);
             }).ToArray();
+        }
+
+        /// <summary>細かい模様の明暗差を取り戻す強さ (0〜1。0 = しない)。</summary>
+        internal static float KeepTexture = 0.5f;
+
+        /// <summary>
+        /// 細かい模様 (織り目・編み目) の明暗差を取り戻す: 縮小して描き戻すと、画素より少し粗いだけの模様は薄くにじむ。まわりの色のばらつき (標準偏差) が
+        /// 元の絵と同じになるように、平均からの差を強める (Perceptually Based Downscaling, Oeztireli・Gross 2015 の、平均と分散を保つ考え方)。
+        /// 強めるのは面に広がる模様だけ (線・輪郭は白い縁が出るので変えない)。色は元の絵の近くの色の範囲 ± 0.02 に収める。
+        /// </summary>
+        static void RestoreTexture(float[] small, float[] f, int W, int H, int nw, int nh)
+        {
+            int n = W * H;
+            const float S = 1.5f;
+            // 模様らしさ: 細かい変化 (元 − ぼかし) があり、1 本の線の上に集まっていない
+            var e = new float[n];
+            var ch = new float[n];
+            for (int c = 0; c < 3; c++)
+            {
+                for (int q = 0; q < n; q++) ch[q] = f[q * 4 + c];
+                var b = ch;
+                EdgeSmooth.Smooth(ref b, W, H, 1.2f);
+                for (int q = 0; q < n; q++) e[q] += (ch[q] - b[q]) * (ch[q] - b[q]);
+            }
+
+            var narrow = EdgeSmooth.Narrowness(e, W, H, 1f, 3f);
+            EdgeSmooth.Smooth(ref e, W, H, 2f);
+            var want = EdgeSmooth.Spread(f, W, H, S);
+            var (lo, hi) = LocalRange(f, W, H, nw, nh);
+            var wx = AreaWeights(W, nw);
+            var wy = AreaWeights(H, nh);
+            float s2 = S * Mathf.Sqrt(nw / (float)W * nh / H);
+            for (int it = 0; it < 2; it++)
+            {
+                var have = EdgeSmooth.Spread(Up(small, nw, nh, W, H), W, H, S);
+                var g = new float[n * 4];
+                for (int q = 0; q < n; q++)
+                {
+                    float t = f[q * 4 + 3] < 0.999f ? 0 : Mathf.Clamp01((2.4f - narrow[q]) / 0.6f) * Mathf.Clamp01((Mathf.Sqrt(e[q] / 3) - 0.012f) / 0.008f);
+                    if (t > 0) g[q * 4] = Mathf.Clamp(Mathf.Sqrt(want[q]) / (Mathf.Sqrt(have[q]) + 1e-3f) - 1, 0, 1) * t * KeepTexture;
+                }
+
+                var gain = Apply(g, W, nw, nh, wx, wy);
+                for (int c = 0; c < 3; c++)
+                {
+                    var v = new float[nw * nh];
+                    for (int q = 0; q < v.Length; q++) v[q] = small[q * 4 + c];
+                    EdgeSmooth.Smooth(ref v, nw, nh, s2);
+                    for (int q = 0; q < v.Length; q++)
+                    {
+                        float k = gain[q * 4], o = small[q * 4 + c];
+                        if (k <= 0.01f) continue;
+                        small[q * 4 + c] = Mathf.Clamp(Mathf.Clamp(o + (o - v[q]) * k, Math.Min(o, lo[q * 4 + c] - 0.02f), Math.Max(o, hi[q * 4 + c] + 0.02f)), 0, small[q * 4 + 3]);
+                    }
+                }
+            }
         }
 
         /// <summary>small の色を、weight の割合だけエリア平均に寄せる (weight は元の大きさ。覆う範囲とそのとなり 1 画素の最大を使う)。</summary>
@@ -510,6 +567,8 @@ namespace SpriteVariantCompressor.Editor
             return res;
         }
 
+        internal static bool ClampDetail = true;
+
         /// <summary>
         /// テクセルを、バイリニアで描き戻したときに元の解像度の画素に一番近くなるように直す (差をテクセルに配って足し戻す)。
         /// 覆う範囲の平均だけだと、元の画素とテクセルの位置が合わない分だけぼける。不透明な所・透明な所の不透明度は変えない (FitBilinear と同じ)。
@@ -521,6 +580,27 @@ namespace SpriteVariantCompressor.Editor
             int py0 = Math.Max(0, (int)Math.Floor(oy - 1 / uy)), py1 = Math.Min(hh, (int)Math.Ceiling(oy + (TH - 1) / uy) + 1);
             var corr = new float[TW * TH * 4];
             var wsum = new float[TW * TH];
+            // 元の絵の近く (テクセルが覆う範囲とそのとなり 1 画素) の色の範囲。これを超えて強めない (暗い線が真っ黒に、白い縁が真っ白になり、
+            // 拡大して見ると線が元より濃くなる)
+            var lo = new float[TW * TH * 3];
+            var hi = new float[TW * TH * 3];
+            for (int j = 0; j < TH; j++)
+                for (int i = 0; i < TW; i++)
+                {
+                    int ax = Math.Max(0, (int)Math.Floor(ox + (i - 1) / ux)), bx = Math.Min(hw - 1, (int)Math.Ceiling(ox + i / ux) - 1);
+                    int ay = Math.Max(0, (int)Math.Floor(oy + (j - 1) / uy)), by = Math.Min(hh - 1, (int)Math.Ceiling(oy + j / uy) - 1);
+                    int o = (j * TW + i) * 3;
+                    for (int c = 0; c < 3; c++) (lo[o + c], hi[o + c]) = (1, 0);
+                    for (int y = ay; y <= by; y++)
+                        for (int x = ax; x <= bx; x++)
+                            for (int c = 0; c < 3; c++)
+                            {
+                                float v = f[(y * hw + x) * 4 + c];
+                                lo[o + c] = Math.Min(lo[o + c], v);
+                                hi[o + c] = Math.Max(hi[o + c], v);
+                            }
+                }
+
             for (int it = 0; it < 6; it++)
             {
                 Array.Clear(corr, 0, corr.Length);
@@ -559,7 +639,12 @@ namespace SpriteVariantCompressor.Editor
                     float a0 = t[q * 4 + 3];
                     if (wsum[q] < 1e-3f || a0 < 0.5f / 255f) continue;
                     if (a0 < 0.999f) t[q * 4 + 3] = Mathf.Clamp(a0 + corr[q * 4 + 3] / wsum[q], 1f / 255f, 0.998f);
-                    for (int ch = 0; ch < 3; ch++) t[q * 4 + ch] = Mathf.Clamp(t[q * 4 + ch] + corr[q * 4 + ch] / wsum[q], 0, t[q * 4 + 3]);
+                    for (int ch = 0; ch < 3; ch++) 
+                    {
+                        float v = t[q * 4 + ch] + corr[q * 4 + ch] / wsum[q];
+                        if (ClampDetail && lo[q * 3 + ch] <= hi[q * 3 + ch]) v = Mathf.Clamp(v, lo[q * 3 + ch] - 0.02f, hi[q * 3 + ch] + 0.02f);
+                        t[q * 4 + ch] = Mathf.Clamp(v, 0, t[q * 4 + 3]);
+                    }
                 }
             }
         }

@@ -62,7 +62,7 @@ namespace SpriteVariantCompressor.Editor
         internal static double DetailFloor = 6;
 
         /// <summary>FSR 1 で描くとき、ならして変わった量 (色違い 1 つあたりの RGB の差の 2 乗の和) がこれを超える画素が、ブロックのこの割合以上なら拡大しない。</summary>
-        internal static double SmoothedPixel = 0.002, SmoothedShare = 0.04;
+        internal static double SmoothedPixel = 0.002, SmoothedShare = 0.1;
 
         /// <summary>この設定で 2 回作るか。</summary>
         internal static bool Enabled(SpriteVariantBuildSettings s) =>

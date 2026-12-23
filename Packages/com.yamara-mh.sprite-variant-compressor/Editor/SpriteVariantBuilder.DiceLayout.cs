@@ -3641,7 +3641,8 @@ namespace SpriteVariantCompressor.Editor
                     long bestArea = long.MaxValue;
                     var tx = new int[pieces.Count];
                     var ty = new int[pieces.Count];
-                    var widths = new[] { 1.0, 1.1, 1.25, 1.45, 1.75 }
+                    // 縦長の大きな区間があると、正方形に近い幅では横が大きく余る (512 × 1136 の 1 枚が 776 × 1144 になる) ので、一番広い区間の幅も試す
+                    var widths = new[] { 0, 0.7, 0.85, 1.0, 1.1, 1.25, 1.45, 1.75 }
                         .Select(f => Math.Max(maxW, (int)Math.Ceiling(Math.Sqrt(Math.Max(1, area)) * f / fb) * fb)).Distinct().ToList();
                     foreach (int bw in widths)
                         for (int order = 0; order < 2; order++)
@@ -4079,6 +4080,7 @@ namespace SpriteVariantCompressor.Editor
                 // 大きさを変えた区間: 最小二乗のテクセル (のりしろも。CrossFitMax と同じ計算)
                 if (!anyResized) return res;
 
+                var fade = PointMagnify || seamBlend <= 0 || !BlendMagnified ? null : CoarseFade.Create(this, pm, w, h, seamBlend);
                 System.Threading.Tasks.Parallel.For(0, Count, r =>
                 {
                     int o = r * Stride;
@@ -4109,6 +4111,7 @@ namespace SpriteVariantCompressor.Editor
                             if (InMask(mask, k))
                                 texs[k] = FitTexels(pm[k], w, h, rects[o], rects[o + 1], axX, axY);
                     }
+                    if (mag && fade != null) fade.Apply(texs, mask, r, nx, ny);
                     for (int k = 0; k < work.Length; k++)
                     {
                         if (!InMask(mask, k)) continue;
@@ -4125,6 +4128,129 @@ namespace SpriteVariantCompressor.Editor
 
                 return res;
             }
+
+            /// <summary>
+            /// 拡大した区間のテクセルを、自分より粗い区間に近いほど、となりと同じ粗さの絵 (拡大する前の作業用の画像を、描くときと同じ補間で引き伸ばしたもの) に
+            /// 近づける (境目で 1、離れるほど 0)。くっきりした所からぼけた所へ急に変わる線が見えないようにする。
+            /// 重みは区間ごとではなく、一番近い粗い画素までの距離で決める (拡大した区間どうしの境目に、新しい段差を作らないため)。
+            /// </summary>
+            sealed class CoarseFade
+            {
+                DiceLayout lay;
+                float[][] coarse; // 引き伸ばした絵
+                int w, h, cw, ch;
+                readonly Dictionary<(int, int), float[]> weights = new(); // 解像度 (横, 縦) ごとの、画素の重み
+
+                static (int, int) Key((double x, double y) d) => ((int)Math.Round(d.x * 64), (int)Math.Round(d.y * 64));
+
+                internal static CoarseFade Create(DiceLayout lay, float[][] pm, int w, int h, float strength)
+                {
+                    int count = lay.Count;
+                    var key = new (int x, int y)[count];
+                    var fine = new HashSet<(int, int)>();
+                    for (int r = 0; r < count; r++)
+                    {
+                        key[r] = Key(lay.DensityOf(r));
+                        if ((lay.rects[r * Stride + 6] & ReuseFlag) == 0 && key[r].x >= 64 && key[r].y >= 64 && (key[r].x > 64 || key[r].y > 64)) fine.Add(key[r]);
+                    }
+
+                    if (fine.Count == 0) return null;
+                    var f = new CoarseFade { lay = lay, w = w, h = h, cw = w, ch = h, coarse = pm };
+                    float len = Math.Max(1f, strength * lay.block * 0.5f);
+                    foreach (var k in fine) f.weights[k] = f.Weights(key, k, len);
+                    if (lay.Detail != null)
+                    {
+                        f.cw = Math.Max(w, (int)Math.Round(w * lay.Detail.sx));
+                        f.ch = Math.Max(h, (int)Math.Round(h * lay.Detail.sy));
+                        f.coarse = new float[pm.Length][];
+                        for (int k = 0; k < pm.Length; k++) f.coarse[k] = Downscaler.Up(pm[k], w, h, f.cw, f.ch);
+                    }
+
+                    return f;
+                }
+
+                float[] Weights((int x, int y)[] key, (int x, int y) own, float len)
+                {
+                    int R = (int)Math.Ceiling(len) + 1, W = w, H = h;
+                    var rof = lay._rectOf;
+                    int stride = lay.workWidth;
+                    // 横に一番近い粗い画素までの距離 → 縦も合わせた距離
+                    var dx = new int[W * H];
+                    System.Threading.Tasks.Parallel.For(0, H, y =>
+                    {
+                        int last = -10000;
+                        for (int x = 0; x < W; x++)
+                        {
+                            int r = rof[y * stride + x];
+                            if (r >= 0 && (key[r].x < own.x || key[r].y < own.y)) last = x;
+                            dx[y * W + x] = x - last;
+                        }
+
+                        last = 100000;
+                        for (int x = W - 1; x >= 0; x--)
+                        {
+                            if (dx[y * W + x] == 0) last = x;
+                            dx[y * W + x] = Math.Min(dx[y * W + x], last - x);
+                        }
+                    });
+                    var v = new float[W * H];
+                    System.Threading.Tasks.Parallel.For(0, H, y =>
+                    {
+                        for (int x = 0; x < W; x++)
+                        {
+                            long best = long.MaxValue;
+                            for (int yy = Math.Max(0, y - R); yy <= Math.Min(H - 1, y + R); yy++)
+                            {
+                                long d = dx[yy * W + x];
+                                best = Math.Min(best, d * d + (yy - y) * (yy - y));
+                            }
+
+                            float t = Mathf.Clamp01(1 - ((float)Math.Sqrt(best) - 0.5f) / len);
+                            v[y * W + x] = t * t * (3 - 2 * t);
+                        }
+                    });
+                    return v;
+                }
+
+                static void Bilinear(float x, float y, int W, int H, out int a, out int b, out int c, out int d, out float fx, out float fy)
+                {
+                    x = Mathf.Clamp(x, 0, W - 1);
+                    y = Mathf.Clamp(y, 0, H - 1);
+                    int xa = (int)x, ya = (int)y, xb = Math.Min(xa + 1, W - 1), yb = Math.Min(ya + 1, H - 1);
+                    (fx, fy) = (x - xa, y - ya);
+                    (a, b, c, d) = (ya * W + xa, ya * W + xb, yb * W + xa, yb * W + xb);
+                }
+
+                internal void Apply(float[][] texs, int mask, int r, int nx, int ny)
+                {
+                    if (!weights.TryGetValue(Key(lay.DensityOf(r)), out var wt)) return;
+                    int o = r * Stride, tw = nx + 2;
+                    int[] rc = lay.rects;
+                    for (int j = -1; j <= ny; j++)
+                        for (int i = -1; i <= nx; i++)
+                        {
+                            // テクセルの真ん中の位置 (作業用の画像の画素)
+                            float px = rc[o] + (i + 0.5f) * rc[o + 2] / nx, py = rc[o + 1] + (j + 0.5f) * rc[o + 3] / ny;
+                            Bilinear(px - 0.5f, py - 0.5f, w, h, out int a, out int b, out int c, out int d, out float fx, out float fy);
+                            float t = (wt[a] * (1 - fx) + wt[b] * fx) * (1 - fy) + (wt[c] * (1 - fx) + wt[d] * fx) * fy;
+                            if (t <= 0) continue;
+                            Bilinear(px * cw / w - 0.5f, py * ch / h - 0.5f, cw, ch, out a, out b, out c, out d, out fx, out fy);
+                            int q = ((j + 1) * tw + i + 1) * 4;
+                            for (int k = 0; k < coarse.Length; k++)
+                            {
+                                if (!InMask(mask, k)) continue;
+                                var s = coarse[k];
+                                for (int n = 0; n < 4; n++)
+                                {
+                                    float v = (s[a * 4 + n] * (1 - fx) + s[b * 4 + n] * fx) * (1 - fy) + (s[c * 4 + n] * (1 - fx) + s[d * 4 + n] * fx) * fy;
+                                    texs[k][q + n] += (v - texs[k][q + n]) * t;
+                                }
+                            }
+                        }
+                }
+            }
+
+            internal static bool BlendMagnified = true;
 
             /// <summary>縦横 (2r+1) の平均でぼかす (乗算済み RGBA。画像の外は透明 = 0)。</summary>
             internal static float[] BoxBlur(float[] src, int w, int h, int r)

@@ -1095,6 +1095,7 @@ namespace SpriteVariantCompressor.Editor
                 Color32[] CompressIdx(Color32[] px, out string e) => SVCFormats.CompressIndex(px, cw, ch, ifmt, settings.compressionQuality, out e, out _);
 
                 Color32[] indexF, decodedF, paletteF;
+                byte[] plainRaw = null; // 色違いなし: 入力を変えて試した中から選んだブロックの並び
                 bool usedDecodedF;
                 if (bi != null)
                 {
@@ -1111,6 +1112,11 @@ namespace SpriteVariantCompressor.Editor
                     indexF = (Color32[])src[0].Clone();
                     decodedF = CompressIdx(indexF, out _);
                     usedDecodedF = decodedF != null;
+                    if (usedDecodedF && PlainRounds > 0)
+                    {
+                        (decodedF, plainRaw) = SearchPlain(indexF, decodedF, cw, ch, ifmt, settings.compressionQuality, judgeOnly ? 0 : PlainRounds, log);
+                    }
+
                     decodedF ??= indexF;
                     paletteF = null;
                     Lap("plain index");
@@ -1696,12 +1702,13 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 // ---------------------------------------------------------- RDO (LZ4 向け): ASTC のブロックを前の似たブロックのバイト列に置き換える
-                byte[] rdoRaw = null;
+                byte[] rdoRaw = plainRaw;
                 int rdoReplaced = 0;
                 long lz4Before = 0, lz4After = 0;
                 if (bi == null && usedDecodedF && indexF != null)
                 {
-                    SVCFormats.CompressIndex(indexF, cw, ch, ifmt, settings.compressionQuality, out _, out var raw0);
+                    byte[] raw0 = plainRaw;
+                    if (raw0 == null) SVCFormats.CompressIndex(indexF, cw, ch, ifmt, settings.compressionQuality, out _, out raw0);
                     // パレットで色にしたあとの誤差を直接小さくする、インデックス専用の圧縮 (セルへの丸めが前提)
                     bool byColor = raw0 != null && paletteF != null && settings.snapPaletteCoords;
                     if (byColor && !judgeOnly)
@@ -2649,6 +2656,16 @@ namespace SpriteVariantCompressor.Editor
                 }
                 else r.diffCellMedian[k] = r.cellsBelowBaseline[k] = float.NaN;
             }
+
+            // 縮小しない元画像と比べた配布時の大きさ (上の目安は縮小したものなので、縮小で減った分は含まない)
+            r.fullSizeDistTextureBytes = 0;
+            if (!settings.autoTune)
+                for (int k = 0; k < K0 && k < hi.Length; k++)
+                {
+                    TextureUtil.CompressAndDecode(hi[k], Whi, Hhi, baseFmt, settings.compressionQuality, out _, out byte[] full);
+                    if (full == null) { r.fullSizeDistTextureBytes = 0; break; }
+                    r.fullSizeDistTextureBytes += TextureUtil.Lz4HcSize(full);
+                }
 
             MeasureReferenceSlope(r, settings, sourcePaths, hi, Whi, Hhi, K0, ds, dsMethod);
         }

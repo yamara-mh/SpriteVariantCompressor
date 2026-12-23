@@ -42,10 +42,10 @@
             "Everything gets softer (except magnified areas). The quality report draws at the original size and compares with the original. The reference is likewise the source downscaled the same way and ratio, compressed to ASTC, and stretched back to the original size (its size is the downscaled one too).");
 
         public static readonly LocText DownscaleMethod = S("縮小のしかた", "Downscale method",
-            "縮小率が 1 未満のときの縮小のしかたです。復元に合わせて強調 (既定) = 描くときにバイリニアで引き伸ばすとぼける輪郭・細い線を、その分だけ先に強調して縮小する (引き伸ばしたときに元に一番近い)。エリア平均法 = 覆う範囲の平均 (やわらかい)、Lanczos = くっきり (線・文字)、最近傍 = 色を混ぜない (ドット絵)。自動調整では画像の特徴から決めます。",
+            "縮小率が 1 未満のときの縮小のしかたです。復元に合わせて強調 (既定) = 描くときにバイリニアで引き伸ばすとぼける輪郭・細い線を、その分だけ先に強調して縮小する (引き伸ばしたときに元に一番近い)。織り目など細かい模様は、薄くにじまないように明暗差も補います。エリア平均法 = 覆う範囲の平均 (やわらかい)、Lanczos = くっきり (線・文字)、最近傍 = 色を混ぜない (ドット絵)。自動調整では画像の特徴から決めます。",
             "絵に合ったものを選ぶと、縮小してもぼやけ・にじみが目立ちにくくなります。",
             "合わないものを選ぶと、ギザギザ (最近傍) などが出ます。復元に合わせて強調・Lanczos は、大きく拡大して表示すると輪郭に薄い縁取りが見えることがあります。",
-            "How sources are downscaled when Downscale is below 1. Emphasize for restoring (default) = pre-sharpens outlines and thin lines by the amount bilinear stretching will blur them, so the stretched result is closest to the original. Area average = average of the covered area (soft); Lanczos = sharp (lines, text); Nearest = no color blending (pixel art). Auto-tune picks it from the image's features.",
+            "How sources are downscaled when Downscale is below 1. Emphasize for restoring (default) = pre-sharpens outlines and thin lines by the amount bilinear stretching will blur them, so the stretched result is closest to the original; the contrast of fine patterns such as weave is also restored so they do not fade. Area average = average of the covered area (soft); Lanczos = sharp (lines, text); Nearest = no color blending (pixel art). Auto-tune picks it from the image's features.",
             "Picking one that suits the image keeps the softening and bleeding less visible.",
             "A poor match can add jaggies (Nearest). Emphasize and Lanczos can show faint halos along outlines when displayed much larger than the original.");
 
@@ -251,10 +251,10 @@
 
 
         public static readonly LocText SeamBlend = S("解像度の境目をなじませる度合い (%)", "Blend resolution seams (%)",
-            "解像度が違うブロックの境目 (ふつうのブロックと縮小したブロックの間も) で、解像度が高い側の色を、となりのテクセル 1 つ分の幅でぼかした色に近づけます (境目で一番強く、度合い × ブロックの大きさ離れた所で 0)。混ぜるのは色の近い画素 (縮小記録の許容色変化量の 2 倍まで) だけなので、線・輪郭は滲みません。不透明度は変えません。共有するブロックとその元・色違いごとのブロックは変えません。",
+            "解像度が違うブロックの境目 (ふつうのブロックと縮小したブロックの間も) で、解像度が高い側の色を、となりのテクセル 1 つ分の幅でぼかした色に近づけます (境目で一番強く、度合い × ブロックの大きさ離れた所で 0)。混ぜるのは色の近い画素 (縮小記録の許容色変化量の 2 倍まで) だけなので、線・輪郭は滲みません。拡大記録したブロックと、となりのふつう (縮小率で縮小した) のブロックの境目では、拡大した側を、境目に近いほどとなりと同じ細かさに近づけます (こちらは線・輪郭も含む)。不透明度は変えません。共有するブロックとその元・色違いごとのブロックは変えません。",
             "くっきりした所とぼやけた所がいきなり切り替わる段差が目立たなくなります。",
             "境目の近くの単純な面が元の絵より少しなだらかになり、品質レポートの画質は少し下がります。",
-            "At the boundary between blocks of different resolution (including between a normal block and a shrunk one), the higher-resolution side's color is moved toward its blur over one neighbor texel (strongest at the boundary, zero at this value × the block size). Only pixels of similar color (within twice the shrink tolerance) are mixed, so lines and outlines don't bleed. Opacity is unchanged. Shared blocks, their sources and per-variant blocks are left unchanged.",
+            "At the boundary between blocks of different resolution (including between a normal block and a shrunk one), the higher-resolution side's color is moved toward its blur over one neighbor texel (strongest at the boundary, zero at this value × the block size). Only pixels of similar color (within twice the shrink tolerance) are mixed, so lines and outlines don't bleed. Where a magnified block meets a normal (downscaled) one, the magnified side fades to its neighbor's level of detail toward the boundary (lines and outlines included). Opacity is unchanged. Shared blocks, their sources and per-variant blocks are left unchanged.",
             "Sudden switches between sharp and blurry areas become less visible.",
             "Plain areas near boundaries become slightly smoother than the original, so the reported quality drops a little.");
 
@@ -738,11 +738,11 @@
         public static readonly LocText NoReport = new LocText("レポートはありません (計測をオフにしてビルドしました)。", "No report (built with measurement turned off).");
 
         public static readonly LocText Preview = new LocText("シーンにプレビューを並べる", "Place preview in scene",
-            "全部の色違いを横に並べたプレビューをシーンに作ります。", "Creates a preview in the scene with every variant side by side.");
+            "全部の色違いを縦に並べたプレビューをシーンに作ります。元画像が Sprite なら、左に並べます。", "Creates a preview in the scene with every variant in a column, and the source images (if imported as sprites) to their left.");
 
         public static readonly LocText PreviewUi = new LocText("シーンにプレビューを並べる (uGUI)", "Place uGUI preview in scene",
-            "Canvas を作り、全部の色違いを Image (SpriteVariantImage) で横に並べます。UI 用マテリアルがあるセットだけ。",
-            "Creates a Canvas with every variant side by side as Images (SpriteVariantImage). Only for sets with a UI material.");
+            "Canvas を作り、全部の色違いを Image (SpriteVariantImage) で縦に並べます。UI 用マテリアルがあるセットだけ。",
+            "Creates a Canvas with every variant in a column as Images (SpriteVariantImage). Only for sets with a UI material.");
 
     }
 }
