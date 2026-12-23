@@ -112,6 +112,224 @@ namespace SpriteVariantCompressor.Editor
             return outRaw;
         }
 
+        /// <summary>色違いなしの画像を圧縮するとき、入力を変えて試す回数 (0 = 試さない)。</summary>
+        internal static int PlainRounds = 2;
+        /// <summary>大きな色の差 (細い線が消えるなど) を重く数える: 色の差 ΔE がこの値のとき 2 倍。</summary>
+        internal static float PlainPeak = 6f;
+
+        /// <summary>
+        /// 色違いなしの画像の圧縮: Unity の ASTC の圧縮は色の 2 乗誤差だけを小さくするので、大きなブロックでは 1 画素の輪郭線のような
+        /// 「画素数は少ないが目立つ色」が、まわりの色に置き換わって消える。入力を少し変えて (足りない分を足す・線を強める・ならす) 何度か圧縮し、
+        /// ブロックごとに、目立ち方に合わせた誤差 (Lab の色の差。大きな差・まとまった差を重く) が一番小さいものを選ぶ。
+        /// 戻り値 = 展開した画素と、選んだブロックを並べた生データ。
+        /// </summary>
+        static (Color32[] dec, byte[] raw) SearchPlain(Color32[] target, Color32[] dec0, int w, int h, SVCFormat fmt, int quality, int rounds, System.Text.StringBuilder log)
+        {
+            int bs = SVCFormats.Block(fmt), bx = (w + bs - 1) / bs, by = (h + bs - 1) / bs, n = w * h;
+            if (SVCFormats.CompressIndex(target, w, h, fmt, quality, out _, out byte[] raw) == null || raw == null || raw.Length != bx * by * 16 || rounds <= 0) return (dec0, raw != null && raw.Length == bx * by * 16 ? raw : null);
+            raw = (byte[])raw.Clone();
+            var dec = (Color32[])dec0.Clone();
+            var tp = DiceLayout.Premultiplied(new[] { target }, w, h)[0];
+            var tl = DiceLayout.LabPremulImage(tp);
+            double[] Errors(Color32[] d)
+            {
+                var dl = DiceLayout.LabPremulImage(DiceLayout.Premultiplied(new[] { d }, w, h)[0]);
+                var e = new double[bx * by];
+                System.Threading.Tasks.Parallel.For(0, by, j =>
+                {
+                    var df = new float[bs * bs * 4];
+                    for (int i = 0; i < bx; i++)
+                    {
+                        int x0 = i * bs, y0 = j * bs, bw = Math.Min(bs, w - x0), bh = Math.Min(bs, h - y0);
+                        double s = 0;
+                        for (int y = 0; y < bh; y++)
+                            for (int x = 0; x < bw; x++)
+                            {
+                                int q = ((y0 + y) * w + x0 + x) * 4, o = (y * bs + x) * 4;
+                                float v = 0;
+                                for (int c = 0; c < 4; c++)
+                                {
+                                    df[o + c] = c == 3 ? (dl[q + 3] - tl[q + 3]) * 100 : dl[q + c] * dl[q + 3] - tl[q + c] * tl[q + 3];
+                                    v += df[o + c] * df[o + c];
+                                }
+
+                                s += v * (1 + Math.Sqrt(v) / PlainPeak);
+                            }
+
+                        // 2 × 2 のまとまりの平均の差 (まとまった色のずれは、細かいノイズより目立つ)
+                        for (int y = 0; y + 1 < bh; y++)
+                            for (int x = 0; x + 1 < bw; x++)
+                            {
+                                int o = (y * bs + x) * 4;
+                                for (int c = 0; c < 4; c++)
+                                {
+                                    float m = 0.25f * (df[o + c] + df[o + 4 + c] + df[o + bs * 4 + c] + df[o + bs * 4 + 4 + c]);
+                                    s += 2 * m * m;
+                                }
+                            }
+
+                        e[j * bx + i] = s;
+                    }
+                });
+                return e;
+            }
+
+            var best = Errors(dec);
+            double e0 = best.Sum();
+            var input = new float[n * 4];
+            var tgt = new float[n * 4];
+            for (int i = 0; i < n; i++)
+            {
+                tgt[i * 4] = target[i].r; tgt[i * 4 + 1] = target[i].g; tgt[i * 4 + 2] = target[i].b; tgt[i * 4 + 3] = target[i].a;
+            }
+
+            Array.Copy(tgt, input, input.Length);
+            // まわり 3 × 3 の平均との差 (線を強める・ならす。透明な画素は混ぜない)
+            var fine = new float[n * 4];
+            System.Threading.Tasks.Parallel.For(0, h, y =>
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    int i = y * w + x;
+                    if (target[i].a == 0) continue;
+                    for (int c = 0; c < 3; c++)
+                    {
+                        float s = 0;
+                        int m = 0;
+                        for (int yy = Math.Max(0, y - 1); yy <= Math.Min(h - 1, y + 1); yy++)
+                            for (int xx = Math.Max(0, x - 1); xx <= Math.Min(w - 1, x + 1); xx++)
+                                if (target[yy * w + xx].a == target[i].a)
+                                {
+                                    s += tgt[(yy * w + xx) * 4 + c];
+                                    m++;
+                                }
+
+                        fine[i * 4 + c] = tgt[i * 4 + c] - s / m;
+                    }
+                }
+            });
+            var wins = new List<int>();
+            void Try(Func<int, float> f)
+            {
+                var v = new float[n * 4];
+                var px = new Color32[n];
+                System.Threading.Tasks.Parallel.For(0, n, i =>
+                {
+                    if (target[i].a == 0) return;
+                    for (int c = 0; c < 3; c++) v[i * 4 + c] = Mathf.Clamp(f(i * 4 + c), 0, 255);
+                    v[i * 4 + 3] = tgt[i * 4 + 3];
+                    px[i] = new Color32((byte)Mathf.RoundToInt(v[i * 4]), (byte)Mathf.RoundToInt(v[i * 4 + 1]), (byte)Mathf.RoundToInt(v[i * 4 + 2]), target[i].a);
+                });
+                var d = SVCFormats.CompressIndex(px, w, h, fmt, quality, out _, out byte[] r);
+                if (d == null || r == null || r.Length != raw.Length) return;
+                var e = Errors(d);
+                int won = 0;
+                for (int b = 0; b < e.Length; b++)
+                {
+                    if (e[b] >= best[b] * 0.98) continue;
+                    best[b] = e[b];
+                    won++;
+                    Buffer.BlockCopy(r, b * 16, raw, b * 16, 16);
+                    int x0 = b % bx * bs, y0 = b / bx * bs, bw = Math.Min(bs, w - x0), bh = Math.Min(bs, h - y0);
+                    for (int y = 0; y < bh; y++)
+                    {
+                        int q = (y0 + y) * w + x0;
+                        Array.Copy(d, q, dec, q, bw);
+                        Array.Copy(v, q * 4, input, q * 4, bw * 4);
+                    }
+                }
+
+                wins.Add(won);
+            }
+
+            foreach (float k in new[] { 0.5f, 1f, 2f, -0.4f }) Try(i => tgt[i] + k * fine[i]);
+            // ブロックの色を 2〜4 色にまとめたもの (面と線を分ける組が見つかりやすくなり、細い線が残る)
+            foreach (int kc in PlainClusters)
+            {
+                var cl = ClusterBlocks(tgt, target, w, h, bs, kc);
+                Try(i => cl[i]);
+            }
+
+            for (int round = 0; round < rounds; round++)
+            {
+                var cur = (float[])input.Clone();
+                var cd = (Color32[])dec.Clone();
+                float Res(int i) => tgt[i] - ((i & 3) == 0 ? cd[i >> 2].r : (i & 3) == 1 ? cd[i >> 2].g : cd[i >> 2].b);
+                Try(i => cur[i] + 0.5f * Res(i));
+                Try(i => cur[i] + Res(i));
+                Try(i => cur[i] + 2f * Res(i));
+            }
+
+            log?.AppendLine($"  plain block search: error {e0:F0} -> {best.Sum():F0}, wins [{string.Join(",", wins)}] of {bx * by}");
+            return (dec, raw);
+        }
+
+        internal static int[] PlainClusters = { 2, 3, 4 };
+
+        /// <summary>ブロックごとに、画素の色を kc 色 (k-means。離れた色から始める) に置き換えた絵。</summary>
+        static float[] ClusterBlocks(float[] tgt, Color32[] target, int w, int h, int bs, int kc)
+        {
+            var res = (float[])tgt.Clone();
+            int bx = (w + bs - 1) / bs, by = (h + bs - 1) / bs;
+            System.Threading.Tasks.Parallel.For(0, bx * by, b =>
+            {
+                int x0 = b % bx * bs, y0 = b / bx * bs;
+                var px = new List<int>();
+                for (int y = y0; y < Math.Min(h, y0 + bs); y++)
+                    for (int x = x0; x < Math.Min(w, x0 + bs); x++)
+                        if (target[y * w + x].a > 0) px.Add((y * w + x) * 4);
+                if (px.Count <= kc) return;
+                var ce = new float[kc * 3];
+                var near = new float[px.Count];
+                float D(int q, int c)
+                {
+                    float r = tgt[q] - ce[c * 3], g = tgt[q + 1] - ce[c * 3 + 1], bl = tgt[q + 2] - ce[c * 3 + 2];
+                    return r * r + 2 * g * g + bl * bl;
+                }
+
+                for (int c = 0; c < 3; c++) ce[c] = px.Average(q => tgt[q + c]);
+                // 平均から一番遠い画素、次に、今ある中心から一番遠い画素…を最初の中心にする
+                for (int i = 0; i < near.Length; i++) near[i] = D(px[i], 0);
+                for (int k = 0; k < kc; k++)
+                {
+                    int far = 0;
+                    for (int i = 1; i < near.Length; i++) if (near[i] > near[far]) far = i;
+                    for (int c = 0; c < 3; c++) ce[k * 3 + c] = tgt[px[far] + c];
+                    for (int i = 0; i < near.Length; i++) near[i] = k == 0 ? D(px[i], 0) : Math.Min(near[i], D(px[i], k));
+                }
+
+                var own = new int[px.Count];
+                for (int it = 0; it < 5; it++)
+                {
+                    var sum = new float[kc * 4];
+                    for (int i = 0; i < own.Length; i++)
+                    {
+                        float bd = float.MaxValue;
+                        for (int k = 0; k < kc; k++)
+                        {
+                            float d = D(px[i], k);
+                            if (d < bd) { bd = d; own[i] = k; }
+                        }
+
+                        for (int c = 0; c < 3; c++) sum[own[i] * 4 + c] += tgt[px[i] + c];
+                        sum[own[i] * 4 + 3]++;
+                    }
+
+                    for (int k = 0; k < kc; k++)
+                        for (int c = 0; c < 3 && sum[k * 4 + 3] > 0; c++) ce[k * 3 + c] = sum[k * 4 + c] / sum[k * 4 + 3];
+                }
+
+                for (int i = 0; i < own.Length; i++)
+                    for (int c = 0; c < 3; c++) res[px[i] + c] = ce[own[i] * 3 + c];
+            });
+            return res;
+        }
+
+        /// <summary>なめらかなブロックで、平均の色のずれ (RMS、0〜255) をこの倍だけ誤差に足す。画素ごとの差が小さくても、ブロックごとの色のずれは四角く見えるため。</summary>
+        internal static float RdoFlatMean = 1f;
+        /// <summary>なめらかとみなすブロック: 元の色のばらつき (RMS、0〜255) がこれ以下 (2 倍で 0 になるように弱める)。</summary>
+        internal static float RdoFlatSpread = 4f;
+
         static byte[] RdoAstc(byte[] raw, Color32[] dec, Color32[] target, int w, int h, int bs, float maxIncrease, out int replaced)
         {
             replaced = 0;
@@ -152,6 +370,14 @@ namespace SpriteVariantCompressor.Editor
             }
             var tMean = new double[bx * by][];
             var dMean = new double[bx * by][];
+            var flat = new double[bx * by];
+            // 平均の色のずれ (RMS): ブロック b の元の色と、ブロック c の展開結果
+            double MeanGap(int b, int c)
+            {
+                double[] t = tMean[b], d = dMean[c];
+                return Math.Sqrt(((t[0] - d[0]) * (t[0] - d[0]) + (t[1] - d[1]) * (t[1] - d[1]) + (t[2] - d[2]) * (t[2] - d[2]) + (t[3] - d[3]) * (t[3] - d[3])) / 4);
+            }
+
             for (int b = 0; b < bx * by; b++)
             {
                 if (blockPx[b] == null) continue;
@@ -160,7 +386,10 @@ namespace SpriteVariantCompressor.Editor
                 var tp = new Color32[bs * bs];
                 for (int y = 0; y < bs; y++)
                 for (int x = 0; x < bs; x++) tp[y * bs + x] = target[(y0 + y) * w + x0 + x];
-                tMean[b] = Mean(tp);
+                var mt = tMean[b] = Mean(tp);
+                double v = 0;
+                foreach (var c in tp) v += (c.r - mt[0]) * (c.r - mt[0]) + (c.g - mt[1]) * (c.g - mt[1]) + (c.b - mt[2]) * (c.b - mt[2]) + (c.a - mt[3]) * (c.a - mt[3]);
+                flat[b] = RdoFlatMean * Math.Min(1, Math.Max(0, 2 - Math.Sqrt(v / (tp.Length * 4)) / RdoFlatSpread));
             }
             // 候補: LZ4 の窓 (64 KB = 4096 ブロック) の中の、前の別の内容のブロック (同じ内容は一番新しいものだけ)
             const int Window = 4000;
@@ -171,19 +400,17 @@ namespace SpriteVariantCompressor.Editor
             {
                 if (blockPx[b] != null && !(lastOf.TryGetValue(Key(b), out int last) && last >= b - Window))
                 {
-                    double e0 = Err(b, blockPx[b]);
+                    double e0 = Err(b, blockPx[b]) + flat[b] * MeanGap(b, b);
                     int best = -1;
                     double bestE = e0 + maxIncrease;
-                    var tm = tMean[b];
                     for (int ri = recent.Count - 1; ri >= 0; ri--)
                     {
                         int c = recent[ri];
                         if (c < b - Window) break;
                         if (blockPx[c] == null || lastOf[Key(c)] != c) continue;
-                        var dm = dMean[c];
-                        double lb = Math.Sqrt(((tm[0] - dm[0]) * (tm[0] - dm[0]) + (tm[1] - dm[1]) * (tm[1] - dm[1]) + (tm[2] - dm[2]) * (tm[2] - dm[2]) + (tm[3] - dm[3]) * (tm[3] - dm[3])) / 4);
-                        if (lb > bestE) continue;
-                        double e = Err(b, blockPx[c]);
+                        double gap = MeanGap(b, c);
+                        if (gap * (1 + flat[b]) > bestE) continue;
+                        double e = Err(b, blockPx[c]) + flat[b] * gap;
                         if (e <= bestE) { bestE = e; best = c; }
                     }
                     if (best >= 0)

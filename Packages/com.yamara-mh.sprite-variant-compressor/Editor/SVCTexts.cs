@@ -42,10 +42,10 @@
             "Everything gets softer (except magnified areas). The quality report draws at the original size and compares with the original. The reference is likewise the source downscaled the same way and ratio, compressed to ASTC, and stretched back to the original size (its size is the downscaled one too).");
 
         public static readonly LocText DownscaleMethod = S("縮小のしかた", "Downscale method",
-            "縮小率が 1 未満のときの縮小のしかたです。復元に合わせて強調 (既定) = 描くときにバイリニアで引き伸ばすとぼける輪郭・細い線を、その分だけ先に強調して縮小する (引き伸ばしたときに元に一番近い)。エリア平均法 = 覆う範囲の平均 (やわらかい)、Lanczos = くっきり (線・文字)、最近傍 = 色を混ぜない (ドット絵)。自動調整では画像の特徴から決めます。",
+            "縮小率が 1 未満のときの縮小のしかたです。復元に合わせて強調 (既定) = 描くときにバイリニアで引き伸ばすとぼける輪郭・細い線を、その分だけ先に強調して縮小する (引き伸ばしたときに元に一番近い)。織り目など細かい模様は、薄くにじまないように明暗差も補います。エリア平均法 = 覆う範囲の平均 (やわらかい)、Lanczos = くっきり (線・文字)、最近傍 = 色を混ぜない (ドット絵)。自動調整では画像の特徴から決めます。",
             "絵に合ったものを選ぶと、縮小してもぼやけ・にじみが目立ちにくくなります。",
             "合わないものを選ぶと、ギザギザ (最近傍) などが出ます。復元に合わせて強調・Lanczos は、大きく拡大して表示すると輪郭に薄い縁取りが見えることがあります。",
-            "How sources are downscaled when Downscale is below 1. Emphasize for restoring (default) = pre-sharpens outlines and thin lines by the amount bilinear stretching will blur them, so the stretched result is closest to the original. Area average = average of the covered area (soft); Lanczos = sharp (lines, text); Nearest = no color blending (pixel art). Auto-tune picks it from the image's features.",
+            "How sources are downscaled when Downscale is below 1. Emphasize for restoring (default) = pre-sharpens outlines and thin lines by the amount bilinear stretching will blur them, so the stretched result is closest to the original; the contrast of fine patterns such as weave is also restored so they do not fade. Area average = average of the covered area (soft); Lanczos = sharp (lines, text); Nearest = no color blending (pixel art). Auto-tune picks it from the image's features.",
             "Picking one that suits the image keeps the softening and bleeding less visible.",
             "A poor match can add jaggies (Nearest). Emphasize and Lanczos can show faint halos along outlines when displayed much larger than the original.");
 
@@ -251,10 +251,10 @@
 
 
         public static readonly LocText SeamBlend = S("解像度の境目をなじませる度合い (%)", "Blend resolution seams (%)",
-            "解像度が違うブロックの境目 (ふつうのブロックと縮小したブロックの間も) で、解像度が高い側の色を、となりのテクセル 1 つ分の幅でぼかした色に近づけます (境目で一番強く、度合い × ブロックの大きさ離れた所で 0)。混ぜるのは色の近い画素 (縮小記録の許容色変化量の 2 倍まで) だけなので、線・輪郭は滲みません。不透明度は変えません。共有するブロックとその元・色違いごとのブロックは変えません。",
+            "解像度が違うブロックの境目 (ふつうのブロックと縮小したブロックの間も) で、解像度が高い側の色を、となりのテクセル 1 つ分の幅でぼかした色に近づけます (境目で一番強く、度合い × ブロックの大きさ離れた所で 0)。混ぜるのは色の近い画素 (縮小記録の許容色変化量の 2 倍まで) だけなので、線・輪郭は滲みません。拡大記録したブロックと、となりのふつう (縮小率で縮小した) のブロックの境目では、拡大した側を、境目に近いほどとなりと同じ細かさに近づけます (こちらは線・輪郭も含む)。不透明度は変えません。共有するブロックとその元・色違いごとのブロックは変えません。",
             "くっきりした所とぼやけた所がいきなり切り替わる段差が目立たなくなります。",
             "境目の近くの単純な面が元の絵より少しなだらかになり、品質レポートの画質は少し下がります。",
-            "At the boundary between blocks of different resolution (including between a normal block and a shrunk one), the higher-resolution side's color is moved toward its blur over one neighbor texel (strongest at the boundary, zero at this value × the block size). Only pixels of similar color (within twice the shrink tolerance) are mixed, so lines and outlines don't bleed. Opacity is unchanged. Shared blocks, their sources and per-variant blocks are left unchanged.",
+            "At the boundary between blocks of different resolution (including between a normal block and a shrunk one), the higher-resolution side's color is moved toward its blur over one neighbor texel (strongest at the boundary, zero at this value × the block size). Only pixels of similar color (within twice the shrink tolerance) are mixed, so lines and outlines don't bleed. Where a magnified block meets a normal (downscaled) one, the magnified side fades to its neighbor's level of detail toward the boundary (lines and outlines included). Opacity is unchanged. Shared blocks, their sources and per-variant blocks are left unchanged.",
             "Sudden switches between sharp and blurry areas become less visible.",
             "Plain areas near boundaries become slightly smoother than the original, so the reported quality drops a little.");
 
@@ -458,18 +458,18 @@
             "Size of text and controls in this window (100–200 %). Saved on this computer.");
 
         public static readonly LocText FilterMode = S("フィルターモード", "Filter mode",
-            "このパッケージはインデックスを色にしてから混ぜるので、混ぜる画素の数だけインデックスとパレットを読みます (普通の画像のバイリニアは GPU が 4 画素をまとめて読むので 1 回)。バイリニア … 近くの 4 画素を混ぜる (読み込み 4 + 4) / ポイント … 一番近い 1 画素をそのまま描く (1 + 1。ドット絵向け) / FSR 1 … 拡大して描く所 (縮小率・縮小記録した所、画面に大きく出したとき) だけ、AMD FidelityFX Super Resolution 1 の拡大 (EASU) で、まわり 12 画素から境目の向きを求めて境目に沿って混ぜる (12 + 12。まわりが同じ色なら 1 + 1)。それ以外はバイリニアと同じです。等倍で描くときはどれも同じ見た目です。",
+            "このパッケージはインデックスを色にしてから混ぜるので、混ぜる画素の数だけインデックスとパレットを読みます (普通の画像のバイリニアは GPU が 4 画素をまとめて読むので 1 回)。バイリニア … 近くの 4 画素を混ぜる (読み込み 4 + 4) / ポイント … 一番近い 1 画素をそのまま描く (1 + 1。ドット絵向け) / FSR 1 … 拡大して描く所 (縮小率・縮小記録した所、画面に大きく出したとき) だけ、AMD FidelityFX Super Resolution 1 の拡大 (EASU) で、まわり 12 画素から境目の向きを求めて境目に沿って混ぜる (12 + 12。まわりが同じ色なら 1 + 1)。それ以外はバイリニアと同じです。等倍で描くときはどれも同じ見た目です。\nFSR 1 で縮小率が 1 未満なら、階段状の輪郭・点線になった斜めの線を、縮小する前に線に沿ってならし、そこは拡大記録もしません (そのままだと段が強まって線が濃くなり、まっすぐな線がうねるため)。",
             "ポイントはドット絵がくっきりし、読み込みも 4 分の 1 です。FSR 1 は拡大した所の線・境目がぼけにくく、リンギング (境目のまわりの縞) も出ません。縮小率を 1 未満にしたセットでは、試した絵で画質 −0.1〜+1.1 dB・容量 0〜−15 % でした。",
             "ポイントは画素の形が目立ちます。ポイントで縮小記録した所は粗い画素で描かれます。FSR 1 は拡大した所の読み込みが 3 倍ほどになります。縮小率 1 では縮小記録した所しか変わらず、効果はほとんどありません。",
-            "Indices are turned into colors before blending, so the index and palette are read once per blended pixel (a normal bilinear image is one read, since the GPU reads the 4 pixels at once). Bilinear … blends the 4 nearest pixels (4 + 4 reads) / Point … draws the nearest pixel as is (1 + 1, for pixel art) / FSR 1 … only where the image is magnified (downscaled or shrunk areas, or when drawn larger on screen), uses the AMD FidelityFX Super Resolution 1 upscaler (EASU): it finds the edge direction from 12 nearby pixels and blends along the edge (12 + 12 reads; 1 + 1 where they all match). Elsewhere it is the same as Bilinear. All look the same at 1:1.",
+            "Indices are turned into colors before blending, so the index and palette are read once per blended pixel (a normal bilinear image is one read, since the GPU reads the 4 pixels at once). Bilinear … blends the 4 nearest pixels (4 + 4 reads) / Point … draws the nearest pixel as is (1 + 1, for pixel art) / FSR 1 … only where the image is magnified (downscaled or shrunk areas, or when drawn larger on screen), uses the AMD FidelityFX Super Resolution 1 upscaler (EASU): it finds the edge direction from 12 nearby pixels and blends along the edge (12 + 12 reads; 1 + 1 where they all match). Elsewhere it is the same as Bilinear. All look the same at 1:1.\nWith FSR 1 and downscale below 1, stair-stepped edges and slanted lines broken into dots are smoothed along the line before downscaling, and those spots are not recorded magnified (otherwise the steps get stronger, lines look darker and straight lines wobble).",
             "Point keeps pixel art crisp with a quarter of the reads. FSR 1 keeps lines and edges sharper where magnified, without ringing. With downscale below 1, the tested images gave −0.1 to +1.1 dB quality and 0 to −15 % size.",
             "Point shows pixels. Areas shrunk with Point are drawn as coarse pixels. FSR 1 reads about 3 times as much where magnified. At downscale 1 only shrunk areas change, so it has little effect.");
 
         public static readonly LocText EasuMaxScale = S("FSR 1 を使う倍率", "FSR 1 up to scale",
-            "描く大きさに対するテクセルの細かさ (1 画面画素に何テクセル入るか。縦横の大きい方) がこの値以下の所を FSR 1 で描き、それより細かい所はバイリニアで描きます。0.99 なら少しでも拡大して描く所だけ (縮小率を下げた所・縮小記録の所・カメラで拡大した所)。1 にすると等倍の所も FSR 1 にします (拡大記録の所はいつもバイリニア)。FSR 1 の重みは倍率によらず同じ (まわりのテクセルの並びだけで決まる) なので、元の画像が何倍だったかではなく、どこから使うかだけを決めます。",
+            "描く大きさに対するテクセルの細かさ (1 画面画素に何テクセル入るか。縦横の大きい方) がこの値以下の所を FSR 1 で描き、それより細かい所はバイリニアで描きます。0.99 なら少しでも拡大して描く所だけ (縮小率を下げた所・縮小記録の所・カメラで拡大した所)。1 にすると等倍の所も FSR 1 にします。拡大記録の所は、等倍で描くときはバイリニア、画面に大きく出したときは FSR 1 です。FSR 1 の重みは倍率によらず同じ (まわりのテクセルの並びだけで決まる) なので、元の画像が何倍だったかではなく、どこから使うかだけを決めます。",
             "元の画像がすでに縮小されたもので、等倍で描くときも境目をくっきりさせたいときに 1 にできます。",
             "等倍の所は画素の中心で描くとほぼ元のテクセルのままなので、1 にしても見た目はほとんど変わらず、読み込みだけ増えることがあります。",
-            "Parts drawn with at most this many texels per screen pixel (the larger of x and y) use FSR 1; finer parts use bilinear. 0.99 means only parts drawn magnified at all (downscaled sets, shrunk areas, camera zoom). 1 also covers parts drawn at 1:1 (magnified-record areas always use bilinear). FSR 1's weights don't depend on the scale (only on the surrounding texels), so this only sets where it's used, not how strong it is.",
+            "Parts drawn with at most this many texels per screen pixel (the larger of x and y) use FSR 1; finer parts use bilinear. 0.99 means only parts drawn magnified at all (downscaled sets, shrunk areas, camera zoom). 1 also covers parts drawn at 1:1. Magnified-record areas use bilinear at 1:1 and FSR 1 when drawn larger on screen. FSR 1's weights don't depend on the scale (only on the surrounding texels), so this only sets where it's used, not how strong it is.",
             "Set it to 1 when the source was already downscaled and you want crisp edges at 1:1 too.",
             "At 1:1, sampling at pixel centers mostly returns the texel itself, so 1 may change little while adding reads.");
 
@@ -738,11 +738,11 @@
         public static readonly LocText NoReport = new LocText("レポートはありません (計測をオフにしてビルドしました)。", "No report (built with measurement turned off).");
 
         public static readonly LocText Preview = new LocText("シーンにプレビューを並べる", "Place preview in scene",
-            "全部の色違いを横に並べたプレビューをシーンに作ります。", "Creates a preview in the scene with every variant side by side.");
+            "全部の色違いを縦に並べたプレビューをシーンに作ります。元画像が Sprite なら、左に並べます。", "Creates a preview in the scene with every variant in a column, and the source images (if imported as sprites) to their left.");
 
         public static readonly LocText PreviewUi = new LocText("シーンにプレビューを並べる (uGUI)", "Place uGUI preview in scene",
-            "Canvas を作り、全部の色違いを Image (SpriteVariantImage) で横に並べます。UI 用マテリアルがあるセットだけ。",
-            "Creates a Canvas with every variant side by side as Images (SpriteVariantImage). Only for sets with a UI material.");
+            "Canvas を作り、全部の色違いを Image (SpriteVariantImage) で縦に並べます。UI 用マテリアルがあるセットだけ。",
+            "Creates a Canvas with every variant in a column as Images (SpriteVariantImage). Only for sets with a UI material.");
 
     }
 }

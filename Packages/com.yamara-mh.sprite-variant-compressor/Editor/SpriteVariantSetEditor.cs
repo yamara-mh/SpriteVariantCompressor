@@ -910,6 +910,11 @@ namespace SpriteVariantCompressor.Editor
                 "端末に置かれる大きさ (Unity のビルド・AssetBundle の LZ4 圧縮。ダウンロードを LZMA にしても、端末では LZ4 にして置かれます) の目安を、元画像全部と比べます。画像はゲームに入る生データを実際に LZ4HC 相当 (128 KB ごと) で圧縮して測り、画像以外は約 45 % とみなします。ASTC などの圧縮形式はほとんど縮まず、パレット (非圧縮) はよく縮みます。",
                 "Estimated size stored on the device (Unity's LZ4 build / asset bundle compression; even if downloaded as LZMA, bundles are cached as LZ4), compared with all the originals. Images are measured by actually compressing the data that goes into the game the LZ4HC way (in 128 KB chunks); non-image data is taken as about 45%. Compressed formats such as ASTC barely shrink; palettes (uncompressed) shrink well.",
                 r.DistributionTotal, r.BaselineDistributionTotal);
+            if (r.fullSizeDistTextureBytes > 0)
+                Line("配布時 (縮小しない元画像と)", "Distribution vs. full size",
+                    "縮小率が 1 未満のとき、ほかの行の目安は、元画像を同じ縮小率で縮小して圧縮したものです (縮小で減った分は比に出ません)。この行は、縮小しない元画像を圧縮したものと比べます。",
+                    "With a downscale below 1, the reference in the other rows is the source downscaled by the same factor and compressed (so the saving from downscaling itself doesn't show). This row compares with the source compressed at its full size.",
+                    r.DistributionTotal, r.fullSizeDistTextureBytes + r.baselineDistOtherBytes);
             Line("実行時のメモリ (1 枚表示)", "Runtime memory (one shown)",
                 "1 枚を表示するために読み込んだときのメモリを、元画像 1 枚 (平均) の Sprite と比べます。このセットは 1 色だけ使うときも全部の色違いのパレットを読み込みます。画像は GPU 上の大きさ (読み書き不可なので CPU 側にコピーは残りません)。マテリアル・Sprite などはエディタで測った値からの推定です。",
                 "Memory loaded to show one image, compared with one source sprite (average). This set loads every variant's palettes even when only one is used. Images count their GPU size (they are not readable, so no CPU copy remains). Materials, sprites and the like are estimated from values measured in the editor.",
@@ -968,7 +973,7 @@ namespace SpriteVariantCompressor.Editor
                 SVCLoc.T($"×1  (頂点 {verts})", $"×1  ({verts} vertices)"));
         }
 
-        /// <summary>uGUI のプレビュー: Canvas (Screen Space - Overlay) に、全部の色違いを Image で横に並べる。</summary>
+        /// <summary>uGUI のプレビュー: Canvas (Screen Space - Overlay) に、全部の色違いを Image で縦に並べる。</summary>
         public static void CreateUiPreview(SpriteVariantSet set)
         {
             if (set == null || set.sprite == null) return;
@@ -984,8 +989,8 @@ namespace SpriteVariantCompressor.Editor
 
             // 大きさは Sprite の元の大きさ (ピクセル)。全部が画面に収まるように縮める
             var size = set.sprite.rect.size / Mathf.Max(1e-3f, set.sprite.pixelsPerUnit) * 100f;
-            float step = size.x * 1.05f;
-            float fit = Mathf.Min(1f, 1800f / Mathf.Max(1f, step * set.VariantCount), 900f / Mathf.Max(1f, size.y));
+            float step = size.y * 1.05f;
+            float fit = Mathf.Min(1f, 1800f / Mathf.Max(1f, size.x), 1000f / Mathf.Max(1f, step * set.VariantCount));
             for (int k = 0; k < set.VariantCount; k++)
             {
                 var go = new GameObject(set.variantNames[k], typeof(RectTransform), typeof(UnityEngine.UI.Image));
@@ -993,7 +998,7 @@ namespace SpriteVariantCompressor.Editor
                 var rt = (RectTransform)go.transform;
                 rt.sizeDelta = size * fit;
                 rt.pivot = set.sprite.pivot / set.sprite.rect.size;
-                rt.anchoredPosition = new Vector2((k - (set.VariantCount - 1) * 0.5f) * step * fit, 0);
+                rt.anchoredPosition = new Vector2(0, ((set.VariantCount - 1) * 0.5f - k) * step * fit);
                 var sv = go.AddComponent<SpriteVariantImage>();
                 sv.VariantSet = set;
                 sv.Variant = k;
@@ -1007,19 +1012,19 @@ namespace SpriteVariantCompressor.Editor
             if (set == null || set.sprite == null) return;
             var root = new GameObject(set.name + " Preview");
             Undo.RegisterCreatedObjectUndo(root, "Create Sprite Variant Preview");
-            // 横 = 色違い、縦 = サブアセット (複数の Sprite を入れたとき)
-            float width = Enumerable.Range(0, set.SpriteCount).Max(i => set.GetSprite(i).bounds.size.x) * 1.05f, top = 0;
+            // 縦 = 色違い (上から)、横 = サブアセット (複数の Sprite を入れたとき)
+            float height = Enumerable.Range(0, set.SpriteCount).Max(i => set.GetSprite(i).bounds.size.y) * 1.05f, left = 0;
             for (int i = 0; i < set.SpriteCount; i++)
             {
                 var sp = set.GetSprite(i);
                 var b = sp.bounds;
-                float y = set.SpriteCount > 1 ? top - b.max.y : 0;
-                top -= b.size.y * 1.05f;
+                float x = set.SpriteCount > 1 ? left - b.min.x : 0;
+                left += b.size.x * 1.05f;
                 for (int k = 0; k < set.VariantCount; k++)
                 {
                     var go = new GameObject(set.SpriteCount > 1 ? $"{sp.name} {set.variantNames[k]}" : set.variantNames[k], typeof(SpriteRenderer));
                     go.transform.SetParent(root.transform, false);
-                    go.transform.localPosition = new Vector3((k - (set.VariantCount - 1) * 0.5f) * width, y, 0);
+                    go.transform.localPosition = new Vector3(x, PreviewY(set, k, height), 0);
                     var sv = go.AddComponent<SpriteVariantRenderer>();
                     sv.VariantSet = set;
                     sv.SpriteIndex = i;
@@ -1027,21 +1032,27 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            // 元画像 (Sprite として読み込まれているもの) があれば、色違いの上に並べる (見比べ用)
-            if (set.SpriteCount == 1) PlaceSources(set, root.transform, width);
+            // 元画像 (Sprite として読み込まれているもの) があれば、色違いの左に並べる (見比べ用)
+            if (set.SpriteCount == 1) PlaceSources(set, root.transform, height);
             Selection.activeGameObject = root;
         }
 
-        /// <summary>シーンのプレビュー: 色違いごとの元画像を、描いた色違いの上に同じ大きさで並べる。元画像が Sprite でなければ並べない。</summary>
-        static void PlaceSources(SpriteVariantSet set, Transform root, float width)
+        /// <summary>シーンのプレビューでの、色違い k の高さ (上から順に。全体の真ん中が 0)。</summary>
+        static float PreviewY(SpriteVariantSet set, int k, float height) => ((set.VariantCount - 1) * 0.5f - k) * height;
+
+        /// <summary>
+        /// シーンのプレビュー: 色違いごとの元画像を、描いた色違いの左に、描いたものと同じ大きさで並べる (縮小率によらず、元画像の Scale は 1。
+        /// 「1 ユニットの画素数」を元画像と変えたときだけ、それに合わせる)。元画像が Sprite でなければ並べない。
+        /// </summary>
+        static void PlaceSources(SpriteVariantSet set, Transform root, float height)
         {
             var data = SvcSetFile.ReadHeaderOnly(AssetDatabase.GetAssetPath(set));
             if (data == null || data.HasParts || data.sourcePaths == null) return;
             var r = data.report;
             var b = set.GetSprite(0).bounds;
-            // 元画像の幅 (ワールド) = 描く Sprite の幅 × 元画像の幅 / 切り取った範囲の幅 (縮小したなら縮小前に戻す)
-            float ds = r.downscale > 0 ? r.downscale : 1f;
-            float fullW = r.indexRect.width > 0 && r.sourceWidth > 0 ? b.size.x * r.sourceWidth * ds / r.indexRect.width : b.size.x;
+            // 作業用の画像 (縮小したあと) の 1 画素の大きさ (ワールド)。sourceWidth・indexRect はどちらも縮小したあとの画素数
+            float unit = r.indexRect.width > 0 ? b.size.x / r.indexRect.width : 0;
+            float fullW = unit > 0 && r.sourceWidth > 0 ? unit * r.sourceWidth : b.size.x;
             for (int k = 0; k < set.VariantCount && k < data.sourcePaths.Length; k++)
             {
                 var sp = AssetDatabase.LoadAllAssetsAtPath(data.sourcePaths[k]).OfType<Sprite>().FirstOrDefault();
@@ -1049,11 +1060,11 @@ namespace SpriteVariantCompressor.Editor
                 var go = new GameObject(SVCLoc.T($"{set.variantNames[k]} (元画像)", $"{set.variantNames[k]} (source)"), typeof(SpriteRenderer));
                 go.transform.SetParent(root, false);
                 float sc = fullW / Mathf.Max(1e-5f, sp.bounds.size.x);
+                if (Mathf.Abs(sc - 1) < 0.02f) sc = 1; // 縮小した画素数を整数に丸めた分のずれ
                 go.transform.localScale = new Vector3(sc, sc, 1);
                 var sb = sp.bounds;
-                float x = (k - (set.VariantCount - 1) * 0.5f) * width;
-                // 下端を、描いた色違いの上端 + 少しの隙間に合わせる。横は中心をそろえる
-                go.transform.localPosition = new Vector3(x - sb.center.x * sc + b.center.x, b.max.y + b.size.y * 0.05f - sb.min.y * sc, 0);
+                // 右端を、描いた色違いの左端 − 少しの隙間に合わせる。縦は、切り取った分を戻して同じ高さにそろえる
+                go.transform.localPosition = new Vector3(b.min.x - b.size.x * 0.05f - sb.max.x * sc, PreviewY(set, k, height) + b.min.y - r.indexRect.y * unit - sb.min.y * sc, 0);
                 go.GetComponent<SpriteRenderer>().sprite = sp;
             }
         }
