@@ -36,10 +36,10 @@
         public static readonly LocText Downscale = S("縮小率", "Downscale",
             "元画像をこの大きさに縮小してから作ります (0.1〜1。1 = 縮小しない)。表示の大きさが変わらないよう、Pixels Per Unit も同じ割合で小さくします。拡大記録のブロックは元の解像度の画像から作るので、細かい所は拡大記録で取り戻せます。追加の色違いではベースと同じです。",
             "全体の画素数が縮小率の 2 乗に減り、インデックスが大きく小さくなります。",
-            "全体がぼやけます (拡大記録した所を除く)。品質レポートは、元画像の大きさで描いて元画像と比べます。目安の画質も、元画像を同じやり方・同じ縮小率で縮小して ASTC にしたものを、元の大きさに引き伸ばして比べます (容量の目安も縮小した大きさ)。",
+            "全体がぼやけます (拡大記録した所を除く)。品質レポートは、元画像の大きさで描いて元画像と比べます。目安の画質も、元画像を同じやり方・同じ縮小率で縮小して ASTC にしたものを、元の大きさに引き伸ばして比べます (容量の目安は、縮小しない元画像のものです)。",
             "Downscales the sources to this size before building (0.1-1; 1 = no downscaling). Pixels Per Unit is scaled by the same ratio so the display size doesn't change. Magnified blocks are made from the original-resolution image, so magnify recording restores fine detail. Additional variants use the base's setting.",
             "The pixel count drops by the square of the ratio, so the index gets much smaller.",
-            "Everything gets softer (except magnified areas). The quality report draws at the original size and compares with the original. The reference is likewise the source downscaled the same way and ratio, compressed to ASTC, and stretched back to the original size (its size is the downscaled one too).");
+            "Everything gets softer (except magnified areas). The quality report draws at the original size and compares with the original. The reference is likewise the source downscaled the same way and ratio, compressed to ASTC, and stretched back to the original size (the reference size, however, is that of the full-size source).");
 
         public static readonly LocText DownscaleMethod = S("縮小のしかた", "Downscale method",
             "縮小率が 1 未満のときの縮小のしかたです。復元に合わせて強調 (既定) = 描くときにバイリニアで引き伸ばすとぼける輪郭・細い線を、その分だけ先に強調して縮小する (引き伸ばしたときに元に一番近い)。織り目など細かい模様は、薄くにじまないように明暗差も補います。色違いなしのセットでは、まわりが単純な所の細い輪郭線も、消えないように濃さを補います。エリア平均法 = 覆う範囲の平均 (やわらかい)、Lanczos = くっきり (線・文字)、最近傍 = 色を混ぜない (ドット絵)。自動調整では画像の特徴から決めます。",
@@ -201,10 +201,10 @@
             "Shrunk areas blur a little (within the tolerance). Splitting spans adds quads (only when it pays off). With Point filtering, shrunk areas are drawn as coarse pixels. Not available without packing or with Full Rect.");
 
         public static readonly LocText ShrinkMaxStep = S("許容色変化量 (ΔE)", "Allowed color step (ΔE)",
-            "縮小記録の唯一の基準です (ΔE、0〜25。既定 2、ポイントでは 1)。となりの画素との色の差がこれ以下の所だけを縮小し、引き伸ばしたときにどの画素もこれ以上変わらない一番低い解像度にします (全部の色違いのうち最大の差で見ます。不透明度の差は × 100 で合わせます)。縮小した所どうしの共有も、違いがこれ以下のときだけ行います。",
+            "縮小記録の唯一の基準です (ΔE、0〜25。既定 2、ポイントでは 1)。となりの画素との色の差がこれ以下の所だけを縮小し、引き伸ばしたときにどの画素もこれ以上変わらない一番低い解像度にします (全部の色違いのうち最大の差で見ます。不透明度の差は × 100 で合わせます)。まわりの色との差がこの 0.7 倍以下の、1 画素ごとの細かなノイズは、見分けにくいので差に数えません (ポイントを除く)。縮小した所どうしの共有は、違いがこの 0.4 倍以下のときだけ行います。",
             "大きくすると、より多くの所をより低い解像度にでき、インデックスが小さくなります。",
             "大きくすると、なだらかな所の色の段差やぼやけが見えやすくなります。小さくすると縮小される所が減ります。",
-            "The only criterion for shrinking (ΔE, 0–25, default 2; 1 for Point). Only areas where the color difference to the neighboring pixels is at most this are shrunk, to the lowest resolution at which no pixel changes by more than this after stretching back (the largest difference over all variants; opacity difference counts × 100). Shrunk areas are shared with each other only within this difference too.",
+            "The only criterion for shrinking (ΔE, 0–25, default 2; 1 for Point). Only areas where the color difference to the neighboring pixels is at most this are shrunk, to the lowest resolution at which no pixel changes by more than this after stretching back (the largest difference over all variants; opacity difference counts × 100). Fine per-pixel noise within 0.7× this of its surroundings is hard to see and isn't counted (except with Point). Shrunk areas are shared with each other only within 0.4× this.",
             "Larger lets more areas use lower resolutions, so the index gets smaller.",
             "Larger makes steps and blur in smooth areas easier to see. Smaller shrinks fewer areas.");
 
@@ -225,10 +225,10 @@
             "Fit the block is larger than Size first. Size first reduces compression error only a little.");
 
         public static readonly LocText MagnifyLambda = S("拡大記録の基準", "Magnify criterion",
-            "拡大なしで作って描き戻したとき、元画像からの崩れが大きいブロックを拡大記録にするかの線引きです (0.01〜0.2。既定 0.02)。\nブロックごとに「拡大すると直りそうな崩れの量」と「拡大で増える容量 (バイト)」を比べ、崩れの量 ÷ 増えるバイト数 がこの値以上なら拡大します。つまり、小さいほど少しの崩れでも拡大し、大きいほどひどく崩れた所だけを拡大します。\n目安: 0.01 … 細かい所を広く拡大 / 0.02 … 目で分かる崩れ (線のにじみ・細かい模様のつぶれ) を拡大 / 0.05 以上 … ひどく崩れた所だけ。",
+            "拡大なしで作って描き戻したとき、元画像からの崩れが大きいブロックを拡大記録にするかの線引きです (0.01〜0.2。既定 0.02)。\nブロックごとに「拡大すると直りそうな崩れの量」と「拡大で増える容量 (バイト)」を比べ、崩れの量 ÷ 増えるバイト数 がこの値以上なら拡大します。つまり、小さいほど少しの崩れでも拡大し、大きいほどひどく崩れた所だけを拡大します。\n色違いなしで「パレットとインデックスの見直し回数」が 1 以上なら、圧縮で色のにじみ・欠けがはっきり出たブロックは、増える容量に関係なく拡大します (色のずれ ΔE 6 以上。0.01 なら 4.2 以上、0.05 なら 9.5 以上)。\n目安: 0.01 … 細かい所を広く拡大 / 0.02 … 目で分かる崩れ (線のにじみ・細かい模様のつぶれ) を拡大 / 0.05 以上 … ひどく崩れた所だけ。",
             "小さくするほど多くの所を拡大し、画質が上がります。",
             "小さくするほどインデックスが大きくなります。",
-            "The line that decides which blocks get magnified, based on how much they break when built without magnifying and drawn back (0.01–0.2, default 0.02).\nFor each block, the amount of breakage that magnifying should fix is compared with the bytes magnifying adds; the block is magnified when breakage ÷ added bytes is at least this value. Smaller values magnify even slight breakage; larger values magnify only badly broken areas.\nGuide: 0.01 … magnify fine detail widely / 0.02 … magnify visible breakage (blurred lines, crushed fine patterns) / 0.05+ … only badly broken areas.",
+            "The line that decides which blocks get magnified, based on how much they break when built without magnifying and drawn back (0.01–0.2, default 0.02).\nFor each block, the amount of breakage that magnifying should fix is compared with the bytes magnifying adds; the block is magnified when breakage ÷ added bytes is at least this value. Smaller values magnify even slight breakage; larger values magnify only badly broken areas.\nIn sets without variants, with at least 1 palette/index refine pass, blocks where compression clearly bleeds or loses color are magnified regardless of the bytes added (color shift of ΔE 6 or more; 4.2 at 0.01, 9.5 at 0.05).\nGuide: 0.01 … magnify fine detail widely / 0.02 … magnify visible breakage (blurred lines, crushed fine patterns) / 0.05+ … only badly broken areas.",
             "Lower values magnify more areas and improve quality.",
             "Lower values make the index larger.");
 

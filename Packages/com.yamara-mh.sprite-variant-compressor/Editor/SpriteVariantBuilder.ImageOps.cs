@@ -23,18 +23,20 @@ namespace SpriteVariantCompressor.Editor
         /// ほぼ単色のブロックを単色 (ASTC の void-extent) にする: ブロックの画素を全部の色違いで描いた色が、ブロックの中のある画素の色から
         /// どれも maxDeltaE 以内なら、ブロックをその画素の値だけの単色ブロックにする。同じ値の単色ブロックはバイト列も同じなので LZ4 で縮む。
         /// dec (展開結果) も書き換える。端のはみ出すブロックはそのまま。palette = null ならインデックスが色そのもの。
+        /// scale = ブロックごとの、許容誤差の倍率 (null = どれも 1)。
         /// </summary>
-        static byte[] UniformBlocks(byte[] raw, Color32[] dec, int w, int h, int bs, Color32[] palette, int G, int KR, bool snap, float maxDeltaE, out int replaced)
+        static byte[] UniformBlocks(byte[] raw, Color32[] dec, int w, int h, int bs, Color32[] palette, int G, int KR, bool snap, float limitDeltaE, float[] scale, out int replaced)
         {
             replaced = 0;
             int bx = (w + bs - 1) / bs, by = (h + bs - 1) / bs;
-            if (raw.Length != bx * by * 16 || maxDeltaE <= 0) return raw;
+            if (raw.Length != bx * by * 16 || limitDeltaE <= 0) return raw;
             var outRaw = (byte[])raw.Clone();
             int K = palette == null ? 1 : KR, n = bs * bs;
             var pick = new int[bx * by];
             System.Threading.Tasks.Parallel.For(0, bx * by, b =>
             {
                 pick[b] = -1;
+                float maxDeltaE = scale == null ? limitDeltaE : limitDeltaE * scale[b];
                 int x0 = b % bx * bs, y0 = b / bx * bs;
                 if (x0 + bs > w || y0 + bs > h) return;
                 // 乗算済みの色 (画素 × 色違い)

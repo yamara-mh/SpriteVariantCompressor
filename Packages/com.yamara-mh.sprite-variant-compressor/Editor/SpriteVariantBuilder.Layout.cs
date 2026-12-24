@@ -62,8 +62,6 @@ namespace SpriteVariantCompressor.Editor
 
             // 単純な所を縮小して記録する (描くときに引き伸ばす。ポイントでは粗い画素のまま)
             bool shrink = settings.shrinkSimpleAreas && settings.AllowsScaledAreas;
-            // 2 回目は、1 回目で縮小しない方が良かったなら縮小しない (縮小のありなしを決め直すと四角形が増えることがある)
-            if (pinned && !mfb.shrink) shrink = false;
             bool mirror = fixX >= 0 || fixY >= 0;
 
             double best = double.MaxValue;
@@ -267,7 +265,6 @@ namespace SpriteVariantCompressor.Editor
                     mfb.gridY = dice.gridY;
                     mfb.mirror = usedMirror;
                     mfb.mirrorStrict = usedStrict;
-                    mfb.shrink = dice.Shrunk > 0;
                     mfb.rects1 = (int[])dice.rects.Clone();
                 }
             }

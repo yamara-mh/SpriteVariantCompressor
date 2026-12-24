@@ -155,20 +155,37 @@ namespace SpriteVariantCompressor.Editor
             }
 
             if (settingsTab) DrawFooter(_draft.settings);
-            if (problem != null) EditorGUILayout.HelpBox(problem, MessageType.Warning);
+            // 知らせは、出さないときも高さ 0 で描く: 入力の途中で部品の数が変わると、下の入力欄の番号がずれて、カーソルが別の欄に移る
+            Collapsible(problem != null, () => EditorGUILayout.HelpBox(problem ?? "", MessageType.Warning));
             if (!data.IsBuilt)
             {
                 EditorGUILayout.HelpBox(SVCLoc.T("まだビルドしていません。設定を決めて「ビルド」を押してください。", "Not built yet. Adjust the settings and press Build."), MessageType.Info);
                 return;
             }
 
-            if (!_draft.Changed(data)) return;
-            bool onlyLocks = _draft.OnlyLocksChanged(data);
+            bool changed = _draft.Changed(data);
+            Collapsible(changed, () => DrawChanged(data, changed && _draft.OnlyLocksChanged(data)));
+        }
+
+        /// <summary>show でないときは高さ 0 で描く (部品の数は変わらない)。</summary>
+        static void Collapsible(bool show, Action draw)
+        {
+            EditorGUILayout.BeginFadeGroup(show ? 1f : 0f);
+            using (new EditorGUI.DisabledScope(!show)) draw();
+            EditorGUILayout.EndFadeGroup();
+        }
+
+        void DrawChanged(SvcSetData data, bool onlyLocks)
+        {
             using (new EditorGUILayout.HorizontalScope())
             {
                 EditorGUILayout.HelpBox(onlyLocks ? SVCLoc.T("プリセット・固定の変更をまだ保存していません (値は変わっていないので、ビルドは要りません)。", "The preset / lock changes aren't saved yet (no values changed, so no build is needed).")
                     : SVCLoc.T("変更はまだ反映されていません。ビルドすると反映されます。", "Your changes take effect when you build."), MessageType.Info);
-                if (onlyLocks && GUILayout.Button(SVCLoc.T("保存", "Save"), GUILayout.Width(50), GUILayout.Height(38))) EditorApplication.delayCall += SaveLocks;
+                if (onlyLocks)
+                {
+                    if (GUILayout.Button(SVCLoc.T("保存", "Save"), GUILayout.Width(50), GUILayout.Height(38))) EditorApplication.delayCall += SaveLocks;
+                }
+                else GUI.Button(new Rect(-10, -10, 1, 1), GUIContent.none, GUIStyle.none); // 部品の数をそろえる
                 if (GUILayout.Button(SVCLoc.T("元に戻す", "Revert"), GUILayout.Width(70), GUILayout.Height(38)))
                 {
                     Record();

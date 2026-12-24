@@ -73,8 +73,7 @@ namespace SpriteVariantCompressor.Editor
         public int rdoBlocks;                  // RDO で置き換えた ASTC のブロックの数
         public long lz4BeforeRdo, lz4AfterRdo; // インデックス (ASTC) を LZ4 で圧縮した大きさの目安 (単色ブロック・RDO の前・後)
         public long runtimeOtherBytes;         // 実行時のメモリ: 画像以外 (推定)
-        public long fullSizeDistTextureBytes;  // 縮小率が 1 未満のとき: 元画像を縮小しないで目安の形式にして圧縮した大きさ (0 = 測っていない)
-        public long baselineDistTextureBytes;
+        public long baselineDistTextureBytes;  // 比較用: 元画像 (縮小しない) を目安の形式にして圧縮した大きさ
         public long baselineDistOtherBytes;
         public long baselineRuntimeOtherBytes;
         public long baselineOtherBytes;  // 比較用: 画像以外 (Sprite) の推定

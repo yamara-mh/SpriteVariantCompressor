@@ -749,7 +749,7 @@ namespace SpriteVariantCompressor.Editor
                 if (r.baselineBytesTotal > 0)
                 {
                     EditorGUILayout.LabelField(new GUIContent(SVCLoc.T($"目安 ({r.baselineFormat} × {K})", $"Reference ({r.baselineFormat} × {K})"),
-                            SVCLoc.T("元画像をそのまま圧縮した場合。画像 + Sprite などの推定", "Each original simply compressed: images + sprites etc. (estimated)")),
+                            SVCLoc.T("元画像を (縮小率が 1 未満でも縮小しないで) そのまま圧縮した場合。画像 + Sprite などの推定", "Each original simply compressed: images + sprites etc. (estimated)")),
                         new GUIContent($"{r.BaselineTotal:N0} B"));
                 }
             }
@@ -907,17 +907,12 @@ namespace SpriteVariantCompressor.Editor
             }
 
             Line("配布時 (LZ4 圧縮後の目安)", "Distribution (LZ4, est.)",
-                "端末に置かれる大きさ (Unity のビルド・AssetBundle の LZ4 圧縮。ダウンロードを LZMA にしても、端末では LZ4 にして置かれます) の目安を、元画像全部と比べます。画像はゲームに入る生データを実際に LZ4HC 相当 (128 KB ごと) で圧縮して測り、画像以外は約 45 % とみなします。ASTC などの圧縮形式はほとんど縮まず、パレット (非圧縮) はよく縮みます。",
-                "Estimated size stored on the device (Unity's LZ4 build / asset bundle compression; even if downloaded as LZMA, bundles are cached as LZ4), compared with all the originals. Images are measured by actually compressing the data that goes into the game the LZ4HC way (in 128 KB chunks); non-image data is taken as about 45%. Compressed formats such as ASTC barely shrink; palettes (uncompressed) shrink well.",
+                "端末に置かれる大きさ (Unity のビルド・AssetBundle の LZ4 圧縮。ダウンロードを LZMA にしても、端末では LZ4 にして置かれます) の目安を、縮小していない元画像を全部そのまま目安の形式で圧縮したものと比べます。画像はゲームに入る生データを実際に LZ4HC 相当 (128 KB ごと) で圧縮して測り、画像以外は約 45 % とみなします。ASTC などの圧縮形式はほとんど縮まず、パレット (非圧縮) はよく縮みます。",
+                "Estimated size stored on the device (Unity's LZ4 build / asset bundle compression; even if downloaded as LZMA, bundles are cached as LZ4), compared with all the originals compressed at their full size. Images are measured by actually compressing the data that goes into the game the LZ4HC way (in 128 KB chunks); non-image data is taken as about 45%. Compressed formats such as ASTC barely shrink; palettes (uncompressed) shrink well.",
                 r.DistributionTotal, r.BaselineDistributionTotal);
-            if (r.fullSizeDistTextureBytes > 0)
-                Line("配布時 (縮小しない元画像と)", "Distribution vs. full size",
-                    "縮小率が 1 未満のとき、ほかの行の目安は、元画像を同じ縮小率で縮小して圧縮したものです (縮小で減った分は比に出ません)。この行は、縮小しない元画像を圧縮したものと比べます。",
-                    "With a downscale below 1, the reference in the other rows is the source downscaled by the same factor and compressed (so the saving from downscaling itself doesn't show). This row compares with the source compressed at its full size.",
-                    r.DistributionTotal, r.fullSizeDistTextureBytes + r.baselineDistOtherBytes);
             Line("実行時のメモリ (1 枚表示)", "Runtime memory (one shown)",
-                "1 枚を表示するために読み込んだときのメモリを、元画像 1 枚 (平均) の Sprite と比べます。このセットは 1 色だけ使うときも全部の色違いのパレットを読み込みます。画像は GPU 上の大きさ (読み書き不可なので CPU 側にコピーは残りません)。マテリアル・Sprite などはエディタで測った値からの推定です。",
-                "Memory loaded to show one image, compared with one source sprite (average). This set loads every variant's palettes even when only one is used. Images count their GPU size (they are not readable, so no CPU copy remains). Materials, sprites and the like are estimated from values measured in the editor.",
+                "1 枚を表示するために読み込んだときのメモリを、縮小していない元画像 1 枚 (平均) の Sprite と比べます。このセットは 1 色だけ使うときも全部の色違いのパレットを読み込みます。画像は GPU 上の大きさ (読み書き不可なので CPU 側にコピーは残りません)。マテリアル・Sprite などはエディタで測った値からの推定です。",
+                "Memory loaded to show one image, compared with one full-size source sprite (average). This set loads every variant's palettes even when only one is used. Images count their GPU size (they are not readable, so no CPU copy remains). Materials, sprites and the like are estimated from values measured in the editor.",
                 r.RuntimeTotal, r.BaselineRuntimeTotal / K);
         }
 
