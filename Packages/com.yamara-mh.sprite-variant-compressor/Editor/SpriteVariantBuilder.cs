@@ -1113,6 +1113,7 @@ namespace SpriteVariantCompressor.Editor
 
                 Color32[] indexF, decodedF, paletteF;
                 float[] plainImp = null; // 色違いなし: 目立つ細い線の重み
+                float[] uniformScale = null; // 色違いなし: ブロックごとの、単色にする許容誤差の倍率 (縮小記録した所は厳しく)
                 byte[] plainRaw = null; // 色違いなし: 入力を変えて試した中から選んだブロックの並び
                 bool usedDecodedF;
                 if (bi != null)
@@ -1146,6 +1147,29 @@ namespace SpriteVariantCompressor.Editor
                         // 描かない画素の誤差はほとんど数えない
                         plainImp ??= Enumerable.Repeat(1f, indexF.Length).ToArray();
                         for (int i = 0; i < spare.Length; i++) if (spare[i]) plainImp[i] = 0.02f;
+                    }
+
+                    // 縮小記録した所は、1 テクセルが何画素にも引き伸ばされるので、その分だけ誤差を重く数え、単色にする許容誤差も厳しくする
+                    // (そうしないと、引き伸ばされたブロックの形の色むらが見える)
+                    if (dice != null && dice.Shrunk > 0)
+                    {
+                        plainImp ??= Enumerable.Repeat(1f, indexF.Length).ToArray();
+                        int bs = SVCFormats.Block(ifmt), bw = (cw + bs - 1) / bs;
+                        uniformScale = Enumerable.Repeat(1f, bw * ((ch + bs - 1) / bs)).ToArray();
+                        for (int r = 0; r < dice.Count; r++)
+                        {
+                            int o = r * DiceLayout.Stride, t = dice.rects[o + 6];
+                            float ratio = (float)DiceLayout.AreaRatio(dice.rects, r);
+                            if ((t & DiceLayout.ReuseFlag) != 0 || ratio >= 1) continue;
+                            int ax = dice.rects[o + 4], ay = dice.rects[o + 5];
+                            for (int y = ay; y < Math.Min(ch, ay + DiceLayout.TexH(t, dice.rects[o + 3])); y++)
+                                for (int x = ax; x < Math.Min(cw, ax + DiceLayout.TexW(t, dice.rects[o + 2])); x++)
+                                {
+                                    plainImp[y * cw + x] *= Math.Min(16f, 1 / ratio);
+                                    int b = y / bs * bw + x / bs;
+                                    uniformScale[b] = Math.Min(uniformScale[b], Mathf.Sqrt(ratio));
+                                }
+                        }
                     }
 
                     decodedF = CompressIdx(indexF, out _);
@@ -1794,7 +1818,7 @@ namespace SpriteVariantCompressor.Editor
                         if (settings.uniformBlockDeltaE > 0)
                         {
                             var dec1 = (Color32[])decodedF.Clone();
-                            var u = UniformBlocks(raw0, dec1, cw, ch, SVCFormats.Block(ifmt), paletteF, G, KR, settings.snapPaletteCoords, settings.uniformBlockDeltaE, out int uniformN);
+                            var u = UniformBlocks(raw0, dec1, cw, ch, SVCFormats.Block(ifmt), paletteF, G, KR, settings.snapPaletteCoords, settings.uniformBlockDeltaE, uniformScale, out int uniformN);
                             if (uniformN > 0)
                             {
                                 raw0 = u;
@@ -2051,8 +2075,8 @@ namespace SpriteVariantCompressor.Editor
                     indexBytes = bi != null ? 0 : SVCFormats.Bytes(settings.indexBlock, cw, ch),
                     paletteBytes = plain ? 0 : SVCFormats.PaletteBytes(G, KR, palFmt),
                     baselineFormat = settings.baselineBlock.ToString(),
-                    // 目安は元画像をそのまま圧縮したもの (縮小したら、同じやり方・同じ縮小率で縮小した元画像を圧縮したもの)
-                    baselineBytesTotal = K0 * SVCFormats.Bytes(settings.baselineBlock, ds < 0.999f ? Downscaler.Size(Whi, ds) : Ws, ds < 0.999f ? Downscaler.Size(Hhi, ds) : Hs),
+                    // 目安の容量は、元画像をそのまま (縮小しないで) 圧縮したもの
+                    baselineBytesTotal = K0 * SVCFormats.Bytes(settings.baselineBlock, ds < 0.999f ? Whi : Ws, ds < 0.999f ? Hhi : Hs),
                     downscale = ds,
                     alignSourceWidth = alignOx != null ? Ws : 0,
                     alignSourceHeight = alignOx != null ? Hs : 0,
@@ -2166,8 +2190,8 @@ namespace SpriteVariantCompressor.Editor
                     // 画質は元画像の大きさで描いて元画像と比べる (縮小で失われた分を含む)。縮小だけで失われた分も書いておく
                     report.downscalePsnr = downscalePsnr;
                     report.notes = (report.notes.Length > 0 ? report.notes + "\n" : "") + SVCLoc.T(
-                        $"縮小率 {ds:0.##}: 画質は元画像の大きさで描いて元画像と比べています (縮小で失われた分を含む。目安も元画像をそのまま圧縮したもの)。縮小して描き戻しただけの絵は {string.Join(" / ", downscalePsnr.Select(v => v.ToString("F1")))} dB です。",
-                        $"Downscale {ds:0.##}: quality is measured by drawing at the original size and comparing with the original (including what downscaling lost; the reference is the original compressed as is). The downscaled image drawn back alone scores {string.Join(" / ", downscalePsnr.Select(v => v.ToString("F1")))} dB.");
+                        $"縮小率 {ds:0.##}: 画質は元画像の大きさで描いて元画像と比べています (縮小で失われた分を含む。目安の画質も同じ縮小率で縮小してから圧縮したもの、目安の容量は縮小しない元画像のもの)。縮小して描き戻しただけの絵は {string.Join(" / ", downscalePsnr.Select(v => v.ToString("F1")))} dB です。",
+                        $"Downscale {ds:0.##}: quality is measured by drawing at the original size and comparing with the original (including what downscaling lost; the reference quality is the original downscaled the same way and compressed; the reference size is that of the full-size original). The downscaled image drawn back alone scores {string.Join(" / ", downscalePsnr.Select(v => v.ToString("F1")))} dB.");
                 }
 
                 // ---------------------------------------------------------- 書き出す内容
@@ -2666,9 +2690,8 @@ namespace SpriteVariantCompressor.Editor
             var baseFmt = SVCFormats.ToTextureFormat(settings.baselineBlock);
             for (int k = 0; k < K0 && k < hi.Length; k++)
             {
-                r.baselinePsnr[k] = BaselinePsnr(sourcePaths[k], hi[k], Whi, Hhi, baseFmt, settings.compressionQuality, out long bd, out var baseCells, ds, dsMethod);
+                r.baselinePsnr[k] = BaselinePsnr(sourcePaths[k], hi[k], Whi, Hhi, baseFmt, settings.compressionQuality, out _, out var baseCells, ds, dsMethod);
                 (r.baselineSpotRatio[k], r.baselineBandRatio[k]) = BaselineSpots(sourcePaths[k], hi[k], Whi, Hhi, baseFmt, settings.compressionQuality, ds, dsMethod);
-                r.baselineDistTextureBytes += bd;
                 if (ours[k] != null && baseCells != null)
                 {
                     var d = ours[k].Select((v, i) => i < baseCells.Length ? v - baseCells[i] : float.NaN).ToArray();
@@ -2680,21 +2703,18 @@ namespace SpriteVariantCompressor.Editor
                 else r.diffCellMedian[k] = r.cellsBelowBaseline[k] = float.NaN;
             }
 
-            // 縮小しない元画像と比べた配布時の大きさ (上の目安は縮小したものなので、縮小で減った分は含まない)
-            r.fullSizeDistTextureBytes = 0;
-            if (!settings.autoTune)
-                for (int k = 0; k < K0 && k < hi.Length; k++)
+            // 目安の配布時の大きさは、縮小しない元画像を圧縮したもの
+            for (int k = 0; k < K0 && k < hi.Length; k++)
+            {
+                string key = BaselineKey(sourcePaths[k], Whi, Hhi, baseFmt, settings.compressionQuality, 1f, dsMethod);
+                if (!s_fullSizeCache.TryGetValue(key, out long bytes))
                 {
-                    string key = BaselineKey(sourcePaths[k], Whi, Hhi, baseFmt, settings.compressionQuality, 1f, dsMethod);
-                    if (!s_fullSizeCache.TryGetValue(key, out long bytes))
-                    {
-                        TextureUtil.CompressAndDecode(hi[k], Whi, Hhi, baseFmt, settings.compressionQuality, out _, out byte[] full);
-                        if (full == null) { r.fullSizeDistTextureBytes = 0; break; }
-                        s_fullSizeCache[key] = bytes = TextureUtil.Lz4HcSize(full);
-                    }
-
-                    r.fullSizeDistTextureBytes += bytes;
+                    TextureUtil.CompressAndDecode(hi[k], Whi, Hhi, baseFmt, settings.compressionQuality, out _, out byte[] full);
+                    s_fullSizeCache[key] = bytes = full != null ? TextureUtil.Lz4HcSize(full) : SVCFormats.Bytes(settings.baselineBlock, Whi, Hhi);
                 }
+
+                r.baselineDistTextureBytes += bytes;
+            }
 
             MeasureReferenceSlope(r, settings, sourcePaths, hi, Whi, Hhi, K0, ds, dsMethod);
         }

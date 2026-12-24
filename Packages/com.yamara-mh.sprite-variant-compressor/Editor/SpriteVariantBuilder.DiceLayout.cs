@@ -513,6 +513,7 @@ namespace SpriteVariantCompressor.Editor
             {
                 public float[][] cmp, cmpB, lab, con;
                 public bool[] opqMask;
+                public float[][] shrinkView; // ShrinkView(pm)
                 public (int[] steepX, int[] steepY, int[] opaque, double[] stepX, double[] stepY)? steps; // となりとの色の差の累積和
                 public readonly Dictionary<(bool vertical, int A, int shift), bool[]> white = new Dictionary<(bool, int, int), bool[]>();
                 public readonly Dictionary<(bool vertical, int A, int shift), float[]> mirrorVis = new Dictionary<(bool, int, int), float[]>(); // 反転して重ねた差の目立ち度
@@ -994,6 +995,9 @@ namespace SpriteVariantCompressor.Editor
                 int[] steepXPre = null, steepYPre = null, opaquePre = null;
                 double[] stepXPre = null, stepYPre = null;
                 bool needSteps = p.shrinkTolerance >= 0 || p.AnyEdit(SVCEditKind.Shrink, true) || p.AnyEdit(SVCEditKind.Magnify, true);
+                // 縮小できるかを調べる絵: 見分けにくいノイズを除いたもの (ポイントでは粗い画素がそのまま見えるので、元のまま)
+                var spm = !needSteps || p.point ? pm : p.cache?.shrinkView ?? ShrinkView(pm, w, h, p.shrinkDeltaE);
+                if (p.prepareOnly && needSteps && !p.point && p.cache != null) p.cache.shrinkView = spm;
                 if (needSteps && p.cache?.steps != null) (steepXPre, steepYPre, opaquePre, stepXPre, stepYPre) = p.cache.steps.Value;
                 else if (needSteps)
                 {
@@ -1002,7 +1006,7 @@ namespace SpriteVariantCompressor.Editor
                     // 縮小の判定用: となりとの ΔE (全色違いの最大)
                     var deX = new float[w * h];
                     var deY = new float[w * h];
-                    var labs = pm.Select(LabPremulImage).ToArray();
+                    var labs = spm.Select(LabPremulImage).ToArray();
                     System.Threading.Tasks.Parallel.For(0, h, y =>
                     {
                         for (int x = 0; x < w; x++)
@@ -1903,7 +1907,7 @@ namespace SpriteVariantCompressor.Editor
                         lock (shrinkableCache)
                             if (shrinkableCache.TryGetValue((x, y, tx, ty), out bool hit)) return hit;
                         bool r = (tx >= B || SmoothX(x, y, B, B)) && (ty >= B || SmoothY(x, y, B, B)) &&
-                                 CrossFitMax(pm, w, h, x, y, x, y, B, B, tx, ty, 0, p.shrinkDeltaE) <= p.shrinkDeltaE;
+                                 CrossFitMax(spm, w, h, x, y, x, y, B, B, tx, ty, 0, p.shrinkDeltaE) <= p.shrinkDeltaE;
                         lock (shrinkableCache) shrinkableCache[(x, y, tx, ty)] = r;
                         return r;
                     }
@@ -2733,7 +2737,7 @@ namespace SpriteVariantCompressor.Editor
                     if (ax < cw && !SmoothX(x, y, cw, ch)) return false;
                     if (ay < ch && !SmoothY(x, y, cw, ch)) return false;
                     // 引き伸ばしたときに、どの画素もどのチャンネルも「許容色変化量」以上変わらない
-                    return CrossFitMax(pm, w, h, x, y, x, y, cw, ch, ax, ay, 0, p.shrinkDeltaE) <= p.shrinkDeltaE;
+                    return CrossFitMax(spm, w, h, x, y, x, y, cw, ch, ax, ay, 0, p.shrinkDeltaE) <= p.shrinkDeltaE;
                 }
 
                 // 縮小のテクセル数と解像度の候補 (小さい順、解像度 lb 以上)。最後はそのまま (n, 1)
@@ -3467,6 +3471,8 @@ namespace SpriteVariantCompressor.Editor
                         return list.ToArray();
                     }
 
+                    // 別の場所の面を使うと、区間全体の色が一様にずれて四角い色むらに見えるので、縮小そのものより厳しくする
+                    float shareDE = p.shrinkDeltaE * ShrinkShareRatio;
                     foreach (int di in cand)
                     {
                         if (srcUsed.Contains(di) || HasSourceS(di)) continue;
@@ -3479,9 +3485,9 @@ namespace SpriteVariantCompressor.Editor
                             float best = float.MaxValue;
                             foreach (int t in Orients(di, si))
                             {
-                                float mx = CrossFitMax(pm, w, h, sp.x0, sp.y0, dp.x0, dp.y0, dp.w, dp.h, tex[si].ax, tex[si].ay, t, p.shrinkDeltaE);
+                                float mx = CrossFitMax(spm, w, h, sp.x0, sp.y0, dp.x0, dp.y0, dp.w, dp.h, tex[si].ax, tex[si].ay, t, shareDE);
                                 if (mx < best) best = mx;
-                                if (mx <= p.shrinkDeltaE)
+                                if (mx <= shareDE)
                                 {
                                     found = t;
                                     break;
@@ -4904,6 +4910,53 @@ namespace SpriteVariantCompressor.Editor
 
             /// <summary>乗算済み RGBA の絵 → (L, a, b, 不透明度) (透明な画素は L = a = b = 0)。</summary>
             internal static float[] LabPremulImage(float[] f) => BurstOps.LabPremul(f, LinLut);
+
+            /// <summary>
+            /// 縮小記録の判定に使う絵: まわり (5 × 5 のなめらかな平均) との差が小さい (許容色変化量 × ShrinkNoiseRatio まで)画素を、その平均にする。
+            /// 1 画素ごとの細かな揺れ (ディザ・紙の質感など) は、同じ大きさの差でも面の色の差より見分けにくいので、縮小で消えてよいものとして数えない。
+            /// 線・点・輪郭はまわりとの差が大きいのでそのまま残り、面の色のずれは今までどおり許容色変化量で判定する。
+            /// </summary>
+            /// <summary>見分けにくいノイズとみなす、まわりとの差の上限 (縮小記録の許容色変化量に対する割合)。</summary>
+            const float ShrinkNoiseRatio = 0.7f;
+            /// <summary>縮小した区間どうしの共有の許容誤差 (縮小記録の許容色変化量に対する割合)。</summary>
+            const float ShrinkShareRatio = 0.4f;
+            internal static float[][] ShrinkView(float[][] pm, int w, int h, float tol)
+            {
+                var res = new float[pm.Length][];
+                var kernel = new[] { 1 / 16f, 4 / 16f, 6 / 16f, 4 / 16f, 1 / 16f };
+                for (int k = 0; k < pm.Length; k++)
+                {
+                    var f = pm[k];
+                    var t = new float[f.Length];
+                    var o = res[k] = new float[f.Length];
+                    System.Threading.Tasks.Parallel.For(0, h, y =>
+                    {
+                        for (int x = 0; x < w; x++)
+                            for (int d = -2; d <= 2; d++)
+                            {
+                                int s = (y * w + Math.Min(w - 1, Math.Max(0, x + d))) * 4, q = (y * w + x) * 4;
+                                for (int c = 0; c < 4; c++) t[q + c] += f[s + c] * kernel[d + 2];
+                            }
+                    });
+                    System.Threading.Tasks.Parallel.For(0, h, y =>
+                    {
+                        for (int x = 0; x < w; x++)
+                        {
+                            int q = (y * w + x) * 4;
+                            for (int d = -2; d <= 2; d++)
+                            {
+                                int s = (Math.Min(h - 1, Math.Max(0, y + d)) * w + x) * 4;
+                                for (int c = 0; c < 4; c++) o[q + c] += t[s + c] * kernel[d + 2];
+                            }
+
+                            if (PremulDE(f[q], f[q + 1], f[q + 2], f[q + 3], o[q], o[q + 1], o[q + 2], o[q + 3]) > tol * ShrinkNoiseRatio)
+                                Array.Copy(f, q, o, q, 4);
+                        }
+                    });
+                }
+
+                return res;
+            }
 
             /// <summary>LabPremulImage の 2 画素の PremulDE。</summary>
             internal static float LabDE(float[] l1, int o1, float[] l2, int o2)

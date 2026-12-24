@@ -53,15 +53,15 @@ namespace SpriteVariantCompressor.Editor
             return r;
         }
 
-        /// <summary>ブロック (x0, y0)–(x1, y1) の模様の明暗差: 大きい方から 3 分の 1 の画素の平均。</summary>
-        internal static float Block(float[] map, int W, int x0, int y0, int x1, int y1)
+        /// <summary>ブロック (x0, y0)–(x1, y1) の値: 大きい方から 1 / part (模様は 3 分の 1) の画素の平均。</summary>
+        internal static float Block(float[] map, int W, int x0, int y0, int x1, int y1, int part = 3)
         {
             var v = new float[(x1 - x0) * (y1 - y0)];
             int c = 0;
             for (int y = y0; y < y1; y++)
                 for (int x = x0; x < x1; x++) v[c++] = map[y * W + x];
             Array.Sort(v);
-            int m = Math.Max(1, c / 3);
+            int m = Math.Max(1, c / part);
             float s = 0;
             for (int i = c - m; i < c; i++) s += v[i];
             return s / m;
