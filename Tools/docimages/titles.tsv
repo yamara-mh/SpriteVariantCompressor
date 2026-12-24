@@ -50,6 +50,7 @@ smoothIterations	なめらかにする回数
 paletteSmoothness	パレットのなめらかさ
 seed	乱数の種
 filterMode	フィルターモード
+easuUse	FSR 1 を使う条件
 easuMaxScale	FSR 1 を使う倍率
 snapPaletteCoords	パレットの位置を丸める
 noPadding	のりしろを用いない (ポイント推奨)

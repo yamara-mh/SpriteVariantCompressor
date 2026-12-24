@@ -147,6 +147,9 @@ namespace SpriteVariantCompressor.Editor
             public bool easu;
             /// <summary>FSR 1 で描く所: 1 画素あたりのテクセルがこれ以下 (設定の easuMaxScale)。</summary>
             public float easuMaxScale = 0.99f;
+            /// <summary>画素ごとの、FSR 1 を使わずバイリニアで描く印 (null = 無し。色違いごと。1 つだけなら全部の色違いで共通)。</summary>
+            public bool[][] bilinear;
+            internal bool[] Bilinear(int variant) => bilinear == null || bilinear.Length == 0 ? null : bilinear[variant < bilinear.Length ? variant : 0];
 
             /// <summary>色違い variant の座標。</summary>
             internal float[] Pos(int variant) => posByVariant != null && variant < posByVariant.Length ? posByVariant[variant] : pos;

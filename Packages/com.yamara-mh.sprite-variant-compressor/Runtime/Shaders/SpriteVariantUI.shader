@@ -77,7 +77,7 @@ Shader "SpriteVariantCompressor/UI"
             {
                 float4 positionCS : SV_POSITION;
                 half4 color : COLOR;
-                float2 uv : TEXCOORD0;
+                float3 uv : TEXCOORD0;
                 float4 positionOS : TEXCOORD1;
                 nointerpolation float variant : TEXCOORD2;
                 UNITY_VERTEX_OUTPUT_STEREO
@@ -90,7 +90,7 @@ Shader "SpriteVariantCompressor/UI"
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
                 o.positionOS = v.positionOS;
                 o.positionCS = TransformObjectToHClip(v.positionOS.xyz);
-                o.uv = v.uv;
+                o.uv = float3(v.uv, 0);
                 o.color = v.color * _Color;
                 o.variant = _Variant + floor(v.uv1.x + 0.5);
                 // 色違いごとのブロック: 描かない色違いの四角形は潰す
@@ -172,7 +172,7 @@ Shader "SpriteVariantCompressor/UI"
             {
                 float4 positionCS : SV_POSITION;
                 half4 color : COLOR;
-                float2 uv : TEXCOORD0;
+                float3 uv : TEXCOORD0;
                 float4 positionOS : TEXCOORD1;
                 nointerpolation float variant : TEXCOORD2;
                 UNITY_VERTEX_OUTPUT_STEREO
@@ -185,7 +185,7 @@ Shader "SpriteVariantCompressor/UI"
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
                 o.positionOS = v.positionOS;
                 o.positionCS = TransformObjectToHClip(v.positionOS.xyz);
-                o.uv = v.uv;
+                o.uv = float3(v.uv, 0);
                 o.color = v.color * _Color;
                 o.variant = _Variant + floor(v.uv1.x + 0.5);
                 // 色違いごとのブロック: 描かない色違いの四角形は潰す

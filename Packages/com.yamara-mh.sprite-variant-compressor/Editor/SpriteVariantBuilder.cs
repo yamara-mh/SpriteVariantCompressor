@@ -87,7 +87,7 @@ namespace SpriteVariantCompressor.Editor
         const float NaturalLooseness = 2f;
 
         /// <summary>作られるものが変わった版。入力ハッシュに入るので、画面だけの変更では上げない (全部作り直しになるため)。</summary>
-        public const string BuilderVersion = "0.86.0";
+        public const string BuilderVersion = "0.89.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -612,7 +612,13 @@ namespace SpriteVariantCompressor.Editor
 
                             src = Downscaler.Apply(pm, smoothWeight, W, H, ds, bs.downscaleMethod, out nw, out nh);
                             // 縮小で失われた分 (縮小して描き戻した絵と元の差)。拡大記録で取り戻す所を選ぶのと、品質レポートに使う
-                            detail = new DetailSource { hi = pm, hw = W, hh = H, smoothed = smoothed };
+                            // 拡大記録のテクセル: バイリニアで描くなら、線に沿ってならす前の元画像から作る (ならすのは FSR 1 のためなので、
+                            // 細かい文字がかすれるだけになる)。FSR 1 で描くなら、ならした絵から、FSR 1 で描いた結果が合うように作る
+                            detail = new DetailSource
+                            {
+                                hi = pm, raw = smoothed != null && settings.MagnifiedIsBilinear ? srcHi.Select(Downscaler.Premul).ToArray() : pm, hw = W, hh = H, smoothed = smoothed,
+                                easuScale = Downscaler.easu && !settings.MagnifiedIsBilinear ? settings.EasuScale : 0,
+                            };
                             downscalePsnr = detail.MeasureLoss(src, nw, nh);
                             log.AppendLine($"  downscale {ds:0.###} ({bs.downscaleMethod}): {W}x{H} -> {nw}x{nh}, PSNR vs original {string.Join(", ", downscalePsnr.Select(v => v.ToString("F2")))} dB");
                             if (fbk != null) (fbk.small, fbk.smallW, fbk.smallH, fbk.detail, fbk.downscalePsnr) = (src, nw, nh, detail, downscalePsnr);
@@ -1948,7 +1954,7 @@ namespace SpriteVariantCompressor.Editor
                         if (evals.TryGetValue(f, out var e)) return e;
                         var pal = PaletteEncoder.Compress(srcPal, G, KR, f, settings.compressionQuality, usage, out byte[] raw, out _);
                         if (pal == null || (f != SVCPaletteFormat.Uncompressed && raw == null)) return null;
-                        var c = new Quality.ReconSource(o2a, cw, ch, decodedF, pal, G) { posByVariant = o2aV, snap = settings.snapPaletteCoords, point = settings.filterMode == SVCFilter.Point, easu = settings.filterMode == SVCFilter.Easu, easuMaxScale = settings.easuMaxScale };
+                        var c = new Quality.ReconSource(o2a, cw, ch, decodedF, pal, G) { posByVariant = o2aV, snap = settings.snapPaletteCoords, point = settings.filterMode == SVCFilter.Point, easu = settings.filterMode == SVCFilter.Easu, easuMaxScale = settings.EasuScale };
                         var ps = new float[K0];
                         var sp = new float[K0];
                         var bd = new float[K0];
@@ -2147,6 +2153,17 @@ namespace SpriteVariantCompressor.Editor
                     report.uniformQuads = all > 0 ? same / (float)all : -1;
                 }
 
+                // ---------------------------------------------------------- FSR 1 とバイリニアの使い分け (区間ごと。描いた結果で選ぶ)
+                bool[][] bilOf = null;
+                if (dice != null && settings.filterMode == SVCFilter.Easu && !(MeasuredRefine.Current != null && MeasuredRefine.Current.pass1))
+                {
+                    // 追加の色違いは、ベースが描いた結果で選んだ印をそのまま使う
+                    if (bi == null || settings.easuUse != SVCEasuUse.Auto)
+                        FilterChoice.Choose(dice, indexRect, new Quality.ReconSource(o2a, cw, ch, decodedF, paletteF, G) { snap = settings.snapPaletteCoords }, srcHi, Whi, Hhi, Ws, Hs, alignOx, alignOy, settings.easuUse, log);
+                    if (dice.bilinear != null) bilOf = FilterChoice.Pixels(dice, W0, H0, indexRect, dice.HasMasks ? K0 : 1);
+                    Lap("filter choice");
+                }
+
                 float[][] ourCells = null;
                 if (settings.measureQuality)
                 {
@@ -2159,7 +2176,7 @@ namespace SpriteVariantCompressor.Editor
                     report.spotRatio = new float[K0];
                     report.bandRatio = new float[K0];
                     var ctx = new Quality.ReconSource(o2a, cw, ch, decodedF, paletteF, G)
-                    { posByVariant = o2aV, snap = settings.snapPaletteCoords, point = settings.filterMode == SVCFilter.Point, easu = settings.filterMode == SVCFilter.Easu, easuMaxScale = settings.easuMaxScale };
+                    { posByVariant = o2aV, snap = settings.snapPaletteCoords, point = settings.filterMode == SVCFilter.Point, easu = settings.filterMode == SVCFilter.Easu, easuMaxScale = settings.EasuScale, bilinear = bilOf };
 
                     System.Threading.Tasks.Parallel.For(0, K0, k =>
                         report.psnr[k] = Quality.PsnrReconstruction(OrigFor(k), W0, H0, ctx, k, GridOf(k), out cellsOut[k], out report.spotRatio[k], out report.bandRatio[k]));

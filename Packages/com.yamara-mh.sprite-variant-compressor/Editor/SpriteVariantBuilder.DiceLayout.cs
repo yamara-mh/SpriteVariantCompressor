@@ -68,7 +68,11 @@ namespace SpriteVariantCompressor.Editor
             /// <summary>色違いごとのブロックの数。</summary>
             public int VariantBlockCount => masks == null ? 0 : masks.Count(m => m != 0 && (m & (m - 1)) == 0);
             public int MaskOf(int r) => masks == null || r < 0 || r >= masks.Length ? 0 : masks[r];
-            public static bool InMask(int mask, int k) => mask == 0 || ((mask >> k) & 1) != 0;
+            /// <summary>頂点の印のうち、バイリニアで描く四角形 (色違いは 20 までなので重ならない)。</summary>
+            public const int BilinearBit = 1 << 30;
+            /// <summary>区間ごとの、FSR 1 のセットでもバイリニアで描く印 (null = 無し。FilterChoice が決める)。</summary>
+            public int[] bilinear;
+            public static bool InMask(int mask, int k) => (mask &= ~BilinearBit) == 0 || ((mask >> k) & 1) != 0;
 
             /// <summary>縮小して記録した区間の数。</summary>
             public int Shrunk { get; private set; }
@@ -3783,6 +3787,7 @@ namespace SpriteVariantCompressor.Editor
                     block = data.diceBlock, atlasWidth = data.indexWidth, atlasHeight = data.indexHeight,
                     workWidth = data.report.indexRect.width, workHeight = data.report.indexRect.height, rects = data.diceRects,
                     masks = data.diceMasks, variantCount = data.VariantCount,
+                    bilinear = data.diceBilinear != null && data.diceBilinear.Length > 0 ? data.diceBilinear : null,
                 };
                 d.Reused = Enumerable.Range(0, d.Count).Count(r => (d.rects[r * Stride + 6] & ReuseFlag) != 0);
                 d.Shrunk = Enumerable.Range(0, d.Count).Count(r => AreaRatio(d.rects, r) < 1);
@@ -5697,6 +5702,7 @@ namespace SpriteVariantCompressor.Editor
                 data.diceBlock = block;
                 data.diceRects = rects;
                 data.diceMasks = masks;
+                data.diceBilinear = bilinear;
                 if (data.report != null)
                 {
                     data.report.gridOffsetX = gridX;

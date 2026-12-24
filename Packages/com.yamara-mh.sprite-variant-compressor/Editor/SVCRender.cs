@@ -58,6 +58,7 @@ namespace SpriteVariantCompressor.Editor
             scale = Math.Max(1, scale);
             int W = sw * scale, H = sh * scale;
             var pos = new float[W * H * 2];
+            var bil = dice?.bilinear == null ? null : new bool[W * H];
             System.Threading.Tasks.Parallel.For(0, H, y =>
             {
                 for (int x = 0; x < W; x++)
@@ -72,6 +73,7 @@ namespace SpriteVariantCompressor.Editor
                     {
                         int rr = dice.RectOf(wx, wy, k);
                         if (rr < 0) continue;
+                        if (bil != null) bil[y * W + x] = data.IsBilinear(rr);
                         var ap = SpriteVariantBuilder.DiceLayout.AtlasPoint(dice.rects, rr, wxc, wyc);
                         pos[i] = ap.x;
                         pos[i + 1] = ap.y;
@@ -84,7 +86,7 @@ namespace SpriteVariantCompressor.Editor
                 }
             });
 
-            var src = new Quality.ReconSource(pos, iw, ih, index, palette, data.gridSize) { snap = data.settings != null && data.settings.snapPaletteCoords, point = data.settings != null && data.settings.filterMode == SVCFilter.Point, easu = data.settings != null && data.settings.filterMode == SVCFilter.Easu, easuMaxScale = data.settings != null ? data.settings.easuMaxScale : 0.99f };
+            var src = new Quality.ReconSource(pos, iw, ih, index, palette, data.gridSize) { snap = data.settings != null && data.settings.snapPaletteCoords, point = data.settings != null && data.settings.filterMode == SVCFilter.Point, easu = data.settings != null && data.settings.filterMode == SVCFilter.Easu, easuMaxScale = data.EasuScale, bilinear = bil == null ? null : new[] { bil, } };
             outW = W;
             outH = H;
             return Quality.ReconImage(W, H, src, k, 0, 0, W, H);
