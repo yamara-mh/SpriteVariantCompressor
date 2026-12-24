@@ -4456,6 +4456,9 @@ namespace SpriteVariantCompressor.Editor
 
             /// <summary>最小二乗の正則化の強さ (テクセルを受け持つ画素の平均に寄せる。のりしろなど画素の中心に効かないテクセルが決まる)。</summary>
             const double FitLambda = 0.02;
+            /// <summary>縮小記録のテクセルを求めるときの、ブロックの辺の画素の重み (中の画素 = 1。四隅はその 2 乗) と、重くする幅 (画素)。</summary>
+            const float EdgeWeight = 4f;
+            const int EdgeWidth = 3;
 
             /// <summary>
             /// 1 軸: 画素 n をテクセル m (と両側ののりしろ 1 つずつ。添え字 = テクセル + 1) で表すときの、画素 p の中心の
@@ -4465,7 +4468,7 @@ namespace SpriteVariantCompressor.Editor
             {
                 public int n, m;
                 public int[] j0;
-                public float[] f;
+                public float[] f, wt;
                 public int[] lo, hi; // テクセル j (添え字 j + 1) が受け持つ画素の範囲 [lo, hi) (区間の左端から。外は画像の端まで伸ばす)
                 public double[] sub, cp, den;
 
@@ -4479,6 +4482,7 @@ namespace SpriteVariantCompressor.Editor
                     int N = m + 2;
                     j0 = new int[n];
                     f = new float[n];
+                    wt = new float[n];
                     var diag = new double[N];
                     var off = new double[N];
                     double r = (double)m / n;
@@ -4489,9 +4493,13 @@ namespace SpriteVariantCompressor.Editor
                         double fr = Math.Max(0, a - j);
                         j0[p] = j;
                         f[p] = (float)fr;
-                        diag[j + 1] += (1 - fr) * (1 - fr);
-                        diag[j + 2] += fr * fr;
-                        off[j + 1] += (1 - fr) * fr;
+                        // となりのブロックと接するキワの画素ほど重くして、境目で色がずれないようにする
+                        double g = m < n ? 1 + (EdgeWeight - 1) * Math.Max(0, 1 - Math.Min(p, n - 1 - p) / (double)EdgeWidth) : 1;
+                        wt[p] = (float)g;
+                        g = wt[p];
+                        diag[j + 1] += g * (1 - fr) * (1 - fr);
+                        diag[j + 2] += g * fr * fr;
+                        off[j + 1] += g * (1 - fr) * fr;
                     }
 
                     sub = new double[N];
@@ -4543,14 +4551,14 @@ namespace SpriteVariantCompressor.Editor
                 var tex = new float[NX * NY * 4];
                 int need = ((axY.n + axY.hi[NY - 1] - axY.lo[0]) * NX + Math.Max(NX, NY)) * 4;
                 if (s_fitWork == null || s_fitWork.Length < need) s_fitWork = new double[need];
-                fixed (float* pf = f, pt = tex, lut = LinLut, xf = axX.f, yf = axY.f)
+                fixed (float* pf = f, pt = tex, lut = LinLut, xf = axX.f, yf = axY.f, xw = axX.wt, yw = axY.wt)
                 fixed (int* xj = axX.j0, xl = axX.lo, xh = axX.hi, yj = axY.j0, yl = axY.lo, yh = axY.hi)
                 fixed (double* xs = axX.sub, xc = axX.cp, xd = axX.den, ys = axY.sub, yc = axY.cp, yd = axY.den, wk = s_fitWork)
                 {
                     var c = new DiceBurst.FitCtx
                     {
-                        ax = new DiceBurst.Axis { n = axX.n, m = axX.m, j0 = xj, lo = xl, hi = xh, f = xf, sub = xs, cp = xc, den = xd },
-                        ay = new DiceBurst.Axis { n = axY.n, m = axY.m, j0 = yj, lo = yl, hi = yh, f = yf, sub = ys, cp = yc, den = yd },
+                        ax = new DiceBurst.Axis { n = axX.n, m = axX.m, j0 = xj, lo = xl, hi = xh, f = xf, wt = xw, sub = xs, cp = xc, den = xd },
+                        ay = new DiceBurst.Axis { n = axY.n, m = axY.m, j0 = yj, lo = yl, hi = yh, f = yf, wt = yw, sub = ys, cp = yc, den = yd },
                         f = pf, tex = pt, lut = lut, work = wk, w = w, h = h, x0 = x0, y0 = y0, lambda = FitLambda,
                         dx = dx, dy = dy, t = t, maxErr = maxErr, maxLimit = maxLimit, opposite = OppositeColorDeltaE, alphaDE = AlphaDE,
                     };

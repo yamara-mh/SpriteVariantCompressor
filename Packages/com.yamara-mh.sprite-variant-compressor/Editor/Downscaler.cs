@@ -522,6 +522,32 @@ namespace SpriteVariantCompressor.Editor
         public int hw, hh;
         public double sx, sy; // 元の解像度の画素 / 縮小した画素
         public int[] offX, offY;
+        /// <summary>raw を waifu2x で 2 倍に拡大した絵 (色違いごと。null = 使わない) と、それに合わせる度合い (0〜1)。</summary>
+        public Upscaler[] up;
+        public float hint;
+
+        /// <summary>拡大記録した区間を作るのに要る所を拡大しておく。戻り値 = 計算した区画の数。</summary>
+        public int PrepareHint(SpriteVariantBuilder.DiceLayout dice)
+        {
+            int n = 0;
+            for (int k = 0; up != null && k < up.Length; k++)
+            {
+                var areas = new System.Collections.Generic.List<RectInt>();
+                for (int r = 0; r < dice.Count; r++)
+                {
+                    int o = r * SpriteVariantBuilder.DiceLayout.Stride, t = dice.rects[o + 6], rw = dice.rects[o + 2], rh = dice.rects[o + 3];
+                    int nx = SpriteVariantBuilder.DiceLayout.TexW(t, rw), ny = SpriteVariantBuilder.DiceLayout.TexH(t, rh);
+                    if ((t & SpriteVariantBuilder.DiceLayout.ReuseFlag) != 0 || nx < rw || ny < rh || nx == rw && ny == rh || !SpriteVariantBuilder.DiceLayout.InMask(dice.MaskOf(r), k)) continue;
+                    int x0 = (int)Math.Floor((dice.rects[o] + offX[k] - 1) * sx) - 2, x1 = (int)Math.Ceiling((dice.rects[o] + offX[k] + rw + 1) * sx) + 2;
+                    int y0 = (int)Math.Floor((dice.rects[o + 1] + offY[k] - 1) * sy) - 2, y1 = (int)Math.Ceiling((dice.rects[o + 1] + offY[k] + rh + 1) * sy) + 2;
+                    areas.Add(new RectInt(x0, y0, x1 - x0, y1 - y0));
+                }
+
+                n += up[k].Need(areas);
+            }
+
+            return n;
+        }
 
         /// <summary>範囲 (x0, y0, rw, rh) をテクセル nx × ny (まわり 1 テクセルも) で。nearest なら真ん中の画素、そうでなければ覆う範囲の平均。</summary>
         public float[][] Texels(int mask, Func<int, int, bool> inMask, int x0, int y0, int rw, int rh, int nx, int ny, bool nearest)
@@ -570,20 +596,21 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
-                if (!nearest) Fit(f, t, TW, TH, (x0 + offX[k]) * sx, (y0 + offY[k]) * sy, nx / (rw * sx), ny / (rh * sy));
+                if (!nearest) Fit(f, up?[k], t, TW, TH, (x0 + offX[k]) * sx, (y0 + offY[k]) * sy, nx / (rw * sx), ny / (rh * sy));
             });
 
             return res;
         }
 
         internal static bool ClampDetail = true;
+        const int HintRounds = 10;
 
         /// <summary>
         /// テクセルを、バイリニアで描き戻したときに元の解像度の画素に一番近くなるように直す (差をテクセルに配って足し戻す)。
         /// 覆う範囲の平均だけだと、元の画素とテクセルの位置が合わない分だけぼける。不透明な所・透明な所の不透明度は変えない (FitBilinear と同じ)。
         /// (ox, oy) = 範囲の左下 (元の解像度の画素)、ux・uy = 元の 1 画素あたりのテクセル数。t は周り 1 テクセル込み。
         /// </summary>
-        void Fit(float[] f, float[] t, int TW, int TH, double ox, double oy, double ux, double uy)
+        void Fit(float[] f, Upscaler up2, float[] t, int TW, int TH, double ox, double oy, double ux, double uy)
         {
             int px0 = Math.Max(0, (int)Math.Floor(ox - 1 / ux)), px1 = Math.Min(hw, (int)Math.Ceiling(ox + (TW - 1) / ux) + 1);
             int py0 = Math.Max(0, (int)Math.Floor(oy - 1 / uy)), py1 = Math.Min(hh, (int)Math.Ceiling(oy + (TH - 1) / uy) + 1);
@@ -610,9 +637,29 @@ namespace SpriteVariantCompressor.Editor
                             }
                 }
 
+            // 2 倍に拡大した絵にも合わせる: 元の画素 1 つの重み = 1 − hint、拡大した絵の画素 1 つの重み = hint ÷ 4
+            float w1 = up2 != null ? 1 - hint : 1, w2 = up2 != null ? hint / 4 : 0;
+            if (up2 != null)
+                for (int j = 0; j < TH; j++)
+                    for (int i = 0; i < TW; i++)
+                    {
+                        int x = Mathf.Clamp((int)((ox + (i - 0.5) / ux) * 2), 1, 2 * hw - 2), y = Mathf.Clamp((int)((oy + (j - 0.5) / uy) * 2), 1, 2 * hh - 2), o = (j * TW + i) * 3;
+                        for (int v = y - 1; v <= y + 1; v++)
+                            for (int u = x - 1; u <= x + 1; u++)
+                            {
+                                var p = up2.pixels[v * 2 * hw + u];
+                                lo[o] = Math.Min(lo[o], p.r / 255f);
+                                hi[o] = Math.Max(hi[o], p.r / 255f);
+                                lo[o + 1] = Math.Min(lo[o + 1], p.g / 255f);
+                                hi[o + 1] = Math.Max(hi[o + 1], p.g / 255f);
+                                lo[o + 2] = Math.Min(lo[o + 2], p.b / 255f);
+                                hi[o + 2] = Math.Max(hi[o + 2], p.b / 255f);
+                            }
+                    }
+
             bool fsr = Math.Max(ux, uy) <= easuScale + 0.001;
             var tap = new Vector4[12];
-            for (int it = 0; it < 6; it++)
+            for (int it = 0; it < (up2 != null ? HintRounds : 6); it++)
             {
                 Array.Clear(corr, 0, corr.Length);
                 Array.Clear(wsum, 0, wsum.Length);
@@ -629,7 +676,7 @@ namespace SpriteVariantCompressor.Editor
                         if (i < 0 || i + 1 >= TW) continue;
                         float fu = (float)(u - i);
                         int q = j * TW + i, s = (py * hw + px) * 4;
-                        float a = (1 - fu) * (1 - fv), b = fu * (1 - fv), c = (1 - fu) * fv, d = fu * fv;
+                        float a = (1 - fu) * (1 - fv) * w1, b = fu * (1 - fv) * w1, c = (1 - fu) * fv * w1, d = fu * fv * w1;
                         wsum[q] += a;
                         wsum[q + 1] += b;
                         wsum[q + TW] += c;
@@ -658,7 +705,7 @@ namespace SpriteVariantCompressor.Editor
 
                         for (int ch = 0; ch < 4; ch++)
                         {
-                            float e = f[s + ch] - (t[q * 4 + ch] * a + t[(q + 1) * 4 + ch] * b + t[(q + TW) * 4 + ch] * c + t[(q + TW + 1) * 4 + ch] * d);
+                            float e = f[s + ch] - (t[q * 4 + ch] * a + t[(q + 1) * 4 + ch] * b + t[(q + TW) * 4 + ch] * c + t[(q + TW + 1) * 4 + ch] * d) / w1;
                             corr[q * 4 + ch] += e * a;
                             corr[(q + 1) * 4 + ch] += e * b;
                             corr[(q + TW) * 4 + ch] += e * c;
@@ -666,6 +713,37 @@ namespace SpriteVariantCompressor.Editor
                         }
                     }
                 }
+
+                if (up2 != null)
+                    for (int py = 2 * py0; py < 2 * py1; py++)
+                    {
+                        double v = ((py + 0.5) / 2 - oy) * uy + 0.5;
+                        int j = (int)Math.Floor(v);
+                        if (j < 0 || j + 1 >= TH) continue;
+                        float fv = (float)(v - j);
+                        for (int px = 2 * px0; px < 2 * px1; px++)
+                        {
+                            double u = ((px + 0.5) / 2 - ox) * ux + 0.5;
+                            int i = (int)Math.Floor(u);
+                            if (i < 0 || i + 1 >= TW) continue;
+                            float fu = (float)(u - i);
+                            int q = j * TW + i, q0 = q * 4, q1 = q0 + 4, q2 = q0 + TW * 4, q3 = q2 + 4;
+                            float a = (1 - fu) * (1 - fv), b = fu * (1 - fv), c = (1 - fu) * fv, d = fu * fv;
+                            wsum[q] += a * w2;
+                            wsum[q + 1] += b * w2;
+                            wsum[q + TW] += c * w2;
+                            wsum[q + TW + 1] += d * w2;
+                            var p = up2.pixels[py * 2 * hw + px];
+                            for (int ch = 0; ch < 4; ch++)
+                            {
+                                float e = ((ch == 0 ? p.r : ch == 1 ? p.g : ch == 2 ? p.b : p.a) / 255f - (t[q0 + ch] * a + t[q1 + ch] * b + t[q2 + ch] * c + t[q3 + ch] * d)) * w2;
+                                corr[q0 + ch] += e * a;
+                                corr[q1 + ch] += e * b;
+                                corr[q2 + ch] += e * c;
+                                corr[q3 + ch] += e * d;
+                            }
+                        }
+                    }
 
                 for (int q = 0; q < TW * TH; q++)
                 {

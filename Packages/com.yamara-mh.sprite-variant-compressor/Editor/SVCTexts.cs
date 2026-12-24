@@ -240,6 +240,14 @@
             "Keeps patterns from being crushed, or from surviving in some spots and vanishing in others. Higher values magnify fainter patterns too.",
             "The index grows by the magnified areas. Too high also magnifies the grain of cloth and wood widely.");
 
+        public static readonly LocText UpscaleHint = S("拡大の手がかり (waifu2x)", "Upscale hint (waifu2x)",
+            "元画像を、イラスト向けの拡大 AI「waifu2x」で 2 倍に拡大し、その絵を手がかりに使います (0〜100。既定 30、0 = 使わない)。計算はこの PC の中だけで行い、画像を外に送りません。\n・拡大記録: テクセルを、元画像だけでなく拡大した絵にも合わせます。値はその度合いです。\n・FSR 1 とバイリニアの使い分け: 拡大して表示したときの手本を、拡大した絵にします (全色違いの画素の合計が約 800 万を超える大きなセットでは使いません)。",
+            "画面に大きく表示したときの輪郭・線が、元の絵を高い解像度で描いたものに近づきます。容量はほとんど変わりません。",
+            "大きくしすぎると、等倍で見たときに元画像からわずかに離れます。ビルドの時間が数秒延びます (大きな画像 1 枚の全体で約 1.5 秒)。写真のような絵では効果が小さいことがあります。",
+            "Upscales the source 2x with waifu2x, an upscaling AI for illustrations, and uses the result as a hint (0-100, default 30, 0 = off). It runs only on this PC; images are not sent anywhere.\n- Magnified areas: texels are fitted to the upscaled image as well as to the source. The value is how strongly.\n- Choosing between FSR 1 and bilinear: the upscaled image is the reference for enlarged display (not used for large sets, above about 8 million pixels over all variants).",
+            "Outlines and lines look closer to artwork drawn at a higher resolution when shown enlarged. The size hardly changes.",
+            "Too high moves the 1:1 look slightly away from the source. Building takes a few seconds longer (about 1.5 s for one whole large image). Photo-like images may benefit less.");
+
         public static readonly LocText DiceBlockCustom = S("ブロックの一辺 (px)", "Block size (px)",
             "ダイシングのブロックの一辺を自由に指定します (8〜256)。実際の大きさは、インデックスの圧縮のブロック (ASTC 6x6 なら 6 px) の倍数からのりしろ 2 px を引いたものに切り上げます (圧縮のブロックをまたがないようにするため)。自動では、決まった候補を試したあと、一番良かった大きさのとなり (圧縮のブロック 1 つ分大きい・小さい) も試します。",
             "絵の模様の繰り返しや対称な部分の大きさに合わせると、共有されやすくなることがあります。",

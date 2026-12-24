@@ -22,7 +22,7 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>区間ごとの印 (dice.bilinear) を決める。使い分けない設定なら null にする。</summary>
         internal static void Choose(DL dice, RectInt ir, Quality.ReconSource src, Color32[][] hi, int W, int H, int workW, int workH,
-            int[] alignX, int[] alignY, SVCEasuUse use, StringBuilder log)
+            int[] alignX, int[] alignY, SVCEasuUse use, StringBuilder log, Upscaler[] up = null)
         {
             dice.bilinear = null;
             if (use != SVCEasuUse.Auto && use != SVCEasuUse.NotMagnified) return;
@@ -45,7 +45,7 @@ namespace SpriteVariantCompressor.Editor
                     {
                         if (!DL.InMask(dice.MaskOf(r), k)) continue;
                         int o = r * S;
-                        // 等倍で FSR 1 になる所は、等倍の描画を元画像と直接比べる。拡大して表示したときの分 (2 倍。元画像はバイキュービックで拡大) も足す
+                        // 等倍で FSR 1 になる所は、等倍の描画を元画像と直接比べる。拡大して表示したときの分 (2 倍。元画像は waifu2x の拡大 up か、なければバイキュービックで拡大) も足す
                         Vector2 p0 = DL.AtlasPoint(rects, r, rects[o], rects[o + 1]);
                         Vector2 px = DL.AtlasPoint(rects, r, rects[o] + 1, rects[o + 1]) - p0, py = DL.AtlasPoint(rects, r, rects[o], rects[o + 1] + 1) - p0;
                         double texels = Math.Max((Math.Abs(px.x) + Math.Abs(px.y)) * dx, (Math.Abs(py.x) + Math.Abs(py.y)) * dy);
@@ -66,7 +66,7 @@ namespace SpriteVariantCompressor.Editor
                     }
 
                     var arr = jobs.ToArray();
-                    BurstOps.CompareFilters(tex, src.width, src.height, pm, W, H, arr, GradientWeight);
+                    BurstOps.CompareFilters(tex, src.width, src.height, pm, W, H, arr, GradientWeight, up?[k].pixels);
                     foreach (var j in arr)
                     {
                         ef[j.region] += j.easu / (j.scale * j.scale);

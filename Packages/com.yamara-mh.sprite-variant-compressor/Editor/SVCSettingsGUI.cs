@@ -202,6 +202,8 @@ namespace SpriteVariantCompressor.Editor
             P(SVCTexts.MagnifyPattern, Kind.Tradeoff, "magnifyPattern", l => settings.magnifyPattern = EditorGUILayout.IntSlider(l, settings.magnifyPattern, 0, 100), byBase: true, visible: Magnify);
             P(SVCTexts.MagnifyMode, Kind.Tradeoff, "magnifyMode", l => MagnifyModePopup(settings), detail: true, byBase: true, visible: Magnify,
                 after: () => MagnifyModeInfo(settings));
+            P(SVCTexts.UpscaleHint, Kind.Quality, "upscaleHint", l => settings.upscaleHint = EditorGUILayout.IntSlider(l, settings.upscaleHint, 0, 100), byBase: true,
+                visible: () => Packed() && settings.filterMode != SVCFilter.Point && (settings.magnifyComplexAreas || settings.filterMode == SVCFilter.Easu));
             P(SVCTexts.SeamBlend, Kind.Quality, "seamBlend", l => settings.seamBlend = PercentSlider(l, settings.seamBlend, 100f), detail: true, byBase: true,
                 visible: () => Packed() && (settings.magnifyComplexAreas || settings.shrinkSimpleAreas));
 

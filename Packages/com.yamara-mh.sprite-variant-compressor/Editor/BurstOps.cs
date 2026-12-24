@@ -22,7 +22,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>関数ポインターを作れるのはメインスレッドだけなので、ビルドの始めに全部作っておく。</summary>
         internal static void Warm()
         {
-            foreach (var t in new[] { typeof(BurstOps), typeof(Flip), typeof(AstcBurst), typeof(DiceBurst) })
+            foreach (var t in new[] { typeof(BurstOps), typeof(Flip), typeof(AstcBurst), typeof(DiceBurst), typeof(Upscaler) })
                 System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(t.TypeHandle);
         }
 
@@ -629,6 +629,7 @@ namespace SpriteVariantCompressor.Editor
         {
             public float4* tex, hi;
             public FilterJob* jobs;
+            public Color32* up; // 2 倍に拡大した元画像 (null = バイキュービックで拡大する)
             public int iw, ih, W, H;
             public float grad;
         }
@@ -636,14 +637,15 @@ namespace SpriteVariantCompressor.Editor
         static readonly FunctionPointer<Kernel> FilterF = Compile(FilterRow);
 
         /// <summary>区間ごとに EASU・バイリニアで描いた結果と元画像 (hi。乗算済み) の差の 2 乗の和を求める (jobs の easu・bilinear に入れる)。</summary>
-        internal static void CompareFilters(float4[] tex, int iw, int ih, float[] hi, int W, int H, FilterJob[] jobs, float grad)
+        internal static void CompareFilters(float4[] tex, int iw, int ih, float[] hi, int W, int H, FilterJob[] jobs, float grad, Color32[] up = null)
         {
             if (jobs.Length == 0) return;
             fixed (float4* t = tex)
             fixed (float* h = hi)
             fixed (FilterJob* j = jobs)
+            fixed (Color32* u = up)
             {
-                var c = new FilterCtx { tex = t, hi = (float4*)h, jobs = j, iw = iw, ih = ih, W = W, H = H, grad = grad };
+                var c = new FilterCtx { tex = t, hi = (float4*)h, jobs = j, iw = iw, ih = ih, W = W, H = H, grad = grad, up = u };
                 Run(FilterF, ref c, jobs.Length);
             }
         }
@@ -667,6 +669,11 @@ namespace SpriteVariantCompressor.Editor
                 {
                     float4 want;
                     if (j.scale == 1) want = c.hi[y * c.W + x];
+                    else if (j.scale == 2 && c.up != null)
+                    {
+                        var u = c.up[y * 2 * c.W + x];
+                        want = new float4(u.r, u.g, u.b, u.a) / 255f;
+                    }
                     else
                     {
                         float hx = (x + 0.5f) / j.scale - 0.5f, hy = (y + 0.5f) / j.scale - 0.5f;
