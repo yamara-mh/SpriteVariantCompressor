@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace SpriteVariantCompressor.Editor
@@ -34,7 +35,6 @@ namespace SpriteVariantCompressor.Editor
         {
             int D = K * 4, GG = G * G;
             var count = new float[GG * K];
-            var pc = new Dictionary<long, float>();
             var cell = new int[w * h];
             for (int p = 0; p < w * h; p++)
                 cell[p] = (int)Quality.ToGrid(index[p].a, G, true) * G + (int)Quality.ToGrid(index[p].r, G, true);
@@ -60,26 +60,38 @@ namespace SpriteVariantCompressor.Editor
                         }
                     }
 
+                }
+
+            // なめらかな所で隣り合うマスの組 (色違いごとに並列)
+            var pcs = new Dictionary<long, float>[K];
+            System.Threading.Tasks.Parallel.For(0, K, k =>
+            {
+                var pc = pcs[k] = new Dictionary<long, float>();
+                for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int p = y * w + x;
+                    if (piece != null && piece[p] < 0) continue;
+                    if (care != null && care[p * K + k] <= 0) continue;
+                    int op = p * D + k * 4;
+                    if (X[op + 3] < 0.98f) continue;
                     for (int dir = 0; dir < 2; dir++)
                     {
                         if (dir == 0 ? x + 1 >= w : y + 1 >= h) continue;
                         int q = dir == 0 ? p + 1 : p + w;
                         int a = Math.Min(cell[p], cell[q]), b = Math.Max(cell[p], cell[q]);
                         if (a == b || !neighbors(p, q)) continue;
-                        for (int k = 0; k < K; k++)
-                        {
-                            if (care != null && care[p * K + k] <= 0) continue;
-                            int op = p * D + k * 4, oq = q * D + k * 4;
-                            if (X[op + 3] < 0.98f || X[oq + 3] < 0.98f) continue;
-                            float m = 0;
-                            for (int c = 0; c < 3; c++) m = Math.Max(m, Math.Abs(X[op + c] - X[oq + c]));
-                            if (m > SmoothDiff) continue;
-                            long key = ((long)(k * GG + a) << 32) | (uint)(k * GG + b);
-                            pc.TryGetValue(key, out float n);
-                            pc[key] = n + 1;
-                        }
+                        int oq = q * D + k * 4;
+                        if (X[oq + 3] < 0.98f) continue;
+                        float m = 0;
+                        for (int c = 0; c < 3; c++) m = Math.Max(m, Math.Abs(X[op + c] - X[oq + c]));
+                        if (m > SmoothDiff) continue;
+                        long key = ((long)(k * GG + a) << 32) | (uint)(k * GG + b);
+                        pc.TryGetValue(key, out float n);
+                        pc[key] = n + 1;
                     }
                 }
+            });
 
             var u2 = new Usage { G = G, K = K, weight = count };
             // 平方根: 広い所だけに合わせて、狭い所の色を捨てない
@@ -90,7 +102,7 @@ namespace SpriteVariantCompressor.Editor
                 l.Add((b, v));
             }
 
-            foreach (var e in pc)
+            foreach (var e in pcs.SelectMany(d => d))
             {
                 if (e.Value < 3) continue;
                 int a = (int)(e.Key >> 32), b = (int)(e.Key & 0xffffffff);
@@ -146,6 +158,19 @@ namespace SpriteVariantCompressor.Editor
                 return e;
             }
 
+            // 今の一番良いものの誤差。そのブロックか、組の相手のブロックが変わったときだけ測り直す
+            var bestCost = Enumerable.Repeat(-1.0, cells.Length).ToArray();
+            int BlockOf(int c) => (c / GG * nb + c / G % G / B) * nb + c % G / B;
+            var linked = new HashSet<int>[cells.Length];
+            for (int b = 0; b < cells.Length; b++)
+            {
+                linked[b] = new HashSet<int> { b };
+                if (cells[b] == null) continue;
+                foreach (int c in cells[b])
+                    if (usage.pairs.TryGetValue(c, out var list))
+                        foreach (var (o, _) in list) linked[b].Add(BlockOf(o));
+            }
+
             int Try(Color32[] inp)
             {
                 var dec = SVCFormats.CompressPalette(inp, G, K, f, quality, out byte[] r, out _);
@@ -153,8 +178,11 @@ namespace SpriteVariantCompressor.Editor
                 int won = 0;
                 for (int b = 0; b < cells.Length; b++)
                 {
-                    if (cells[b] == null || Cost(b, dec) >= Cost(b, best) * 0.999) continue;
+                    if (cells[b] == null) continue;
+                    if (bestCost[b] < 0) bestCost[b] = Cost(b, best);
+                    if (Cost(b, dec) >= bestCost[b] * 0.999) continue;
                     won++;
+                    foreach (int l in linked[b]) bestCost[l] = -1;
                     foreach (int c in cells[b])
                     {
                         best[c] = dec[c];

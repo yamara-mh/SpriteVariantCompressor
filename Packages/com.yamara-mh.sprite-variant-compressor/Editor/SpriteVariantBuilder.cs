@@ -36,6 +36,11 @@ namespace SpriteVariantCompressor.Editor
         const float CenterLooseness = 1f;
         /// <summary>なだらかなグラデーションの多い絵で、インデックスを半調 (誤差拡散) にする (パレットを読む位置を丸めるときだけ)。</summary>
         internal static bool HalftoneIndex = true;
+        /// <summary>
+        /// 半調: インデックスを直接作り直すとき、混ぜ方で決めたマスの色へ目標の色を寄せる割合。0 = 画素ごとの元の色 (段の境目が出やすい)、
+        /// 1 = 混ぜ方のとおり (圧縮で再現しきれず、かえってざらつく)。
+        /// </summary>
+        internal static float HalftoneBlend = 0.7f;
         /// <summary>半調の誤差の測り方: 画素ごとの差の重み (まわり 3 × 3 の平均の差は 1)。</summary>
         internal static float HalftonePixelWeight = 0.3f;
         /// <summary>誤差拡散で次の画素へ持ち越す誤差の上限 (色の成分ごと、0〜1)。</summary>
@@ -811,9 +816,10 @@ namespace SpriteVariantCompressor.Editor
                     {
                         Progress(SVCLoc.T("対称線を探しています", "Finding mirror lines"), 0.03f);
                         var notes = new List<string>();
+                        var axes = MirrorDetector.DetectBoth(src, cwW, chW);
                         foreach (bool vert in new[] { true, false })
                         {
-                            var m = MirrorDetector.DetectAxis(src, cwW, chW, vert);
+                            var m = vert ? axes.v : axes.h;
 
                             string where = vert ? SVCLoc.T($"縦 x = {m.Line + crop.x:0.#}", $"vertical x = {m.Line + crop.x:0.#}")
                                 : SVCLoc.T($"横 y = {m.Line + crop.y:0.#}", $"horizontal y = {m.Line + crop.y:0.#}");
@@ -995,7 +1001,8 @@ namespace SpriteVariantCompressor.Editor
                 {
                     void FillPos(float[] dst, int variant)
                     {
-                        for (int oy = 0; oy < H0; oy++)
+                        System.Threading.Tasks.Parallel.For(0, H0, oy =>
+                        {
                             for (int ox = 0; ox < W0; ox++)
                             {
                                 int wx = ox - crop.x, wy = oy - crop.y;
@@ -1006,6 +1013,7 @@ namespace SpriteVariantCompressor.Editor
                                     dst[(oy * W0 + ox) * 2 + 1] = ap.y;
                                 }
                             }
+                        });
                     }
 
                     FillPos(o2a, 0);
@@ -1090,6 +1098,7 @@ namespace SpriteVariantCompressor.Editor
 
                 Lap("read + features");
                 float[] gw = null;
+                float[] XI = X; // インデックスを直接作り直すときの目標の色 (半調では、混ぜ方で決めたマスの色へ寄せる)
                 // 色違いごとのブロック: 描かない色違いは学習から除く
                 if (care != null)
                 {
@@ -1576,9 +1585,9 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 // 直接の探索: 1 回だけふつうに圧縮し、そのブロックを「色にしたあとの誤差」が小さくなるように作り直す (AstcIndexEncoder)。
-                // 入力を変えて何十回も圧縮し直すより、速くて誤差も小さい。半調のときは、まわりとの平均も見る下の探索を使う
+                // 入力を変えて何十回も圧縮し直すより、速くて誤差も小さい。使えないとき (圧縮形式など) は、下の探索を使う
                 byte[] directRaw = null;
-                bool direct = DirectIndex && snap && htMask == null;
+                bool direct = DirectIndex && snap;
                 bool SearchDirect(bool fresh)
                 {
                     if (fresh)
@@ -1588,7 +1597,7 @@ namespace SpriteVariantCompressor.Editor
                         if (decoded == null || directRaw == null) return direct = false;
                     }
 
-                    var r = RefineIndex(directRaw, decoded, cw, ch, ifmt, new AstcIndexEncoder.CellTable(evalSom.Nodes, G, KR, X, gw, piece), fresh ? DirectFirst : DirectNext, log);
+                    var r = RefineIndex(directRaw, decoded, cw, ch, ifmt, new AstcIndexEncoder.CellTable(evalSom.Nodes, G, KR, X, gw, piece), htMask != null ? 1f : fresh ? DirectFirst : DirectNext, log);
                     if (r == null) return true;
                     directRaw = r;
                     decoded = TextureUtil.DecodeRaw(r, cw, ch, ifmt);
@@ -1755,7 +1764,7 @@ namespace SpriteVariantCompressor.Editor
 
                 // 半調: パレットを解き直すと、マスの色が混ぜ方の前提からずれる (画素ごとの誤差を小さくする向きに動く)。
                 // できたパレットのまま、もう一度混ぜ方を選び直す (パレットは解き直さない)
-                if (htMask != null && decoded != index && HalftoneFinalSearch)
+                if (htMask != null && !direct && decoded != index && HalftoneFinalSearch)
                 {
                     evalSom = PaletteAsSom(palettePx);
                     double before = BlockErrors(decoded).Sum();
@@ -1784,6 +1793,29 @@ namespace SpriteVariantCompressor.Editor
 
                 bool usedDecoded = decoded != index;
                 Lap("palettes");
+                if (htMask != null && direct)
+                {
+                    // 半調: できたパレットで 1 回だけ混ぜ方 (誤差拡散) を決め、直接の探索の目標の色をそのマスの色へ寄せる
+                    // (入力を変えて何十回も圧縮し直すより速く、なめらかな所の段も同じくらい目立たない)
+                    evalSom = PaletteAsSom(palettePx);
+                    var tg = new float[N * 2];
+                    for (int p = 0; p < N; p++)
+                    {
+                        tg[p * 2] = Gr(decoded[p].r);
+                        tg[p * 2 + 1] = Gr(decoded[p].a);
+                    }
+
+                    var ht = Halftone(tg);
+                    XI = (float[])X.Clone();
+                    for (int p = 0; p < N; p++)
+                    {
+                        if (!htMask[p]) continue;
+                        int no = ((int)ht[p * 2 + 1] * G + (int)ht[p * 2]) * DR;
+                        for (int d = 0; d < DR; d++) XI[p * DR + d] += (evalSom.Nodes[no + d] - X[p * DR + d]) * HalftoneBlend;
+                    }
+
+                    Lap("halftone");
+                }
                     indexF = index;
                     decodedF = decoded;
                     paletteF = palettePx;
@@ -1803,7 +1835,7 @@ namespace SpriteVariantCompressor.Editor
                     if (byColor && !judgeOnly)
                         foreach (float effort in new[] { 1f, 0.3f }) // 2 回目は、合わせ直したパレットでの仕上げなので軽く
                         {
-                            var r0 = RefineIndex(raw0, decodedF, cw, ch, ifmt, new AstcIndexEncoder.CellTable(paletteF, G, KR, X, gw, piece), effort, log);
+                            var r0 = RefineIndex(raw0, decodedF, cw, ch, ifmt, new AstcIndexEncoder.CellTable(paletteF, G, KR, XI, gw, piece), effort, log);
                             if (r0 == null) break;
                             raw0 = rdoRaw = r0;
                             decodedF = indexF = TextureUtil.DecodeRaw(r0, cw, ch, ifmt);
@@ -1840,7 +1872,7 @@ namespace SpriteVariantCompressor.Editor
                             {
                                 // 色にしたあとの誤差で選ぶ。度合い 0 でも、誤差がほとんど増えない置き換えはする
                                 float limit = Mathf.Max(0.00003f, 0.002f * Mathf.Pow(settings.rdoLz4 / 100f, 2)) * KR;
-                                r2 = AstcIndexEncoder.Rdo(raw0, dec2, cw, ch, SVCFormats.Block(ifmt), new AstcIndexEncoder.CellTable(paletteF, G, KR, X, gw, piece), limit, out rdoReplaced, out double inc);
+                                r2 = AstcIndexEncoder.Rdo(raw0, dec2, cw, ch, SVCFormats.Block(ifmt), new AstcIndexEncoder.CellTable(paletteF, G, KR, XI, gw, piece), limit, out rdoReplaced, out double inc);
                                 grow = $", error +{inc:F2}";
                             }
                             else r2 = RdoAstc(raw0, dec2, indexF, plainImp, cw, ch, SVCFormats.Block(ifmt), settings.rdoLz4 / 100f * 0.03f * 255f, out rdoReplaced);
@@ -2030,7 +2062,7 @@ namespace SpriteVariantCompressor.Editor
                 // インデックスのブロックを選び直す (パレットは解き直さない。ずれたマスの代わりに、色の近いとなりのマスを指す)
                 if (PostPaletteRefine > 0 && palFmt != SVCPaletteFormat.Uncompressed && rdoRaw != null && paletteF != null && settings.snapPaletteCoords && !judgeOnly && bi == null)
                 {
-                    var cells = new AstcIndexEncoder.CellTable(paletteF, G, KR, X, gw, piece);
+                    var cells = new AstcIndexEncoder.CellTable(paletteF, G, KR, XI, gw, piece);
                     var r1 = RefineIndex(rdoRaw, decodedF, cw, ch, ifmt, cells, PostPaletteRefine, log);
                     if (r1 != null)
                     {

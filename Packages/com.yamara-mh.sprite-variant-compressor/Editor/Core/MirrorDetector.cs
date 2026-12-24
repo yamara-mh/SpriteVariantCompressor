@@ -34,9 +34,16 @@ namespace SpriteVariantCompressor.Editor
 
         public static Result Detect(IList<Color32[]> src, int W, int H)
         {
-            var v = DetectAxis(src, W, H, true);
-            var h = DetectAxis(src, W, H, false);
+            var (v, h) = DetectBoth(src, W, H);
             return v.score >= h.score ? v : h;
+        }
+
+        /// <summary>縦 (v)・横 (h) の対称線を同時に探す。</summary>
+        public static (Result v, Result h) DetectBoth(IList<Color32[]> src, int W, int H)
+        {
+            Result v = default, h = default;
+            System.Threading.Tasks.Parallel.Invoke(() => v = DetectAxis(src, W, H, true), () => h = DetectAxis(src, W, H, false));
+            return (v, h);
         }
 
         /// <summary>縦 (vertical = true) または横の対称線を探す。</summary>
@@ -66,7 +73,8 @@ namespace SpriteVariantCompressor.Editor
                 var (img, w, h) = levels[levels.Count - 1];
                 int w2 = (w + 1) / 2, h2 = (h + 1) / 2;
                 var dst = new float[w2 * h2 * D];
-                for (int y = 0; y < h2; y++)
+                System.Threading.Tasks.Parallel.For(0, h2, y =>
+                {
                     for (int x = 0; x < w2; x++)
                         for (int dy = 0; dy < 2; dy++)
                             for (int dx = 0; dx < 2; dx++)
@@ -74,6 +82,7 @@ namespace SpriteVariantCompressor.Editor
                                 int sx = Math.Min(w - 1, x * 2 + dx), sy = Math.Min(h - 1, y * 2 + dy);
                                 for (int c = 0; c < D; c++) dst[(y * w2 + x) * D + c] += img[(sy * w + sx) * D + c] * 0.25f;
                             }
+                });
                 levels.Add((dst, w2, h2));
             }
 
@@ -113,9 +122,13 @@ namespace SpriteVariantCompressor.Editor
             {
                 int center = best;
                 double bestIn = InsideError(full, W, H, D, center, vertical); // 同じなら元の答えのまま
-                foreach (int A in new[] { center - 1, center + 1, center - 2, center + 2 })
+                var near = new[] { center - 1, center + 1, center - 2, center + 2 };
+                var errs = new double[near.Length];
+                System.Threading.Tasks.Parallel.For(0, near.Length, i => errs[i] = InsideError(full, W, H, D, near[i], vertical));
+                for (int i = 0; i < near.Length; i++)
                 {
-                    double e = InsideError(full, W, H, D, A, vertical);
+                    int A = near[i];
+                    double e = errs[i];
                     if (e < bestIn - 1e-12)
                     {
                         bestIn = e;
