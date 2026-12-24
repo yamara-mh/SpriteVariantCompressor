@@ -11,11 +11,14 @@
 #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
 
 // 色違いごとのブロック: 頂点の UV の整数部に「この四角形を描く色違い」のビット (u: 0〜9 番、v: 10〜19 番) が入っている (0 = 全部)。
-// UV を元に戻し、描かない色違いなら false
-bool SVC_VariantVisible(inout float2 uv, float variant)
+// u が負なら「FSR 1 を使わずバイリニアで描く四角形」(u = −1 − 元の u)。拡大率によらず四角形ごとに選べる (データは増えない)。
+// uv.xy を元に戻し、uv.z に その印 (1 = バイリニア) を入れる。描かない色違いなら false
+bool SVC_VariantVisible(inout float3 uvb, float variant)
 {
+    uvb.z = uvb.x < -0.5 ? 1 : 0;
+    float2 uv = float2(uvb.z > 0.5 ? -1 - uvb.x : uvb.x, uvb.y);
     float2 hi = floor(uv * 0.5);
-    uv -= hi * 2;
+    uvb.xy = uv - hi * 2;
     uint mask = (uint)hi.x | ((uint)hi.y << 10);
     return mask == 0 || ((mask >> (uint)variant) & 1u) != 0;
 }
@@ -161,8 +164,9 @@ inline half4 SVC_Bilerp(half4 c00, half4 c10, half4 c01, half4 c11, float2 f)
 
 // 4 テクセルそれぞれをパレットで色に変換してから補間する (座標を補間すると無関係な色が混ざるため)。
 // 戻り値は乗算済みアルファ。プロジェクトがリニア色空間ならリニアに変換済み。
-inline half4 SVC_Sample(float2 uv, float variant)
+inline half4 SVC_Sample(float3 uvb, float variant)
 {
+    float2 uv = uvb.xy;
     uint flags = SVC_Flags();
     float2 p = uv * _IndexParams.xy - 0.5;
     // 微分は分岐の前に求める (1 画面画素あたりのテクセル数)
@@ -183,9 +187,9 @@ inline half4 SVC_Sample(float2 uv, float variant)
     {
         c = SVC_Texel((int2)floor(p + 0.5), variant);
     }
-    else if (_IndexParams.z > 1.5 && max(fw.x, fw.y) <= _IndexParams.z - 2.0 + 0.001)
+    else if (_IndexParams.z > 1.5 && max(fw.x, fw.y) <= _IndexParams.z - 2.0 + 0.001 && uvb.z < 0.5)
     {
-        // FSR 1 (EASU): 1 画面画素あたりのテクセルが「FSR 1 を使う倍率」以下の所だけ
+        // FSR 1 (EASU): 1 画面画素あたりのテクセルが「FSR 1 を使う倍率」以下で、バイリニアで描く印の無い四角形だけ
         c = SVC_Easu(i0, f, variant);
     }
     else if (_PaletteParams.x < 0.5)

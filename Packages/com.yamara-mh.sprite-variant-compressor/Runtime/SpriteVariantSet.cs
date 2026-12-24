@@ -97,19 +97,19 @@ namespace SpriteVariantCompressor
         /// <summary>描くときの補間 (0 = ポイント、1 = バイリニア、2 = FSR 1 (EASU))。</summary>
         public int filter = 1;
 
-        /// <summary>FSR 1 で描く所: 1 画面画素あたりのテクセル数がこれ以下 (0.1〜1)。</summary>
+        /// <summary>FSR 1 で描く所: 1 画面画素あたりのテクセル数がこれ以下 (0.1〜3)。バイリニアで描く印のある四角形 (頂点の u が負) は、倍率によらずバイリニア。</summary>
         public float easuMaxScale = 0.99f;
 
         /// <summary>描き方のフラグ (1 = パレットの位置を丸める)。</summary>
         public int flags;
 
-        /// <summary>インデックス画像のサイズ (幅, 高さ)、補間 (z: 0 = バイリニア、1 = ポイント、2 + 倍率 (2.1〜3) = FSR 1 (EASU) とそれを使う倍率)、フラグ (w)。</summary>
+        /// <summary>インデックス画像のサイズ (幅, 高さ)、補間 (z: 0 = バイリニア、1 = ポイント、2 + 倍率 (2.1〜5) = FSR 1 (EASU) とそれを使う倍率)、フラグ (w)。</summary>
         public Vector4 IndexParams
         {
             get
             {
                 var tex = sprite != null ? sprite.texture : null;
-                return new Vector4(tex != null ? tex.width : 1, tex != null ? tex.height : 1, filter == 0 ? 1 : filter == 2 ? 2 + Mathf.Clamp(easuMaxScale, 0.1f, 1f) : 0, flags);
+                return new Vector4(tex != null ? tex.width : 1, tex != null ? tex.height : 1, filter == 0 ? 1 : filter == 2 ? 2 + Mathf.Clamp(easuMaxScale, 0.1f, 3f) : 0, flags);
             }
         }
 

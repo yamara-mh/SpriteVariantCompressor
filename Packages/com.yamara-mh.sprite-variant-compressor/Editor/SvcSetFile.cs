@@ -165,6 +165,14 @@ namespace SpriteVariantCompressor.Editor
         public int diceBlock;   // 帯の高さ (作業用の画像の画素)
         public int[] diceRects;
         public int[] diceMasks;    // 区間ごとの描く色違い (ビット。0 = 全部)。null なら全部。色違いごとのブロックを作ったときだけ
+        public int[] diceBilinear; // 区間ごとの、FSR 1 のセットでもバイリニアで描く印 (1)。null・空なら全部同じ (倍率だけで決まる)
+        /// <summary>区間 r をバイリニアで描く印があるか。</summary>
+        public bool IsBilinear(int r) => diceBilinear != null && r >= 0 && r < diceBilinear.Length && diceBilinear[r] != 0;
+        /// <summary>頂点に入れる印: 描く色違い (ビット 0〜19) とバイリニアで描く印。</summary>
+        internal int VertexMask(int r) => (diceMasks != null && r < diceMasks.Length ? diceMasks[r] : 0) | (IsBilinear(r) ? SpriteVariantBuilder.DiceLayout.BilinearBit : 0);
+        /// <summary>FSR 1 で描く倍率の上限。区間ごとの印が無い (0.88 以前に作った) セットは、保存してある値のまま描く。</summary>
+        public float EasuScale => settings == null ? 0.99f
+            : settings.easuUse == SVCEasuUse.Auto && (diceBilinear == null || diceBilinear.Length == 0) ? Mathf.Clamp(settings.easuMaxScale, 0.1f, 1f) : settings.EasuScale;
         public bool IsDiced => diceRects != null && diceRects.Length > 0;
         // 詰めないときのメッシュ (同じ形の組。ax = x0, ay = y0)。透明な所をなるべく描かないための四角形
         public int[] meshRects;

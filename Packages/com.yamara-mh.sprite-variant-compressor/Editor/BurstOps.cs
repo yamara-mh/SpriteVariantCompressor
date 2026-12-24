@@ -487,6 +487,7 @@ namespace SpriteVariantCompressor.Editor
             public float* pos;
             public int iw, ih, G, row, n, W;
             public float maxScale;
+            public bool* bil;
             public bool snap, point, easu;
         }
 
@@ -503,10 +504,11 @@ namespace SpriteVariantCompressor.Editor
             fixed (Color32* pi = s.index, pp = s.palette)
             fixed (float4* pt = tex, pr = res)
             fixed (float* po = pos)
+            fixed (bool* pb = s.Bilinear(variant))
             {
                 var c = new ReconCtx
                 {
-                    index = pi, palette = pp, tex = pt, res = pr, pos = po, iw = s.width, ih = s.height, G = s.G, row = variant * s.G, n = n, W = W,
+                    bil = pb, index = pi, palette = pp, tex = pt, res = pr, pos = po, iw = s.width, ih = s.height, G = s.G, row = variant * s.G, n = n, W = W,
                     maxScale = s.easuMaxScale, snap = s.snap, point = s.point, easu = s.easu,
                 };
                 Run(TexelF, ref c, s.height);
@@ -514,6 +516,20 @@ namespace SpriteVariantCompressor.Editor
             }
 
             return res;
+        }
+
+        /// <summary>段 variant の、インデックスの全部のテクセルの色 (乗算済み)。</summary>
+        internal static float4[] Texels(Quality.ReconSource s, int variant)
+        {
+            var tex = new float4[s.width * s.height];
+            fixed (Color32* pi = s.index, pp = s.palette)
+            fixed (float4* pt = tex)
+            {
+                var c = new ReconCtx { index = pi, palette = pp, tex = pt, iw = s.width, ih = s.height, G = s.G, row = variant * s.G, snap = s.snap };
+                Run(TexelF, ref c, s.height);
+            }
+
+            return tex;
         }
 
         static float4 ClampPremul(float4 c)
@@ -593,11 +609,108 @@ namespace SpriteVariantCompressor.Editor
                 int x0 = (int)math.floor(u), y0 = (int)math.floor(v);
                 float fx = u - x0, fy = v - y0;
                 if (fx < 1e-4f && fy < 1e-4f) c.res[i] = Tex(ref c, x0, y0);
-                else if (c.easu && Magnified(ref c, i)) c.res[i] = ClampPremul(EasuBurst.At(c.tex, c.iw, c.ih, x0, y0, fx, fy));
+                else if (c.easu && (c.bil == null || !c.bil[i]) && Magnified(ref c, i)) c.res[i] = ClampPremul(EasuBurst.At(c.tex, c.iw, c.ih, x0, y0, fx, fy));
                 else
                     c.res[i] = ClampPremul(Tex(ref c, x0, y0) * ((1 - fx) * (1 - fy)) + Tex(ref c, x0 + 1, y0) * (fx * (1 - fy)) +
                                            Tex(ref c, x0, y0 + 1) * ((1 - fx) * fy) + Tex(ref c, x0 + 1, y0 + 1) * (fx * fy));
             }
+        }
+
+        // ------------------------------------------------------------------ FSR 1 とバイリニアの比べ (FilterChoice)
+        /// <summary>1 区間を scale 倍で描いて比べる範囲。画素 (x, y) の中心のテクセルの位置 = p0 + x·sx + y·sy。</summary>
+        internal struct FilterJob
+        {
+            public int region, scale, x0, y0, x1, y1;
+            public Vector2 p0, sx, sy;
+            public double easu, bilinear;
+        }
+
+        struct FilterCtx
+        {
+            public float4* tex, hi;
+            public FilterJob* jobs;
+            public int iw, ih, W, H;
+            public float grad;
+        }
+
+        static readonly FunctionPointer<Kernel> FilterF = Compile(FilterRow);
+
+        /// <summary>区間ごとに EASU・バイリニアで描いた結果と元画像 (hi。乗算済み) の差の 2 乗の和を求める (jobs の easu・bilinear に入れる)。</summary>
+        internal static void CompareFilters(float4[] tex, int iw, int ih, float[] hi, int W, int H, FilterJob[] jobs, float grad)
+        {
+            if (jobs.Length == 0) return;
+            fixed (float4* t = tex)
+            fixed (float* h = hi)
+            fixed (FilterJob* j = jobs)
+            {
+                var c = new FilterCtx { tex = t, hi = (float4*)h, jobs = j, iw = iw, ih = ih, W = W, H = H, grad = grad };
+                Run(FilterF, ref c, jobs.Length);
+            }
+        }
+
+        static float4 CubicW(float f) => new float4(
+            f * (-0.5f + f * (1 - 0.5f * f)), 1 + f * f * (1.5f * f - 2.5f), f * (0.5f + f * (2 - 1.5f * f)), f * f * (0.5f * f - 0.5f));
+
+        [BurstCompile(CompileSynchronously = true), MonoPInvokeCallback(typeof(Kernel))]
+        static void FilterRow(void* ctx, int index)
+        {
+            ref var c = ref *(FilterCtx*)ctx;
+            ref var j = ref c.jobs[index];
+            int n = j.x1 - j.x0, xm = c.W - 1, ym = c.H - 1;
+            // 1 つ下の行の誤差 (となりの画素との差のずれを見るため)
+            float4* pe = stackalloc float4[n], pb = stackalloc float4[n];
+            double se = 0, sb = 0;
+            for (int y = j.y0; y < j.y1; y++)
+            {
+                float4 le = 0, lb = 0;
+                for (int x = j.x0; x < j.x1; x++)
+                {
+                    float4 want;
+                    if (j.scale == 1) want = c.hi[y * c.W + x];
+                    else
+                    {
+                        float hx = (x + 0.5f) / j.scale - 0.5f, hy = (y + 0.5f) / j.scale - 0.5f;
+                        int bx = (int)math.floor(hx), by = (int)math.floor(hy);
+                        float4 wx = CubicW(hx - bx), wy = CubicW(hy - by);
+                        want = 0;
+                        for (int v = 0; v < 4; v++)
+                        {
+                            float4* row = c.hi + math.clamp(by + v - 1, 0, ym) * c.W;
+                            want += wy[v] * (row[math.clamp(bx - 1, 0, xm)] * wx.x + row[math.clamp(bx, 0, xm)] * wx.y + row[math.clamp(bx + 1, 0, xm)] * wx.z + row[math.clamp(bx + 2, 0, xm)] * wx.w);
+                        }
+
+                        want = math.saturate(want);
+                    }
+
+                    float2 p = new float2(j.p0.x + x * j.sx.x + y * j.sy.x, j.p0.y + x * j.sx.y + y * j.sy.y) - 0.5f;
+                    int x0 = (int)math.floor(p.x), y0 = (int)math.floor(p.y);
+                    float fx = p.x - x0, fy = p.y - y0;
+                    int xa = math.clamp(x0, 0, c.iw - 1), xb = math.clamp(x0 + 1, 0, c.iw - 1);
+                    float4* ra = c.tex + math.clamp(y0, 0, c.ih - 1) * c.iw, rb = c.tex + math.clamp(y0 + 1, 0, c.ih - 1) * c.iw;
+                    float4 b = math.lerp(math.lerp(ra[xa], ra[xb], fx), math.lerp(rb[xa], rb[xb], fx), fy) - want;
+                    float4 e = EasuBurst.At(c.tex, c.iw, c.ih, x0, y0, fx, fy) - want;
+                    se += math.dot(e, e);
+                    sb += math.dot(b, b);
+                    int i = x - j.x0;
+                    if (i > 0)
+                    {
+                        se += c.grad * math.dot(e - le, e - le);
+                        sb += c.grad * math.dot(b - lb, b - lb);
+                    }
+
+                    if (y > j.y0)
+                    {
+                        se += c.grad * math.dot(e - pe[i], e - pe[i]);
+                        sb += c.grad * math.dot(b - pb[i], b - pb[i]);
+                    }
+
+                    pe[i] = le = e;
+                    pb[i] = lb = b;
+                }
+            }
+
+            j.easu = se;
+            j.bilinear = sb;
         }
     }
 }

@@ -236,7 +236,12 @@ namespace SpriteVariantCompressor.Editor
                     new[] { (int)SVCFilter.Bilinear, (int)SVCFilter.Point, (int)SVCFilter.Easu });
                 if (settings.filterMode != old) OnFilterChanged(settings, old);
             }, after: () => PaddingInfo(settings));
-            P(SVCTexts.EasuMaxScale, null, "easuMaxScale", l => settings.easuMaxScale = EditorGUILayout.Slider(l, settings.easuMaxScale, 0.1f, 1f), visible: () => settings.filterMode == SVCFilter.Easu);
+            P(SVCTexts.EasuUse, null, "easuUse", l => settings.easuUse = (SVCEasuUse)EditorGUILayout.IntPopup(l, (int)settings.easuUse,
+                new[] { new GUIContent(SVCLoc.T("バイリニアと使い分ける", "Choose per area (FSR 1 or bilinear)")), new GUIContent(SVCLoc.T("拡大記録には使わない", "Not on magnified areas")),
+                    new GUIContent(SVCLoc.T("一定以下の倍率で使う", "Up to a scale")), new GUIContent(SVCLoc.T("常に使う", "Always")) },
+                new[] { (int)SVCEasuUse.Auto, (int)SVCEasuUse.NotMagnified, (int)SVCEasuUse.UpToScale, (int)SVCEasuUse.Always }), visible: () => settings.filterMode == SVCFilter.Easu);
+            P(SVCTexts.EasuMaxScale, null, "easuMaxScale", l => settings.easuMaxScale = EditorGUILayout.Slider(l, settings.easuMaxScale, 0.1f, 1f),
+                visible: () => settings.filterMode == SVCFilter.Easu && settings.easuUse == SVCEasuUse.UpToScale);
             P(SVCTexts.SnapPaletteCoords, Kind.Tradeoff, "snapPaletteCoords", l => settings.snapPaletteCoords = EditorGUILayout.Toggle(l, settings.snapPaletteCoords), visible: () => !settings.noVariants);
             P(SVCTexts.NoPadding, Kind.Tradeoff, "noPadding", l => settings.noPadding = EditorGUILayout.Toggle(l, settings.noPadding), detail: true, auto: true, byBase: true);
 

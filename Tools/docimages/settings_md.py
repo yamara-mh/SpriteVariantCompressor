@@ -30,7 +30,7 @@ DEFAULTS = {
     'differenceDilate': '2 px (0〜8)', 'paletteRefinePasses': '1 回 (0〜3)', 'somContrastWeight': '32 (0〜64)',
     'somBlendSamples': '0.5 (0〜1)', 'somFinalSigma': '0.6 (0.3〜4)', 'somIterations': '50 回 (10〜100)', 'somSamples': '40,000',
     'smoothness': '0.0001', 'smoothIterations': '30 回 (0〜100)', 'paletteSmoothness': '0.001', 'seed': '1',
-    'filterMode': 'バイリニア', 'easuMaxScale': '0.99 (0.1〜1。FSR 1 のときだけ出る)', 'snapPaletteCoords': 'オン', 'noPadding': 'オフ (ポイントではオン)',
+    'filterMode': 'バイリニア', 'easuUse': 'バイリニアと使い分ける (FSR 1 のときだけ出る)', 'easuMaxScale': '0.99 (0.1〜1。「一定以下の倍率で使う」のときだけ出る)', 'snapPaletteCoords': 'オン', 'noPadding': 'オフ (ポイントではオン)',
     'pixelsPerUnit': 'オフ (先頭の元画像と同じ)', 'pivot': '元画像と同じ', 'meshType': 'Tight', 'generatePhysicsShape': 'オフ',
     'generateUiMaterial': 'オフ', 'variantMaterials': 'オフ', 'baselineBlock': 'ASTC 8x8', 'qualityMetric': 'FLIP',
     'measureQuality': 'オン', 'measureBaseline': 'オン', 'compressionQuality': '100 (0〜100)', 'gridSearch': '10 (0〜100)',

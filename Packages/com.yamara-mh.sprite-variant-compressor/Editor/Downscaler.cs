@@ -515,6 +515,10 @@ namespace SpriteVariantCompressor.Editor
     internal sealed class DetailSource
     {
         public float[][] hi; // 色違いごと、乗算済み RGBA
+        /// <summary>拡大記録のテクセルを作る絵 (色違いごと、乗算済み RGBA。ならす前の元画像か、hi と同じもの)。</summary>
+        public float[][] raw;
+        /// <summary>元の解像度の 1 画素あたりのテクセルがこれ以下なら、FSR 1 (EASU) で描かれるとみなしてテクセルを合わせる (0 = いつもバイリニア)。</summary>
+        public float easuScale;
         public int hw, hh;
         public double sx, sy; // 元の解像度の画素 / 縮小した画素
         public int[] offX, offY;
@@ -528,7 +532,7 @@ namespace SpriteVariantCompressor.Editor
             {
                 if (!inMask(mask, k)) return;
                 var t = res[k] = new float[TW * TH * 4];
-                var f = hi[k];
+                var f = (raw ?? hi)[k];
                 for (int j = -1; j <= ny; j++)
                 {
                     double ya = (y0 + (double)j * rh / ny + offY[k]) * sy, yb = (y0 + (double)(j + 1) * rh / ny + offY[k]) * sy;
@@ -606,6 +610,8 @@ namespace SpriteVariantCompressor.Editor
                             }
                 }
 
+            bool fsr = Math.Max(ux, uy) <= easuScale + 0.001;
+            var tap = new Vector4[12];
             for (int it = 0; it < 6; it++)
             {
                 Array.Clear(corr, 0, corr.Length);
@@ -628,6 +634,28 @@ namespace SpriteVariantCompressor.Editor
                         wsum[q + 1] += b;
                         wsum[q + TW] += c;
                         wsum[q + TW + 1] += d;
+                        if (fsr)
+                        {
+                            for (int n = 0; n < 12; n++)
+                            {
+                                int o = (Mathf.Clamp(j + Easu.TapY[n], 0, TH - 1) * TW + Mathf.Clamp(i + Easu.TapX[n], 0, TW - 1)) * 4;
+                                tap[n] = new Vector4(t[o], t[o + 1], t[o + 2], t[o + 3]);
+                            }
+
+                            Easu.Sample(tap, fu, fv, out float er, out float eg, out float eb, out float ea);
+                            var got = new Vector4(er, eg, eb, ea);
+                            for (int ch = 0; ch < 4; ch++)
+                            {
+                                float e = f[s + ch] - got[ch];
+                                corr[q * 4 + ch] += e * a;
+                                corr[(q + 1) * 4 + ch] += e * b;
+                                corr[(q + TW) * 4 + ch] += e * c;
+                                corr[(q + TW + 1) * 4 + ch] += e * d;
+                            }
+
+                            continue;
+                        }
+
                         for (int ch = 0; ch < 4; ch++)
                         {
                             float e = f[s + ch] - (t[q * 4 + ch] * a + t[(q + 1) * 4 + ch] * b + t[(q + TW) * 4 + ch] * c + t[(q + TW + 1) * 4 + ch] * d);

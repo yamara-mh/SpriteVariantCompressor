@@ -63,6 +63,15 @@ namespace SpriteVariantCompressor.Editor
         Easu = 2,      // 拡大して描く所は FSR 1 (EASU) で境目をくっきり (12 + 12)。それ以外はバイリニア
     }
 
+    /// <summary>FSR 1 (EASU) を使う所の決め方。</summary>
+    public enum SVCEasuUse
+    {
+        Auto = 0,         // 区間ごとに、描いた結果が元画像に近い方 (FSR 1・バイリニア) を選ぶ (既定)
+        NotMagnified = 1, // 拡大記録の所はいつもバイリニア。ほかは拡大して描く所で FSR 1
+        UpToScale = 2,    // 1 画面画素あたりのテクセルが easuMaxScale 以下の所
+        Always = 3,       // いつも (等倍・少し縮小して描く所も)
+    }
+
     /// <summary>縮小のしかた (「縮小率」)。どれも、描くときに引き伸ばしても元に近く見えるもの。</summary>
     public enum SVCDownscale
     {
@@ -238,7 +247,13 @@ namespace SpriteVariantCompressor.Editor
         public SVCFilter filterMode = SVCFilter.Bilinear; // Point なら補間せずに画素をそのまま描く (ドット絵向け)
         /// <summary>知らない値をバイリニアに直す (読み込んだ設定用)。</summary>
         public void FixFilter() { if (filterMode != SVCFilter.Point && filterMode != SVCFilter.Easu) filterMode = SVCFilter.Bilinear; }
-        /// <summary>FSR 1 で描く所: 1 画面画素あたりのテクセル数 (縦横の大きい方) がこれ以下 (0.1〜1)。1 なら等倍の所も (拡大記録の所以外)。</summary>
+        /// <summary>FSR 1 (EASU) を使う所の決め方。</summary>
+        public SVCEasuUse easuUse = SVCEasuUse.Auto;
+        /// <summary>FSR 1 で描く所の上限 (1 画面画素あたりのテクセル数)。シェーダー・描き戻しの計算に渡す値。3 以上に縮小する所は 1 テクセルだけ読む。</summary>
+        public float EasuScale => easuUse == SVCEasuUse.Always ? 3f : easuUse == SVCEasuUse.UpToScale ? Mathf.Clamp(easuMaxScale, 0.1f, 1f) : 0.99f;
+        /// <summary>拡大記録の所を、FSR 1 ではなくバイリニアで描く前提で作るか (等倍で描くとバイリニアになる決め方)。</summary>
+        public bool MagnifiedIsBilinear => filterMode == SVCFilter.Bilinear || filterMode == SVCFilter.Easu && (easuUse == SVCEasuUse.Auto || easuUse == SVCEasuUse.NotMagnified);
+        /// <summary>「一定以下の倍率で使う」のとき、FSR 1 で描く所: 1 画面画素あたりのテクセル数 (縦横の大きい方) がこれ以下 (0.1〜1)。1 なら等倍の所も (拡大記録の所以外)。</summary>
         public float easuMaxScale = 0.99f;
         public bool snapPaletteCoords = true;     // パレットを読む位置を整数 (マスの中心) に丸める (オフ: インデックスの値どおりにマスの間も混ぜる)
         /// <summary>
