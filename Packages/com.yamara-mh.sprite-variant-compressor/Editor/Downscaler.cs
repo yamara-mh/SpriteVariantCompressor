@@ -524,9 +524,9 @@ namespace SpriteVariantCompressor.Editor
         {
             int K = hi.Length, TW = nx + 2, TH = ny + 2;
             var res = new float[K][];
-            for (int k = 0; k < K; k++)
+            System.Threading.Tasks.Parallel.For(0, K, k =>
             {
-                if (!inMask(mask, k)) continue;
+                if (!inMask(mask, k)) return;
                 var t = res[k] = new float[TW * TH * 4];
                 var f = hi[k];
                 for (int j = -1; j <= ny; j++)
@@ -567,7 +567,7 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 if (!nearest) Fit(f, t, TW, TH, (x0 + offX[k]) * sx, (y0 + offY[k]) * sy, nx / (rw * sx), ny / (rh * sy));
-            }
+            });
 
             return res;
         }

@@ -151,8 +151,11 @@ namespace SpriteVariantCompressor.Editor
                         : shrink && !pinned ? new[] { (tr.Item1, tr.Item2, tr.Item3, tr.Item4, true), (tr.Item1, tr.Item2, tr.Item3, tr.Item4, false) }
                         : new[] { (tr.Item1, tr.Item2, tr.Item3, tr.Item4, shrink) }).ToList();
                 var made = new DiceLayout[trials.Count];
+                // 境目を決め打ちするときは、縮小しないもの (下で、縮小したものと比べる) も同時に作る
+                DiceLayout pinnedPlain = null;
+                bool withPlain = shrink && pinned && trials.Count == 1 && DiceLayout.ShareDiag == null;
                 // 並べ方によらない下ごしらえは、並列に作り始める前に済ませる (中で並列に計算する。候補どうしで待ち合わせると 1 スレッドになる)
-                if (settings.reuseBlocks && trials.Count > 1)
+                if (settings.reuseBlocks && (trials.Count > 1 || withPlain))
                 {
                     var q = p.Clone();
                     q.prepareOnly = true;
@@ -162,7 +165,8 @@ namespace SpriteVariantCompressor.Editor
 
                 void MakeTrial(int i)
                 {
-                    var (gx, gy, mir, strict, sh) = trials[i];
+                    bool plain = i >= trials.Count;
+                    var (gx, gy, mir, strict, sh) = trials[plain ? 0 : i];
                     var q = p.Clone();
                     q.gridX = gx;
                     q.gridY = gy;
@@ -170,14 +174,16 @@ namespace SpriteVariantCompressor.Editor
                     // 対称線に合わせた並びでは、対称な位置のブロックを先に共有の候補にする
                     q.mirrorX = mir ? fixX : -1;
                     q.mirrorY = mir ? fixY : -1;
-                    q.shrinkTolerance = sh ? 0f : -1f;
-                    made[i] = DiceLayout.Create(work, w, h, q);
+                    q.shrinkTolerance = sh && !plain ? 0f : -1f;
+                    var d = DiceLayout.Create(work, w, h, q);
+                    if (plain) pinnedPlain = d;
+                    else made[i] = d;
                 }
 
                 if (DiceLayout.ShareDiag != null)
                     for (int i = 0; i < trials.Count; i++) MakeTrial(i);
                 else
-                    System.Threading.Tasks.Parallel.For(0, trials.Count, MakeTrial);
+                    System.Threading.Tasks.Parallel.For(0, trials.Count + (withPlain ? 1 : 0), MakeTrial);
                 for (int ti = 0; ti < trials.Count; ti++)
                 {
                     var (gx, gy, mir, strict, _) = trials[ti];
@@ -205,7 +211,7 @@ namespace SpriteVariantCompressor.Editor
                     p.mirrorY = bestHereMir ? fixY : -1;
                     p.mirrorStrict = bestHereStrict;
                     p.shrinkTolerance = -1f;
-                    var d = DiceLayout.Create(work, w, h, p);
+                    var d = pinnedPlain ?? DiceLayout.Create(work, w, h, p);
                     double c = Cost(SVCFormats.Bytes(fmt, d.atlasWidth, d.atlasHeight), d.Count, Area(d.rects));
                     notes.Add($"{d.block}@{d.gridX},{d.gridY} noshrink {c:F0}");
                     if (c < bestHereCost)

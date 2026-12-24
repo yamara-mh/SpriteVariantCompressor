@@ -22,7 +22,7 @@ namespace SpriteVariantCompressor.Editor
         {
             public Axis ax, ay;
             public float* f, tex, lut;
-            public double* work; // ch * NX * 4 + max(NX, NY)
+            public double* work; // ((ch + 縦に受け持つ行の数) * NX + max(NX, NY)) * 4
             public int w, h, x0, y0;
             public double lambda;
             // 誤差 (dx が int.MinValue ならテクセルだけ求める)
@@ -30,9 +30,9 @@ namespace SpriteVariantCompressor.Editor
             public float maxErr, maxLimit, opposite, alphaDE;
         }
 
-        internal static readonly FunctionPointer<BurstOps.Kernel> FitF = BurstOps.Compile(Fit), VisF = BurstOps.Compile(VisRow), PairF = BurstOps.Compile(Pair), RingF = BurstOps.Compile(Ring), LabF = BurstOps.Compile(LabRow);
+        internal static readonly FunctionPointer<BurstOps.Kernel> FitF = BurstOps.Compile(Fit), VisF = BurstOps.Compile(VisRow), PairF = BurstOps.Compile(Pair), RingF = BurstOps.Compile(Ring), NearF = BurstOps.Compile(Near), LabF = BurstOps.Compile(LabRow);
 
-        static void Solve(in Axis a, double* d)
+        static void Solve(in Axis a, double4* d)
         {
             int N = a.m + 2;
             d[0] /= a.den[0];
@@ -46,64 +46,59 @@ namespace SpriteVariantCompressor.Editor
         {
             ref var c = ref *(FitCtx*)ctx;
             int cw = c.ax.n, ch = c.ay.n, NX = c.ax.m + 2, NY = c.ay.m + 2;
-            double* row = c.work, d = c.work + ch * NX * 4;
+            // 4 チャンネルをまとめて計算する。sums = 行ごとの、テクセルが受け持つ範囲の和
+            int yFrom = c.ay.lo[0], yTo = c.ay.hi[NY - 1];
+            double4* row = (double4*)c.work, sums = row + ch * NX, d = sums + (yTo - yFrom) * NX;
             var f4 = (float4*)c.f;
-            for (int y = 0; y < ch; y++)
+            for (int y = yFrom; y < yTo; y++)
             {
                 float4* src = f4 + math.clamp(c.y0 + y, 0, c.h - 1) * c.w;
-                for (int ch4 = 0; ch4 < 4; ch4++)
+                double4* rs = sums + (y - yFrom) * NX;
+                for (int k = 0; k < NX; k++)
                 {
-                    for (int k = 0; k < NX; k++)
-                    {
-                        double sum = 0;
-                        for (int x = c.ax.lo[k]; x < c.ax.hi[k]; x++) sum += ((float*)(src + math.clamp(c.x0 + x, 0, c.w - 1)))[ch4];
-                        d[k] = c.lambda * sum / (c.ax.hi[k] - c.ax.lo[k]);
-                    }
-
-                    for (int x = 0; x < cw; x++)
-                    {
-                        double v = ((float*)(src + c.x0 + x))[ch4];
-                        int k = c.ax.j0[x] + 1;
-                        d[k] += (1 - c.ax.f[x]) * v;
-                        d[k + 1] += c.ax.f[x] * v;
-                    }
-
-                    Solve(c.ax, d);
-                    for (int k = 0; k < NX; k++) row[(y * NX + k) * 4 + ch4] = d[k];
+                    double4 sum = 0;
+                    for (int x = c.ax.lo[k]; x < c.ax.hi[k]; x++) sum += src[math.clamp(c.x0 + x, 0, c.w - 1)];
+                    rs[k] = sum;
                 }
             }
 
-            for (int k = 0; k < NX; k++)
-                for (int ch4 = 0; ch4 < 4; ch4++)
+            for (int y = 0; y < ch; y++)
+            {
+                float4* src = f4 + (c.y0 + y) * c.w + c.x0;
+                double4* rs = sums + (y - yFrom) * NX;
+                for (int k = 0; k < NX; k++) d[k] = c.lambda * rs[k] / (c.ax.hi[k] - c.ax.lo[k]);
+                for (int x = 0; x < cw; x++)
                 {
-                    for (int l = 0; l < NY; l++)
-                    {
-                        double sum = 0;
-                        int cnt = 0;
-                        for (int y = c.ay.lo[l]; y < c.ay.hi[l]; y++)
-                        {
-                            float4* src = f4 + math.clamp(c.y0 + y, 0, c.h - 1) * c.w;
-                            for (int x = c.ax.lo[k]; x < c.ax.hi[k]; x++)
-                            {
-                                sum += ((float*)(src + math.clamp(c.x0 + x, 0, c.w - 1)))[ch4];
-                                cnt++;
-                            }
-                        }
-
-                        d[l] = c.lambda * sum / cnt;
-                    }
-
-                    for (int y = 0; y < ch; y++)
-                    {
-                        double v = row[(y * NX + k) * 4 + ch4];
-                        int l = c.ay.j0[y] + 1;
-                        d[l] += (1 - c.ay.f[y]) * v;
-                        d[l + 1] += c.ay.f[y] * v;
-                    }
-
-                    Solve(c.ay, d);
-                    for (int l = 0; l < NY; l++) c.tex[(l * NX + k) * 4 + ch4] = (float)d[l];
+                    double4 v = src[x];
+                    int k = c.ax.j0[x] + 1;
+                    d[k] += (1 - c.ax.f[x]) * v;
+                    d[k + 1] += c.ax.f[x] * v;
                 }
+
+                Solve(c.ax, d);
+                for (int k = 0; k < NX; k++) row[y * NX + k] = d[k];
+            }
+
+            for (int k = 0; k < NX; k++)
+            {
+                for (int l = 0; l < NY; l++)
+                {
+                    double4 sum = 0;
+                    for (int y = c.ay.lo[l]; y < c.ay.hi[l]; y++) sum += sums[(y - yFrom) * NX + k];
+                    d[l] = c.lambda * sum / ((c.ay.hi[l] - c.ay.lo[l]) * (c.ax.hi[k] - c.ax.lo[k]));
+                }
+
+                for (int y = 0; y < ch; y++)
+                {
+                    double4 v = row[y * NX + k];
+                    int l = c.ay.j0[y] + 1;
+                    d[l] += (1 - c.ay.f[y]) * v;
+                    d[l + 1] += c.ay.f[y] * v;
+                }
+
+                Solve(c.ay, d);
+                for (int l = 0; l < NY; l++) ((float4*)c.tex)[l * NX + k] = (float4)d[l];
+            }
 
             // 乗算済みとして正しい値に (0 ≤ RGB ≤ A ≤ 1)
             var tex = (float4*)c.tex;
@@ -249,6 +244,59 @@ namespace SpriteVariantCompressor.Editor
                 }
 
             c.sum = sum;
+        }
+
+        // ------------------------------------------------------------------ 共有の元の粗い候補選び
+        internal struct NearCtx
+        {
+            public float* mean, thumb, means, thumbs; // こちらのブロックの平均 (K × 4)・縮小した絵 (cells × K × 4) と、元の候補のもの (続けて並べる)
+            public int* opq, part, map, hits; // 元の候補の不透明な画素の数・不透明度が 1 未満の画素の数、向きごとの升目の対応、通った候補の番号 × 8 + 向き
+            public double* cellArea;
+            public int count, K, cells, selfOpq, selfPart, area, useBias, n;
+            public double tol2, bias;
+        }
+
+        /// <summary>ブロックの平均と縮小した絵の差で、共有できないものを除く (残りだけを全画素で比べる)。</summary>
+        [BurstCompile(CompileSynchronously = true), MonoPInvokeCallback(typeof(BurstOps.Kernel))]
+        static void Near(void* ctx, int _)
+        {
+            ref var c = ref *(NearCtx*)ctx;
+            c.n = 0;
+            for (int i = 0; i < c.count; i++)
+            {
+                var m = (float4*)c.means + i * c.K;
+                int M = c.selfPart + c.part[i];
+                double b = (c.tol2 * 4 * c.area * ((double)c.area / math.max(1, math.max(c.selfOpq, c.opq[i]))) + 1e-9) * c.K, lim = math.min(b * 7, b + 9.0 * M * c.K);
+                double4 sum = 0;
+                double top = 0;
+                for (int k = 0; k < c.K; k++)
+                {
+                    double4 v = ((float4*)c.mean)[k] - m[k];
+                    sum += v * v;
+                    top = math.max(top, math.cmax(math.abs(v)));
+                }
+
+                if (math.csum(sum) * c.area > lim || (c.useBias != 0 && top * c.area > c.bias + M)) continue;
+                var th = (float4*)c.thumbs + (long)i * c.cells * c.K;
+                for (int t = 0; t < 8; t++)
+                {
+                    double lt = 0;
+                    for (int q = 0; q < c.cells && lt <= lim; q++)
+                    {
+                        float4* a = (float4*)c.thumb + q * c.K, s = th + c.map[t * c.cells + q] * c.K;
+                        double4 e = 0;
+                        for (int k = 0; k < c.K; k++)
+                        {
+                            double4 v = a[k] - s[k];
+                            e += v * v;
+                        }
+
+                        lt += math.csum(e) * c.cellArea[q];
+                    }
+
+                    if (lt <= lim) c.hits[c.n++] = i * 8 + t;
+                }
+            }
         }
 
         static int At(in PairCtx c, int x, int y) => x >= 0 && y >= 0 && x < c.w && y < c.h ? y * c.w + x : -1;

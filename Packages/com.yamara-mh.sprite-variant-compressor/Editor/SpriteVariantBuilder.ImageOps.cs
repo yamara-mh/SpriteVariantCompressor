@@ -1289,9 +1289,10 @@ namespace SpriteVariantCompressor.Editor
             if (symmetrize)
             {
                 float symTol = 0.01f + 0.04f * strength;
+                var axes = MirrorDetector.DetectBoth(src, w, h);
                 foreach (bool vert in new[] { true, false })
                 {
-                    var m = MirrorDetector.DetectAxis(src, w, h, vert);
+                    var m = vert ? axes.v : axes.h;
                     if (m.score < MinMirrorScore) continue;
                     int S = m.sum; // 画素 i の相手 = S − i
                     int len = vert ? w : h, other = vert ? h : w;
