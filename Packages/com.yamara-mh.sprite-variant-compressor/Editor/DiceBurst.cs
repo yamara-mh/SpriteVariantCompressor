@@ -14,7 +14,7 @@ namespace SpriteVariantCompressor.Editor
         {
             public int n, m;
             public int* j0, lo, hi;
-            public float* f;
+            public float* f, wt; // wt = 画素ごとの重み (辺のキワほど大きい)
             public double* sub, cp, den;
         }
 
@@ -71,6 +71,7 @@ namespace SpriteVariantCompressor.Editor
                 {
                     double4 v = src[x];
                     int k = c.ax.j0[x] + 1;
+                    v *= c.ax.wt[x];
                     d[k] += (1 - c.ax.f[x]) * v;
                     d[k + 1] += c.ax.f[x] * v;
                 }
@@ -92,6 +93,7 @@ namespace SpriteVariantCompressor.Editor
                 {
                     double4 v = row[y * NX + k];
                     int l = c.ay.j0[y] + 1;
+                    v *= c.ay.wt[y];
                     d[l] += (1 - c.ay.f[y]) * v;
                     d[l + 1] += c.ay.f[y] * v;
                 }

@@ -167,11 +167,14 @@ namespace SpriteVariantCompressor.Editor
             Collapsible(changed, () => DrawChanged(data, changed && _draft.OnlyLocksChanged(data)));
         }
 
-        /// <summary>show でないときは高さ 0 で描く (部品の数は変わらない)。</summary>
+        /// <summary>show でないときは高さ 0 で描く (部品の数は変わらない)。高さ 0 の枠は中身を切り取らないので、透明にして下のタブと重ならないようにする。</summary>
         static void Collapsible(bool show, Action draw)
         {
             EditorGUILayout.BeginFadeGroup(show ? 1f : 0f);
+            var color = GUI.color;
+            if (!show) GUI.color = Color.clear;
             using (new EditorGUI.DisabledScope(!show)) draw();
+            GUI.color = color;
             EditorGUILayout.EndFadeGroup();
         }
 

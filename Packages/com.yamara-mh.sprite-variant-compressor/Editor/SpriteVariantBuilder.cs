@@ -83,11 +83,15 @@ namespace SpriteVariantCompressor.Editor
         const float NaturalLineContrast = 25f;
         /// <summary>つなぎ目で線が途切れる画素を、いくつまで許すか。</summary>
         const int NaturalSeamAllow = 1;
+        /// <summary>色違いなしの圧縮で、縮小記録した所の、のりしろとキワのテクセルの重み (中のテクセルに対する倍率)。どちらも区間の境目に描かれるので、ここがずれると境目が見える。</summary>
+        const float ShrunkPadWeight = 0.2f, ShrunkRimWeight = 2f;
+        /// <summary>FSR 1 とバイリニアの使い分けに waifu2x の拡大を使う、画素の数 (全色違いの合計) の上限。</summary>
+        const long UpscaleChoicePixels = 8L << 20;
         /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。t に比例して 1 → 2。</summary>
         const float NaturalLooseness = 2f;
 
         /// <summary>作られるものが変わった版。入力ハッシュに入るので、画面だけの変更では上げない (全部作り直しになるため)。</summary>
-        public const string BuilderVersion = "0.89.0";
+        public const string BuilderVersion = "0.90.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -746,15 +750,29 @@ namespace SpriteVariantCompressor.Editor
 
                 // ---------------------------------------------------------- 縮小したときの元の解像度 (拡大記録のブロックで細かさを取り戻す)
                 if (detail != null && (bi != null || !settings.magnifyComplexAreas)) detail = null; // 拡大記録をしないなら使わない
+                bool useHint = settings.upscaleHint > 0 && settings.magnifyComplexAreas && bi == null && settings.filterMode != SVCFilter.Point;
+                if (detail == null && useHint) // 縮小しないとき: 拡大の手がかりのために、元画像そのものから作る
+                {
+                    var pm = srcHi.Select(Downscaler.Premul).ToArray();
+                    detail = new DetailSource { hi = pm, raw = pm, hw = Whi, hh = Hhi };
+                }
+
                 if (detail != null)
                 {
+                    if (useHint)
+                    {
+                        detail.up = detail.raw.Select(f => Upscaler.Get(f, Whi, Hhi)).ToArray();
+                        detail.hint = Mathf.Min(0.95f, settings.upscaleHint / 100f);
+                        if (detail.up.Any(u => u == null)) detail.up = null;
+                    }
+
                     detail.sx = Whi / (double)Ws;
                     detail.sy = Hhi / (double)Hs;
                     detail.offX = Enumerable.Range(0, K).Select(k => crop.x - (alignOx?[k] ?? 0)).ToArray();
                     detail.offY = Enumerable.Range(0, K).Select(k => crop.y - (alignOy?[k] ?? 0)).ToArray();
                     if (MeasuredRefine.Current != null && settings.magnifyPattern > 0 && MeasuredRefine.Current.pattern == null)
                         MeasuredRefine.Current.pattern = detail.ToWork(detail.hi.Select(f => FinePattern.Map(f, Whi, Hhi)).ToArray(), cwW, chW).Select(v => v / K).ToArray();
-                    if (MeasuredRefine.Current != null) MeasuredRefine.Current.detailLoss = detail.Loss(cwW, chW);
+                    if (MeasuredRefine.Current != null && detail.errHi != null) MeasuredRefine.Current.detailLoss = detail.Loss(cwW, chW);
                     if (MeasuredRefine.Current != null && detail.smoothed != null) MeasuredRefine.Current.smoothed = detail.ToWork(detail.smoothed, cwW, chW);
                 }
 
@@ -972,6 +990,13 @@ namespace SpriteVariantCompressor.Editor
                     processedFull = ProcessedFull();
                     dice.PointMagnify = settings.filterMode == SVCFilter.Point;
                     dice.Detail = detail;
+                    if (detail?.up != null)
+                    {
+                        int tiles = detail.PrepareHint(dice);
+                        if (tiles > 0) log.AppendLine($"  upscale hint (waifu2x): {tiles} tiles of {Upscaler.Tile}x{Upscaler.Tile}");
+                        Lap("upscale hint");
+                    }
+
                     src = dice.ToAtlas(src, cwW, chW, settings.seamBlend, settings.shrinkDeltaE);
 
                     canvasW = dice.atlasWidth;
@@ -1177,10 +1202,13 @@ namespace SpriteVariantCompressor.Editor
                             float ratio = (float)DiceLayout.AreaRatio(dice.rects, r);
                             if ((t & DiceLayout.ReuseFlag) != 0 || ratio >= 1) continue;
                             int ax = dice.rects[o + 4], ay = dice.rects[o + 5];
-                            for (int y = ay; y < Math.Min(ch, ay + DiceLayout.TexH(t, dice.rects[o + 3])); y++)
-                                for (int x = ax; x < Math.Min(cw, ax + DiceLayout.TexW(t, dice.rects[o + 2])); x++)
+                            int tw = DiceLayout.TexW(t, dice.rects[o + 2]), th = DiceLayout.TexH(t, dice.rects[o + 3]), ring = DiceLayout.Pad / 2;
+                            for (int y = Math.Max(0, ay - ring); y < Math.Min(ch, ay + th + ring); y++)
+                                for (int x = Math.Max(0, ax - ring); x < Math.Min(cw, ax + tw + ring); x++)
                                 {
-                                    plainImp[y * cw + x] *= Math.Min(16f, 1 / ratio);
+                                    int outer = Math.Max(Math.Max(ax - x, x - (ax + tw - 1)), Math.Max(ay - y, y - (ay + th - 1)));
+                                    if (outer > 1) { plainImp[y * cw + x] = Math.Min(plainImp[y * cw + x], 0.1f); continue; }
+                                    plainImp[y * cw + x] *= Math.Max(1, Math.Min(16f, 1 / ratio) * (outer == 1 ? ShrunkPadWeight : Math.Min(Math.Min(x - ax, ax + tw - 1 - x), Math.Min(y - ay, ay + th - 1 - y)) == 0 ? ShrunkRimWeight : 1));
                                     int b = y / bs * bw + x / bs;
                                     uniformScale[b] = Math.Min(uniformScale[b], Mathf.Sqrt(ratio));
                                 }
@@ -2159,7 +2187,19 @@ namespace SpriteVariantCompressor.Editor
                 {
                     // 追加の色違いは、ベースが描いた結果で選んだ印をそのまま使う
                     if (bi == null || settings.easuUse != SVCEasuUse.Auto)
-                        FilterChoice.Choose(dice, indexRect, new Quality.ReconSource(o2a, cw, ch, decodedF, paletteF, G) { snap = settings.snapPaletteCoords }, srcHi, Whi, Hhi, Ws, Hs, alignOx, alignOy, settings.easuUse, log);
+                    {
+                        // 2 倍に拡大したときの手本。大きな絵では時間がかかりすぎるので使わない
+                        Upscaler[] up = null;
+                        if (settings.upscaleHint > 0 && settings.easuUse == SVCEasuUse.Auto && (long)Whi * Hhi * srcHi.Length <= UpscaleChoicePixels)
+                        {
+                            up = detail?.up ?? srcHi.Select(s => Upscaler.Get(Downscaler.Premul(s), Whi, Hhi)).ToArray();
+                            if (up.Any(u => u == null)) up = null;
+                            else
+                                foreach (var u in up) u.Need(new[] { new RectInt(0, 0, Whi, Hhi) });
+                        }
+
+                        FilterChoice.Choose(dice, indexRect, new Quality.ReconSource(o2a, cw, ch, decodedF, paletteF, G) { snap = settings.snapPaletteCoords }, srcHi, Whi, Hhi, Ws, Hs, alignOx, alignOy, settings.easuUse, log, up);
+                    }
                     if (dice.bilinear != null) bilOf = FilterChoice.Pixels(dice, W0, H0, indexRect, dice.HasMasks ? K0 : 1);
                     Lap("filter choice");
                 }

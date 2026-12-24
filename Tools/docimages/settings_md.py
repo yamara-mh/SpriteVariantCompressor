@@ -25,7 +25,7 @@ DEFAULTS = {
     'shareClumpTolerance': '0 (0〜1。オリジナル維持度で決まる)', 'shareLooseness': '0 (0〜1。オリジナル維持度で決まる)',
     'mirrorBlendWidth': '4 px (0〜16)', 'shiftShare': 'オン',
     'shrinkSimpleAreas': 'オン', 'shrinkDeltaE': 'ΔE 2 (0〜25。ポイントでは ΔE 1)', 'magnifyComplexAreas': 'オン',
-    'magnifyLambda': '0.02 (0.01〜0.2)', 'magnifyPattern': '50 (0〜100。0 = しない)', 'magnifyMode': 'ブロック基準',
+    'magnifyLambda': '0.02 (0.01〜0.2)', 'magnifyPattern': '50 (0〜100。0 = しない)', 'upscaleHint': '30 (0〜100。0 = 使わない)', 'magnifyMode': 'ブロック基準',
     'seamBlend': '100 %', 'sameSpotDeltaE': 'ΔE 5 (0〜30)', 'differenceThreshold': '0.3 (0.02〜0.9)', 'differenceMinPixels': '8 px (1〜256)',
     'differenceDilate': '2 px (0〜8)', 'paletteRefinePasses': '1 回 (0〜3)', 'somContrastWeight': '32 (0〜64)',
     'somBlendSamples': '0.5 (0〜1)', 'somFinalSigma': '0.6 (0.3〜4)', 'somIterations': '50 回 (10〜100)', 'somSamples': '40,000',
