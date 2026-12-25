@@ -23,6 +23,10 @@ AI エージェント (Claude Code・Codex など) が、画像を見ながら�
 | `Build(path, overridesJson)` | 設定の一部を上書きして作り直す (例 `{"magnifyLambda":0.03}`) | Describe (ブロックなし) |
 | `AddEditsAndBuild(path, editsJson, clear = false)` | ブロックの指定を足して作り直す。`clear` なら、すでにある指定を消してから | Describe (ブロックなし) |
 | `GetEdits(path)` | 今のブロックの指定 | `{"items":[...]}` |
+| `RetouchSheets(path, outDir, x = 0, y = 0, w = 0, h = 0, tile = 128, zoom = 6, variant = 0, rendered = true, grid = false)` | 元画像 (今の手直しを当てたもの) を区画に分けた、目盛り付きの拡大図。`rendered` なら右に描画結果を並べる | 書いたファイルの JSON |
+| `PreviewRetouch(path, retouchJson, outDir, zoom = 8, clear = false, variant = 0)` | 手直しの前 (左) と後 (右) の拡大図。ビルドしない | ファイルと、おかしな指定 (`errors`) の JSON |
+| `SetRetouchAndBuild(path, retouchJson, clear = false, outputPath = null)` | 手直しを足して作り直す。`outputPath` なら別の .svcset に作る | Describe (ブロックなし) |
+| `GetRetouch(path)` | 今の手直し | `{"items":[...]}` |
 | `BuildByRegex(folder, pattern, output = "{dir}/{set}", overridesJson = null, skipIfUpToDate = true, dryRun = false, recursive = true)` | 正規表現でまとめて作る (下) | 組ごとの結果 `{"items":[...]}` |
 | `BuildBySimilarity(folder, threshold = 0.8, output = "{dir}/{set}", overridesJson = null, skipIfUpToDate = true, dryRun = false, recursive = true, acrossFolders = false, subAssets = true)` | 画像を見比べて色違いの組を作り、まとめて作る (下) | 組ごとの結果 `{"items":[...]}` |
 
@@ -85,6 +89,40 @@ return SpriteVariantCompressor.Editor.SpriteVariantAgent.BuildByRegex(
   {"kind":3,"on":false,"x":400,"y":250}
 ]}
 ```
+
+## 元画像の手直し (`SVCRetouch`)
+
+元画像にある汚れ・ジャギーは、縮小・FSR 1・圧縮で広がって目立つことがある。機械的な検出ではディザや模様と区別できないので、絵を見て、何が描かれているかを考えてから決める。元画像のファイルは変えず、縮小・waifu2x より前に、書いた順に当てる。
+
+座標は**画像座標** (元画像の左上が原点、y は下向き。画素単位)。ブロックの指定の作業座標とは違う。
+
+| tool | 使う所 | 項目 |
+|---|---|---|
+| `erase` | 数画素の汚れ・輪郭からはみ出した画素・線の途中の変な色。まわりの線・面をつないで埋める | `x,y,w,h` (短い辺は 24 以下)、`tolerance` (埋めた色との差がこれより小さい画素は残す。0 = 全部) |
+| `flatten` | 影・肌・空などの、目立つディザ・ざらつき | `x,y,w,h`、`tolerance` (均す色の差。既定 0.06、ざらつきが強ければ 0.12) |
+| `smooth` | 階段状の輪郭 (向きは自動) | `x,y,w,h`、`strength` |
+| `line` | 点線・階段になったまっすぐな線 | `x,y` → `x2,y2`、`width` (既定 3) |
+| `paint` | 1 色で塗れば済む所 | `x,y,w,h`、`color` (`#RRGGBB`) か、色を取る画素 `sx,sy` |
+| `clone` | 模様の上など、近くの同じ模様を写したい所 | `x,y,w,h`、写す元の左上 `sx,sy` |
+| `keep` | 文字・模様など、自動の線ならし (縮小率 1 未満 + FSR 1) をかけたくない所 | `x,y,w,h` |
+
+どれにも `strength` (0〜1、既定 1)・`variant` (色違いの番号。-1 = 全部)・`note` (何を直すかのメモ) を付けられる。
+
+```json
+{"items":[
+  {"tool":"erase","x":120,"y":64,"w":2,"h":2,"note":"枠の途中の点"},
+  {"tool":"flatten","x":300,"y":410,"w":20,"h":12,"tolerance":0.12,"note":"脚の影のざらつき"},
+  {"tool":"line","x":40,"y":500,"x2":180,"y2":430,"width":3,"note":"床の継ぎ目の点線"}
+]}
+```
+
+1. `RetouchSheets` で全体を見る (`tile` 160・`zoom` 5 くらいが見やすい。`rendered` で右側の描画結果に出ている崩れから探すと早い)。利用者が印を付けた画像があれば、元画像との差から印の座標を求め、その近くを `tile` 48・`zoom` 12・`grid` で見る。
+2. それが絵の一部かどうかを判断する。**残すもの**: 光の粒・ハイライト・木目・ほくろ・縫い目・布の模様・画面全体に広がるディザ。**直すもの**: まわりと色のつながらない 1〜数画素の点、角からはみ出した画素、途中だけ色の違う線、1 か所だけのざらつき。迷ったら残し、利用者に聞く。
+3. `erase` の範囲は汚れの画素ちょうどにする。汚れの色が残ったり、線が横から埋まったりしたら、縦か横に 1 画素ずつ広げる・狭める。
+4. `PreviewRetouch` で前後を見て直し、よければ `SetRetouchAndBuild`。元の .svcset を残したいなら `outputPath` を渡す。
+5. もう一度 `RetouchSheets` を `rendered` で見て、描画結果でも直っているか確かめる。
+
+色違いの間で同じ所に同じ汚れがあれば `variant` は -1 のまま。1 色だけの汚れなら番号を指定する。
 
 ## 進め方
 

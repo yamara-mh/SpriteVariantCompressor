@@ -27,9 +27,10 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>
         /// f = 乗算済み RGBA (W × H)。戻り値 = ならした絵。change = 画素ごとの、ならして変わった量 (RGB の差の 2 乗の和)、
+        /// force が 0 より大きければ、模様かどうか・目に付くかを見分けずに、線の向きがそろった所をその強さでならす。keep = ならさない画素。
         /// weight = ならした割合 (0〜1)。透明な所のまわりは変えない (輪郭が外へ広がらないように)。
         /// </summary>
-        internal static float[] Apply(float[] f, int W, int H, out float[] change, out float[] weight)
+        internal static float[] Apply(float[] f, int W, int H, out float[] change, out float[] weight, float force = 0, bool[] keep = null)
         {
             int n = W * H;
             Tensor(f, 4, W, H, 1f, 2f, out var tx, out var ty, out var co, out var en);
@@ -111,13 +112,18 @@ namespace SpriteVariantCompressor.Editor
             var wo = weight = new float[n];
             Parallel.For(0, n, q =>
             {
-                if (!opaque[q] || !cand[q]) return;
+                if (!opaque[q] || !cand[q] || keep != null && keep[q]) return;
                 float line = Mathf.Clamp01((narrow[q] - 1.25f) / 0.4f) * (1 - cross[q] * Mathf.Clamp01((2.55f - narrow[q]) / 0.35f));
                 float jag = lost[q] / (spread[q] + 3e-4f);
                 float w = Mathf.Clamp01((co[q] - 0.5f) / 0.3f) * Mathf.Clamp01((en[q] - 2e-5f) / 6e-5f) * line
                           * Mathf.Clamp01((jag - 0.02f) / 0.02f) * Mathf.Clamp01(Mathf.Sqrt(lost[q] / 3) / Visible - 0.5f);
-                if (w <= 0 || jag <= KeepJag) return;
-                w *= 1 - Mathf.Sqrt(KeepJag / jag);
+                if (force > 0) w = force * Mathf.Clamp01((co[q] - 0.5f) / 0.15f);
+                else
+                {
+                    if (w <= 0 || jag <= KeepJag) return;
+                    w *= 1 - Mathf.Sqrt(KeepJag / jag);
+                }
+
                 wo[q] = w;
                 float s = 0;
                 for (int c = 0; c < 3; c++)
@@ -132,7 +138,7 @@ namespace SpriteVariantCompressor.Editor
             return outF;
         }
 
-        static void CatmullRom(float t, Span<float> w)
+        internal static void CatmullRom(float t, Span<float> w)
         {
             float t2 = t * t, t3 = t2 * t;
             w[0] = -0.5f * t3 + t2 - 0.5f * t;

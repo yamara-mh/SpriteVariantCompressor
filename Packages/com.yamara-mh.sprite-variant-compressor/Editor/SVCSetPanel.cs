@@ -232,6 +232,7 @@ namespace SpriteVariantCompressor.Editor
             bool open = EditorPrefs.GetBool("SpriteVariantCompressor.Open.images", true);
             bool now = EditorGUILayout.Foldout(open, SVCLoc.T($"元画像 ({_draft.sources.Count})", $"Source images ({_draft.sources.Count})"), true);
             if (now != open) EditorPrefs.SetBool("SpriteVariantCompressor.Open.images", now);
+            DrawRetouch();
             if (!open) return;
             _list.DoLayoutList();
 
@@ -248,6 +249,20 @@ namespace SpriteVariantCompressor.Editor
             }
 
             e.Use();
+        }
+
+        /// <summary>元画像の手直し (AI エージェントが入れる) の数と、消すボタン。</summary>
+        void DrawRetouch()
+        {
+            var list = _draft.settings.retouch;
+            if (list == null || list.Count == 0) return;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                string tip = string.Join("\n", list.Take(30).Select(r => $"{r.tool} ({r.x:0}, {r.y:0}) {r.note}")) + (list.Count > 30 ? "\n…" : "");
+                EditorGUILayout.LabelField(new GUIContent(SVCLoc.T($"元画像の手直し: {list.Count} か所 (元のファイルは変えていません)", $"Source retouches: {list.Count} (files are untouched)"), tip));
+                if (GUILayout.Button(new GUIContent(SVCLoc.T("手直しを消す", "Remove retouches"), SVCLoc.T("ビルドすると、手直しなしで作り直します。", "Build to rebuild without them.")), GUILayout.ExpandWidth(false)))
+                    list.Clear();
+            }
         }
 
         /// <summary>追加の色違い: ベースのセット。</summary>

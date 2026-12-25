@@ -47,7 +47,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>プリセットに入れない (セットごとに違う) 項目。</summary>
         static readonly HashSet<string> PerSet = new HashSet<string>
         {
-            nameof(SpriteVariantBuildSettings.baseSetGuid), nameof(SpriteVariantBuildSettings.subAssetPattern), nameof(SpriteVariantBuildSettings.blockEdits),
+            nameof(SpriteVariantBuildSettings.baseSetGuid), nameof(SpriteVariantBuildSettings.subAssetPattern), nameof(SpriteVariantBuildSettings.blockEdits), nameof(SpriteVariantBuildSettings.retouch),
             nameof(SpriteVariantBuildSettings.presetGuid), nameof(SpriteVariantBuildSettings.lockedFields), nameof(SpriteVariantBuildSettings.autoBounds),
         };
 
