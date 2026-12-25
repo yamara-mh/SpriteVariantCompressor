@@ -91,7 +91,7 @@ namespace SpriteVariantCompressor.Editor
         const float NaturalLooseness = 2f;
 
         /// <summary>作られるものが変わった版。入力ハッシュに入るので、画面だけの変更では上げない (全部作り直しになるため)。</summary>
-        public const string BuilderVersion = "0.90.0";
+        public const string BuilderVersion = "0.91.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -583,6 +583,15 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
+                // ---------------------------------------------------------- 元画像の手直し。以後の「元画像」はこの手直しした画像
+                if (settings.retouch != null && settings.retouch.Count > 0)
+                {
+                    foreach (var r in settings.retouch)
+                        if (Retouch.Check(r, W, H) is string bad) log.AppendLine($"  retouch skipped: {r.tool} ({r.x}, {r.y}): {bad}");
+                    System.Threading.Tasks.Parallel.For(0, K, k => src[k] = Retouch.Apply(src[k], W, H, settings.retouch, k));
+                    Lap($"retouch ({settings.retouch.Count})");
+                }
+
                 // ---------------------------------------------------------- 縮小 (「縮小率」。追加の色違いはベースと同じ)
                 var srcHi = src;
                 int Whi = W, Hhi = H;
@@ -610,7 +619,7 @@ namespace SpriteVariantCompressor.Editor
                             {
                                 smoothed = new float[K][];
                                 smoothWeight = new float[K][];
-                                for (int k = 0; k < K; k++) pm[k] = EdgeSmooth.Apply(pm[k], W, H, out smoothed[k], out smoothWeight[k]);
+                                for (int k = 0; k < K; k++) pm[k] = EdgeSmooth.Apply(pm[k], W, H, out smoothed[k], out smoothWeight[k], keep: Retouch.Keep(W, H, settings.retouch, k));
                                 Lap("smooth along lines for FSR 1");
                             }
 

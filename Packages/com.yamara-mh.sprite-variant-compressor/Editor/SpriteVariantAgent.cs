@@ -16,7 +16,7 @@ namespace SpriteVariantCompressor.Editor
     /// - 作業座標: 「切り取った範囲」(report.indexRect) の左下が原点、右・上が正。ブロックごとの指定 (SVCBlockEdit) はこちら
     /// Describe はブロックを両方の座標で返す。変換は ImageToWork / WorkToImage。
     /// </summary>
-    public static class SpriteVariantAgent
+    public static partial class SpriteVariantAgent
     {
         // ------------------------------------------------------------------ 読む
 

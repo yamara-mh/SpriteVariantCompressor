@@ -386,12 +386,16 @@ namespace SpriteVariantCompressor.Editor
         // ---- ブロックごとの指定 (エージェント用 API で編集。後の指定ほど優先)
         public List<SVCBlockEdit> blockEdits = new List<SVCBlockEdit>();
 
+        // ---- 元画像の手直し (エージェント用 API で編集。汚れを消す・ジャギーを整えるなど。読み込んだ直後に、書いた順に当てる)
+        public List<SVCRetouch> retouch = new List<SVCRetouch>();
+
         public SpriteVariantBuildSettings Clone()
         {
             var c = (SpriteVariantBuildSettings)MemberwiseClone();
             c.lockedFields = lockedFields != null ? new List<string>(lockedFields) : new List<string>();
             c.autoBounds = autoBounds?.Select(b => new SVCAutoBound { field = b.field, upper = b.upper, value = b.value }).ToList() ?? new List<SVCAutoBound>();
             c.blockEdits = blockEdits?.Select(e => e.Clone()).ToList() ?? new List<SVCBlockEdit>();
+            c.retouch = retouch?.Select(e => e.Clone()).ToList() ?? new List<SVCRetouch>();
             return c;
         }
     }
