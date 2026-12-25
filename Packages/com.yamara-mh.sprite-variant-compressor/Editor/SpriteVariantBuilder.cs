@@ -85,13 +85,16 @@ namespace SpriteVariantCompressor.Editor
         const int NaturalSeamAllow = 1;
         /// <summary>色違いなしの圧縮で、縮小記録した所の、のりしろとキワのテクセルの重み (中のテクセルに対する倍率)。どちらも区間の境目に描かれるので、ここがずれると境目が見える。</summary>
         const float ShrunkPadWeight = 0.2f, ShrunkRimWeight = 2f;
+        /// <summary>学習の種の候補どうしの間隔 (種 + 1 の候補と重ならないように) と、最初の 2 つの画質の差 (dB) がこれ未満なら残りを試さない線引き。</summary>
+        const int SeedStep = 1000;
+        const double SeedSpread = 0.2;
         /// <summary>FSR 1 とバイリニアの使い分けに waifu2x の拡大を使う、画素の数 (全色違いの合計) の上限。</summary>
         const long UpscaleChoicePixels = 8L << 20;
         /// <summary>全体の誤差・ずれの平均の上限を、何倍まで緩めるか (面のずれは、なじませで消える)。t に比例して 1 → 2。</summary>
         const float NaturalLooseness = 2f;
 
         /// <summary>作られるものが変わった版。入力ハッシュに入るので、画面だけの変更では上げない (全部作り直しになるため)。</summary>
-        public const string BuilderVersion = "0.92.0";
+        public const string BuilderVersion = "0.93.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -431,6 +434,8 @@ namespace SpriteVariantCompressor.Editor
                 log = lg;
             }
 
+            log += MeasureEnlarged(data, sources, settings);
+            if (settings.saveReferenceImages) log += SaveReferences(path, sources, settings, variantNames);
             AttachParts(data, parts);
             if (settings.useSkinning && parts == null && !data.IsAddOn) CustomMesh.CaptureFromSources(data, sources);
             data.inputHash = inputHash.ToString();
@@ -517,6 +522,7 @@ namespace SpriteVariantCompressor.Editor
             BurstOps.Warm();
             string lg = null;
             var data = MeasuredRefine.Build(settings, () => BuildDataOnce(sources, sourcePaths, settings, variantNames, out lg));
+            lg += MeasureEnlarged(data, sources, settings);
             Flip.ClearCache();
             BurstOps.ClearPool();
             logText = lg;
@@ -1173,6 +1179,11 @@ namespace SpriteVariantCompressor.Editor
                 var ifmt = bi != null ? bi.data.indexBlock : settings.indexBlock;
                 Color32[] CompressIdx(Color32[] px, out string e) => SVCFormats.CompressIndex(px, cw, ch, ifmt, settings.compressionQuality, out e, out _);
 
+                // パレットを、今のインデックスでの使われ方に合わせて圧縮し、展開した色 (無圧縮の設定ならそのまま)
+                Color32[] CompressForUse(Color32[] pal, Color32[] dec) => settings.paletteFormat == SVCPaletteFormat.Uncompressed ? pal
+                    : PaletteEncoder.Compress(pal, G, KR, settings.paletteFormat, settings.compressionQuality,
+                        PaletteEncoder.Measure(dec, cw, ch, G, KR, X, care, settings.snapPaletteCoords, piece, Neighbors), out _, out _) ?? pal;
+
                 Color32[] indexF, decodedF, paletteF;
                 float[] plainImp = null; // 色違いなし: 目立つ細い線の重み
                 float[] uniformScale = null; // 色違いなし: ブロックごとの、単色にする許容誤差の倍率 (縮小記録した所は厳しく)
@@ -1251,111 +1262,130 @@ namespace SpriteVariantCompressor.Editor
                 else
                 {
                 // ---------------------------------------------------------- SOM
-                var rng = new System.Random(settings.seed);
-                int S = Math.Min(opaque.Count, Math.Max(1000, settings.somSamples));
-                // 部分 Fisher-Yates で無作為抽出
-                var pool = opaque.ToArray();
-                for (int i = 0; i < S; i++)
+                // 学習に使う色を種で選ぶ (1 スレッドの計算。読むだけなので、次の候補の分を裏で用意できる)
+                (float[] train, float[] weights, int count) SomSamples(int seed)
                 {
-                    int j = rng.Next(i, pool.Length);
-                    (pool[i], pool[j]) = (pool[j], pool[i]);
-                }
+                    var rng = new System.Random(seed);
+                    int S = Math.Min(opaque.Count, Math.Max(1000, settings.somSamples));
+                    // 部分 Fisher-Yates で無作為抽出
+                    var pool = opaque.ToArray();
+                    for (int i = 0; i < S; i++)
+                    {
+                        int j = rng.Next(i, pool.Length);
+                        (pool[i], pool[j]) = (pool[j], pool[i]);
+                    }
 
-                int Z = anyTransparent ? Math.Max(1, Math.Min(2000, S / 20)) : 0;
-                // 境目の中間色 (隣り合う 2 画素の平均) も学習させると、ASTC で座標が中途半端になったときに
-                // 無関係な色ではなく「混ざった色」が出やすくなる
-                var blendPairs = new List<(int p, int q)>();
-                if (settings.somBlendSamples > 0)
-                {
-                    for (int y = 0; y < ch; y++)
-                        for (int x = 0; x < cw; x++)
-                        {
-                            int p = y * cw + x;
-                            for (int dir = 0; dir < 2; dir++)
+                    int Z = anyTransparent ? Math.Max(1, Math.Min(2000, S / 20)) : 0;
+                    // 境目の中間色 (隣り合う 2 画素の平均) も学習させると、ASTC で座標が中途半端になったときに
+                    // 無関係な色ではなく「混ざった色」が出やすくなる
+                    var blendPairs = new List<(int p, int q)>();
+                    if (settings.somBlendSamples > 0)
+                    {
+                        for (int y = 0; y < ch; y++)
+                            for (int x = 0; x < cw; x++)
                             {
-                                int qx = x + (dir == 0 ? 2 : 0), qy = y + (dir == 1 ? 2 : 0);
-                                if (qx >= cw || qy >= ch) continue;
-                                int q = qy * cw + qx;
-                                if (!Neighbors(p, q)) continue;
-                                float m = 0;
-                                for (int c = 0; c < DR; c++) m = Math.Max(m, Math.Abs(X[p * DR + c] - X[q * DR + c]));
-                                if (m > 0.3f) blendPairs.Add((p, q));
+                                int p = y * cw + x;
+                                for (int dir = 0; dir < 2; dir++)
+                                {
+                                    int qx = x + (dir == 0 ? 2 : 0), qy = y + (dir == 1 ? 2 : 0);
+                                    if (qx >= cw || qy >= ch) continue;
+                                    int q = qy * cw + qx;
+                                    if (!Neighbors(p, q)) continue;
+                                    float m = 0;
+                                    for (int c = 0; c < DR; c++) m = Math.Max(m, Math.Abs(X[p * DR + c] - X[q * DR + c]));
+                                    if (m > 0.3f) blendPairs.Add((p, q));
+                                }
                             }
+
+                        for (int i = blendPairs.Count - 1; i > 0; i--)
+                        {
+                            int j = rng.Next(i + 1);
+                            (blendPairs[i], blendPairs[j]) = (blendPairs[j], blendPairs[i]);
                         }
 
-                    for (int i = blendPairs.Count - 1; i > 0; i--)
-                    {
-                        int j = rng.Next(i + 1);
-                        (blendPairs[i], blendPairs[j]) = (blendPairs[j], blendPairs[i]);
+                        int maxB = (int)(S * settings.somBlendSamples);
+                        if (blendPairs.Count > maxB) blendPairs.RemoveRange(maxB, blendPairs.Count - maxB);
                     }
 
-                    int maxB = (int)(S * settings.somBlendSamples);
-                    if (blendPairs.Count > maxB) blendPairs.RemoveRange(maxB, blendPairs.Count - maxB);
-                }
-
-                int Bn = blendPairs.Count;
-                var train = new float[(S + Bn + Z) * DR];
-                for (int i = 0; i < S; i++) Array.Copy(X, pool[i] * DR, train, i * DR, DR);
-                for (int i = 0; i < Bn; i++)
-                    for (int c = 0; c < DR; c++)
-                        train[(S + i) * DR + c] = 0.5f * (X[blendPairs[i].p * DR + c] + X[blendPairs[i].q * DR + c]);
-                float[] trainW = null;
-                if (gw != null || settings.somContrastWeight > 0)
-                {
-                    trainW = new float[(S + Bn + Z) * KR];
-                    for (int i = 0; i < trainW.Length; i++) trainW[i] = 1f;
-                    if (gw != null)
+                    int Bn = blendPairs.Count;
+                    var train = new float[(S + Bn + Z) * DR];
+                    for (int i = 0; i < S; i++) Array.Copy(X, pool[i] * DR, train, i * DR, DR);
+                    for (int i = 0; i < Bn; i++)
+                        for (int c = 0; c < DR; c++)
+                            train[(S + i) * DR + c] = 0.5f * (X[blendPairs[i].p * DR + c] + X[blendPairs[i].q * DR + c]);
+                    float[] trainW = null;
+                    if (gw != null || settings.somContrastWeight > 0)
                     {
-                        for (int i = 0; i < S; i++) Array.Copy(gw, pool[i] * KR, trainW, i * KR, KR);
-                        for (int i = 0; i < Bn; i++)
-                            for (int k = 0; k < KR; k++)
-                                trainW[(S + i) * KR + k] = Math.Min(gw[blendPairs[i].p * KR + k], gw[blendPairs[i].q * KR + k]);
-                    }
-
-                    if (settings.somContrastWeight > 0)
-                    {
-                        // 色違いで明暗が大きく違う境目の画素ほど重く学習する (パレット上で場所を広く取る)
-                        for (int i = 0; i < S; i++)
+                        trainW = new float[(S + Bn + Z) * KR];
+                        for (int i = 0; i < trainW.Length; i++) trainW[i] = 1f;
+                        if (gw != null)
                         {
-                            int p = pool[i], x = p % cw, y = p / cw;
-                            float lmin = 1, lmax = 0;
-                            int KC = KR;
-                            for (int k = 0; k < KC; k++)
-                            {
-                                float l = Luma(X, p * DR + k * 4);
-                                lmin = Math.Min(lmin, l); lmax = Math.Max(lmax, l);
-                            }
+                            for (int i = 0; i < S; i++) Array.Copy(gw, pool[i] * KR, trainW, i * KR, KR);
+                            for (int i = 0; i < Bn; i++)
+                                for (int k = 0; k < KR; k++)
+                                    trainW[(S + i) * KR + k] = Math.Min(gw[blendPairs[i].p * KR + k], gw[blendPairs[i].q * KR + k]);
+                        }
 
-                            float edge = 0;
-                            for (int dir = 0; dir < 4; dir++)
+                        if (settings.somContrastWeight > 0)
+                        {
+                            // 色違いで明暗が大きく違う境目の画素ほど重く学習する (パレット上で場所を広く取る)
+                            for (int i = 0; i < S; i++)
                             {
-                                int qx = x + (dir == 0 ? 1 : dir == 1 ? -1 : 0), qy = y + (dir == 2 ? 1 : dir == 3 ? -1 : 0);
-                                if (qx < 0 || qy < 0 || qx >= cw || qy >= ch) continue;
-                                int q = qy * cw + qx;
-                                if (!Neighbors(p, q)) continue;
-                                for (int c = 0; c < KC * 4; c++) edge = Math.Max(edge, Math.Abs(X[p * DR + c] - X[q * DR + c]));
-                            }
+                                int p = pool[i], x = p % cw, y = p / cw;
+                                float lmin = 1, lmax = 0;
+                                int KC = KR;
+                                for (int k = 0; k < KC; k++)
+                                {
+                                    float l = Luma(X, p * DR + k * 4);
+                                    lmin = Math.Min(lmin, l); lmax = Math.Max(lmax, l);
+                                }
 
-                            float wmul = 1 + settings.somContrastWeight * edge * (lmax - lmin);
-                            for (int k = 0; k < KR; k++) trainW[i * KR + k] *= wmul;
+                                float edge = 0;
+                                for (int dir = 0; dir < 4; dir++)
+                                {
+                                    int qx = x + (dir == 0 ? 1 : dir == 1 ? -1 : 0), qy = y + (dir == 2 ? 1 : dir == 3 ? -1 : 0);
+                                    if (qx < 0 || qy < 0 || qx >= cw || qy >= ch) continue;
+                                    int q = qy * cw + qx;
+                                    if (!Neighbors(p, q)) continue;
+                                    for (int c = 0; c < KC * 4; c++) edge = Math.Max(edge, Math.Abs(X[p * DR + c] - X[q * DR + c]));
+                                }
+
+                                float wmul = 1 + settings.somContrastWeight * edge * (lmax - lmin);
+                                for (int k = 0; k < KR; k++) trainW[i * KR + k] *= wmul;
+                            }
                         }
                     }
+
+                    return (train, trainW, S + Bn + Z);
                 }
 
-                string skey = BuildCache.Key("som", BuildCache.Hash(train), BuildCache.Hash(trainW), G, DR, KR,
-                    settings.somIterations, settings.somFinalSigma, settings.useGpu);
-                SomEmbedding som;
-                if (BuildCache.TryGet(skey, out float[] cachedNodes))
+                SomEmbedding TrainSom((float[] train, float[] weights, int count) samples)
                 {
-                    som = new SomEmbedding(G, DR) { Groups = KR };
-                    Array.Copy(cachedNodes, som.Nodes, cachedNodes.Length);
+                    var (train, trainW, count) = samples;
+                    string skey = BuildCache.Key("som", BuildCache.Hash(train), BuildCache.Hash(trainW), G, DR, KR,
+                        settings.somIterations, settings.somFinalSigma, settings.useGpu);
+                    SomEmbedding made;
+                    if (BuildCache.TryGet(skey, out float[] cachedNodes))
+                    {
+                        made = new SomEmbedding(G, DR) { Groups = KR };
+                        Array.Copy(cachedNodes, made.Nodes, cachedNodes.Length);
+                    }
+                    else
+                    {
+                        made = SomEmbedding.Train(train, count, DR, G, settings.somIterations, settings.somFinalSigma,
+                            t => Progress(SVCLoc.T("色の並べ方を学習中 (SOM)", "Training color layout (SOM)"), 0.05f + 0.25f * t), trainW, KR, settings.useGpu);
+                        BuildCache.Put(skey, (float[])made.Nodes.Clone(), made.Nodes.Length * 4L);
+                    }
+
+                    return made;
                 }
-                else
-                {
-                    som = SomEmbedding.Train(train, S + Bn + Z, DR, G, settings.somIterations, settings.somFinalSigma,
-                        t => Progress(SVCLoc.T("色の並べ方を学習中 (SOM)", "Training color layout (SOM)"), 0.05f + 0.25f * t), trainW, KR, settings.useGpu);
-                    BuildCache.Put(skey, (float[])som.Nodes.Clone(), som.Nodes.Length * 4L);
-                }
+
+                bool trySeeds = settings.seedTries > 1 && !judgeOnly;
+                // 種の候補 t の学習データを裏で用意し始める (GPU の学習・ほかの計算と並べて進める)
+                System.Threading.Tasks.Task<(float[] train, float[] weights, int count)> nextSamples = null;
+                void PrepareSeed(int t) => nextSamples = trySeeds && t < settings.seedTries ? System.Threading.Tasks.Task.Run(() => SomSamples(settings.seed + t * SeedStep)) : null;
+                PrepareSeed(1);
+                var som = TrainSom(SomSamples(settings.seed));
                 Lap("SOM");
 
                 // ---------------------------------------------------------- projection (重複画素はまとめる)
@@ -1794,6 +1824,48 @@ namespace SpriteVariantCompressor.Editor
                     decoded = index;
                 }
 
+                // 学習の種: 画素の選ばれ方で色の並び方が変わり、パレットを圧縮したときの崩れ方も変わる (色の少ない絵・なめらかな絵で差が大きい)。
+                // 種を変えて並べ直し、仮に仕上げた絵の画質が一番良いものを使う。最初の 2 つがほとんど同じなら、差の出ない絵なのでそこでやめる
+                if (trySeeds && direct)
+                {
+                    Lap("compress index (first)");
+                    double Score()
+                    {
+                        var pal = CompressForUse(SolvePalettes(), decoded);
+                        var c = new Quality.ReconSource(o2a, cw, ch, decoded, pal, G) { posByVariant = o2aV, snap = settings.snapPaletteCoords, point = settings.filterMode == SVCFilter.Point, easu = settings.filterMode == SVCFilter.Easu, easuMaxScale = settings.EasuScale };
+                        var v = new double[K0];
+                        System.Threading.Tasks.Parallel.For(0, K0, k => v[k] = Quality.Score(orig[k], W0, c, k));
+                        return v.Average();
+                    }
+
+                    var best = (som, index, decoded, directRaw, score: Score(), t: 0);
+                    var scores = new List<double> { best.score };
+                    for (int t = 1; t < settings.seedTries; t++)
+                    {
+                        Progress(SVCLoc.T("色の並べ方の候補を比べ中", "Comparing color layouts"), 0.68f + 0.07f * t / settings.seedTries);
+                        var samples = nextSamples.GetAwaiter().GetResult();
+                        PrepareSeed(t + 1);
+                        evalSom = som = TrainSom(samples);
+                        target = ProjectAndSmooth(som);
+                        for (int i = 0; i < target.Length; i++) target[i] = Mathf.Round(target[i]);
+                        if (!SearchDirect(true))
+                        {
+                            direct = true; // 最初の候補では使えたので、この候補だけを捨てる
+                            continue;
+                        }
+
+                        double q = Score();
+                        scores.Add(q);
+                        if (q > best.score) best = (som, index, decoded, directRaw, q, t);
+                        if (t == 1 && Math.Abs(scores[1] - scores[0]) < SeedSpread) break;
+                    }
+
+                    (som, index, decoded, directRaw) = (best.som, best.index, best.decoded, best.directRaw);
+                    evalSom = som;
+                    log.AppendLine($"  seeds: {string.Join(" / ", scores.Select(v => v.ToString("F2")))} dB -> #{best.t}");
+                    Lap("compare seeds");
+                }
+
                 double e0 = BlockErrors(decoded).Sum();
                 Lap("compress index");
                 Progress(SVCLoc.T("パレットを計算中", "Solving palettes"), 0.75f);
@@ -1891,7 +1963,9 @@ namespace SpriteVariantCompressor.Editor
                     if (byColor && !judgeOnly)
                         foreach (float effort in new[] { 1f, 0.3f }) // 2 回目は、合わせ直したパレットでの仕上げなので軽く
                         {
-                            var r0 = RefineIndex(raw0, decodedF, cw, ch, ifmt, new AstcIndexEncoder.CellTable(paletteF, G, KR, XI, gw, piece), effort, log);
+                            // 誤差は、圧縮して展開したパレットの色で測る (描くときの色。圧縮前の色で選ぶと、圧縮でずれたマスを指したままになる)
+                            var palC = CompressForUse(paletteF, decodedF);
+                            var r0 = RefineIndex(raw0, decodedF, cw, ch, ifmt, new AstcIndexEncoder.CellTable(palC, G, KR, XI, gw, piece), effort, log);
                             if (r0 == null) break;
                             raw0 = rdoRaw = r0;
                             decodedF = indexF = TextureUtil.DecodeRaw(r0, cw, ch, ifmt);
@@ -1994,7 +2068,7 @@ namespace SpriteVariantCompressor.Editor
                     Progress(SVCLoc.T("パレットの圧縮を調整中", "Tuning palette compression"), 0.78f);
                     var baseFmt0 = SVCFormats.ToTextureFormat(settings.baselineBlock);
                     var basePs = new float[K0];
-                    for (int k = 0; k < K0; k++) basePs[k] = BaselinePsnr(sourcePaths[k], rawSrc[k], Ws, Hs, baseFmt0, settings.compressionQuality, out _, out _);
+                    for (int k = 0; k < K0; k++) basePs[k] = BaselinePsnr(rawSrc[k], Ws, Hs, baseFmt0, settings.compressionQuality, out _, out _);
                     var origs = new Color32[K0][];
                     for (int k = 0; k < K0; k++) origs[k] = OrigFor(k);
                     var evals = new Dictionary<SVCPaletteFormat, (Color32[] pal, byte[] raw, float margin, float spots, float bands)>();
@@ -2031,7 +2105,7 @@ namespace SpriteVariantCompressor.Editor
                         float baseSpots = 0, baseBands = 0;
                         for (int k = 0; k < K0; k++)
                         {
-                            var (bsp, bbd) = BaselineSpots(sourcePaths[k], rawSrc[k], Ws, Hs, baseFmt0, settings.compressionQuality);
+                            var (bsp, bbd) = BaselineSpots(rawSrc[k], Ws, Hs, baseFmt0, settings.compressionQuality);
                             baseSpots = Math.Max(baseSpots, bsp);
                             baseBands = Math.Max(baseBands, bbd);
                         }
@@ -2271,8 +2345,8 @@ namespace SpriteVariantCompressor.Editor
                     var baseFmt = SVCFormats.ToTextureFormat(settings.baselineBlock);
                     for (int k = 0; k < K0; k++)
                     {
-                        report.baselinePsnr[k] = BaselinePsnr(sourcePaths[k], rawSrc[k], Ws, Hs, baseFmt, settings.compressionQuality, out long bd, out var baseCells);
-                        (report.baselineSpotRatio[k], report.baselineBandRatio[k]) = BaselineSpots(sourcePaths[k], rawSrc[k], Ws, Hs, baseFmt, settings.compressionQuality);
+                        report.baselinePsnr[k] = BaselinePsnr(rawSrc[k], Ws, Hs, baseFmt, settings.compressionQuality, out long bd, out var baseCells);
+                        (report.baselineSpotRatio[k], report.baselineBandRatio[k]) = BaselineSpots(rawSrc[k], Ws, Hs, baseFmt, settings.compressionQuality);
                         report.baselineDistTextureBytes += bd;
                         // 区画ごとの差 (このセット − 目安) の中央値・最低
                         if (ourCells != null && ourCells[k] != null && baseCells != null)
@@ -2288,7 +2362,7 @@ namespace SpriteVariantCompressor.Editor
                         Progress(SVCLoc.T("目安の画質を計測中", "Measuring the reference"), 0.82f + 0.12f * (k + 1) / K0);
                     }
 
-                    MeasureReferenceSlope(report, settings, sourcePaths, rawSrc, Ws, Hs, K0, 1f, SVCDownscale.Fit);
+                    MeasureReferenceSlope(report, settings, rawSrc, Ws, Hs, K0, 1f, SVCDownscale.Fit);
                 }
                 else report.baselineDistTextureBytes = report.baselineBytesTotal; // 圧縮していないので、圧縮されないものとみなす
 
@@ -2440,7 +2514,7 @@ namespace SpriteVariantCompressor.Editor
                 if (ds < 0.999f && !settings.measureAtWorkScale && (settings.measureQuality || settings.measureBaseline))
                 {
                     Progress(SVCLoc.T("元画像の大きさで画質を計測中", "Measuring quality at the original size"), 0.96f);
-                    MeasureAgainstOriginal(data, srcHi, Whi, Hhi, sourcePaths, settings, K0, ds, dsMethod, log);
+                    MeasureAgainstOriginal(data, srcHi, Whi, Hhi, settings, K0, ds, dsMethod, log);
                     Lap("quality (original size)");
                 }
 
@@ -2766,7 +2840,7 @@ namespace SpriteVariantCompressor.Editor
         /// 目安も、元画像を同じやり方・同じ縮小率で縮小して圧縮し、元画像の大きさへ引き伸ばしたものを元画像と比べる
         /// (縮小で失われる分は目安にも同じだけ入るので、目安との差は、縮小したあとの作り方の差だけになる)。
         /// </summary>
-        static void MeasureAgainstOriginal(SvcSetData data, Color32[][] hi, int Whi, int Hhi, IList<string> sourcePaths,
+        static void MeasureAgainstOriginal(SvcSetData data, Color32[][] hi, int Whi, int Hhi,
             SpriteVariantBuildSettings settings, int K0, float ds, SVCDownscale dsMethod, System.Text.StringBuilder log)
         {
             var r = data.report;
@@ -2801,8 +2875,8 @@ namespace SpriteVariantCompressor.Editor
             var baseFmt = SVCFormats.ToTextureFormat(settings.baselineBlock);
             for (int k = 0; k < K0 && k < hi.Length; k++)
             {
-                r.baselinePsnr[k] = BaselinePsnr(sourcePaths[k], hi[k], Whi, Hhi, baseFmt, settings.compressionQuality, out _, out var baseCells, ds, dsMethod);
-                (r.baselineSpotRatio[k], r.baselineBandRatio[k]) = BaselineSpots(sourcePaths[k], hi[k], Whi, Hhi, baseFmt, settings.compressionQuality, ds, dsMethod);
+                r.baselinePsnr[k] = BaselinePsnr(hi[k], Whi, Hhi, baseFmt, settings.compressionQuality, out _, out var baseCells, ds, dsMethod);
+                (r.baselineSpotRatio[k], r.baselineBandRatio[k]) = BaselineSpots(hi[k], Whi, Hhi, baseFmt, settings.compressionQuality, ds, dsMethod);
                 if (ours[k] != null && baseCells != null)
                 {
                     var d = ours[k].Select((v, i) => i < baseCells.Length ? v - baseCells[i] : float.NaN).ToArray();
@@ -2817,7 +2891,7 @@ namespace SpriteVariantCompressor.Editor
             // 目安の配布時の大きさは、縮小しない元画像を圧縮したもの
             for (int k = 0; k < K0 && k < hi.Length; k++)
             {
-                string key = BaselineKey(sourcePaths[k], Whi, Hhi, baseFmt, settings.compressionQuality, 1f, dsMethod);
+                string key = BaselineKey(hi[k], Whi, Hhi, baseFmt, settings.compressionQuality, 1f, dsMethod);
                 if (!s_fullSizeCache.TryGetValue(key, out long bytes))
                 {
                     TextureUtil.CompressAndDecode(hi[k], Whi, Hhi, baseFmt, settings.compressionQuality, out _, out byte[] full);
@@ -2827,14 +2901,14 @@ namespace SpriteVariantCompressor.Editor
                 r.baselineDistTextureBytes += bytes;
             }
 
-            MeasureReferenceSlope(r, settings, sourcePaths, hi, Whi, Hhi, K0, ds, dsMethod);
+            MeasureReferenceSlope(r, settings, hi, Whi, Hhi, K0, ds, dsMethod);
         }
 
         /// <summary>
         /// 自動調整の画質と容量の交換比のために、目安の形式と 1 段違う形式 (細かい方。4x4 なら 5x5) でも目安を測る
         /// (settings.measureReferenceSlope のときだけ。結果は保存しない)。
         /// </summary>
-        static void MeasureReferenceSlope(SpriteVariantReport r, SpriteVariantBuildSettings settings, IList<string> sourcePaths, Color32[][] px, int w, int h, int K0,
+        static void MeasureReferenceSlope(SpriteVariantReport r, SpriteVariantBuildSettings settings, Color32[][] px, int w, int h, int K0,
             float ds, SVCDownscale dsMethod)
         {
             r.referenceAltPsnr = null;
@@ -2848,32 +2922,33 @@ namespace SpriteVariantCompressor.Editor
             r.referenceAltBytesRatio = SVCFormats.Bytes(alt, sw, sh) / (float)Math.Max(1, SVCFormats.Bytes(settings.baselineBlock, sw, sh));
             var v = new float[K0];
             for (int k = 0; k < K0 && k < px.Length; k++)
-                v[k] = BaselinePsnr(sourcePaths[k], px[k], w, h, fmt, settings.compressionQuality, out _, out _, ds, dsMethod);
+                v[k] = BaselinePsnr(px[k], w, h, fmt, settings.compressionQuality, out _, out _, ds, dsMethod);
             r.referenceAltPsnr = v;
         }
 
         static readonly Dictionary<string, (float spots, float bands)> s_baselineSpots = new Dictionary<string, (float spots, float bands)>();
 
         /// <summary>目安の、色の差が大きい画素の割合と、なめらかな所の境目の線の割合 (BaselinePsnr と同じものを測る。測れなければ 0)。</summary>
-        static (float spots, float bands) BaselineSpots(string sourcePath, Color32[] px, int w, int h, TextureFormat fmt, int quality,
+        static (float spots, float bands) BaselineSpots(Color32[] px, int w, int h, TextureFormat fmt, int quality,
             float ds = 1f, SVCDownscale dsMethod = SVCDownscale.Fit)
         {
-            BaselinePsnr(sourcePath, px, w, h, fmt, quality, out _, out _, ds, dsMethod);
-            string key = BaselineKey(sourcePath, w, h, fmt, quality, ds, dsMethod);
+            BaselinePsnr(px, w, h, fmt, quality, out _, out _, ds, dsMethod);
+            string key = BaselineKey(px, w, h, fmt, quality, ds, dsMethod);
             return s_baselineSpots.TryGetValue(key, out var s) ? s : (0f, 0f);
         }
 
-        static string BaselineKey(string sourcePath, int w, int h, TextureFormat fmt, int quality, float ds, SVCDownscale dsMethod) =>
-            $"{SubAssets.SourceKey(sourcePath)}|{fmt}|{quality}|{w}x{h}|{Quality.UsedMetric}" + (ds < 0.999f ? $"|ds {ds:0.####} {dsMethod}" + (Downscaler.easu ? " easu" + Downscaler.BackProjectIterations : "") + (Downscaler.shape ? " shape" : "") : "");
+        /// <summary>目安の結果を使い回す鍵。画素の中身で決める (同じファイルでも、手直し・縮小で中身が変われば測り直す)。</summary>
+        static string BaselineKey(Color32[] px, int w, int h, TextureFormat fmt, int quality, float ds, SVCDownscale dsMethod) =>
+            $"{BuildCache.Hash(px):x16}|{fmt}|{quality}|{w}x{h}|{Quality.UsedMetric}" + (ds < 0.999f ? $"|ds {ds:0.####} {dsMethod}" + (Downscaler.easu ? " easu" + Downscaler.BackProjectIterations : "") + (Downscaler.shape ? " shape" : "") : "");
 
         /// <summary>
         /// 目安の画質: 元画像 px をそのまま圧縮して元画像と比べる。ds が 1 未満なら、同じやり方 (dsMethod)・同じ縮小率で縮小してから圧縮し、
         /// 元の大きさへ引き伸ばして比べる (deflated は縮小した大きさで圧縮したもの)。
         /// </summary>
-        static float BaselinePsnr(string sourcePath, Color32[] px, int w, int h, TextureFormat fmt, int quality, out long deflated, out float[] cells,
+        static float BaselinePsnr(Color32[] px, int w, int h, TextureFormat fmt, int quality, out long deflated, out float[] cells,
             float ds = 1f, SVCDownscale dsMethod = SVCDownscale.Fit)
         {
-            string key = BaselineKey(sourcePath, w, h, fmt, quality, ds, dsMethod);
+            string key = BaselineKey(px, w, h, fmt, quality, ds, dsMethod);
             if (s_baselineCache.TryGetValue(key, out var hit))
             {
                 deflated = hit.deflated;

@@ -39,6 +39,9 @@ namespace SpriteVariantCompressor.Editor
         // 画像の最適加工をしたとき: 加工後の画像との画質 (dB。圧縮でどれだけ再現できたか) と、加工後の画像との色の差が大きい画素の割合 (色違いごと。無ければ空)
         public float[] psnrProcessed = Array.Empty<float>();
         public float[] spotRatioProcessed = Array.Empty<float>();
+        // 2 倍に拡大して表示したときの画質 (dB): 元画像 (手直しがあれば当てたもの) を waifu2x で 2 倍にした絵と比べる。目安も同じ (色違いごと。測っていなければ空)
+        public float[] psnrEnlarged = Array.Empty<float>();
+        public float[] baselinePsnrEnlarged = Array.Empty<float>();
         // インデックスの内訳: 描く四角形の数、縮小・共有・色違いごとのブロックの面積の割合 (共通の区間の面積に対して)
         public int indexQuads;
         public float shrunkAreaRatio, reusedAreaRatio, variantBlockAreaRatio, magnifiedAreaRatio;

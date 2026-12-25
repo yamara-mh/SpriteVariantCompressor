@@ -177,6 +177,42 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>
+        /// 作り方の候補どうしを比べるための画質 (dB)。測り方は PsnrReconstruction と同じだが、いつも元画像の不透明な画素の数で割る
+        /// (描いた画素の数で割ると、輪郭の外にごく薄いごみが出た候補ほど、平均が薄まって良く見えてしまう)。
+        /// </summary>
+        internal static double Score(Color32[] original, int W, ReconSource src, int variant)
+        {
+            int n = original.Length;
+            var px = BurstOps.Recon(src, src.Pos(variant), W, variant);
+            float[] oP = BurstOps.Rent(n * 4), dP = BurstOps.Rent(n * 4);
+            var rows = BurstOps.Diff(original, null, px, oP, dP, W, 0, W, out int len);
+            long opaque = 0;
+            foreach (var c in original) if (c.a > 0) opaque++;
+            double res;
+            if (UsedMetric == SVCMetric.Psnr)
+            {
+                var acc = new double[3];
+                for (int o = 0; o < rows.Length; o += len)
+                    for (int i = 0; i < 3; i++) acc[i] += rows[o + i];
+                res = ToPsnr(acc, opaque);
+            }
+            else
+            {
+                bool flip = UsedMetric == SVCMetric.Flip;
+                var map = flip ? Flip.Map(oP, dP, W, n / W) : SsimMap(oP, dP, W, n / W);
+                double sum = 0;
+                for (int i = 0; i < n; i++)
+                    if (oP[i * 4 + 3] > 0 || dP[i * 4 + 3] > 0) sum += flip ? map[i] : 1 - map[i];
+                sum /= Math.Max(1, opaque);
+                res = flip ? FlipToDb(sum) : ToDb(1 - sum);
+            }
+
+            BurstOps.Return(oP, dP);
+            BurstOps.Return(px);
+            return res;
+        }
+
+        /// <summary>
         /// 描画結果: 段 variant を等倍で描いた絵 (ストレートアルファ。W × H の範囲 (ox, oy, w, h) を切り出す)。
         /// シェーダーの SVC_Sample と同じ計算 (バイリニア・縮小記録の引き伸ばし・パレットの位置の丸めなど)。
         /// </summary>

@@ -224,6 +224,7 @@ namespace SpriteVariantCompressor.Editor
             P(SVCTexts.Smoothness, Kind.PerImage, "smoothness", l => settings.smoothness = EditorGUILayout.FloatField(l, settings.smoothness), auto: true, byBase: true);
             P(SVCTexts.SmoothIterations, Kind.Quality, "smoothIterations", l => settings.smoothIterations = EditorGUILayout.IntSlider(l, settings.smoothIterations, 0, 100), auto: true, byBase: true);
             P(SVCTexts.PaletteSmoothness, Kind.PerImage, "paletteSmoothness", l => settings.paletteSmoothness = EditorGUILayout.FloatField(l, settings.paletteSmoothness), auto: true, byBase: true);
+            P(SVCTexts.SeedTries, Kind.Quality, "seedTries", l => settings.seedTries = EditorGUILayout.IntSlider(l, settings.seedTries, 1, 8), byBase: true);
             P(SVCTexts.Seed, null, "seed", l => settings.seed = EditorGUILayout.IntField(l, settings.seed), auto: true, byBase: true);
 
             // ================================================================ プロジェクト共通
@@ -276,6 +277,7 @@ namespace SpriteVariantCompressor.Editor
                 new[] { new GUIContent("PSNR"), new GUIContent("SSIM"), new GUIContent(SVCLoc.T("FLIP (既定。見た目の差)", "FLIP (default; visible difference)")) }, new[] { 0, 1, 3 }));
             P(SVCTexts.MeasureQuality, null, "measureQuality", l => settings.measureQuality = EditorGUILayout.Toggle(l, settings.measureQuality || settings.autoTune), detail: true, auto: true);
             P(SVCTexts.MeasureBaseline, null, "measureBaseline", l => settings.measureBaseline = EditorGUILayout.Toggle(l, settings.measureBaseline || settings.autoTune), detail: true, auto: true);
+            P(SVCTexts.SaveReferenceImages, null, "saveReferenceImages", l => settings.saveReferenceImages = EditorGUILayout.Toggle(l, settings.saveReferenceImages));
 
             G("effort", ProjectTab, "ビルドの丁寧さ", "Build effort", summary: () => SVCLoc.T($"圧縮 {settings.compressionQuality}・境目探索 {settings.gridSearch}", $"encode {settings.compressionQuality}, grid search {settings.gridSearch}"));
             P(SVCTexts.Quality, Kind.Quality, "compressionQuality", l => settings.compressionQuality = EditorGUILayout.IntSlider(l, settings.compressionQuality, 0, 100), auto: true);
@@ -879,7 +881,7 @@ namespace SpriteVariantCompressor.Editor
         {
             try
             {
-                var f = SubAssets.WithEffective(sources, settings, x => SpriteVariantAutoTuner.Analyze(x));
+                var f = SubAssets.WithEffective(sources, settings, x => SpriteVariantAutoTuner.Analyze(x, settings.retouch));
                 var r = previousResult?.Invoke()?.report;
                 var items = quality ? SVCRecommend.Quality(settings, f, r) : SVCRecommend.Size(settings, f, r);
                 string head = quality
