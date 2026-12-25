@@ -1217,9 +1217,10 @@ namespace SpriteVariantCompressor.Editor
                 var blur = new float[3][];
                 for (int c = 0; c < 3; c++)
                 {
-                    var ch = new float[n];
+                    var ch = BurstOps.Rent(n);
                     for (int i = 0; i < n; i++) ch[i] = lab[i * 3 + c];
                     blur[c] = BurstOps.Blur(ch, w, h, box, box);
+                    BurstOps.Return(ch);
                 }
 
                 System.Threading.Tasks.Parallel.For(0, h, y =>
@@ -1241,6 +1242,7 @@ namespace SpriteVariantCompressor.Editor
                         if (g > gmax[i]) gmax[i] = g;
                     }
                 });
+                BurstOps.Return(blur);
             }
 
             var keep = new bool[n];
@@ -1265,7 +1267,7 @@ namespace SpriteVariantCompressor.Editor
             var f = new float[K][];
             for (int k = 0; k < K; k++)
             {
-                f[k] = new float[n * 4];
+                f[k] = BurstOps.Rent(n * 4);
                 for (int i = 0; i < n; i++)
                 {
                     var c = src[k][i];
@@ -1278,13 +1280,20 @@ namespace SpriteVariantCompressor.Editor
             }
 
             // 画素 × 色違いに並べて、くり返しならす
-            var v = new Unity.Mathematics.float4[n * K];
+            var v = BurstOps.Rent4(n * K);
             for (int k = 0; k < K; k++)
                 for (int i = 0; i < n; i++) v[i * K + k] = new Unity.Mathematics.float4(f[k][i * 4], f[k][i * 4 + 1], f[k][i * 4 + 2], f[k][i * 4 + 3]);
-            for (int it = 0; it < iters + 1; it++) v = BurstOps.Bilateral(v, keep, w, h, K, sigma, it == iters);
+            for (int it = 0; it < iters + 1; it++)
+            {
+                var next = BurstOps.Bilateral(v, keep, w, h, K, sigma, it == iters);
+                BurstOps.Return(v);
+                v = next;
+            }
+
             for (int k = 0; k < K; k++)
                 for (int i = 0; i < n; i++)
                     for (int c = 0; c < 4; c++) f[k][i * 4 + c] = v[i * K + k][c];
+            BurstOps.Return(v);
 
             if (symmetrize)
             {
@@ -1343,6 +1352,7 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
+            BurstOps.Return(f);
             return res;
         }
     }

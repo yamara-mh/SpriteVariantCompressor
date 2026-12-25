@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using UnityEngine;
@@ -42,6 +43,12 @@ namespace SpriteVariantCompressor.Editor
             public DetailSource detail;
             public float[] downscalePsnr;
             public string optimizedLog;
+            /// <summary>1 回目で調べた位置ズレと、なだらかなグラデーションの割合 (2 回目も同じ画像なので使い回す)。</summary>
+            public int[] alignX, alignY;
+            public (bool gentle, float share)? gentle;
+            public (MirrorDetector.Result v, MirrorDetector.Result h)? mirrorAxes;
+            /// <summary>並べ方の下ごしらえと判定 (作業用の画像の内容ごと。2 回目の最初の画像は 1 回目と同じ)。</summary>
+            public readonly Dictionary<ulong, SpriteVariantBuilder.DiceLayout.ShareCache> shareCaches = new Dictionary<ulong, SpriteVariantBuilder.DiceLayout.ShareCache>();
             /// <summary>1 回目の段階ごとの時間 (ログ用) と、1 回目のあとの描き戻し・指定作りの時間。</summary>
             public string pass1Times;
             public double betweenSeconds;

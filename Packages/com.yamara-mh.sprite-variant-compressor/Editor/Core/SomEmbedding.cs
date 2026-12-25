@@ -62,6 +62,7 @@ namespace SpriteVariantCompressor.Editor.Core
             var den = new double[nodes * gc];
             var tmpNum = new double[nodes * d];
             var tmpDen = new double[nodes * gc];
+            var kernel = new double[2 * g - 1];
 
             for (int it = 0; it < iterations; it++)
             {
@@ -82,7 +83,16 @@ namespace SpriteVariantCompressor.Editor.Core
                     }
                 }
 
-                if (gpu == null) Parallel.For(0, count, i => bmu[i] = som.FindBmu(train, i * d, weights, i));
+                if (gpu == null) som.FindBmuCpu(train, count, bmu, weights);
+
+                if (gs == 4)
+                {
+                    double inv2s2 = 1.0 / (2 * sigma * sigma);
+                    for (int i = -(g - 1); i <= g - 1; i++) kernel[i + g - 1] = Math.Exp(-i * i * inv2s2);
+                    UpdateBurst(som, train, count, weights, bmu, num, den, tmpNum, tmpDen, kernel);
+                    progress?.Invoke((it + 1) / (float)iterations);
+                    continue;
+                }
 
                 Array.Clear(num, 0, num.Length);
                 Array.Clear(den, 0, den.Length);
@@ -119,6 +129,33 @@ namespace SpriteVariantCompressor.Editor.Core
             }
 
             return som;
+        }
+
+        static unsafe void UpdateBurst(SomEmbedding som, float[] train, int count, float[] weights, int[] bmu, double[] num, double[] den, double[] tmpNum, double[] tmpDen, double[] kernel)
+        {
+            fixed (float* px = train, pw = weights, pn = som.Nodes)
+            fixed (int* pb = bmu)
+            fixed (double* n = num, dn = den, tn = tmpNum, td = tmpDen, pk = kernel)
+            {
+                var c = new SomBurst.TrainCtx { x = px, w = pw, bmu = pb, num = n, den = dn, tmpNum = tn, tmpDen = td, kernel = pk, nodes = pn, count = count, G = som.G, K = som.Groups };
+                BurstOps.Run(SomBurst.UpdateF, ref c, som.Groups);
+            }
+        }
+
+        unsafe void FindBmuCpu(float[] x, int count, int[] result, float[] weights)
+        {
+            if (D != Groups * 4)
+            {
+                Parallel.For(0, count, i => result[i] = FindBmu(x, i * D, weights, i));
+                return;
+            }
+
+            fixed (float* pn = Nodes, px = x, pw = weights)
+            fixed (int* pb = result)
+            {
+                var c = new SomBurst.MapCtx { nodes = (Unity.Mathematics.float4*)pn, x = (Unity.Mathematics.float4*)px, w = pw, bmu = pb, count = count, G = G, K = Groups };
+                BurstOps.Run(SomBurst.BmuF, ref c, (count + SomBurst.Chunk - 1) / SomBurst.Chunk);
+            }
         }
 
         void InitPca(float[] x, int count)
@@ -278,7 +315,7 @@ namespace SpriteVariantCompressor.Editor.Core
                 }
             }
 
-            Parallel.For(0, count, i => result[i] = FindBmu(x, i * D, weights, i));
+            FindBmuCpu(x, count, result, weights);
         }
 
         public int FindBmu(float[] x, int xo, float[] weights = null, int wi = 0)
@@ -391,6 +428,12 @@ namespace SpriteVariantCompressor.Editor.Core
                 FindBmuAll(x, count, bmus, weights, true);
             }
 
+            if (D == Groups * 4)
+            {
+                ProjectBurst(x, count, uv, weights, bmus);
+                return;
+            }
+
             Parallel.For(0, count, i =>
             {
                 ProjectOne(x, i * D, out float u, out float v, weights, i, bmus != null ? bmus[i] : -1);
@@ -399,6 +442,20 @@ namespace SpriteVariantCompressor.Editor.Core
                 int n = System.Threading.Interlocked.Increment(ref done);
                 if (progress != null && n % step == 0) progress(n / (float)count);
             });
+        }
+
+        unsafe void ProjectBurst(float[] x, int count, float[] uv, float[] weights, int[] bmus)
+        {
+            fixed (float* pn = Nodes, px = x, pw = weights, pu = uv)
+            fixed (int* pb = bmus)
+            {
+                var c = new SomBurst.MapCtx
+                {
+                    nodes = (Unity.Mathematics.float4*)pn, x = (Unity.Mathematics.float4*)px, w = pw, uv = (Unity.Mathematics.float2*)pu, bmu = pb,
+                    known = bmus != null ? 1 : 0, count = count, G = G, K = Groups,
+                };
+                BurstOps.Run(SomBurst.ProjectF, ref c, (count + SomBurst.Chunk - 1) / SomBurst.Chunk);
+            }
         }
 
         public void ProjectOne(float[] x, int xo, out float bestU, out float bestV, float[] weights = null, int wi = 0,
@@ -466,6 +523,12 @@ namespace SpriteVariantCompressor.Editor.Core
         {
             if (beta <= 0 || iterations <= 0) return;
             var next = new float[uv.Length];
+            if (D == Groups * 4)
+            {
+                SmoothBurst(x, w, h, uv, next, beta, iterations, progress, weights, piece);
+                return;
+            }
+
             for (int it = 0; it < iterations; it++)
             {
                 var cur = uv;
@@ -513,6 +576,23 @@ namespace SpriteVariantCompressor.Editor.Core
                 Array.Copy(next, uv, uv.Length);
                 progress?.Invoke((it + 1) / (float)iterations);
             }
+        }
+
+        unsafe void SmoothBurst(float[] x, int w, int h, float[] uv, float[] next, float beta, int iterations, Action<float> progress, float[] weights, int[] piece)
+        {
+            fixed (float* pn = Nodes, px = x, pw = weights, pu = uv, pt = next)
+            fixed (int* pp = piece)
+                for (int it = 0; it < iterations; it++)
+                {
+                    var c = new SomBurst.MapCtx
+                    {
+                        nodes = (Unity.Mathematics.float4*)pn, x = (Unity.Mathematics.float4*)px, w = pw, uv = (Unity.Mathematics.float2*)pu, next = (Unity.Mathematics.float2*)pt,
+                        piece = pp, width = w, height = h, G = G, K = Groups, beta = beta,
+                    };
+                    BurstOps.Run(SomBurst.SmoothF, ref c, h);
+                    Array.Copy(next, uv, uv.Length);
+                    progress?.Invoke((it + 1) / (float)iterations);
+                }
         }
 
         static float Clamp(float v, float lo, float hi) => v < lo ? lo : (v > hi ? hi : v);

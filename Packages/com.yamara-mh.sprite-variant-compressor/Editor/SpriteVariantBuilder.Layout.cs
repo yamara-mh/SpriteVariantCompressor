@@ -26,6 +26,20 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>最適加工の仕上げのあと、並べ方を探し直す (false = 仕上げの前と同じ大きさ・境目で作り直すだけ)。</summary>
         internal static bool s_relayoutSearch = false;
 
+        static ulong HashOf(Color32[][] work)
+        {
+            var part = new ulong[work.Length];
+            System.Threading.Tasks.Parallel.For(0, work.Length, k =>
+            {
+                ulong x = 14695981039346656037UL;
+                foreach (var c in work[k]) x = (x ^ (uint)(c.r | c.g << 8 | c.b << 16 | c.a << 24)) * 1099511628211UL;
+                part[k] = x;
+            });
+            ulong r = 14695981039346656037UL;
+            foreach (ulong x in part) r = (r ^ x) * 1099511628211UL;
+            return r;
+        }
+
         static void ChooseLayout(Color32[][] work, int w, int h, SpriteVariantBuildSettings settings, System.Text.StringBuilder log,
             out DiceLayout diceOut, out int[] meshRectsOut, int fixX, int fixY, bool[][] variantDiff, float[][] variantResidual, out string gridNoteOut,
             DiceLayout reuse = null)
@@ -88,7 +102,11 @@ namespace SpriteVariantCompressor.Editor
 
             var pm = DiceLayout.Premultiplied(work, w, h);
             var any = DiceLayout.Occupancy(work, w, h);
-            var shareCache = new DiceLayout.ShareCache();
+            // 同じ画像なら、前に作ったときの下ごしらえと判定を使い回す
+            DiceLayout.ShareCache shareCache = null;
+            ulong workHash = mfb != null ? HashOf(work) : 0;
+            if (mfb == null || !mfb.shareCaches.TryGetValue(workHash, out shareCache)) shareCache = new DiceLayout.ShareCache();
+            if (mfb != null) mfb.shareCaches[workHash] = shareCache;
             int fb = SVCFormats.Block(fmt);
             bool usedMirror = false, usedStrict = false;
             var triedCells = new HashSet<int>();
@@ -273,6 +291,16 @@ namespace SpriteVariantCompressor.Editor
                     mfb.mirrorStrict = usedStrict;
                     mfb.rects1 = (int[])dice.rects.Clone();
                 }
+            }
+
+            // 2 回目の最初の並べ方は同じ画像から作るので、1 回目の最初の下ごしらえだけ残す
+            if (dice?.MadeWith != null) dice.MadeWith.pm = null;
+            if (dice?.MadeWith != null) dice.MadeWith.cache = null;
+            BurstOps.Return(pm);
+            if (mfb == null || !mfb.pass1 || reuse != null)
+            {
+                shareCache.Release();
+                mfb?.shareCaches.Remove(workHash);
             }
 
             diceOut = dice;

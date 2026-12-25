@@ -157,7 +157,7 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>DiceLayout.PremulDE。</summary>
-        static float DE(float4 a, float4 b, float* lut, float alphaDE)
+        internal static float DE(float4 a, float4 b, float* lut, float alphaDE)
         {
             float da = (a.w - b.w) * alphaDE;
             if (a.w <= 1e-4f || b.w <= 1e-4f) return math.abs(da);
@@ -174,7 +174,7 @@ namespace SpriteVariantCompressor.Editor
             public float alphaDE, keep, maskDE, seamKeep, seamMaskDE;
         }
 
-        static float LabDE(float4 a, float4 b, float alphaDE)
+        internal static float LabDE(float4 a, float4 b, float alphaDE)
         {
             float da = (a.w - b.w) * alphaDE, am = (a.w + b.w) * 0.5f;
             float e = da * da;
@@ -329,7 +329,7 @@ namespace SpriteVariantCompressor.Editor
 
         internal static float[] LabStraight(float[] f, float[] lut)
         {
-            var d = new float[f.Length];
+            var d = BurstOps.Rent(f.Length);
             fixed (float* p = f, o = d, l = lut)
             {
                 var c = new LabCtx { src = (float4*)p, dst = (float4*)o, lut = l, n = f.Length / 4 };
@@ -344,6 +344,54 @@ namespace SpriteVariantCompressor.Editor
         {
             ref var c = ref *(LabCtx*)ctx;
             for (int q = i * Chunk, e = math.min(c.n, q + Chunk); q < e; q++) c.dst[q] = new float4(Lab(c.src[q].xyz, c.lut), c.src[q].w);
+        }
+
+        // ------------------------------------------------------------------ ブロック (周り 1px も) の平均と縮小した絵 (1 色違い分)、平均から遠い順
+        internal struct BlockCtx
+        {
+            public float4* pm, mean, thumb; // thumb = 升目ごと (stride 個おき)
+            public float* far;              // 画素ごとの、平均との差の 2 乗和 (足していく)
+            public byte* flags;             // 画素ごと: 1 = 不透明度がある、2 = 不透明度が 1 未満 (どれかの色違いで)
+            public int* cut;                // 位置 + 1 → 升目
+            public int w, h, x0, y0, E, NT, stride;
+        }
+
+        internal static readonly FunctionPointer<BurstOps.Kernel> DescF = BurstOps.Compile(Desc), FarF = BurstOps.Compile(Far);
+
+        [BurstCompile(CompileSynchronously = true), MonoPInvokeCallback(typeof(BurstOps.Kernel))]
+        static void Desc(void* ctx, int _)
+        {
+            ref var c = ref *(BlockCtx*)ctx;
+            float4 sum = 0;
+            for (int j = 0; j < c.E; j++)
+                for (int i = 0; i < c.E; i++)
+                {
+                    int x = c.x0 - 1 + i, y = c.y0 - 1 + j;
+                    float4 v = x < 0 || y < 0 || x >= c.w || y >= c.h ? 0 : c.pm[y * c.w + x];
+                    sum += v;
+                    c.thumb[(c.cut[j] * c.NT + c.cut[i]) * c.stride] += v;
+                    c.flags[j * c.E + i] |= (byte)((v.w > 0 ? 1 : 0) | (v.w < 1 ? 2 : 0));
+                }
+
+            *c.mean = sum;
+        }
+
+        [BurstCompile(CompileSynchronously = true), MonoPInvokeCallback(typeof(BurstOps.Kernel))]
+        static void Far(void* ctx, int _)
+        {
+            ref var c = ref *(BlockCtx*)ctx;
+            for (int j = 0; j < c.E; j++)
+                for (int i = 0; i < c.E; i++)
+                {
+                    int x = c.x0 - 1 + i, y = c.y0 - 1 + j;
+                    float4 d = (x < 0 || y < 0 || x >= c.w || y >= c.h ? 0 : c.pm[y * c.w + x]) - *c.mean;
+                    float s = c.far[j * c.E + i];
+                    s += d.x * d.x;
+                    s += d.y * d.y;
+                    s += d.z * d.z;
+                    s += d.w * d.w;
+                    c.far[j * c.E + i] = s;
+                }
         }
     }
 }

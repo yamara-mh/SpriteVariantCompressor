@@ -67,6 +67,7 @@ namespace SpriteVariantCompressor.Editor
 
                     var arr = jobs.ToArray();
                     BurstOps.CompareFilters(tex, src.width, src.height, pm, W, H, arr, GradientWeight, up?[k].pixels);
+                    BurstOps.Return(tex);
                     foreach (var j in arr)
                     {
                         ef[j.region] += j.easu / (j.scale * j.scale);

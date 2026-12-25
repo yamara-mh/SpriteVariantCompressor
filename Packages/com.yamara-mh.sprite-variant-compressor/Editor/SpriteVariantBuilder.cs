@@ -91,7 +91,7 @@ namespace SpriteVariantCompressor.Editor
         const float NaturalLooseness = 2f;
 
         /// <summary>作られるものが変わった版。入力ハッシュに入るので、画面だけの変更では上げない (全部作り直しになるため)。</summary>
-        public const string BuilderVersion = "0.91.0";
+        public const string BuilderVersion = "0.92.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -675,7 +675,10 @@ namespace SpriteVariantCompressor.Editor
                 else if (bi == null && settings.alignVariants && K >= 2 && !SubAssets.IsComposite(sourcePaths[0])) // サブアセットをまとめた画像は、全体を一度にはずらせない
                 {
                     Progress(SVCLoc.T("位置ズレを確認中", "Checking alignment"), 0.025f);
-                    VariantAligner.Detect(src, W, H, out var dx, out var dy);
+                    var fbAlign = MeasuredRefine.Current;
+                    int[] dx = fbAlign?.alignX, dy = fbAlign?.alignY;
+                    if (dx == null) VariantAligner.Detect(src, W, H, out dx, out dy);
+                    if (fbAlign != null) (fbAlign.alignX, fbAlign.alignY) = (dx, dy);
                     if (dx.Any(v => v != 0) || dy.Any(v => v != 0))
                     {
                         src = VariantAligner.Apply(src, W, H, dx, dy, out int nw, out int nh, out alignOx, out alignOy);
@@ -788,7 +791,15 @@ namespace SpriteVariantCompressor.Editor
                 // ---------------------------------------------------------- 画像の最適加工 (ノイズ・ディザを均し、ほぼ同じ色をそろえる)
                 // なだらかなグラデーションの多い絵か (インデックスを半調にするかの目安。最適加工の前の作業用の画像で測る)
                 float gentleShare = 0;
-                bool gentleImage = HalftoneIndex && bi == null && !settings.noVariants && IsGentleImage(src, cwW, chW, out gentleShare);
+                bool gentleImage = false;
+                if (HalftoneIndex && bi == null && !settings.noVariants)
+                {
+                    var fbGentle = MeasuredRefine.Current;
+                    if (fbGentle?.gentle != null) (gentleImage, gentleShare) = fbGentle.gentle.Value;
+                    else gentleImage = IsGentleImage(src, cwW, chW, out gentleShare);
+                    if (fbGentle != null) fbGentle.gentle = (gentleImage, gentleShare);
+                }
+
                 var preOptimize = src;
                 // 最適加工は、拡大を描き戻した誤差で選ぶときの 2 回目では 1 回目の結果を使う (同じ設定・同じ画像なので同じになる)
                 var fbOpt = MeasuredRefine.Current;
@@ -849,7 +860,9 @@ namespace SpriteVariantCompressor.Editor
                     {
                         Progress(SVCLoc.T("対称線を探しています", "Finding mirror lines"), 0.03f);
                         var notes = new List<string>();
-                        var axes = MirrorDetector.DetectBoth(src, cwW, chW);
+                        var fbMirror = MeasuredRefine.Current;
+                        var axes = fbMirror?.mirrorAxes ?? MirrorDetector.DetectBoth(src, cwW, chW);
+                        if (fbMirror != null) fbMirror.mirrorAxes = axes;
                         foreach (bool vert in new[] { true, false })
                         {
                             var m = vert ? axes.v : axes.h;
@@ -1739,11 +1752,11 @@ namespace SpriteVariantCompressor.Editor
                     }
 
                     var px = new Color32[G * G * KR];
-                    var xk = new float[N * 4];
-                    var wk = new float[N];
-                    var initK = new float[G * G * 4];
-                    for (int k = 0; k < KR; k++)
+                    System.Threading.Tasks.Parallel.For(0, KR, k =>
                     {
+                        var xk = new float[N * 4];
+                        var wk = new float[N];
+                        var initK = new float[G * G * 4];
                         for (int p = 0; p < N; p++)
                         {
                             Array.Copy(X, p * DR + k * 4, xk, p * 4, 4);
@@ -1755,7 +1768,7 @@ namespace SpriteVariantCompressor.Editor
                         for (int i = 0; i < G * G; i++)
                             px[k * G * G + i] = new Color32(ToByte(pal[i * 4]), ToByte(pal[i * 4 + 1]),
                                 ToByte(pal[i * 4 + 2]), ToByte(pal[i * 4 + 3]));
-                    }
+                    });
 
                     return px;
                 }
