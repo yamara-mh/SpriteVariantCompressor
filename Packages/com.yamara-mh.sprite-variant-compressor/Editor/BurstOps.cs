@@ -22,7 +22,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>関数ポインターを作れるのはメインスレッドだけなので、ビルドの始めに全部作っておく。</summary>
         internal static void Warm()
         {
-            foreach (var t in new[] { typeof(BurstOps), typeof(Flip), typeof(AstcBurst), typeof(DiceBurst), typeof(Upscaler) })
+            foreach (var t in new[] { typeof(BurstOps), typeof(Flip), typeof(AstcBurst), typeof(DiceBurst), typeof(ViewBurst), typeof(Upscaler), typeof(Core.SomBurst), typeof(VariantAligner), typeof(MirrorDetector) })
                 System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(t.TypeHandle);
         }
 
@@ -58,9 +58,32 @@ namespace SpriteVariantCompressor.Editor
                 }
         }
 
+        static readonly System.Collections.Generic.Dictionary<int, System.Collections.Generic.Stack<float4[]>> s_pool4 = new System.Collections.Generic.Dictionary<int, System.Collections.Generic.Stack<float4[]>>();
+
+        /// <summary>Rent の float4 版。</summary>
+        internal static float4[] Rent4(int n)
+        {
+            lock (s_pool)
+                if (s_pool4.TryGetValue(n, out var st) && st.Count > 0) return st.Pop();
+            return new float4[n];
+        }
+
+        internal static void Return(float4[] a)
+        {
+            lock (s_pool)
+            {
+                if (!s_pool4.TryGetValue(a.Length, out var st)) s_pool4[a.Length] = st = new System.Collections.Generic.Stack<float4[]>();
+                if (st.Count < 64) st.Push(a);
+            }
+        }
+
         internal static void ClearPool()
         {
-            lock (s_pool) s_pool.Clear();
+            lock (s_pool)
+            {
+                s_pool.Clear();
+                s_pool4.Clear();
+            }
         }
 
         // ------------------------------------------------------------------ 元の絵との差の集計
@@ -232,7 +255,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>乗算済み RGBA の絵 → (L, a, b, 不透明度) (透明な画素は L = a = b = 0)。lut = 0〜1 を 4096 に分けた sRGB → 線形の表。</summary>
         internal static float[] LabPremul(float[] f, float[] lut)
         {
-            var d = new float[f.Length];
+            var d = Rent(f.Length);
             fixed (float* p = f, o = d, l = lut)
             {
                 var c = new LabCtx { f = p, dst = o, lut = l, n = f.Length / 4 };
@@ -303,7 +326,8 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>f = 画素 × 色違いの乗算済み RGBA。keep (null 可) の画素は変えない。flatten = 近い画素の単純な平均 (まわり全部が近いときだけ)。</summary>
         internal static float4[] Bilateral(float4[] f, bool[] keep, int w, int h, int K, float sigma, bool flatten)
         {
-            var g = (float4[])f.Clone();
+            var g = Rent4(f.Length);
+            Array.Copy(f, g, f.Length);
             fixed (float4* pf = f, pg = g)
             fixed (bool* pk = keep)
             {
@@ -499,8 +523,7 @@ namespace SpriteVariantCompressor.Editor
         internal static float4[] Recon(Quality.ReconSource s, float[] pos, int W, int variant)
         {
             int n = pos.Length / 2;
-            var tex = new float4[s.width * s.height];
-            var res = new float4[n];
+            float4[] tex = Rent4(s.width * s.height), res = Rent4(n);
             fixed (Color32* pi = s.index, pp = s.palette)
             fixed (float4* pt = tex, pr = res)
             fixed (float* po = pos)
@@ -515,13 +538,14 @@ namespace SpriteVariantCompressor.Editor
                 Run(SampleF, ref c, (n + W - 1) / W);
             }
 
+            Return(tex);
             return res;
         }
 
         /// <summary>段 variant の、インデックスの全部のテクセルの色 (乗算済み)。</summary>
         internal static float4[] Texels(Quality.ReconSource s, int variant)
         {
-            var tex = new float4[s.width * s.height];
+            var tex = Rent4(s.width * s.height);
             fixed (Color32* pi = s.index, pp = s.palette)
             fixed (float4* pt = tex)
             {
@@ -598,7 +622,12 @@ namespace SpriteVariantCompressor.Editor
             for (int i = y * c.W; i < to; i++)
             {
                 float px = c.pos[i * 2], py = c.pos[i * 2 + 1];
-                if (px < 0) continue;
+                if (px < 0)
+                {
+                    c.res[i] = 0; // 使い回しの配列なので、描かない所も書く
+                    continue;
+                }
+
                 if (c.point)
                 {
                     c.res[i] = Tex(ref c, (int)math.floor(px), (int)math.floor(py));

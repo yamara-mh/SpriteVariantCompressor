@@ -128,6 +128,7 @@ namespace SpriteVariantCompressor.Editor
             bands = count > 0 ? BandRatio(oP, dP, W, H) : 0;
             float res = count > 0 && UsedMetric != SVCMetric.Psnr ? OtherMetric(oP, dP, W, H, grid, out cells) : ToPsnr(acc, count);
             BurstOps.Return(oP, dP);
+            if (px != null) BurstOps.Return(px);
             return res;
         }
 
@@ -195,6 +196,7 @@ namespace SpriteVariantCompressor.Editor
                         (byte)Mathf.Clamp(Mathf.RoundToInt(b / a * 255), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(a * 255), 0, 255));
                 }
 
+            BurstOps.Return(px);
             return res;
         }
 
