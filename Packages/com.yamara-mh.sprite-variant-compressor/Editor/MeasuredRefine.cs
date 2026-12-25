@@ -51,6 +51,12 @@ namespace SpriteVariantCompressor.Editor
             public readonly Dictionary<ulong, SpriteVariantBuilder.DiceLayout.ShareCache> shareCaches = new Dictionary<ulong, SpriteVariantBuilder.DiceLayout.ShareCache>();
             /// <summary>1 回目の段階ごとの時間 (ログ用) と、1 回目のあとの描き戻し・指定作りの時間。</summary>
             public string pass1Times;
+            /// <summary>2 回目の最後の並べ方と、そのときの作業用の画像 (Repair で、まだ崩れている所を探す)。</summary>
+            public int[] rects2;
+            public Color32[][] work2;
+            public int w2, h2;
+            /// <summary>Repair の結果 (ログ用。3 回目を作っていれば入る)。</summary>
+            public string repairLog;
             public double betweenSeconds;
         }
 
@@ -99,7 +105,9 @@ namespace SpriteVariantCompressor.Editor
                 fb.rendered = RenderWork(d0);
                 fb.betweenSeconds = sw.Elapsed.TotalSeconds;
                 fb.pass1 = false;
-                return build();
+                var d1 = build();
+                if (d1 == null || !d1.IsDiced || d1.VariantCount != 1 || !FixDamage(settings) || !Repair(RenderWork(d1), settings, fb)) return d1;
+                return build() ?? d1;
             }
             finally
             {
@@ -153,7 +161,7 @@ namespace SpriteVariantCompressor.Editor
         /// 画素ごとの、圧縮で崩れた度合い (ΔE): 描き戻した絵との色の差を、向き (明るい・暗い、色み) を残したまま少しぼかした大きさ。
         /// 1 画素ごとのざらつきは打ち消し合って小さくなり、線の欠け・輪郭のまわりのにじみ・ブロックの形の色むらが残る。
         /// </summary>
-        static float[] DamageMap(Color32[][] work, Color32[][] rend, int w, int h)
+        static float[] DamageMap(Color32[][] work, Color32[][] rend, int w, int h, float blur = 0.8f)
         {
             int n = w * h;
             var res = new float[n];
@@ -165,7 +173,7 @@ namespace SpriteVariantCompressor.Editor
                 {
                     var d = new float[n];
                     for (int q = 0; q < n; q++) d[q] = a[q * 4 + c] * a[q * 4 + 3] - b[q * 4 + c] * b[q * 4 + 3];
-                    EdgeSmooth.Smooth(ref d, w, h, 0.8f);
+                    EdgeSmooth.Smooth(ref d, w, h, blur);
                     for (int q = 0; q < n; q++) sq[q] += d[q] * d[q];
                 }
 
@@ -173,6 +181,78 @@ namespace SpriteVariantCompressor.Editor
             }
 
             return res;
+        }
+
+        /// <summary>3 回目で直す崩れ (ΔE。DamageMap の大きい方から RepairShare 分の 1 の画素の平均): 拡大記録を強める所と、縮小をやめる所 (縮小の方は、ディザの粒を数えないように広くぼかして測る)。</summary>
+        internal static float RepairDeltaE = 6f, RepairShrinkDeltaE = 0.6f;
+        internal static int RepairShare = 16;
+
+        /// <summary>3 回目で増やしてよいインデックスの容量 (2 回目に対する割合)。崩れの大きい所から、この分まで直す。</summary>
+        internal static double RepairBudget = 0.12;
+
+        /// <summary>
+        /// 2 回目を描き戻して、まだ圧縮で崩れている所を直す指定を足す: 拡大していないブロックは拡大し、拡大したブロックはもう一段上の倍率にし、
+        /// 縮小した区間は縮小をやめる。直す所が無ければ false。
+        /// </summary>
+        static bool Repair(Color32[][] rend, SpriteVariantBuildSettings s, Feedback f)
+        {
+            int w = f.w2, h = f.h2, n = w * h, B = f.block, K = f.work2?.Length ?? 0;
+            if (f.rects2 == null || K == 0 || f.mag == null || f.mag.Length != n || rend.Length != K) return false;
+            for (int k = 0; k < K; k++)
+                if (rend[k] == null || rend[k].Length != n || f.work2[k].Length != n)
+                    return false;
+            var damage = DamageMap(f.work2, rend, w, h);
+            var wide = DamageMap(f.work2, rend, w, h, 2f);
+            float cut = RepairDeltaE * Mathf.Sqrt(s.magnifyLambda / 0.02f), cutSmall = RepairShrinkDeltaE * Mathf.Max(0.25f, s.shrinkDeltaE / 2f);
+            int more = 0, stronger = 0, unshrunk = 0, left = 0;
+            // 記録に使うテクセル数の増え方 (のりしろは数えない) で、直す所を選ぶ
+            int cell = Math.Max(1, SVCFormats.Block(s.indexBlock));
+            double mf = s.MagnifyFactorFor(B), next = ((Math.Ceiling((B * mf + s.Padding) / cell) + 1) * cell - s.Padding) / B, used = 0, budget = 0;
+            var found = new List<(float level, int x0, int y0, int x1, int y1, bool small, byte mag, double cost)>();
+            for (int i = 0; i < f.rects2.Length / DL.Stride; i++)
+            {
+                int o = i * DL.Stride;
+                int x0 = f.rects2[o], y0 = f.rects2[o + 1], rw = f.rects2[o + 2], rh = f.rects2[o + 3], t = f.rects2[o + 6];
+                if ((t & DL.ReuseFlag) != 0) continue;
+                int tw = DL.TexW(t, rw), th = DL.TexH(t, rh);
+                bool small = tw <= rw && th <= rh && (tw < rw || th < rh);
+                budget += (double)tw * th * RepairBudget;
+                // 縮小した区間もブロックごとに見る (長い区間の一部だけ崩れているなら、そこだけ通常の記録に戻す)
+                for (int by = y0; by < y0 + rh; by += B)
+                    for (int bx = x0; bx < x0 + rw; bx += B)
+                    {
+                        int a0 = Math.Max(0, bx), b0 = Math.Max(0, by), a1 = Math.Min(w, Math.Min(bx + B, x0 + rw)), b1 = Math.Min(h, Math.Min(by + B, y0 + rh));
+                        if (a1 <= a0 || b1 <= b0) continue;
+                        float level = FinePattern.Block(small ? wide : damage, w, a0, b0, a1, b1, RepairShare) / (small ? cutSmall : cut);
+                        if (level < 1) continue;
+                        byte m = f.mag[b0 * w + a0];
+                        double scale = small ? 1 - (double)tw * th / (rw * rh) : m == 0 ? mf * mf - 1 : next * next - mf * mf;
+                        found.Add((level, a0, b0, a1, b1, small, m, (a1 - a0) * (b1 - b0) * scale));
+                    }
+            }
+
+            foreach (var c in found.OrderByDescending(c => c.level))
+            {
+                if (used + c.cost > budget)
+                {
+                    left++;
+                    continue;
+                }
+
+                used += c.cost;
+                if (c.small) unshrunk++;
+                else if (c.mag == 0) more++;
+                else stronger++;
+                for (int y = c.y0; y < c.y1; y++)
+                    for (int x = c.x0; x < c.x1; x++)
+                        if (c.small) f.noShrink[y * w + x] = true;
+                        else f.mag[y * w + x] = (byte)(c.mag == 0 ? 3 : 7);
+            }
+
+            f.repairLog = $"  pass 3: still damaged after pass 2: magnify {more} more blocks, {stronger} blocks one step finer, {unshrunk} blocks not shrunk{(left > 0 ? $", {left} blocks left (size budget)" : "")}";
+            f.work2 = null;
+            f.rects2 = null;
+            return more + stronger + unshrunk > 0;
         }
 
         /// <summary>

@@ -479,7 +479,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>なめらかとみなすブロック: 元の色のばらつき (RMS、0〜255) がこれ以下 (2 倍で 0 になるように弱める)。</summary>
         internal static float RdoFlatSpread = 4f;
 
-        static unsafe byte[] RdoAstc(byte[] raw, Color32[] dec, Color32[] target, float[] imp, int w, int h, int bs, float maxIncrease, out int replaced)
+        static unsafe byte[] RdoAstc(byte[] raw, Color32[] dec, Color32[] target, float[] imp, int w, int h, int bs, float maxIncrease, out int replaced, byte[] hold = null)
         {
             replaced = 0;
             int bx = (w + bs - 1) / bs, by = (h + bs - 1) / bs, nb = bx * by, T = bs * bs;
@@ -505,12 +505,12 @@ namespace SpriteVariantCompressor.Editor
             int[] id = AstcIndexEncoder.ContentIds(raw), last = Enumerable.Repeat(-1, nb).ToArray(), pick = new int[nb];
             fixed (Color32* pb = block, pt = want)
             fixed (float* pi = im)
-            fixed (byte* po = ok)
+            fixed (byte* po = ok, ph = hold)
             fixed (int* pid = id, pl = last, pk = pick)
             {
                 var ctx = new AstcBurst.ColorRdoCtx
                 {
-                    block = pb, target = pt, imp = pi, ok = po, id = pid, last = pl, pick = pk, nb = nb, T = T, window = AstcIndexEncoder.RdoWindow,
+                    block = pb, target = pt, imp = pi, ok = po, hold = ph, id = pid, last = pl, pick = pk, nb = nb, T = T, window = AstcIndexEncoder.RdoWindow,
                     maxIncrease = maxIncrease, flatMean = RdoFlatMean, flatSpread = RdoFlatSpread,
                 };
                 AstcBurst.ColorRdoF.Invoke(&ctx, 0);
