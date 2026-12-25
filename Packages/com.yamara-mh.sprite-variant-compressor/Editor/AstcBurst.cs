@@ -1053,7 +1053,7 @@ namespace SpriteVariantCompressor.Editor
         {
             public Color32* block, target; // [ブロック * T + 画素]
             public float* imp;             // 同じ並び (null 可)
-            public byte* ok;
+            public byte* ok, hold;         // hold = 置き換えないブロック (null 可。写す元にはなる)
             public int* id, last, pick;
             public int nb, T, window;
             public float maxIncrease, flatMean, flatSpread;
@@ -1113,7 +1113,7 @@ namespace SpriteVariantCompressor.Editor
                 c.pick[b] = -1;
                 if (c.ok[b] == 0) continue;
                 int l = c.last[c.id[b]];
-                if (l < 0 || l < b - c.window)
+                if ((l < 0 || l < b - c.window) && (c.hold == null || c.hold[b] == 0))
                 {
                     Color32* t = c.target + b * T;
                     float* imp = c.imp != null ? c.imp + b * T : null;

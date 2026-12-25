@@ -3179,6 +3179,8 @@ namespace SpriteVariantCompressor.Editor
                 if (p.magnifyPick != null || p.AnyEdit(SVCEditKind.Magnify, true))
                 {
                     double mf = Math.Max(1.01, p.magnifyFactor);
+                    // もう一段上 (bit 4): のりしろ込みで、圧縮のブロック 1 つ分だけ大きいセルを使い切る倍率
+                    double mf2 = (CellSize(Texels(B, mf, fb), fb) + fb - Pad) / (double)B;
                     bool measured = p.magnifyPick != null;
                     // 描き戻した誤差で選んだ向き (範囲の画素の半分以上に印があれば)
                     bool Picked(int x, int y, int cw, int ch, int bit)
@@ -3235,8 +3237,9 @@ namespace SpriteVariantCompressor.Editor
                             double dx, dy;
                             if (measured)
                             {
-                                dx = !lk && Picked(x, pc.y0, cwid, pc.h, 1) ? mf : 1;
-                                dy = !lk && Picked(x, pc.y0, cwid, pc.h, 2) ? mf : 1;
+                                double up = !lk && Picked(x, pc.y0, cwid, pc.h, 4) ? mf2 : mf;
+                                dx = !lk && Picked(x, pc.y0, cwid, pc.h, 1) ? up : 1;
+                                dy = !lk && Picked(x, pc.y0, cwid, pc.h, 2) ? up : 1;
                             }
                             else dx = dy = 1;
 

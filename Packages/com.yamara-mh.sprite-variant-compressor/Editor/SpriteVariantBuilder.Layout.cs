@@ -293,6 +293,14 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
+            if (pinned)
+            {
+                mfb.rects2 = dice != null ? (int[])dice.rects.Clone() : null;
+                mfb.work2 = work.Select(c => (Color32[])c.Clone()).ToArray();
+                mfb.w2 = w;
+                mfb.h2 = h;
+            }
+
             // 2 回目の最初の並べ方は同じ画像から作るので、1 回目の最初の下ごしらえだけ残す
             if (dice?.MadeWith != null) dice.MadeWith.pm = null;
             if (dice?.MadeWith != null) dice.MadeWith.cache = null;

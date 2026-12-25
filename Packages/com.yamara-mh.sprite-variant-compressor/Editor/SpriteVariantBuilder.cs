@@ -94,7 +94,7 @@ namespace SpriteVariantCompressor.Editor
         const float NaturalLooseness = 2f;
 
         /// <summary>作られるものが変わった版。入力ハッシュに入るので、画面だけの変更では上げない (全部作り直しになるため)。</summary>
-        public const string BuilderVersion = "0.95.0";
+        public const string BuilderVersion = "0.96.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -1239,7 +1239,15 @@ namespace SpriteVariantCompressor.Editor
                                 for (int x = Math.Max(0, ax - ring); x < Math.Min(cw, ax + tw + ring); x++)
                                 {
                                     int outer = Math.Max(Math.Max(ax - x, x - (ax + tw - 1)), Math.Max(ay - y, y - (ay + th - 1)));
-                                    if (outer > 1) { plainImp[y * cw + x] = Math.Min(plainImp[y * cw + x], 0.1f); continue; }
+                                    if (outer > 1)
+                                    {
+                                        // 描くときに読まない所。となりの絵 (暗い枠など) が入っていると、同じ圧縮のブロックの色がそちらに引かれ、
+                                        // 何十画素にも引き伸ばされた四角い色むらになるので、一番近い「読むテクセル」の色にする
+                                        indexF[y * cw + x] = indexF[Mathf.Clamp(y, Math.Max(0, ay - 1), Math.Min(ch - 1, ay + th)) * cw + Mathf.Clamp(x, Math.Max(0, ax - 1), Math.Min(cw - 1, ax + tw))];
+                                        plainImp[y * cw + x] = Math.Min(plainImp[y * cw + x], 0.02f);
+                                        continue;
+                                    }
+
                                     plainImp[y * cw + x] *= Math.Max(1, Math.Min(16f, 1 / ratio) * (outer == 1 ? ShrunkPadWeight : Math.Min(Math.Min(x - ax, ax + tw - 1 - x), Math.Min(y - ay, ay + th - 1 - y)) == 0 ? ShrunkRimWeight : 1));
                                     int b = y / bs * bw + x / bs;
                                     uniformScale[b] = Math.Min(uniformScale[b], Mathf.Sqrt(ratio));
@@ -2004,7 +2012,8 @@ namespace SpriteVariantCompressor.Editor
                                 r2 = AstcIndexEncoder.Rdo(raw0, dec2, cw, ch, SVCFormats.Block(ifmt), new AstcIndexEncoder.CellTable(paletteF, G, KR, XI, gw, piece), limit, out rdoReplaced, out double inc);
                                 grow = $", error +{inc:F2}";
                             }
-                            else r2 = RdoAstc(raw0, dec2, indexF, plainImp, cw, ch, SVCFormats.Block(ifmt), settings.rdoLz4 / 100f * 0.03f * 255f, out rdoReplaced);
+                            else r2 = RdoAstc(raw0, dec2, indexF, plainImp, cw, ch, SVCFormats.Block(ifmt), settings.rdoLz4 / 100f * 0.03f * 255f, out rdoReplaced,
+                                uniformScale?.Select(v => (byte)(v < 1 ? 1 : 0)).ToArray()); // 縮小記録した所は、小さなずれも大きな四角に引き伸ばされるので置き換えない
 
                             long l0 = TextureUtil.Lz4Size(raw0), l2 = TextureUtil.Lz4Size(r2);
                             log.AppendLine($"  rdo: replaced {rdoReplaced} blocks, lz4 {l0} -> {l2}{grow}{(l2 < l0 ? "" : " (not used)")}");
@@ -2521,6 +2530,7 @@ namespace SpriteVariantCompressor.Editor
                 Lap("encode png");
                 log.AppendLine($"Total: {sw.Elapsed.TotalSeconds:F2}s");
                 var fbLog = MeasuredRefine.Current;
+                if (fbLog?.repairLog != null) log.AppendLine(fbLog.repairLog);
                 if (fbLog != null && fbLog.pass1)
                     fbLog.pass1Times = string.Join(", ", log.ToString().Split('\n').Select(l => l.Trim())
                         .Where(l => System.Text.RegularExpressions.Regex.IsMatch(l, @"^[a-zA-Z +()]+: \d+\.\d\ds$")));

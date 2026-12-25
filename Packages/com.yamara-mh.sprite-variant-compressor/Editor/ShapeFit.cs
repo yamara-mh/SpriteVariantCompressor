@@ -30,6 +30,13 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>まわりの色の幅 (0〜1) がこれ以下の画素は変えない (平らな所)。</summary>
         internal static float MinRange = 0.06f;
 
+        /// <summary>
+        /// 縦・横のまっすぐな線とみなす、線に沿ったばらつき ÷ 線と交わる向きのばらつき の上限 (標準偏差の比。0 = 見分けない)。
+        /// 縦・横の線は 2 列のテクセルに同じ割合でまたがるので、1 画素ずつ候補を選ぶと、わずかな色の違い (ディザなど) で寄せる側が入れ替わり、
+        /// まっすぐな線にこぶができる。縮小しただけで十分つながっているので、色にわずかなむらのある線は変えない。
+        /// </summary>
+        internal static float Straight = 0.3f;
+
         const int Tile = 16;
 
         [BurstCompile(FloatPrecision.Low, FloatMode.Fast, CompileSynchronously = true)]
@@ -43,7 +50,38 @@ namespace SpriteVariantCompressor.Editor
             /// <summary>K = 色違いの数、KD = そのうち候補を選ぶのに使う数 (先頭から)。</summary>
             public int nw, nh, W, H, K, KD;
             public bool easu, first;
-            public float wPixel, wMean, wEdge, wExtra, minRange;
+            public float wPixel, wMean, wEdge, wExtra, minRange, straight;
+
+            /// <summary>元の画素 (px, py) のまわり (沿って ±7・交わって ±2) が、横 (hor) か縦のまっすぐな線・縁か。</summary>
+            bool IsStraight(int px, int py, bool hor)
+            {
+                int n = hor ? W : H, m = hor ? H : W, a = hor ? px : py, b = hor ? py : px;
+                float along = 0, sum = 0, sq = 0;
+                int rows = 0;
+                for (int v = math.max(0, b - 2); v <= math.min(m - 1, b + 2); v++)
+                {
+                    float s = 0, q = 0;
+                    int c = 0;
+                    for (int u = math.max(0, a - 7); u <= math.min(n - 1, a + 7); u++)
+                    {
+                        float l = math.dot(src[hor ? v * W + u : u * W + v].xyz, new float3(0.3f, 0.6f, 0.1f));
+                        s += l;
+                        q += l * l;
+                        c++;
+                    }
+
+                    s /= c;
+                    along += q / c - s * s;
+                    sum += s;
+                    sq += s * s;
+                    rows++;
+                }
+
+                sum /= rows;
+                along /= rows;
+                // 沿った向きに全く変わらない線は、どの画素も同じ候補を選ぶので、こぶにならない (1 画素の線をはっきりさせる方を採る)
+                return along > 3e-5f && along <= straight * straight * (sq / rows - sum * sum);
+            }
 
             static float3 Tone(float3 c)
             {
@@ -108,6 +146,7 @@ namespace SpriteVariantCompressor.Editor
                             }
 
                         if (range < minRange) continue;
+                        if (straight > 0 && (IsStraight(px, py, true) || IsStraight(px, py, false))) continue;
                         bool any = false;
                         for (int k = 0; k < K; k++)
                         {
@@ -379,7 +418,7 @@ namespace SpriteVariantCompressor.Editor
                             new Job
                             {
                                 small = s, start = st, src = f, cur = c, sum = sum, tiles = tp, last = last, now = now, nw = nw, nh = nh, W = W, H = H, K = K, KD = KD,
-                                easu = easu, first = it == 0, wPixel = WPixel, wMean = WMean, wEdge = WEdge, wExtra = WExtra, minRange = MinRange,
+                                easu = easu, first = it == 0, wPixel = WPixel, wMean = WMean, wEdge = WEdge, wExtra = WExtra, minRange = MinRange, straight = Straight,
                             }.Schedule(cnt, 1).Complete();
                     }
                 }
