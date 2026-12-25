@@ -188,8 +188,8 @@ namespace SpriteVariantCompressor.Editor
             to.mirrorFlipExceptDiff = from.mirrorFlipExceptDiff;
         }
 
-        /// <summary>画像を調べて特徴を返す。</summary>
-        public static Features Analyze(IList<Texture2D> sources)
+        /// <summary>画像を調べて特徴を返す。retouch = 元画像の手直し (ビルドと同じく、当てた画像を調べる)。</summary>
+        public static Features Analyze(IList<Texture2D> sources, IList<SVCRetouch> retouch = null)
         {
             int K = sources.Count, W = 0, H = 0;
             var src = new Color32[K][];
@@ -198,6 +198,7 @@ namespace SpriteVariantCompressor.Editor
                 src[k] = TextureUtil.ReadSourcePixels(sources[k], out int w, out int h);
                 if (k == 0) { W = w; H = h; }
                 else if (w != W || h != H) throw new InvalidOperationException(SVCLoc.T("画像サイズが一致しません", "Image sizes differ"));
+                src[k] = Retouch.Apply(src[k], W, H, retouch, k);
             }
 
             float L(Color32 c) => (0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b) * c.a / (255f * 255f);
@@ -360,7 +361,7 @@ namespace SpriteVariantCompressor.Editor
         /// </summary>
         public static SpriteVariantBuildSettings Suggest(IList<Texture2D> sources, SpriteVariantBuildSettings current, out string message)
         {
-            var f = Analyze(sources);
+            var f = Analyze(sources, current.retouch);
             var c = current.Clone();
             SVCPresets.Resolve(c);
             var s = InitialGuess(f, c);
@@ -462,7 +463,7 @@ namespace SpriteVariantCompressor.Editor
             result.goalDb = goalDb;
             result.tradeoff = tradeoff;
             result.percentDb = Mathf.Log(1.01f) / DefaultRefSlope;
-            result.features = Analyze(sources);
+            result.features = Analyze(sources, settings.retouch);
             var tried = new Dictionary<string, Trial>();
             Trial best = null;
 
@@ -511,6 +512,7 @@ namespace SpriteVariantCompressor.Editor
                 // ASTC の圧縮品質は 50 以下でないと速くならない。画質は少し低く出る (最初の 1 回で補正)
                 r.compressionQuality = Math.Min(r.compressionQuality, Mathf.RoundToInt(Mathf.Lerp(20f, 50f, pf)));
                 r.gridSearch = Mathf.RoundToInt(r.gridSearch * pf);
+                r.seedTries = 1; // 種の候補は、選んだ設定で作り直すときに試す
                 r.somIterations = Math.Max(20, Mathf.RoundToInt(r.somIterations * Mathf.Lerp(0.5f, 1f, pf)));
                 return r;
             }

@@ -630,6 +630,14 @@
             "Shows how much smaller and better this method is.",
             "Compresses every original, which takes time (cached after the first time).");
 
+        public static readonly LocText SaveReferenceImages = S("比較用の正しい画像を保存", "Save the images used as ground truth",
+            "ビルドのたびに、手直しを当てた元画像と、それを waifu2x で 2 倍に拡大した画像を、プロジェクトの Temp/SpriteVariantCompressorReference に PNG で保存します。",
+            "画質を比べるときに正しいものとして扱う絵を、目で確かめられます。",
+            "Temp フォルダは Unity を閉じると消えます。残したい画像は別の場所にコピーしてください。ビルドが少し延びます。",
+            "On every build, saves the original with retouches applied, and its 2x enlargement by waifu2x, as PNG files in the project's Temp/SpriteVariantCompressorReference folder.",
+            "Lets you look at the images that quality is compared with.",
+            "Unity deletes the Temp folder when it closes, so copy the images you want to keep. Builds become slightly slower.");
+
         public static readonly LocText BaselineBlock = S("目安の画質", "Reference quality",
             "比べる相手にする ASTC の形式です。元々使う予定だった形式 (例: 8x8) を選びます。HDR で使う予定なら右の HDR をオンにします。",
             "実際の置き換え前後で比べられます。",
@@ -702,6 +710,14 @@
             "How much neighboring palette cells are pulled toward similar colors.",
             "Larger makes unused cells look natural, so errors are less visible.",
             "Too large reproduces colors less accurately.", true);
+
+        public static readonly LocText SeedTries = S("種を試す数", "Seeds to try",
+            "乱数の種を変えて色の並べ方を何通りか作り、描いた絵が一番元画像に近いものを使います。1 = 「乱数の種」だけ。最初の 2 通りの画質がほとんど同じなら、残りは試しません。",
+            "既定の 3 で、種による画質のぶれが 1 のときの 6 割ほどになります。4 より増やしても、画質はあまり上がりません。色の少ない絵・グラデーションの絵で、運の悪い並び方を引いたときに効きます。",
+            "1 つ試すごとにビルドが約 1 秒延びます。",
+            "Builds several color layouts with different random seeds and uses the one whose drawn result is closest to the source. 1 = only the seed below. If the first two are almost the same, the rest are skipped.",
+            "The default 3 cuts the quality variation between seeds to about 60 %; going above 4 gains little. Helps when a picture with few colors or smooth gradients gets an unlucky layout.",
+            "Each try adds about 1 second to the build.", true);
 
         public static readonly LocText Seed = S("乱数の種", "Random seed",
             "学習で使う乱数のスタート値です。同じ値なら毎回同じ結果になります。",

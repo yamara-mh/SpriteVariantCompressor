@@ -247,6 +247,16 @@ namespace SpriteVariantCompressor.Editor
         public static void DrawAreaMap(SvcSetData data) => DrawBelowCells(data);
 
         /// <summary>なめらかな所の境目の線の割合と、上限を超えたときの直し方。</summary>
+        static void DrawEnlarged(SpriteVariantReport r)
+        {
+            if (r.psnrEnlarged == null || r.psnrEnlarged.Length == 0) return;
+            bool hasBase = r.baselinePsnrEnlarged != null && r.baselinePsnrEnlarged.Length == r.psnrEnlarged.Length;
+            EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("2 倍表示の画質", "Quality at 2x"),
+                    SVCLoc.T("2 倍に拡大して表示したときの画質 (色違いごと)。元画像 (手直しがあれば当てたもの) を waifu2x で 2 倍にした絵を正しいものとして比べます。かっこの中は目安との差",
+                        "Quality when shown at 2x (per variant), compared with the original (with retouches applied) enlarged 2x by waifu2x. In parentheses: difference from the reference")),
+                new GUIContent(string.Join(" / ", r.psnrEnlarged.Select((v, k) => $"{v:F2} dB" + (hasBase ? $" ({v - r.baselinePsnrEnlarged[k]:+0.00;-0.00})" : "")))));
+        }
+
         static void DrawBands(SpriteVariantReport r)
         {
             if (r.bandRatio == null || r.bandRatio.Length == 0) return;
@@ -390,7 +400,7 @@ namespace SpriteVariantCompressor.Editor
                     if (ev.type != EventType.Repaint) continue;
                     // カーソルが画像の上にある間は描き直し続ける (線をカーソルに追従させる)
                     if (rect.Contains(ev.mousePosition)) win?.Repaint();
-                    var raw = k < data.sourcePaths.Length ? RawSource(data.sourcePaths[k]) : null;
+                    var raw = RetouchView.Source(data, k); // 手直しがあれば当てたもの (画質の計測と同じ手本)
                     var tex = _mapView == 1 && rendered != null && k < rendered.Length ? rendered[k]
                         : _mapView == 2 && rendered != null && k < rendered.Length ? DiffTexture(raw, rendered[k])
                         : raw;
@@ -404,7 +414,7 @@ namespace SpriteVariantCompressor.Editor
                     {
                         1 => SVCLoc.T(" (描画結果)", " (rendered)"),
                         2 => SVCLoc.T(" (元画像との差 ×4)", " (difference ×4)"),
-                        _ => renderable ? SVCLoc.T(" (元画像)", " (original)") : "",
+                        _ => renderable ? data.settings?.retouch != null && data.settings.retouch.Count > 0 ? SVCLoc.T(" (手直し後の元画像)", " (retouched original)") : SVCLoc.T(" (元画像)", " (original)") : "",
                     };
                     GUI.Label(new Rect(rect.x, line.y + th, tw0, 16), (k < data.variantNames.Length ? data.variantNames[k] : $"#{k}") + viewName, EditorStyles.miniLabel);
                     float px = rect.width / sw, py = rect.height / sh;
@@ -503,6 +513,8 @@ namespace SpriteVariantCompressor.Editor
             if (!data.isPreview && !renderable)
                 EditorGUILayout.LabelField(SVCLoc.T("このセットは描画結果・差を作れません (追加の色違いのセットはベースのセットで見てください)。",
                     "Rendered and difference views aren't available for this set (for add-on variant sets, view the base set)."), EditorStyles.wordWrappedMiniLabel);
+
+            RetouchView.Draw(data, _mapSmooth, () => RenderedTextures(data, 2));
 
             void Frame(Rect g, Color col, int inset)
             {
@@ -846,6 +858,7 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
+                DrawEnlarged(r);
                 DrawBands(r);
                 DrawBelowCells(data);
                 if (r.metric != 0)

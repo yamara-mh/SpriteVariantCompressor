@@ -342,6 +342,7 @@ namespace SpriteVariantCompressor.Editor
         // ---- 品質レポート
         public bool measureQuality = true;
         public bool measureBaseline = true;
+        public bool saveReferenceImages = false; // 比較で正しいものとして使う絵 (手直しを当てた元画像と、その waifu2x の 2 倍) を Temp に保存する
         public SVCFormat baselineBlock = SVCFormat.ASTC_8x8;
         // 画質の測り方 (品質レポート・自動調整の判定・パレットの圧縮の選び方に使う)。既定 FLIP
         public SVCMetric qualityMetric = SVCMetric.Flip;
@@ -379,6 +380,7 @@ namespace SpriteVariantCompressor.Editor
         public float somFinalSigma = 0.6f;
         public float paletteSmoothness = 1e-3f;
         public int seed = 1;
+        public int seedTries = 3; // 学習の種を最大いくつ試して、一番良いものを使うか (1〜8。1 = seed だけ。最初の 2 つがほとんど同じなら 2 つで終わる)
 
 
         public static readonly int[] DiceBlockChoices = { 16, 24, 32, 48, 64, 96, 128 };

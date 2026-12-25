@@ -49,6 +49,7 @@ namespace SpriteVariantCompressor.Editor
             public int indexBytes, paletteBytes;
             public float[] psnr;
             public float[] baselinePsnr;
+            public float[] psnrEnlarged, baselinePsnrEnlarged;
             public float[] cellsBelowBaseline;
             public float uniformQuads;
             public string settingsJson;
@@ -81,6 +82,8 @@ namespace SpriteVariantCompressor.Editor
                 paletteBytes = (int)r.paletteBytes,
                 psnr = r.psnr,
                 baselinePsnr = r.baselinePsnr,
+                psnrEnlarged = r.psnrEnlarged,
+                baselinePsnrEnlarged = r.baselinePsnrEnlarged,
                 cellsBelowBaseline = r.cellsBelowBaseline,
                 uniformQuads = r.uniformQuads,
                 settingsJson = d.settings != null ? JsonUtility.ToJson(d.settings) : null,
