@@ -91,7 +91,7 @@ namespace SpriteVariantCompressor.Editor
         {
             public Color32* o, d;
             public float4* oP, dP;
-            public double* row; // 行ごとに Row 個: 背景ごとの 2 乗誤差 3・画素数・大きな誤差の画素数、区画の列ごとに 2 乗誤差 3・画素数
+            public double* row; // 行ごとに Row 個: 背景ごとの 2 乗誤差 3・元の絵の不透明な画素の数・大きな誤差の画素数、区画の列ごとに 2 乗誤差 3・元の絵の不透明な画素の数
             public int W, n, x0, cw;
         }
 
@@ -146,7 +146,9 @@ namespace SpriteVariantCompressor.Editor
                 r[0] += se.x;
                 r[1] += se.y;
                 r[2] += se.z;
-                r[3]++;
+                // 誤差は元の絵の外 (描いた絵だけが不透明な画素) も足すが、画素の数は元の絵の分だけ数える (Quality の説明)
+                int own = o.w > 0 ? 1 : 0;
+                r[3] += own;
                 if (math.cmax(se) > 0.25f * 0.25f) r[4]++;
                 int cx = x - c.x0;
                 if (cx < 0 || cx >= c.cw) continue;
@@ -154,7 +156,7 @@ namespace SpriteVariantCompressor.Editor
                 q[0] += se.x;
                 q[1] += se.y;
                 q[2] += se.z;
-                q[3]++;
+                q[3] += own;
             }
         }
 
