@@ -61,6 +61,7 @@ namespace SpriteVariantCompressor.Editor
             public Action<GUIContent> draw;
             public Action after;            // 下に出すお知らせ
             public Action onReset;
+            public Action<GenericMenu> menu; // 右クリックのメニューに足す項目
             // この描画での状態 (Layout のときに決める)
             public bool shown, changed, usable, own, preset; // own = この設定で固定、preset = プリセットで固定
             public Rect rect;
@@ -203,7 +204,7 @@ namespace SpriteVariantCompressor.Editor
             P(SVCTexts.MagnifyMode, Kind.Tradeoff, "magnifyMode", l => MagnifyModePopup(settings), detail: true, byBase: true, visible: Magnify,
                 after: () => MagnifyModeInfo(settings));
             P(SVCTexts.UpscaleHint, Kind.Quality, "upscaleHint", l => settings.upscaleHint = EditorGUILayout.IntSlider(l, settings.upscaleHint, 0, 100), byBase: true,
-                visible: () => Packed() && settings.filterMode != SVCFilter.Point && (settings.magnifyComplexAreas || settings.filterMode == SVCFilter.Easu));
+                visible: () => Packed() && settings.filterMode != SVCFilter.Point && (settings.magnifyComplexAreas || settings.filterMode == SVCFilter.Easu)).menu = ReferenceMenu;
             P(SVCTexts.SeamBlend, Kind.Quality, "seamBlend", l => settings.seamBlend = PercentSlider(l, settings.seamBlend, 100f), detail: true, byBase: true,
                 visible: () => Packed() && (settings.magnifyComplexAreas || settings.shrinkSimpleAreas));
 
@@ -277,7 +278,6 @@ namespace SpriteVariantCompressor.Editor
                 new[] { new GUIContent("PSNR"), new GUIContent("SSIM"), new GUIContent(SVCLoc.T("FLIP (既定。見た目の差)", "FLIP (default; visible difference)")) }, new[] { 0, 1, 3 }));
             P(SVCTexts.MeasureQuality, null, "measureQuality", l => settings.measureQuality = EditorGUILayout.Toggle(l, settings.measureQuality || settings.autoTune), detail: true, auto: true);
             P(SVCTexts.MeasureBaseline, null, "measureBaseline", l => settings.measureBaseline = EditorGUILayout.Toggle(l, settings.measureBaseline || settings.autoTune), detail: true, auto: true);
-            P(SVCTexts.SaveReferenceImages, null, "saveReferenceImages", l => settings.saveReferenceImages = EditorGUILayout.Toggle(l, settings.saveReferenceImages));
 
             G("effort", ProjectTab, "ビルドの丁寧さ", "Build effort", summary: () => SVCLoc.T($"圧縮 {settings.compressionQuality}・境目探索 {settings.gridSearch}", $"encode {settings.compressionQuality}, grid search {settings.gridSearch}"));
             P(SVCTexts.Quality, Kind.Quality, "compressionQuality", l => settings.compressionQuality = EditorGUILayout.IntSlider(l, settings.compressionQuality, 0, 100), auto: true);
@@ -729,6 +729,7 @@ namespace SpriteVariantCompressor.Editor
                         m.AddItem(new GUIContent(SVCLoc.T($"自動調整の{what}に設定 ({nowText})", $"Set as the auto-tune {what} ({nowText})")), false, () => SetBound(f, upper, now));
                 }
             }
+            p.menu?.Invoke(m);
             if (Finding)
                 m.AddItem(new GUIContent(SVCLoc.T("この項目のあるまとまりを開く", "Show in its group")), false, () =>
                 {
@@ -742,6 +743,36 @@ namespace SpriteVariantCompressor.Editor
                     Repaint();
                 });
             m.ShowAsContext();
+        }
+
+        /// <summary>「拡大の手がかり」の右クリック: 画質を比べるときに正しいものとして扱う絵を、その場で作って見せる。</summary>
+        void ReferenceMenu(GenericMenu m)
+        {
+            m.AddSeparator("");
+            var t = new GUIContent(SVCLoc.T("比較用の正しい画像を保存して開く (元画像と waifu2x の 2 倍)", "Save and show the ground-truth images (original and waifu2x 2x)"));
+            var src = sources?.Where(x => x != null).ToList();
+            if (src == null || src.Count == 0)
+            {
+                m.AddDisabledItem(t);
+                return;
+            }
+
+            m.AddItem(t, false, () =>
+            {
+                try
+                {
+                    EditorUtility.DisplayProgressBar("Sprite Variant Compressor", SVCLoc.T("比較用の画像を作っています", "Making the reference images"), 0.5f);
+                    EditorUtility.RevealInFinder(System.IO.Directory.GetFiles(SpriteVariantBuilder.SaveReferences(src, settings))[0]);
+                }
+                catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException)
+                {
+                    Debug.LogWarning($"[SpriteVariantCompressor] {SVCLoc.T("比較用の画像を保存できませんでした", "Could not save the reference images")}: {e.Message}");
+                }
+                finally
+                {
+                    EditorUtility.ClearProgressBar();
+                }
+            });
         }
 
         static string Show(object v) => v is bool b ? (b ? SVCLoc.T("オン", "on") : SVCLoc.T("オフ", "off")) : v is float f ? f.ToString("0.#####") : v?.ToString().Replace('/', '∕');
