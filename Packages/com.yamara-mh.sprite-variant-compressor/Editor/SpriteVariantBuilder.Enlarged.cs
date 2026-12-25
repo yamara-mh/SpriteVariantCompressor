@@ -55,34 +55,27 @@ namespace SpriteVariantCompressor.Editor
                    (r.baselineMeasured ? $" (reference {string.Join(", ", refs.Select(v => v.ToString("F2")))})" : "") + $": {sw.Elapsed.TotalSeconds:F2}s\n";
         }
 
-        /// <summary>比較で正しいものとして使う絵の保存先 (プロジェクトのフォルダから。Unity を閉じると消える)。</summary>
-        internal static string ReferenceFolder(string svcsetPath) => "Temp/SpriteVariantCompressorReference/" + Path.ChangeExtension(svcsetPath, null).Replace('\\', '/').Replace('/', '_');
-
-        /// <summary>手直しを当てた元画像 (番号_名前.png) と、その waifu2x の 2 倍 (番号_名前_waifu2x.png) を保存する。書けなくてもビルドは続ける。戻り値 = ログ。</summary>
-        static string SaveReferences(string svcsetPath, IList<Texture2D> sources, SpriteVariantBuildSettings settings, IList<string> variantNames)
+        /// <summary>
+        /// 比較で正しいものとして使う絵を PNG で保存する (設定の「拡大の手がかり」の右クリックから): 手直しを当てた元画像 (番号_名前.png) と、
+        /// その waifu2x の 2 倍 (番号_名前_waifu2x.png)。戻り値 = 保存したフォルダ (プロジェクトの Temp の中。Unity を閉じると消える)。
+        /// </summary>
+        internal static string SaveReferences(IList<Texture2D> sources, SpriteVariantBuildSettings settings)
         {
-            string dir = ReferenceFolder(svcsetPath);
-            try
+            string set = string.Join("_", UnityEditor.AssetDatabase.GetAssetPath(sources[0]).Split(Path.GetInvalidFileNameChars()));
+            string dir = "Temp/SpriteVariantCompressorReference/" + Path.GetFileNameWithoutExtension(set);
+            Directory.CreateDirectory(dir);
+            for (int k = 0; k < sources.Count; k++)
             {
-                Directory.CreateDirectory(dir);
-                for (int k = 0; k < sources.Count; k++)
-                {
-                    var px = Retouch.Apply(TextureUtil.ReadSourcePixels(sources[k], out int W, out int H), W, H, settings.retouch, k);
-                    string name = string.Join("_", $"{k + 1}_{variantNames[k]}".Split(Path.GetInvalidFileNameChars()));
-                    File.WriteAllBytes($"{dir}/{name}.png", TextureUtil.EncodePng(px, W, H));
-                    var up = Upscaler.Get(Downscaler.Premul(px), W, H);
-                    if (up == null) continue;
-                    up.Need(new[] { new RectInt(0, 0, W, H) });
-                    File.WriteAllBytes($"{dir}/{name}_waifu2x.png", TextureUtil.EncodePng(Straight(up.pixels), W * 2, H * 2));
-                }
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-            {
-                Debug.LogWarning($"[SpriteVariantCompressor] {SVCLoc.T("比較用の画像を保存できませんでした", "Could not save the reference images")}: {e.Message}");
-                return "";
+                var px = Retouch.Apply(TextureUtil.ReadSourcePixels(sources[k], out int W, out int H), W, H, settings.retouch, k);
+                string name = string.Join("_", $"{k + 1}_{sources[k].name}".Split(Path.GetInvalidFileNameChars()));
+                File.WriteAllBytes($"{dir}/{name}.png", TextureUtil.EncodePng(px, W, H));
+                var up = Upscaler.Get(Downscaler.Premul(px), W, H);
+                if (up == null) continue;
+                up.Need(new[] { new RectInt(0, 0, W, H) });
+                File.WriteAllBytes($"{dir}/{name}_waifu2x.png", TextureUtil.EncodePng(Straight(up.pixels), W * 2, H * 2));
             }
 
-            return $"  reference images: {Path.GetFullPath(dir)}\n";
+            return dir;
         }
 
         /// <summary>乗算済みの色 → ストレートアルファ。</summary>

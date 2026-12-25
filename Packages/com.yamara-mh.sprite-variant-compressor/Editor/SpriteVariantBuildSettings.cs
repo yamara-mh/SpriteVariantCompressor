@@ -227,7 +227,7 @@ namespace SpriteVariantCompressor.Editor
         public int magnifyPattern = 50;
         // 元画像を waifu2x で 2 倍に拡大した絵を手がかりにする度合い (0〜100、0 = 使わない): 拡大記録のテクセルを拡大した絵にも合わせ、
         // FSR 1 とバイリニアの使い分けの手本にもする。大きいほど拡大表示がくっきりし、等倍は元画像からわずかに離れる
-        public int upscaleHint = 30;
+        public int upscaleHint = 50;
         // 解像度が違うブロックの境目で、解像度が高い側をなめらかにぼかしてなじませる度合い (0〜1。ぼかす幅 = 度合い × ブロックの大きさ)
         public float seamBlend = 1f;
         // 画像の最適加工度 (0〜100): ASTC・ブロックの共有で扱いやすいよう、ノイズ・ディザを均し、ほぼ同じ色をそろえる (最初に行う)
@@ -342,7 +342,6 @@ namespace SpriteVariantCompressor.Editor
         // ---- 品質レポート
         public bool measureQuality = true;
         public bool measureBaseline = true;
-        public bool saveReferenceImages = false; // 比較で正しいものとして使う絵 (手直しを当てた元画像と、その waifu2x の 2 倍) を Temp に保存する
         public SVCFormat baselineBlock = SVCFormat.ASTC_8x8;
         // 画質の測り方 (品質レポート・自動調整の判定・パレットの圧縮の選び方に使う)。既定 FLIP
         public SVCMetric qualityMetric = SVCMetric.Flip;
