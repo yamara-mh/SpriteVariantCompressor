@@ -13,7 +13,7 @@ namespace SpriteVariantCompressor.Editor
     public static partial class SpriteVariantAgent
     {
         [Serializable]
-        sealed class RetouchList
+        internal sealed class RetouchList
         {
             public List<SVCRetouch> items;
         }
@@ -69,12 +69,19 @@ namespace SpriteVariantCompressor.Editor
         /// </summary>
         public static string PreviewRetouch(string svcsetPath, string retouchJson, string outDir, int zoom = 8, bool clear = false, int variant = 0)
         {
-            const int Margin = 12, PerSheet = 8, Max = 64;
             var d = SvcSetFile.ReadHeaderOnly(svcsetPath);
             var src = ReadSource(d.sourcePaths[variant], out int sw, out int sh) ?? throw new InvalidOperationException("Cannot read " + d.sourcePaths[variant]);
             var items = ParseRetouch(retouchJson, sw, sh, out var errors);
             var before = clear ? src : Retouch.Apply(src, sw, sh, d.settings?.retouch, variant);
             var after = Retouch.Apply(before, sw, sh, items, variant);
+            var files = PreviewSheets(before, after, sw, sh, items, outDir, zoom);
+            return JsonUtility.ToJson(new RetouchPreview { files = files.Select(f => f.Replace('\\', '/')).ToArray(), errors = errors.ToArray() }, true);
+        }
+
+        /// <summary>手直しの前 (左) と後 (右) の拡大を、項目ごとに並べた PNG を書く。</summary>
+        internal static List<string> PreviewSheets(Color32[] before, Color32[] after, int sw, int sh, List<SVCRetouch> items, string outDir, int zoom)
+        {
+            const int Margin = 12, PerSheet = 8, Max = 64;
             Directory.CreateDirectory(outDir);
             var files = new List<string>();
             var boxes = items.Select(r =>
@@ -112,7 +119,39 @@ namespace SpriteVariantCompressor.Editor
                 files.Add(s.Write(Path.Combine(outDir, $"preview_{i0 / PerSheet:00}.png")));
             }
 
-            return JsonUtility.ToJson(new RetouchPreview { files = files.Select(f => f.Replace('\\', '/')).ToArray(), errors = errors.ToArray() }, true);
+            return files;
+        }
+
+        /// <summary>AI に見せる絵: 色違いごとの全体図と、1 番目の色違いの、全体を分けた拡大図 (多くて 48 枚ほど。何も描かれていない区画は書かない)。</summary>
+        internal static List<string> AiSheets(IList<Color32[]> src, int sw, int sh, string outDir)
+        {
+            Directory.CreateDirectory(outDir);
+            var files = new List<string>();
+            int big = Math.Max(1, 1400 / Math.Max(sw, sh));
+            for (int k = 0; k < src.Count; k++)
+            {
+                var o = new Sheet(sw * big + Sheet.Left, sh * big + Sheet.Top);
+                o.Crop(src[k], sw, sh, 1, 0, 0, sw, sh, big, 0, 0, false);
+                files.Add(o.Write(Path.Combine(outDir, $"overview_{k}.png")));
+            }
+
+            int tile = 128;
+            while (((sw + tile - 1) / tile) * ((sh + tile - 1) / tile) > 48) tile += 16;
+            int zoom = Mathf.Clamp(768 / tile, 2, 6);
+            for (int y = 0; y < sh; y += tile)
+                for (int x = 0; x < sw; x += tile)
+                {
+                    int w = Math.Min(tile, sw - x), h = Math.Min(tile, sh - y);
+                    bool any = false;
+                    for (int j = y; j < y + h && !any; j++)
+                        for (int i = x; i < x + w && !any; i++) any = src[0][(sh - 1 - j) * sw + i].a > 0;
+                    if (!any) continue;
+                    var s = new Sheet(w * zoom + Sheet.Left, h * zoom + Sheet.Top);
+                    s.Crop(src[0], sw, sh, 1, x, y, w, h, zoom, 0, 0, false);
+                    files.Add(s.Write(Path.Combine(outDir, $"x{x:0000}_y{y:0000}.png")));
+                }
+
+            return files;
         }
 
         /// <summary>
@@ -137,7 +176,7 @@ namespace SpriteVariantCompressor.Editor
         public static string GetRetouch(string svcsetPath) =>
             JsonUtility.ToJson(new RetouchList { items = SvcSetFile.ReadHeaderOnly(svcsetPath).settings?.retouch ?? new List<SVCRetouch>() }, true);
 
-        static List<SVCRetouch> ParseRetouch(string json, int w, int h, out List<string> errors)
+        internal static List<SVCRetouch> ParseRetouch(string json, int w, int h, out List<string> errors)
         {
             var items = string.IsNullOrEmpty(json) ? null : JsonUtility.FromJson<RetouchList>(json)?.items;
             items ??= new List<SVCRetouch>();

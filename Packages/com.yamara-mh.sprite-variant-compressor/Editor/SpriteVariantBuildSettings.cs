@@ -389,6 +389,8 @@ namespace SpriteVariantCompressor.Editor
 
         // ---- 元画像の手直し (エージェント用 API で編集。汚れを消す・ジャギーを整えるなど。読み込んだ直後に、書いた順に当てる)
         public List<SVCRetouch> retouch = new List<SVCRetouch>();
+        public bool aiRetouch; // インスペクタの「ビルド」の前に、AI に絵を見せて手直しを決めさせる (AiRetouch)
+        public string aiRetouchKey = ""; // 最後に AI が見た絵 (同じなら頼み直さない)
 
         public SpriteVariantBuildSettings Clone()
         {

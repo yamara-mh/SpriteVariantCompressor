@@ -254,6 +254,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>元画像の手直し (AI エージェントが入れる) の数と、消すボタン。</summary>
         void DrawRetouch()
         {
+            DrawAiRetouch();
             var list = _draft.settings.retouch;
             if (list == null || list.Count == 0) return;
             using (new EditorGUILayout.HorizontalScope())
@@ -261,7 +262,62 @@ namespace SpriteVariantCompressor.Editor
                 string tip = string.Join("\n", list.Take(30).Select(r => $"{r.tool} ({r.x:0}, {r.y:0}) {r.note}")) + (list.Count > 30 ? "\n…" : "");
                 EditorGUILayout.LabelField(new GUIContent(SVCLoc.T($"元画像の手直し: {list.Count} か所 (元のファイルは変えていません)", $"Source retouches: {list.Count} (files are untouched)"), tip));
                 if (GUILayout.Button(new GUIContent(SVCLoc.T("手直しを消す", "Remove retouches"), SVCLoc.T("ビルドすると、手直しなしで作り直します。", "Build to rebuild without them.")), GUILayout.ExpandWidth(false)))
+                {
                     list.Clear();
+                    _draft.settings.aiRetouchKey = "";
+                }
+            }
+        }
+
+        /// <summary>ビルドの前に AI に手直しさせるチェックと、その設定。</summary>
+        void DrawAiRetouch()
+        {
+            var s = _draft.settings;
+            bool sub = !string.IsNullOrEmpty(s.subAssetPattern);
+            using (new EditorGUI.DisabledScope(sub))
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                s.aiRetouch = EditorGUILayout.ToggleLeft(SVCTexts.AiRetouch, s.aiRetouch && !sub);
+                if (s.aiRetouch && !string.IsNullOrEmpty(s.aiRetouchKey) && GUILayout.Button(SVCTexts.AiRetouchAgain, GUILayout.ExpandWidth(false)))
+                    s.aiRetouchKey = "";
+            }
+
+            if (!s.aiRetouch || sub) return;
+            using (new EditorGUI.IndentLevelScope())
+            {
+                EditorGUILayout.LabelField(string.IsNullOrEmpty(s.aiRetouchKey)
+                    ? SVCLoc.T("次の「ビルド」で、元画像を AI のサービスに送って見てもらいます (数分かかります)。", "The next Build sends the source images to the AI service (takes a few minutes).")
+                    : SVCLoc.T("AI は確認済みです。元画像を変えるまで、頼み直しません。", "Already checked by the AI. It isn't asked again until the images change."), EditorStyles.wordWrappedMiniLabel);
+                AiRetouch.Model = EditorGUILayout.DelayedTextField(SVCTexts.AiModel, AiRetouch.Model);
+                AiRetouch.Command = EditorGUILayout.DelayedTextField(SVCTexts.AiCommand, AiRetouch.Command);
+            }
+        }
+
+        /// <summary>必要なら AI に手直しを頼み、設定に入れる。false = ビルドをやめる。</summary>
+        bool RunAiRetouch()
+        {
+            var s = _draft.settings;
+            if (!s.aiRetouch || !string.IsNullOrEmpty(s.subAssetPattern)) return true;
+            try
+            {
+                var r = AiRetouch.Run(_draft.sources.Select(AssetDatabase.GetAssetPath).ToArray(), s);
+                if (r == null) return true;
+                Record();
+                s.retouch = r.items;
+                s.aiRetouchKey = r.key;
+                return true;
+            }
+            catch (AiRetouch.NotReadyException e)
+            {
+                if (!e.canLogin) EditorUtility.DisplayDialog("Sprite Variant Compressor", e.Message, "OK");
+                else if (EditorUtility.DisplayDialog("Sprite Variant Compressor", e.Message, SVCLoc.T("ログインする", "Sign in"), SVCLoc.T("やめる", "Cancel"))) AiRetouch.OpenLogin();
+                return false;
+            }
+            catch (Exception e) when (!(e is OperationCanceledException))
+            {
+                Debug.LogException(e);
+                return EditorUtility.DisplayDialog("Sprite Variant Compressor", SVCLoc.T("AI の手直しに失敗しました:\n", "AI retouching failed:\n") + e.Message,
+                    SVCLoc.T("手直しを変えずにビルド", "Build without it"), SVCLoc.T("やめる", "Cancel"));
             }
         }
 
@@ -333,6 +389,7 @@ namespace SpriteVariantCompressor.Editor
             if (_draft == null) return;
             try
             {
+                if (!RunAiRetouch()) return;
                 SpriteVariantBuilder.Build(Request(), new SpriteVariantBuilder.BuildOptions { skipIfUpToDate = false });
                 _prediction = null;
             }
