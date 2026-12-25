@@ -214,7 +214,7 @@ namespace SpriteVariantCompressor.Editor
             public string[] files;
         }
 
-        static Color32[] ReadSource(string path, out int w, out int h)
+        internal static Color32[] ReadSource(string path, out int w, out int h)
         {
             w = h = 0;
             if (SubAssets.IsComposite(path)) return SubAssets.ReadComposite(path, out w, out h);

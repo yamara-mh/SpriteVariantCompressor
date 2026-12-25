@@ -18,6 +18,20 @@
         public static readonly LocText Build = new LocText("ビルド", "Build",
             "変換を実行します。数秒〜数十秒かかります。", "Runs the conversion. Takes a few seconds to a few tens of seconds.");
 
+        public static readonly LocText AiRetouch = new LocText("ビルドの前に AI に手直しさせる", "Let AI retouch before building",
+            "「ビルド」を押すと、この PC の Claude Code (または下のコマンド) に元画像を見せ、汚れを消す・途切れた線をつなぐ・小さなサインをはっきりさせるなどの手直しを決めさせてから、変換します。元画像のファイルは変えません。\n元画像は AI のサービスに送られます。社外に出せない画像では、使ってよいか確かめてください。\n定額プラン (Pro / Max など) のログインで動き、API キーは使いません。プランの使用量は減ります。同じ画像なら、頼むのは 1 回だけです。\n一括ビルド・自動調整・エージェント用 API では動きません (決まった手直しは効きます)。",
+            "Build first shows the source images to Claude Code on this PC (or the command below), which decides retouches such as erasing specks, joining broken lines and strengthening small signatures. Source files are untouched.\nThe images are sent to the AI service. Check that you may do so for confidential images.\nIt uses your plan's sign-in (Pro / Max etc.), not an API key, and counts toward your plan's usage. The same images are only sent once.\nBatch builds, auto-tune and the agent API don't ask the AI (retouches already decided still apply).");
+
+        public static readonly LocText AiRetouchAgain = new LocText("次のビルドで頼み直す", "Ask again on next build",
+            "AI が入れた手直しを、次のビルドで入れ替えます。ほかの手直しは残ります。", "Replaces the AI's retouches on the next build. Other retouches are kept.");
+
+        public static readonly LocText AiModel = new LocText("AI のモデル", "AI model",
+            "Claude Code に渡すモデル名 (opus・sonnet など)。空欄なら Claude Code の既定です。この PC の全セットで共通です。", "Model for Claude Code (opus, sonnet, ...). Empty = its default. Shared by all sets on this PC.");
+
+        public static readonly LocText AiCommand = new LocText("AI のコマンド", "AI command",
+            "空欄なら Claude Code を自動で探します。ほかの AI を使うときは、指示を標準入力で受け取り、答えの JSON を標準出力か {answer} のファイルに書くコマンドを入れます。\n例: codex exec --skip-git-repo-check -o \"{answer}\" -\n絵のあるフォルダで実行します。この PC の全セットで共通です。",
+            "Empty = find Claude Code automatically. For another AI, enter a command that reads the instructions from stdin and writes the JSON answer to stdout or the {answer} file.\nExample: codex exec --skip-git-repo-check -o \"{answer}\" -\nRuns in the folder holding the pictures. Shared by all sets on this PC.");
+
         public static readonly LocText ResetDefaults = new LocText("既定値に戻す", "Reset to defaults",
             "固定した項目を除く、すべての設定を最初の値に戻します。", "Resets every setting except the locked ones to its default value.");
 

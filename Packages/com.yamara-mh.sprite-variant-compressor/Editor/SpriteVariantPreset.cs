@@ -48,6 +48,7 @@ namespace SpriteVariantCompressor.Editor
         static readonly HashSet<string> PerSet = new HashSet<string>
         {
             nameof(SpriteVariantBuildSettings.baseSetGuid), nameof(SpriteVariantBuildSettings.subAssetPattern), nameof(SpriteVariantBuildSettings.blockEdits), nameof(SpriteVariantBuildSettings.retouch),
+            nameof(SpriteVariantBuildSettings.aiRetouch), nameof(SpriteVariantBuildSettings.aiRetouchKey),
             nameof(SpriteVariantBuildSettings.presetGuid), nameof(SpriteVariantBuildSettings.lockedFields), nameof(SpriteVariantBuildSettings.autoBounds),
         };
 

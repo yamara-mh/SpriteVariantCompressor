@@ -14,7 +14,7 @@ namespace SpriteVariantCompressor.Editor
     {
         /// <summary>
         /// erase = 汚れを消す (まわりの色・線をつないで埋める) / flatten = ディザ・ざらつきを均す / smooth = 階段・点線になった輪郭を、線の向きを自動で求めてならす /
-        /// line = (x, y)〜(x2, y2) の線に沿ってならす / paint = 1 色で塗る / clone = 別の所から写す / keep = 自動の線ならしをしない
+        /// line = (x, y)〜(x2, y2) の線に沿ってならす / paint = 1 色で塗る / clone = 別の所から写す / emphasize = 小さな文字・点を、背景との差を強めてはっきりさせる / keep = 自動の線ならしをしない
         /// </summary>
         public string tool = "erase";
         public float x, y;
@@ -35,6 +35,8 @@ namespace SpriteVariantCompressor.Editor
         public int variant = -1;
         /// <summary>何を直すかのメモ (結果には関わらない)。</summary>
         public string note = "";
+        /// <summary>誰が入れたか (ai = ビルドのときに AI が入れた。AI に頼み直すと入れ替わる)。</summary>
+        public string by = "";
 
         public SVCRetouch Clone() => (SVCRetouch)MemberwiseClone();
     }
@@ -42,7 +44,7 @@ namespace SpriteVariantCompressor.Editor
     /// <summary>元画像の手直しの計算。</summary>
     internal static class Retouch
     {
-        static readonly string[] Tools = { "erase", "flatten", "smooth", "line", "paint", "clone", "keep" };
+        static readonly string[] Tools = { "erase", "flatten", "smooth", "line", "paint", "clone", "emphasize", "keep" };
 
         /// <summary>おかしな指定の説明 (null = 問題なし)。</summary>
         internal static string Check(SVCRetouch r, int W, int H)
@@ -83,6 +85,7 @@ namespace SpriteVariantCompressor.Editor
                     case "flatten": Flatten(f, W, H, area, r); break;
                     case "smooth": Smooth(f, W, H, area, r); break;
                     case "line": Line(f, W, H, r); break;
+                    case "emphasize": Emphasize(f, W, H, area, r); break;
                     default: Copy(f, W, H, area, r); break;
                 }
             }
@@ -279,6 +282,37 @@ namespace SpriteVariantCompressor.Editor
                     for (int c = 0; c < 3; c++) o[c] = Mathf.Clamp(o[c], 0, o.w);
                     f[y * W + x] = o;
                 }
+        }
+
+        /// <summary>まわり 11 × 11 の中央の色 (背景) との差を、最大 2 倍に広げる。細い線・点は中央の色に入らないので、背景は変わらない。</summary>
+        static void Emphasize(Vector4[] f, int W, int H, RectInt a, SVCRetouch r)
+        {
+            const int R = 5;
+            var src = (Vector4[])f.Clone();
+            System.Threading.Tasks.Parallel.For(a.yMin, a.yMax, y =>
+            {
+                var n = new float[(2 * R + 1) * (2 * R + 1)];
+                for (int x = a.xMin; x < a.xMax; x++)
+                {
+                    Vector4 mid = default, p = src[y * W + x];
+                    for (int c = 0; c < 4; c++)
+                    {
+                        int m = 0;
+                        for (int v = Math.Max(0, y - R); v <= Math.Min(H - 1, y + R); v++)
+                            for (int u = Math.Max(0, x - R); u <= Math.Min(W - 1, x + R); u++) n[m++] = src[v * W + u][c];
+                        Array.Sort(n, 0, m);
+                        mid[c] = n[m / 2];
+                    }
+
+                    // ざらつき (小さな差) は強めない
+                    float gain = Mathf.Clamp01(r.strength) * Mathf.Clamp01((Dist(p, mid) - 0.02f) / 0.04f);
+                    if (gain <= 0) continue;
+                    var o = p + (p - mid) * gain;
+                    o.w = Mathf.Clamp01(o.w);
+                    for (int c = 0; c < 3; c++) o[c] = Mathf.Clamp(o[c], 0, o.w);
+                    f[y * W + x] = o;
+                }
+            });
         }
 
         static void Copy(Vector4[] f, int W, int H, RectInt a, SVCRetouch r)
