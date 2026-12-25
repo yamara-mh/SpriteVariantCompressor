@@ -36,6 +36,9 @@ namespace SpriteVariantCompressor.Editor
         // なめらかな所の境目の線: 元画像がなめらかな所のうち、描画結果だけに ΔE 3 を超える段差のある画素の割合 (色違いごと。Quality.BandRatio)
         public float[] bandRatio = Array.Empty<float>();
         public float[] baselineBandRatio = Array.Empty<float>();
+        // 画像の最適加工をしたとき: 加工後の画像との画質 (dB。圧縮でどれだけ再現できたか) と、加工後の画像との色の差が大きい画素の割合 (色違いごと。無ければ空)
+        public float[] psnrProcessed = Array.Empty<float>();
+        public float[] spotRatioProcessed = Array.Empty<float>();
         // インデックスの内訳: 描く四角形の数、縮小・共有・色違いごとのブロックの面積の割合 (共通の区間の面積に対して)
         public int indexQuads;
         public float shrunkAreaRatio, reusedAreaRatio, variantBlockAreaRatio, magnifiedAreaRatio;
@@ -64,16 +67,19 @@ namespace SpriteVariantCompressor.Editor
         public long spriteBytes;         // 内訳: Sprite (メッシュ)
         public long physicsShapeBytes;   // 内訳: Physics Shape
         public long textureHeaderBytes;  // 内訳: テクスチャの画素以外 (名前・設定など)
-        // 配布時 (ビルドの圧縮後の目安。Deflate で測る) と実行時のメモリ。目安 (元画像をそれぞれ Sprite にしたもの) と比べる
+        // 配布時 (端末に置かれる LZ4 圧縮の大きさの目安) と実行時のメモリ。目安 (元画像をそれぞれ Sprite にしたもの) と比べる
         public long distTextureBytes;          // 画像を圧縮した大きさ
         public long distOtherBytes;            // 画像以外を圧縮した大きさ (推定)
         public int rdoBlocks;                  // RDO で置き換えた ASTC のブロックの数
         public long lz4BeforeRdo, lz4AfterRdo; // インデックス (ASTC) を LZ4 で圧縮した大きさの目安 (単色ブロック・RDO の前・後)
         public long runtimeOtherBytes;         // 実行時のメモリ: 画像以外 (推定)
-        public long baselineDistTextureBytes;
+        public long baselineDistTextureBytes;  // 比較用: 元画像 (縮小しない) を目安の形式にして圧縮した大きさ
         public long baselineDistOtherBytes;
         public long baselineRuntimeOtherBytes;
         public long baselineOtherBytes;  // 比較用: 画像以外 (Sprite) の推定
+        // 自動調整の画質と容量の交換比に使う: 目安と 1 段違う形式で測った目安の画質 (色違いごと) と、その形式の容量 ÷ 目安の形式の容量
+        [NonSerialized] public float[] referenceAltPsnr;
+        [NonSerialized] public float referenceAltBytesRatio;
 
         /// <summary>画像 (インデックス・パレット) の合計。</summary>
         public long TextureBytes => indexBytes + paletteBytes;
@@ -153,13 +159,20 @@ namespace SpriteVariantCompressor.Editor
         // 画像の最適加工をしたとき、加工後の元画像 (区画のマップで見比べる用。色違いごと)。人が見るためだけのものなので .svcset には書かず、
         // このコンピューターの Library にだけ置く (SVCProcessedCache。無ければ区画のマップから作り直せる)
         [NonSerialized] public byte[][] processedPng;
-        public string[] processedPngBase64;
 
         // ---- インデックスのダイシング。diceRects = 区間ごとの (x0, y0, w, h, ax, ay, t): 切り取った範囲での位置と大きさ、
         // アトラス (インデックス画像) での位置 (のりしろの内側)、向き (共有するブロックの反転・回転・縮小率。DiceLayout を参照)
         public int diceBlock;   // 帯の高さ (作業用の画像の画素)
         public int[] diceRects;
         public int[] diceMasks;    // 区間ごとの描く色違い (ビット。0 = 全部)。null なら全部。色違いごとのブロックを作ったときだけ
+        public int[] diceBilinear; // 区間ごとの、FSR 1 のセットでもバイリニアで描く印 (1)。null・空なら全部同じ (倍率だけで決まる)
+        /// <summary>区間 r をバイリニアで描く印があるか。</summary>
+        public bool IsBilinear(int r) => diceBilinear != null && r >= 0 && r < diceBilinear.Length && diceBilinear[r] != 0;
+        /// <summary>頂点に入れる印: 描く色違い (ビット 0〜19) とバイリニアで描く印。</summary>
+        internal int VertexMask(int r) => (diceMasks != null && r < diceMasks.Length ? diceMasks[r] : 0) | (IsBilinear(r) ? SpriteVariantBuilder.DiceLayout.BilinearBit : 0);
+        /// <summary>FSR 1 で描く倍率の上限。区間ごとの印が無い (0.88 以前に作った) セットは、保存してある値のまま描く。</summary>
+        public float EasuScale => settings == null ? 0.99f
+            : settings.easuUse == SVCEasuUse.Auto && (diceBilinear == null || diceBilinear.Length == 0) ? Mathf.Clamp(settings.easuMaxScale, 0.1f, 1f) : settings.EasuScale;
         public bool IsDiced => diceRects != null && diceRects.Length > 0;
         // 詰めないときのメッシュ (同じ形の組。ax = x0, ay = y0)。透明な所をなるべく描かないための四角形
         public int[] meshRects;
@@ -299,7 +312,6 @@ namespace SpriteVariantCompressor.Editor
             data.palettePngBase64 = B64(data.palettePng);
             data.paletteAstcBase64 = B64(data.paletteAstc);
             // 加工後の元画像は人が見るためだけのものなので、.svcset には書かずに Library に置く (.svcset を小さく・読み込みを速く)
-            data.processedPngBase64 = null;
             if (data.processedPng != null) SVCProcessedCache.Save(data.inputHash, data.processedPng);
             try
             {
@@ -310,7 +322,6 @@ namespace SpriteVariantCompressor.Editor
             {
                 data.indexPngBase64 = data.indexAstcBase64 = null;
                 data.palettePngBase64 = data.paletteAstcBase64 = null;
-                data.processedPngBase64 = null;
                 if (data.indexPng == null && keepPng != null && !data.indexPacked) data.indexPng = keepPng; // 呼び出し元の手元のデータは元のまま
             }
         }
@@ -324,8 +335,7 @@ namespace SpriteVariantCompressor.Editor
             data.indexAstc = Bytes(data.indexAstcBase64);
             data.palettePng = Bytes(data.palettePngBase64);
             data.paletteAstc = Bytes(data.paletteAstcBase64);
-            data.processedPng = data.processedPngBase64 != null && data.processedPngBase64.Length > 0 ? data.processedPngBase64.Select(Bytes).ToArray() : SVCProcessedCache.Load(data.inputHash);
-            data.processedPngBase64 = null;
+            data.processedPng = SVCProcessedCache.Load(data.inputHash);
             data.indexPngBase64 = data.indexAstcBase64 = null;
             data.palettePngBase64 = data.paletteAstcBase64 = null;
             return data;

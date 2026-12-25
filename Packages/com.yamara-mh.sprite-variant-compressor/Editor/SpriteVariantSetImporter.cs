@@ -133,7 +133,8 @@ namespace SpriteVariantCompressor.Editor
             set.gridSize = data.gridSize;
             set.variantNames = data.variantNames;
             set.plain = data.plain;
-            set.filter = data.settings == null || data.settings.filterMode != SVCFilter.Point ? 1 : 0;
+            set.filter = data.settings == null ? 1 : data.settings.filterMode == SVCFilter.Point ? 0 : data.settings.filterMode == SVCFilter.Easu ? 2 : 1;
+            set.easuMaxScale = data.EasuScale;
             set.flags = data.settings == null ? 0 : data.settings.ShaderFlags;
             set.diced = data.IsDiced;
             set.spriteMesh = data.QuadRects.Length > 6;

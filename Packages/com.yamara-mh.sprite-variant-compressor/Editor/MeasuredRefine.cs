@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using UnityEngine;
 using DL = SpriteVariantCompressor.Editor.SpriteVariantBuilder.DiceLayout;
@@ -21,8 +23,6 @@ namespace SpriteVariantCompressor.Editor
             public bool pass1 = true;
             public int block = -1, gridX, gridY;
             public bool mirror, mirrorStrict;
-            /// <summary>1 回目で縮小記録を使ったか (縮小しない方が良ければ false)。</summary>
-            public bool shrink;
             public int[] rects1;
             /// <summary>1 回目を描き戻した絵 (色違いごと、作業用の画像の座標)。</summary>
             public Color32[][] rendered;
@@ -31,9 +31,24 @@ namespace SpriteVariantCompressor.Editor
             public bool[] noShrink;
             /// <summary>縮小したとき: 画素ごとの、縮小で失われた細かさ (拡大記録は元の解像度から作るので、これも取り戻せる)。</summary>
             public float[] detailLoss;
+            /// <summary>FSR 1 で描くとき: 画素ごとの、縮小の前に線に沿ってならして変わった量 (階段・点線になった線がある所)。</summary>
+            public float[] smoothed;
+            /// <summary>画素ごとの、繊細な模様の明暗差 (FinePattern。色違いの平均)。</summary>
+            public float[] pattern;
             /// <summary>1 回目で最適加工した作業用の画像と、そのログ (2 回目はこれを使う)。</summary>
             public Color32[][] optimized;
+            /// <summary>1 回目で縮小した画像 (2 回目はこれを使う)。</summary>
+            public Color32[][] small;
+            public int smallW, smallH;
+            public DetailSource detail;
+            public float[] downscalePsnr;
             public string optimizedLog;
+            /// <summary>1 回目で調べた位置ズレと、なだらかなグラデーションの割合 (2 回目も同じ画像なので使い回す)。</summary>
+            public int[] alignX, alignY;
+            public (bool gentle, float share)? gentle;
+            public (MirrorDetector.Result v, MirrorDetector.Result h)? mirrorAxes;
+            /// <summary>並べ方の下ごしらえと判定 (作業用の画像の内容ごと。2 回目の最初の画像は 1 回目と同じ)。</summary>
+            public readonly Dictionary<ulong, SpriteVariantBuilder.DiceLayout.ShareCache> shareCaches = new Dictionary<ulong, SpriteVariantBuilder.DiceLayout.ShareCache>();
             /// <summary>1 回目の段階ごとの時間 (ログ用) と、1 回目のあとの描き戻し・指定作りの時間。</summary>
             public string pass1Times;
             public double betweenSeconds;
@@ -58,6 +73,9 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>縮小で失われた分のうち、画像全体の平均のこの倍を超える分だけを、拡大記録で取り戻す得として数える。</summary>
         internal static double DetailFloor = 6;
+
+        /// <summary>FSR 1 で描くとき、ならして変わった量 (色違い 1 つあたりの RGB の差の 2 乗の和) がこれを超える画素が、ブロックのこの割合以上なら拡大しない。</summary>
+        internal static double SmoothedPixel = 0.002, SmoothedShare = 0.1;
 
         /// <summary>この設定で 2 回作るか。</summary>
         internal static bool Enabled(SpriteVariantBuildSettings s) =>
@@ -125,9 +143,37 @@ namespace SpriteVariantCompressor.Editor
             return dr * dr + dg * dg + db * db + da * da;
         }
 
-        static float DeltaE(Color32 a, Color32 b) =>
-            DL.PremulDE(a.r / 255f * a.a / 255f, a.g / 255f * a.a / 255f, a.b / 255f * a.a / 255f, a.a / 255f,
-                b.r / 255f * b.a / 255f, b.g / 255f * b.a / 255f, b.b / 255f * b.a / 255f, b.a / 255f);
+        /// <summary>この設定で、ASTC の圧縮で崩れた所を拡大するか (色違いなし・見直しが 1 回以上)。</summary>
+        static bool FixDamage(SpriteVariantBuildSettings s) => s.noVariants && s.paletteRefinePasses >= 1;
+
+        /// <summary>崩れとみなす色のずれ (ΔE)。「拡大記録の基準」が既定 (0.02) のときの値で、基準を半分にすると 0.7 倍になる。</summary>
+        internal static float DamageDeltaE = 6f;
+
+        /// <summary>
+        /// 画素ごとの、圧縮で崩れた度合い (ΔE): 描き戻した絵との色の差を、向き (明るい・暗い、色み) を残したまま少しぼかした大きさ。
+        /// 1 画素ごとのざらつきは打ち消し合って小さくなり、線の欠け・輪郭のまわりのにじみ・ブロックの形の色むらが残る。
+        /// </summary>
+        static float[] DamageMap(Color32[][] work, Color32[][] rend, int w, int h)
+        {
+            int n = w * h;
+            var res = new float[n];
+            for (int k = 0; k < work.Length; k++)
+            {
+                float[] a = DL.LabPremulImage(Downscaler.Premul(work[k])), b = DL.LabPremulImage(Downscaler.Premul(rend[k]));
+                var sq = new float[n];
+                for (int c = 0; c < 3; c++)
+                {
+                    var d = new float[n];
+                    for (int q = 0; q < n; q++) d[q] = a[q * 4 + c] * a[q * 4 + 3] - b[q * 4 + c] * b[q * 4 + 3];
+                    EdgeSmooth.Smooth(ref d, w, h, 0.8f);
+                    for (int q = 0; q < n; q++) sq[q] += d[q] * d[q];
+                }
+
+                for (int q = 0; q < n; q++) res[q] = Math.Max(res[q], Mathf.Sqrt(sq[q]));
+            }
+
+            return res;
+        }
 
         /// <summary>
         /// 2 回目の指定を決める: 1 回目の区間と描き戻した絵から、拡大するブロックの向きと、縮小しない所。
@@ -162,6 +208,9 @@ namespace SpriteVariantCompressor.Editor
             if (s.shrinkSimpleAreas)
             {
                 float tol = Mathf.Max(0.5f, s.shrinkDeltaE);
+                // 縮小を決めたときと同じ、見分けにくいノイズを除いた絵と比べる
+                var pmw = work.Select(Downscaler.Premul).ToArray();
+                var view = s.filterMode == SVCFilter.Point ? pmw : DL.ShrinkView(pmw, w, h, tol);
                 for (int i = 0; i < R; i++)
                 {
                     int o = i * DL.Stride;
@@ -182,7 +231,9 @@ namespace SpriteVariantCompressor.Editor
                                 var b = rend[k][q];
                                 if (a.a == 0 && b.a == 0) continue;
                                 vis = true;
-                                bad = DeltaE(a, b) > tol;
+                                float ba = b.a / 255f;
+                                var v = view[k];
+                                bad = DL.PremulDE(v[q * 4], v[q * 4 + 1], v[q * 4 + 2], v[q * 4 + 3], b.r / 255f * ba, b.g / 255f * ba, b.b / 255f * ba, ba) > tol;
                             }
 
                             if (!vis) continue;
@@ -199,7 +250,7 @@ namespace SpriteVariantCompressor.Editor
             }
 
             // ---- 拡大: 1 回目の境目のブロックごとに、そのまま記録した画素の誤差 × 減る割合 (得) と、増えるインデックスの容量 (損)
-            int magX = 0, magY = 0, magXY = 0, splitDests = 0, totalShares = 0, maxIn = 0;
+            int jagged = 0, patterned = 0, repaired = 0, magX = 0, magY = 0, magXY = 0, splitDests = 0, totalShares = 0, maxIn = 0;
             if (s.magnifyComplexAreas)
             {
                 int B = f.block;
@@ -228,6 +279,17 @@ namespace SpriteVariantCompressor.Editor
                 // 四角形が分かれる (となりと拡大のしかたが違う) ときの、境目 1 つあたりの容量 (四角形の半分)
                 double quadHalf = SpriteVariantBuilder.SpriteQuadBytes * 0.5;
                 double Bytes(int tw, int th) => (double)DL.CellSize(tw, fb) * DL.CellSize(th, fb) * bpp / 8;
+                float patternMin = s.magnifyPattern > 0 ? FinePattern.Threshold(s.magnifyPattern) : float.MaxValue;
+                if (s.magnifyPattern > 0 && f.pattern == null)
+                {
+                    f.pattern = new float[n];
+                    foreach (var img in work)
+                    {
+                        var m = FinePattern.Map(Downscaler.Premul(img), w, h);
+                        for (int q = 0; q < n; q++) f.pattern[q] += m[q] / K;
+                    }
+                }
+
                 int Mod(int a, int m) => ((a % m) + m) % m;
                 int sx = Mod(f.gridX, B) - B, sy = Mod(f.gridY, B) - B;
                 int nx = (w - sx + B - 1) / B, ny = (h - sy + B - 1) / B;
@@ -235,6 +297,10 @@ namespace SpriteVariantCompressor.Editor
                 var gx = new double[nx * ny];
                 var gy = new double[nx * ny];
                 var ok = new bool[nx * ny];
+                var fine = new bool[nx * ny]; // 繊細な模様のブロック (基準に関係なく拡大する)
+                var damaged = new bool[nx * ny]; // 圧縮で崩れたブロック (同じく)
+                var damage = FixDamage(s) ? DamageMap(work, rend, w, h) : null;
+                float damageMin = DamageDeltaE * Mathf.Sqrt(s.magnifyLambda / 0.02f);
                 int Cell(int x, int y) => (y - sy) / B * nx + (x - sx) / B;
                 for (int cy = 0; cy < ny; cy++)
                     for (int cx = 0; cx < nx; cx++)
@@ -243,7 +309,7 @@ namespace SpriteVariantCompressor.Editor
                         int x0 = Math.Max(0, bx), y0 = Math.Max(0, by), x1 = Math.Min(w, bx + B), y1 = Math.Min(h, by + B);
                         if (x1 <= x0 || y1 <= y0) continue;
                         double e = 0, ex = 0, ey = 0, dl = 0;
-                        int normal = 0, other = 0;
+                        int normal = 0, other = 0, jag = 0;
                         for (int y = y0; y < y1; y++)
                             for (int x = x0; x < x1; x++)
                             {
@@ -256,6 +322,7 @@ namespace SpriteVariantCompressor.Editor
                                 }
 
                                 normal++;
+                                if (f.smoothed != null && f.smoothed[q] > SmoothedPixel * K) jag++;
                                 if (recover > 0) dl += Math.Max(0, f.detailLoss[q] - lossFloor);
                                 for (int k = 0; k < K; k++)
                                 {
@@ -269,6 +336,17 @@ namespace SpriteVariantCompressor.Editor
                         int c = cy * nx + cx;
                         // そのまま記録したブロックだけ (縮小・共有の所は拡大しない)
                         ok[c] = normal > 0 && other * 4 <= normal;
+                        fine[c] = ok[c] && s.magnifyPattern > 0 && FinePattern.Block(f.pattern, w, x0, y0, x1, y1) >= patternMin;
+                        if (ok[c] && damage != null)
+                            damaged[c] = FinePattern.Block(damage, w, x0, y0, x1, y1, 8) >= damageMin; // 崩れの大きい方から 8 分の 1 の画素の平均
+
+                        // 階段・点線になった線がある所は、FSR 1 なら細かく持つほど段が強まって線が濃くなる。縮小したまま EASU に任せる
+                        if (ok[c] && !fine[c] && !damaged[c] && jag > 0 && jag >= SmoothedShare * normal)
+                        {
+                            ok[c] = false;
+                            jagged++;
+                        }
+
                         err[c] = e + dl * recover / Math.Max(1e-6, rho);
                         gx[c] = ex;
                         gy[c] = ey;
@@ -364,7 +442,13 @@ namespace SpriteVariantCompressor.Editor
                         int bx = sx + cx * B, by = sy + cy * B;
                         int x0 = Math.Max(0, bx), y0 = Math.Max(0, by), x1 = Math.Min(w, bx + B), y1 = Math.Min(h, by + B);
                         byte pick = 0;
-                        if (ok[c] && err[c] > 0 && x1 > x0 && y1 > y0)
+                        if (fine[c] || damaged[c])
+                        {
+                            pick = 3;
+                            if (fine[c]) patterned++;
+                            else repaired++;
+                        }
+                        else if (ok[c] && err[c] > 0 && x1 > x0 && y1 > y0)
                         {
                             int cw = x1 - x0, ch = y1 - y0;
                             int mw = Math.Max(cw + 1, (int)Math.Round(cw * mf)), mh = Math.Max(ch + 1, (int)Math.Round(ch * mf));
@@ -395,7 +479,7 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            log?.AppendLine($"  layout: measured refine (block {f.block}, grid {f.gridX},{f.gridY}): magnify {magXY} both + {magX} x + {magY} y blocks (×{s.MagnifyFactorFor(f.block):0.###}, λ {s.magnifyLambda:0.###}), shrink fallback {fallback}/{shrunk}, shares split {splitDests} of {totalShares} (max into one block {maxIn})");
+            log?.AppendLine($"  layout: measured refine (block {f.block}, grid {f.gridX},{f.gridY}): magnify {magXY} both + {magX} x + {magY} y blocks (×{s.MagnifyFactorFor(f.block):0.###}, λ {s.magnifyLambda:0.###}), {(f.smoothed != null ? $"jagged lines kept small {jagged} blocks, " : "")}{(patterned > 0 ? $"fine patterns {patterned} blocks, " : "")}{(repaired > 0 ? $"compression damage {repaired} blocks, " : "")}shrink fallback {fallback}/{shrunk}, shares split {splitDests} of {totalShares} (max into one block {maxIn})");
         }
     }
 }

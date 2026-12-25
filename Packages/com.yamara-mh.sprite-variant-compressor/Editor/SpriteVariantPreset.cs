@@ -47,8 +47,8 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>プリセットに入れない (セットごとに違う) 項目。</summary>
         static readonly HashSet<string> PerSet = new HashSet<string>
         {
-            nameof(SpriteVariantBuildSettings.baseSetGuid), nameof(SpriteVariantBuildSettings.subAssetPattern), nameof(SpriteVariantBuildSettings.blockEdits),
-            nameof(SpriteVariantBuildSettings.presetGuid), nameof(SpriteVariantBuildSettings.lockedFields),
+            nameof(SpriteVariantBuildSettings.baseSetGuid), nameof(SpriteVariantBuildSettings.subAssetPattern), nameof(SpriteVariantBuildSettings.blockEdits), nameof(SpriteVariantBuildSettings.retouch),
+            nameof(SpriteVariantBuildSettings.presetGuid), nameof(SpriteVariantBuildSettings.lockedFields), nameof(SpriteVariantBuildSettings.autoBounds),
         };
 
         public static SpriteVariantPreset Load(string guid)
@@ -125,12 +125,79 @@ namespace SpriteVariantCompressor.Editor
             var keep = new HashSet<string>(s.lockedFields ?? new List<string>());
             if (p != null) keep.UnionWith(p.settings.lockedFields);
             s.keepFields = keep.Count > 0 ? keep : null;
+            // 下限・上限: セットで決めたものを優先し、無い方 (項目と上下ごと) はプリセットのもの
+            var bounds = new List<SVCAutoBound>(s.autoBounds ?? new List<SVCAutoBound>());
+            if (p != null && p.settings.autoBounds != null)
+                foreach (var pb in p.settings.autoBounds)
+                    if (!bounds.Any(b => b.field == pb.field && b.upper == pb.upper)) bounds.Add(pb);
+            s.boundsResolved = bounds;
         }
 
-        /// <summary>自動調整などが作った設定 s の、固定した項目を original の値に戻す。</summary>
+        /// <summary>下限・上限を決められる項目か (数・インデックスの圧縮・パレットの圧縮)。</summary>
+        public static bool Boundable(FieldInfo f) =>
+            f.FieldType == typeof(int) || f.FieldType == typeof(float) || f.FieldType == typeof(SVCFormat) || f.FieldType == typeof(SVCPaletteFormat);
+
+        /// <summary>下限・上限で比べる値 (インデックスの圧縮はブロックの一辺)。</summary>
+        public static float BoundNumber(object v) => v switch
+        {
+            int i => i,
+            float x => x,
+            SVCFormat f => SVCFormats.Block(f),
+            SVCPaletteFormat pf => (int)pf,
+            _ => float.NaN,
+        };
+
+        /// <summary>下限・上限の値を、項目の表示 (例: 32、0.25、6x6、無圧縮) にする。</summary>
+        public static string BoundLabel(FieldInfo f, float v) =>
+            f.FieldType == typeof(SVCFormat) || f.FieldType == typeof(SVCPaletteFormat)
+                ? (v == 0 ? SVCLoc.T("無圧縮", "uncompressed") : $"{v:0}x{v:0}") : v.ToString("0.#####");
+
+        static object FromNumber(FieldInfo f, float n, object current) => f.FieldType == typeof(int) ? (object)Mathf.RoundToInt(n)
+            : f.FieldType == typeof(float) ? n
+            : f.FieldType == typeof(SVCFormat) ? (SVCFormats.IsHdr((SVCFormat)current) ? 100 : 0) + Mathf.RoundToInt(n) is var e && Enum.IsDefined(typeof(SVCFormat), e) ? (object)(SVCFormat)e : current
+            : Enum.IsDefined(typeof(SVCPaletteFormat), Mathf.RoundToInt(n)) ? (SVCPaletteFormat)Mathf.RoundToInt(n) : current;
+
+        /// <summary>項目の下限・上限 (無ければ −∞ / +∞)。ビルド中はプリセットのものも合わせる。</summary>
+        public static bool Range(SpriteVariantBuildSettings s, string field, out float lo, out float hi)
+        {
+            lo = float.NegativeInfinity;
+            hi = float.PositiveInfinity;
+            var bounds = s.boundsResolved ?? s.autoBounds;
+            if (bounds == null) return false;
+            bool any = false;
+            foreach (var b in bounds)
+                if (b.field == field)
+                {
+                    if (b.upper) hi = b.value;
+                    else lo = b.value;
+                    any = true;
+                }
+
+            return any;
+        }
+
+        /// <summary>自動調整などが作った設定 s を、original の下限・上限に収める (固定した項目は除く)。</summary>
+        static void Clamp(SpriteVariantBuildSettings s, SpriteVariantBuildSettings original)
+        {
+            var bounds = original.boundsResolved ?? original.autoBounds;
+            if (bounds == null || bounds.Count == 0) return;
+            foreach (string name in bounds.Select(b => b.field).Distinct())
+            {
+                if (original.keepFields != null && original.keepFields.Contains(name)) continue;
+                if (!Fields.TryGetValue(name, out var f) || !Boundable(f) || !Range(original, name, out float lo, out float hi)) continue;
+                object cur = f.GetValue(s);
+                float n = BoundNumber(cur);
+                if (n < lo) f.SetValue(s, FromNumber(f, lo, cur));
+                else if (n > hi) f.SetValue(s, FromNumber(f, hi, cur));
+            }
+        }
+
+        /// <summary>自動調整などが作った設定 s の、固定した項目を original の値に戻し、下限・上限に収める。</summary>
         internal static SpriteVariantBuildSettings Keep(SpriteVariantBuildSettings s, SpriteVariantBuildSettings original)
         {
-            if (s != null && original.keepFields != null) CopyFields(original, s, original.keepFields);
+            if (s == null) return null;
+            Clamp(s, original);
+            if (original.keepFields != null) CopyFields(original, s, original.keepFields);
             return s;
         }
 
@@ -154,6 +221,7 @@ namespace SpriteVariantCompressor.Editor
             if (isNew) p = ScriptableObject.CreateInstance<SpriteVariantPreset>();
             CopyAll(from, p.settings);
             p.settings.lockedFields = new List<string>(from.lockedFields);
+            p.settings.autoBounds = from.Clone().autoBounds;
             if (isNew) AssetDatabase.CreateAsset(p, path);
             EditorUtility.SetDirty(p);
             AssetDatabase.SaveAssetIfDirty(p);
@@ -165,7 +233,7 @@ namespace SpriteVariantCompressor.Editor
     [CustomEditor(typeof(SpriteVariantPreset))]
     sealed class SpriteVariantPresetEditor : UnityEditor.Editor
     {
-        readonly SVCSettingsGUI _gui = new SVCSettingsGUI { isPreset = true };
+        readonly SVCSettingsGUI _gui = new SVCSettingsGUI { isPreset = true, resetOutside = true };
         List<string> _users;
 
         void OnEnable()
@@ -180,7 +248,11 @@ namespace SpriteVariantCompressor.Editor
         public override void OnInspectorGUI()
         {
             var p = (SpriteVariantPreset)target;
-            SVCLoc.LanguagePopup();
+            _gui.settings = p.settings;
+            bool reset = false;
+            SVCLoc.LanguagePopup(() => reset = _gui.DrawResetButton());
+            p.settings = _gui.settings;
+            if (reset) EditorUtility.SetDirty(p);
             EditorGUILayout.LabelField(SVCLoc.T(
                 "項目名を右クリックして「固定する」と、このプリセットを使うセットではいつもこの値になり、自動調整も変えません。固定していない項目は、プリセットを選んだときの最初の値になります。",
                 "Right-click a setting and choose \"Lock\" to force this value on every set that uses this preset; auto-tune won't change it either. Unlocked settings are only the starting values when the preset is chosen."),

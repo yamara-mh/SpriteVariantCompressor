@@ -9,7 +9,7 @@ using UnityEngine;
 namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
-    /// 正規表現でまとめて作る: フォルダの中の画像を、正規表現で「一緒に作る組」に分け、組ごとに .svcset を作る。
+    /// まとめて作る: フォルダの中の画像を、正規表現で「一緒に作る組」に分け、組ごとに .svcset を作る。
     /// <para>
     /// pattern: 画像のパス (Assets/… の形) に当てる正規表現。当たらない画像は使わない。組の名前は、名前付きグループ set があればその値、
     /// 無ければ 1 番目のグループ、それも無ければ当たった文字列全体。同じ組の画像は、パスの順に色違い 0, 1, 2… になる。
@@ -27,21 +27,29 @@ namespace SpriteVariantCompressor.Editor
             public string set;
             public string output;
             public string[] images;
+            /// <summary>この組のサブアセットの正規表現 (空 = 分けない、null = 設定のもの)。</summary>
+            public string subAssetPattern;
         }
 
-        /// <summary>組に分ける (作らない)。</summary>
-        public static List<Group> Plan(string folder, string pattern, string output, bool recursive = true)
+        /// <summary>フォルダの中の画像のパス (辞書順)。</summary>
+        internal static List<string> FindImages(string folder, bool recursive)
         {
             folder = string.IsNullOrWhiteSpace(folder) ? "Assets" : folder.Trim().TrimEnd('/', '\\').Replace('\\', '/');
             if (!AssetDatabase.IsValidFolder(folder)) throw new ArgumentException(SVCLoc.T("フォルダがありません: ", "Folder not found: ") + folder);
-            var re = new Regex(pattern, RegexOptions.CultureInvariant);
-            if (string.IsNullOrWhiteSpace(output)) output = "{dir}/{set}";
-            var paths = AssetDatabase.FindAssets("t:Texture2D", new[] { folder })
+            return AssetDatabase.FindAssets("t:Texture2D", new[] { folder })
                 .Select(AssetDatabase.GUIDToAssetPath)
                 .Where(p => recursive || string.Equals(Path.GetDirectoryName(p)?.Replace('\\', '/'), folder, StringComparison.OrdinalIgnoreCase))
                 .Distinct()
                 .OrderBy(p => p, StringComparer.Ordinal)
                 .ToList();
+        }
+
+        /// <summary>正規表現で組に分ける (作らない)。画像を見比べて分けるのは SVCSimilarImages.Plan。</summary>
+        public static List<Group> Plan(string folder, string pattern, string output, bool recursive = true)
+        {
+            var re = new Regex(pattern, RegexOptions.CultureInvariant);
+            if (string.IsNullOrWhiteSpace(output)) output = "{dir}/{set}";
+            var paths = FindImages(folder, recursive);
             var groups = new Dictionary<string, (List<string> paths, Match first)>();
             var order = new List<string>();
             foreach (var p in paths)
@@ -86,11 +94,13 @@ namespace SpriteVariantCompressor.Editor
                 if (g.images == null || g.images.Length == 0) continue;
                 EnsureFolder(Path.GetDirectoryName(g.output)?.Replace('\\', '/'));
                 var old = keepSettings ? SvcSetFile.ReadCached(g.output) : null;
+                var st = (old?.settings ?? settings).Clone();
+                if (old?.settings == null && g.subAssetPattern != null) st.subAssetPattern = g.subAssetPattern;
                 reqs.Add(new SpriteVariantBuilder.BuildRequest
                 {
                     sourcePaths = g.images,
                     outputPath = g.output,
-                    settings = (old?.settings ?? settings).Clone(),
+                    settings = st,
                     variantNames = SVCDraft.NamesFor(old, g.images),
                 });
             }

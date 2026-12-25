@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using AOT;
+using Unity.Burst;
+using Unity.Mathematics;
 
 namespace SpriteVariantCompressor.Editor
 {
@@ -11,6 +14,7 @@ namespace SpriteVariantCompressor.Editor
     /// 線の位置は「対称な位置どうしの色の差の 2 乗和 / 両方の色の 2 乗和」が一番小さいところ (全色違いをまとめて比べる)。
     /// 一致度は元の解像度で「どれかの色違いが不透明な画素のうち、対称な位置の画素とすべての色違いで色がほぼ同じ (差 0.08 以下) 割合」。
     /// </summary>
+    [BurstCompile(CompileSynchronously = true)]
     public static class MirrorDetector
     {
         public enum Axis
@@ -34,9 +38,16 @@ namespace SpriteVariantCompressor.Editor
 
         public static Result Detect(IList<Color32[]> src, int W, int H)
         {
-            var v = DetectAxis(src, W, H, true);
-            var h = DetectAxis(src, W, H, false);
+            var (v, h) = DetectBoth(src, W, H);
             return v.score >= h.score ? v : h;
+        }
+
+        /// <summary>縦 (v)・横 (h) の対称線を同時に探す。</summary>
+        public static (Result v, Result h) DetectBoth(IList<Color32[]> src, int W, int H)
+        {
+            Result v = default, h = default;
+            System.Threading.Tasks.Parallel.Invoke(() => v = DetectAxis(src, W, H, true), () => h = DetectAxis(src, W, H, false));
+            return (v, h);
         }
 
         /// <summary>縦 (vertical = true) または横の対称線を探す。</summary>
@@ -45,7 +56,7 @@ namespace SpriteVariantCompressor.Editor
             int K = src.Count, D = 4 * K;
             // 乗算済み RGBA を並べた画像
             var full = new float[W * H * D];
-            for (int k = 0; k < K; k++)
+            System.Threading.Tasks.Parallel.For(0, K, k =>
             {
                 var s = src[k];
                 for (int i = 0; i < W * H; i++)
@@ -57,7 +68,7 @@ namespace SpriteVariantCompressor.Editor
                     full[o + 2] = s[i].b / 255f * a;
                     full[o + 3] = a;
                 }
-            }
+            });
 
             // 縮小した画像の列 (levels[0] = 元の解像度)
             var levels = new List<(float[] img, int w, int h)> { (full, W, H) };
@@ -66,7 +77,8 @@ namespace SpriteVariantCompressor.Editor
                 var (img, w, h) = levels[levels.Count - 1];
                 int w2 = (w + 1) / 2, h2 = (h + 1) / 2;
                 var dst = new float[w2 * h2 * D];
-                for (int y = 0; y < h2; y++)
+                System.Threading.Tasks.Parallel.For(0, h2, y =>
+                {
                     for (int x = 0; x < w2; x++)
                         for (int dy = 0; dy < 2; dy++)
                             for (int dx = 0; dx < 2; dx++)
@@ -74,6 +86,7 @@ namespace SpriteVariantCompressor.Editor
                                 int sx = Math.Min(w - 1, x * 2 + dx), sy = Math.Min(h - 1, y * 2 + dy);
                                 for (int c = 0; c < D; c++) dst[(y * w2 + x) * D + c] += img[(sy * w + sx) * D + c] * 0.25f;
                             }
+                });
                 levels.Add((dst, w2, h2));
             }
 
@@ -113,9 +126,13 @@ namespace SpriteVariantCompressor.Editor
             {
                 int center = best;
                 double bestIn = InsideError(full, W, H, D, center, vertical); // 同じなら元の答えのまま
-                foreach (int A in new[] { center - 1, center + 1, center - 2, center + 2 })
+                var near = new[] { center - 1, center + 1, center - 2, center + 2 };
+                var errs = new double[near.Length];
+                System.Threading.Tasks.Parallel.For(0, near.Length, i => errs[i] = InsideError(full, W, H, D, near[i], vertical));
+                for (int i = 0; i < near.Length; i++)
                 {
-                    double e = InsideError(full, W, H, D, A, vertical);
+                    int A = near[i];
+                    double e = errs[i];
                     if (e < bestIn - 1e-12)
                     {
                         bestIn = e;
@@ -130,24 +147,70 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>対称線 A で、相手も画像の中にある組だけの差の 2 乗和 / 組の数 (組が全体の 3 割未満なら大きな値)。</summary>
         static double InsideError(float[] img, int w, int h, int D, int A, bool vertical)
         {
-            double num = 0;
-            long n = 0;
-            for (int y = 0; y < h; y++)
-                for (int x = 0; x < w; x++)
-                {
-                    int mx = vertical ? A - x : x, my = vertical ? y : A - y;
-                    if (mx < 0 || mx >= w || my < 0 || my >= h) continue;
-                    int o = (y * w + x) * D, mo = (my * w + mx) * D;
-                    for (int c = 0; c < D; c++)
-                    {
-                        float d = img[o + c] - img[mo + c];
-                        num += d * d;
-                    }
+            var (num, _, n) = Sum(img, w, h, D, A, vertical, true);
+            return n < (long)w * h * 0.3 ? double.MaxValue : num / n;
+        }
 
-                    n++;
+        unsafe struct RowCtx
+        {
+            public float4* img;
+            public double* rows; // 行ごとに、差の 2 乗和・2 乗和・組の数
+            public int w, h, K, A, vertical, insideOnly;
+        }
+
+        static readonly FunctionPointer<BurstOps.Kernel> RowF = CompileRow();
+        static unsafe FunctionPointer<BurstOps.Kernel> CompileRow() => BurstOps.Compile(Row);
+
+        [BurstCompile(CompileSynchronously = true), MonoPInvokeCallback(typeof(BurstOps.Kernel))]
+        static unsafe void Row(void* ctx, int y)
+        {
+            ref var c = ref *(RowCtx*)ctx;
+            double nn = 0, dd = 0;
+            int n = 0;
+            for (int x = 0; x < c.w; x++)
+            {
+                int mx = c.vertical != 0 ? c.A - x : x, my = c.vertical != 0 ? y : c.A - y;
+                float4* a = c.img + (y * c.w + x) * c.K;
+                bool inside = mx >= 0 && mx < c.w && my >= 0 && my < c.h;
+                if (!inside && c.insideOnly != 0) continue;
+                n++;
+                float4* b = c.img + (my * c.w + mx) * c.K;
+                float s = 0, t = 0;
+                for (int k = 0; k < c.K; k++)
+                {
+                    float4 u = a[k], v = inside ? b[k] : 0, d = u - v;
+                    s += math.dot(d, d);
+                    t += math.dot(u, u) + math.dot(v, v);
                 }
 
-            return n < (long)w * h * 0.3 ? double.MaxValue : num / n;
+                nn += s;
+                dd += t;
+            }
+
+            c.rows[y * 3] = nn;
+            c.rows[y * 3 + 1] = dd;
+            c.rows[y * 3 + 2] = n;
+        }
+
+        static unsafe (double num, double den, long n) Sum(float[] img, int w, int h, int D, int A, bool vertical, bool insideOnly)
+        {
+            var rows = new double[3 * h];
+            fixed (float* pi = img)
+            fixed (double* pr = rows)
+            {
+                var c = new RowCtx { img = (float4*)pi, rows = pr, w = w, h = h, K = D / 4, A = A, vertical = vertical ? 1 : 0, insideOnly = insideOnly ? 1 : 0 };
+                BurstOps.Run(RowF, ref c, h);
+            }
+
+            double num = 0, den = 0, n = 0;
+            for (int y = 0; y < h; y++)
+            {
+                num += rows[y * 3];
+                den += rows[y * 3 + 1];
+                n += rows[y * 3 + 2];
+            }
+
+            return (num, den, (long)n);
         }
 
         /// <summary>対称線 A のとき、不透明な画素のうち相手と色がほぼ同じ画素の割合。</summary>
@@ -177,36 +240,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>対称線 A のときの不一致 (0 = 完全に対称、1 = まったく違う)。</summary>
         static float Error((float[] img, int w, int h) lv, int D, int A, bool vertical)
         {
-            var (img, w, h) = lv;
-            double num = 0, den = 0;
-            var rows = new double[2 * h];
-            System.Threading.Tasks.Parallel.For(0, h, y =>
-            {
-                double nn = 0, dd = 0;
-                for (int x = 0; x < w; x++)
-                {
-                    int mx = vertical ? A - x : x, my = vertical ? y : A - y;
-                    int o = (y * w + x) * D;
-                    bool inside = mx >= 0 && mx < w && my >= 0 && my < h;
-                    int mo = inside ? (my * w + mx) * D : -1;
-                    for (int c = 0; c < D; c++)
-                    {
-                        float a = img[o + c];
-                        float b = inside ? img[mo + c] : 0f;
-                        nn += (a - b) * (a - b);
-                        dd += a * a + b * b;
-                    }
-                }
-
-                rows[y * 2] = nn;
-                rows[y * 2 + 1] = dd;
-            });
-            for (int y = 0; y < h; y++)
-            {
-                num += rows[y * 2];
-                den += rows[y * 2 + 1];
-            }
-
+            var (num, den, _) = Sum(lv.img, lv.w, lv.h, D, A, vertical, false);
             return den > 0 ? (float)(num / den) : 1f;
         }
     }

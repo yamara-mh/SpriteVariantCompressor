@@ -79,7 +79,7 @@ namespace SpriteVariantCompressor.Editor
                     pos.Add(new Vector2(x, y));
                     // 共有するブロックは、元のブロックを反転・回転した向きで指す
                     atlas.Add(SpriteVariantBuilder.DiceLayout.AtlasPointInset(rects, q.r, x, y, d.edgeInset));
-                    masks.Add(d.diceMasks != null && q.r < d.diceMasks.Length ? d.diceMasks[q.r] : 0);
+                    masks.Add(d.VertexMask(q.r));
                 }
 
                 idx.AddRange(new[] { v0, v0 + 2, v0 + 1, v0, v0 + 3, v0 + 2 });
@@ -167,8 +167,10 @@ namespace SpriteVariantCompressor.Editor
             // 色違いごとのブロック: 描く色違いのビットを UV の整数部に入れる (u に 0〜9 番、v に 10〜19 番。シェーダーが読んで描かない色違いでは消す)
             var uv = g.atlas.Select((p, i) =>
             {
-                int m = i < g.masks.Count ? g.masks[i] : 0;
-                return new Vector2(p.x / aw + 2 * (m & 1023), p.y / ah + 2 * (m >> 10));
+                int m = i < g.masks.Count ? g.masks[i] : 0, vm = m & ~SpriteVariantBuilder.DiceLayout.BilinearBit;
+                float u = p.x / aw + 2 * (vm & 1023);
+                // FSR 1 のセットで、バイリニアで描く四角形は u を負にする (頂点のデータは増えない。シェーダーが −1 − u で戻す)
+                return new Vector2(m != vm ? -1 - u : u, p.y / ah + 2 * (vm >> 10));
             }).ToList();
             var idx = g.idx.Select(i => (ushort)i).ToList();
             var weights = g.weights;

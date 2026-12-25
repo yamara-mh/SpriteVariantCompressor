@@ -31,6 +31,8 @@ namespace SpriteVariantCompressor.Editor
     {
         /// <summary>試行時間の中でも、これより多くは試さない。</summary>
         public const int MaxTrials = 40;
+        /// <summary>目安と 1 段違う形式を測れなかったときの、画質 1 dB あたりの容量の倍率 (自然対数。ASTC 8x8 → 6x6 で約 1 dB・1.78 倍)。</summary>
+        const float DefaultRefSlope = 0.58f;
 
         public sealed class Trial
         {
@@ -41,6 +43,7 @@ namespace SpriteVariantCompressor.Editor
             public long bytes;
             public float psnr;
             public float worstDiff;  // 目安との差が一番小さい (悪い) 色違いの差 (dB)
+            public float bestDiff;   // 目安との差が一番大きい (良い) 色違いの差 (dB)
             public float meanDiff;
             public float spots;      // 小さくても目立つ点 (色の差が 25 % を超える画素) の割合。一番多い色違い
             public float bands;      // なめらかな所の境目の線の割合 (Quality.BandRatio)。一番多い色違い
@@ -83,7 +86,8 @@ namespace SpriteVariantCompressor.Editor
             public SvcSetData bestData;
 
             public string bestLog;
-            public float target;
+            /// <summary>最低限 (すべての色違い) と目標 (1 つ以上の色違い)。目安の画質との差 (dB)。</summary>
+            public float minDb, goalDb;
             /// <summary>一番良かったのが速い試行: bestData は書き出す品質ではないので作り直す。</summary>
             public bool fast;
             /// <summary>自動調整が決めた判定精度 (最後に作るときの、拡大を選ぶ 1 回目に使う)。</summary>
@@ -94,7 +98,12 @@ namespace SpriteVariantCompressor.Editor
             /// <summary>試行の一覧 (レポート用の文字列)。</summary>
             /// <summary>自動調整が試行に使った判定精度。</summary>
             public int trialPrecision = 50;
-            public string[] Summary() => new[] { FeatureLine(features, target) }.Concat(trials.Select(Describe))
+            /// <summary>画質と容量の交換比 (0 = 使わない) と、画質 1 % にあたる dB (目安の方式で容量を 1 % 増やしたときに上がる画質)。</summary>
+            public float tradeoff, percentDb;
+            public string[] Summary() => new[] { FeatureLine(features, minDb, goalDb) }
+                .Concat(tradeoff > 0 ? new[] { SVCLoc.T($"画質と容量の交換比 {tradeoff:0.##}: 最低限を満たした中から、画質 1 % (= 平均 {percentDb:0.000} dB。目安の方式で容量 1 % 分) あたり容量 {tradeoff:0.##} % まで増えてよいとして選ぶ",
+                    $"Quality-size exchange {tradeoff:0.##}: among trials meeting the minimum, accept up to {tradeoff:0.##} % more size per 1 % of quality (= {percentDb:0.000} dB on average; what 1 % more size buys with the reference)") } : new string[0])
+                .Concat(trials.Select(Describe))
                 .Append(SVCLoc.T($"判定精度 (自動): 試行 {trialPrecision}・最後のビルド {judgePrecision}", $"Judging precision (auto): trials {trialPrecision}, final build {judgePrecision}")).ToArray();
         }
 
@@ -120,9 +129,13 @@ namespace SpriteVariantCompressor.Editor
         static readonly int[] IndexBlockSizes = { 4, 5, 6, 8, 10, 12 };
 
         /// <summary>
-        /// 目標: 一番悪い色違いが目安を何 dB 上回ればよいか。バランス 0 → −1 dB (容量優先)、0.5 → +0.25 dB、1 → +1.5 dB。
+        /// 目安との差 (dB) の、最低限・目標に対する余裕。0 以上なら、すべての色違いが最低限 (minDb) を、1 つ以上の色違いが目標 (goalDb) を満たしている。
+        /// 足りなければ、足りない分 (大きい方) だけ負。
         /// </summary>
-        public static float TargetMargin(float balance) => Mathf.Lerp(-1f, 1.5f, Mathf.Clamp01(balance));
+        public static float Margin(float worstDiff, float bestDiff, float minDb, float goalDb) => Mathf.Min(worstDiff - minDb, bestDiff - goalDb);
+
+        /// <summary>最初の設定の画質寄りの度合い (0〜1。0.5 = 目安と同じくらい)。最低限・目標の高い方が 1 dB 上がるごとに 0.4 画質寄り。</summary>
+        static float QualityLean(SpriteVariantBuildSettings s) => Mathf.Clamp01(0.5f + 0.4f * Mathf.Max(s.autoTuneMinDb, s.autoTuneGoalDb));
 
         /// <summary>
         /// 自動で決める項目を既定値に戻した設定 (それ以外の項目と、自動調整の設定はそのまま)。
@@ -172,7 +185,6 @@ namespace SpriteVariantCompressor.Editor
             to.shareByLines = from.shareByLines;
             to.shareClumpTolerance = from.shareClumpTolerance;
             to.shareLooseness = from.shareLooseness;
-            to.featherAlongSurfaces = from.featherAlongSurfaces;
             to.mirrorFlipExceptDiff = from.mirrorFlipExceptDiff;
         }
 
@@ -308,11 +320,11 @@ namespace SpriteVariantCompressor.Editor
             // ノイズ許容度・画像の最適加工: 写真調はノイズ・ディザが多いので強く、ベタ塗り・ドット絵は細部を残すため弱く
             bool point = baseSettings.filterMode == SVCFilter.Point;
             s.noiseTolerance = IsFlat(f) || point ? 0.3f : Mathf.Round(Mathf.Lerp(0.5f, 0.7f, ph) * 20f) / 20f;
-            // 品質とサイズのバランスで上下する: サイズ重視 (0) で +15、画質重視 (1) で −15
-            float bal = Mathf.Clamp01(baseSettings.autoTuneBalance);
+            // 最低限・目標の高さで上下する: 目安より 1.25 dB 低い (容量寄り) で +15、1.25 dB 高い (画質寄り) で −15
+            float bal = QualityLean(baseSettings);
             int opt0 = point ? 0 : IsFlat(f) ? 15 : Mathf.RoundToInt(Mathf.Lerp(25, 40, ph));
             s.optimizeImage = point ? 0 : Mathf.Clamp(opt0 + Mathf.RoundToInt((0.5f - bal) * 30f), 0, 70);
-            // RDO (LZ4 向け): サイズ重視ほど強く (0 → 50)。バランス 0.5 以上では使わない (画質を少し下げるため)
+            // RDO (LZ4 向け): 容量寄りほど強く (0 → 50)。目標が目安以上なら使わない (画質を少し下げるため)
             int balRdo = Mathf.RoundToInt(Mathf.Clamp01(1f - bal * 2f) * 50f);
             // のりしろ: 補間しない (Point) なら用いない (となりの区間の色を拾わない)。バイリニアでは用いる
             s.noPadding = baseSettings.HasBase ? baseSettings.noPadding : point; // 追加の色違いはベースと同じ
@@ -329,19 +341,21 @@ namespace SpriteVariantCompressor.Editor
             s.downscaleMethod = point || (f.distinctColors < 64 && f.gradientRatio < 0.1f) ? SVCDownscale.Nearest
                 : SVCDownscale.Fit;
             // 拡大記録の基準: 写真調はどこも細かいので、拡大しすぎないよう厳しく。ベタ塗りは崩れた線だけ拡大されるよう緩く
-            // さらに品質とサイズのバランスで: サイズ重視 (0) で 2 倍、画質重視 (1) で 1/2 倍
+            // さらに最低限・目標の高さで: 容量寄りで最大 2 倍、画質寄りで最大 1/2 倍
             float lam0 = IsFlat(f) ? 0.015f : Mathf.Lerp(0.02f, 0.03f, ph);
-            s.magnifyLambda = Mathf.Round(lam0 * Mathf.Pow(2f, (0.5f - bal) * 2f) * 1000f) / 1000f;
+            s.magnifyLambda = Mathf.Max(0.01f, Mathf.Round(lam0 * Mathf.Pow(2f, (0.5f - bal) * 2f) * 1000f) / 1000f);
             // 共有の判定はオリジナル維持度から
             s.originalFidelity = baseSettings.originalFidelity;
             s.ApplyOriginalFidelity();
-            // RDO はバランスとオリジナル維持度の大きい方
+            // 線対称は共有を前提とする: 線対称の一致度 (%) がオリジナル維持度を超えたら使う (よく対称で、元の見た目をそれほど保たなくてよい絵)
+            s.mirrorFlipExceptDiff = f != null && f.mirrorScore * 100f > s.originalFidelity;
+            // RDO は目標の高さから決めた値とオリジナル維持度の大きい方
             s.rdoLz4 = Math.Max(balRdo, s.FidelityRdo);
             return SVCPresets.Keep(s, baseSettings);
         }
 
         /// <summary>
-        /// 「画像の特徴から値を設定」: ビルドせずに、画像の特徴・品質とサイズのバランス・オリジナル維持度から各種の値を決める
+        /// 「画像の特徴から値を設定」: ビルドせずに、画像の特徴・最低限と目標の画質・オリジナル維持度から各種の値を決める
         /// (自動調整の最初の設定と同じ。前の結果からの微調整はしない)。自動調整はオフにして返す (決めた値でそのまま作れるように)。
         /// </summary>
         public static SpriteVariantBuildSettings Suggest(IList<Texture2D> sources, SpriteVariantBuildSettings current, out string message)
@@ -351,8 +365,8 @@ namespace SpriteVariantCompressor.Editor
             SVCPresets.Resolve(c);
             var s = InitialGuess(f, c);
             s.autoTune = false;
-            message = SVCLoc.T($"画像の特徴 (色 {f.distinctColors:N0} 種、色の豊かさ {f.colorRichness:F2}、グラデーション {f.gradientRatio:P0}、対称 {f.mirrorScore:P0})・バランス {current.autoTuneBalance:0.00}・維持度 {current.originalFidelity} から値を設定しました。",
-                $"Set values from the image's features ({f.distinctColors:N0} colors, richness {f.colorRichness:F2}, gradients {f.gradientRatio:P0}, symmetry {f.mirrorScore:P0}), balance {current.autoTuneBalance:0.00} and fidelity {current.originalFidelity}.");
+            message = SVCLoc.T($"画像の特徴 (色 {f.distinctColors:N0} 種、色の豊かさ {f.colorRichness:F2}、グラデーション {f.gradientRatio:P0}、対称 {f.mirrorScore:P0})・最低限 {current.autoTuneMinDb:+0.0;-0.0} dB・目標 {current.autoTuneGoalDb:+0.0;-0.0} dB・維持度 {current.originalFidelity} から値を設定しました。",
+                $"Set values from the image's features ({f.distinctColors:N0} colors, richness {f.colorRichness:F2}, gradients {f.gradientRatio:P0}, symmetry {f.mirrorScore:P0}), minimum {current.autoTuneMinDb:+0.0;-0.0} dB, goal {current.autoTuneGoalDb:+0.0;-0.0} dB and fidelity {current.originalFidelity}.");
             return s;
         }
 
@@ -431,28 +445,52 @@ namespace SpriteVariantCompressor.Editor
             // 試行時間 (秒)。次の 1 回 (これまでの平均の時間) が収まるかぎり試す
             double budgetSec = Math.Max(0.05, settings.autoTuneMinutes) * 60;
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            float target = TargetMargin(settings.autoTuneBalance);
+            float minDb = Mathf.Clamp(settings.autoTuneMinDb, -10f, 10f), goalDb = Mathf.Clamp(settings.autoTuneGoalDb, -10f, 10f);
+            int maxTrials = Math.Min(MaxTrials, Math.Max(1, settings.autoTuneTrials));
+            // 画質と容量の交換比: refSlope = 目安の方式で、画質 1 dB あたり容量が何倍 (自然対数) になるか。最初の試行で、目安の形式と 1 段違う形式の目安から求める
+            float tradeoff = Mathf.Clamp(settings.autoTuneTradeoff, 0f, 4f), refSlope = 0f;
             bool addOn = settings.HasBase;
             // パレットなし (色違いを作る予定がない) は目安と同じ形式で圧縮するので、目安と同じくらいなら良しとする
             bool plain = settings.noVariants && sources.Count == 1 && !addOn;
-            if (plain) target = Mathf.Min(target, -0.1f);
-            result.target = target;
+            if (plain)
+            {
+                minDb = Mathf.Min(minDb, -0.1f);
+                goalDb = Mathf.Min(goalDb, -0.1f);
+            }
+
+            result.minDb = minDb;
+            result.goalDb = goalDb;
+            result.tradeoff = tradeoff;
+            result.percentDb = Mathf.Log(1.01f) / DefaultRefSlope;
             result.features = Analyze(sources);
             var tried = new Dictionary<string, Trial>();
             Trial best = null;
 
             // 目標の画質に加え、小さくても目立つ点 (1 ドットの白い点など) が 1 万画素に 1 つ以下
-            bool Ok(Trial t) => OkFor(t, target);
-            bool OkFor(Trial t, float tg) => t.worstDiff >= tg && t.spots <= t.spotLimit && t.bands <= t.bandLimit;
-            bool Better(Trial a, Trial b) => BetterFor(a, b, target);
+            // (余裕 M: 最低限と目標を満たしていれば 0 以上。tg は半分の大きさの試行で目標をずらす分)
+            float M(Trial t) => Margin(t.worstDiff, t.bestDiff, minDb, goalDb);
+            // 交換比で選ぶときの値: 画質 (色違いの平均。目安の方式で容量に換算) × 交換比 − 容量 (どちらも自然対数)。大きいほど良い
+            double Utility(Trial t) => tradeoff * (refSlope > 0 ? refSlope : DefaultRefSlope) * t.meanDiff - Math.Log(Math.Max(1, t.bytes));
+            bool MinOk(Trial t, float tg) => t.worstDiff - minDb >= tg && t.spots <= t.spotLimit && t.bands <= t.bandLimit;
+            bool Ok(Trial t) => OkFor(t, 0f);
+            bool OkFor(Trial t, float tg) => M(t) >= tg && t.spots <= t.spotLimit && t.bands <= t.bandLimit;
+            bool Better(Trial a, Trial b) => BetterFor(a, b, 0f);
             bool BetterFor(Trial a, Trial b, float tg)
             {
                 bool Ok(Trial t) => OkFor(t, tg);
                 if (b == null) return true;
-                if (Ok(a) && Ok(b)) return a.bytes < b.bytes || (a.bytes == b.bytes && a.worstDiff > b.worstDiff);
+                if (tradeoff > 0)
+                {
+                    // 交換比を使う: 最低限を満たしたものどうしは交換比で選ぶ (目標は見直しの向きだけに使う)
+                    bool ma = MinOk(a, tg), mb = MinOk(b, tg);
+                    if (ma && mb) return Utility(a) > Utility(b) + 1e-6 || (Math.Abs(Utility(a) - Utility(b)) <= 1e-6 && a.bytes < b.bytes);
+                    if (ma != mb) return ma;
+                }
+
+                if (Ok(a) && Ok(b)) return a.bytes < b.bytes || (a.bytes == b.bytes && M(a) > M(b));
                 if (Ok(a) != Ok(b)) return Ok(a);
                 // どちらも満たさない: 目立つ点の多さを画質の差に換算 (目安を超えた 0.01 % ごとに −0.5 dB) して比べる。なめらかな所の境目の線は、上限を超えた 1 % ごとに −1 dB
-                float Score(Trial t) => t.worstDiff - Mathf.Max(0, t.spots - t.spotLimit) * 5000f - Mathf.Max(0, t.bands - t.bandLimit) * 100f;
+                float Score(Trial t) => M(t) - Mathf.Max(0, t.spots - t.spotLimit) * 5000f - Mathf.Max(0, t.bands - t.bandLimit) * 100f;
                 return Score(a) > Score(b) + 0.005f || (Mathf.Abs(Score(a) - Score(b)) <= 0.005f && a.bytes < b.bytes);
             }
 
@@ -495,11 +533,20 @@ namespace SpriteVariantCompressor.Editor
 
                 run.measureQuality = true;
                 run.measureBaseline = true;
+                run.measureReferenceSlope = tradeoff > 0 && refSlope <= 0 && mode != 1;
                 int left = Math.Max(0, (int)Math.Round(budgetSec - clock.Elapsed.TotalSeconds));
                 SpriteVariantBuilder.SetProgressLabel(SVCLoc.T($"[自動調整 {result.trials.Count + 1} 回目・残り {left} 秒] ", $"[Auto-tune #{result.trials.Count + 1}, {left}s left] "));
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 var data = SpriteVariantBuilder.BuildDataOnce(sources, sourcePaths, run, variantNames, out string log);
                 var r = data.report;
+                if (run.measureReferenceSlope && r.referenceAltPsnr != null && r.baselinePsnr != null && r.referenceAltPsnr.Length == r.baselinePsnr.Length && r.baselinePsnr.Length > 0)
+                {
+                    float dq = r.referenceAltPsnr.Average() - r.baselinePsnr.Average();
+                    float lr = Mathf.Log(Mathf.Max(1e-3f, r.referenceAltBytesRatio));
+                    refSlope = Mathf.Abs(dq) >= 0.05f && lr / dq > 0 ? Mathf.Clamp(lr / dq, 0.05f, 5f) : DefaultRefSlope;
+                    result.percentDb = Mathf.Log(1.01f) / refSlope;
+                }
+
                 var diffs = Enumerable.Range(0, r.psnr.Length)
                     .Select(k => k < r.baselinePsnr.Length && !float.IsNaN(r.baselinePsnr[k]) ? r.psnr[k] - r.baselinePsnr[k] : 0f).ToArray();
                 var t = new Trial
@@ -511,6 +558,7 @@ namespace SpriteVariantCompressor.Editor
                     bytes = r.TotalBytes,
                     psnr = r.psnr.Length > 0 ? r.psnr.Average() : 0f,
                     worstDiff = diffs.Length > 0 ? diffs.Min() : 0f,
+                    bestDiff = diffs.Length > 0 ? diffs.Max() : 0f,
                     meanDiff = diffs.Length > 0 ? diffs.Average() : 0f,
                     spots = r.spotRatio != null && r.spotRatio.Length > 0 ? r.spotRatio.Max() : 0f,
                     spotLimit = SpotLimitFor(r.baselineSpotRatio != null && r.baselineSpotRatio.Length > 0 ? r.baselineSpotRatio.Max() : 0f),
@@ -525,6 +573,7 @@ namespace SpriteVariantCompressor.Editor
                 if (mode == 0 && fast)
                 {
                     t.worstDiff += diffOffset;
+                    t.bestDiff += diffOffset;
                     t.meanDiff += diffOffset;
                     t.bytes = (long)Math.Round(t.bytes * byteScale);
                     t.spots = Mathf.Max(0f, t.spots + spotOffset);
@@ -555,7 +604,7 @@ namespace SpriteVariantCompressor.Editor
             bool TimeFor(int n, bool probe = false)
             {
                 if (result.trials.Count == 0) return true;
-                if (result.trials.Count + n > MaxTrials) return false;
+                if (result.trials.Count + n > maxTrials) return false;
                 var main = result.trials.Where(x => x.reason.StartsWith("½") == probe).ToList();
                 double avg = (main.Count > 0 ? main : result.trials).Average(x => x.seconds);
                 return clock.Elapsed.TotalSeconds + avg * n <= budgetSec;
@@ -588,6 +637,7 @@ namespace SpriteVariantCompressor.Editor
                         exact.reason += $": {diffOffset:+0.00;-0.00} dB, ×{byteScale:0.000}";
                         // 補正前の 1 回目を直す (この時点で比べたのは 1 回目だけ)
                         t1.worstDiff += diffOffset;
+                        t1.bestDiff += diffOffset;
                         t1.meanDiff += diffOffset;
                         t1.bytes = (long)Math.Round(t1.bytes * byteScale);
                         // 時間に余裕がある: 以後は精度 100 で試す (補正した速い 1 回目の代わりに、精度 100 の 1 回目を比べる)
@@ -635,7 +685,7 @@ namespace SpriteVariantCompressor.Editor
                     var p1 = Evaluate(first, "½ probe", 1);
                     if (p1 != null)
                     {
-                        float ptg = target + (p1.worstDiff - t1.worstDiff);
+                        float ptg = M(p1) - M(t1);
                         Trial bestP = p1;
                         while (mi < moves.Count && TimeFor(1, true) && TimeFor(2))
                         {
@@ -677,14 +727,14 @@ namespace SpriteVariantCompressor.Editor
                 // 結果を見て大きく変える
                 if (TimeFor(1))
                 {
-                    float w = best.worstDiff;
-                    if (w >= target && mi < moves.Count)
+                    float w = M(best);
+                    if (w >= 0 && mi < moves.Count)
                         Evaluate(moves[mi].apply(best.settings), moves[mi].reason);
-                    else if (w >= target)
+                    else if (w >= 0)
                     {
                         // 目標は満たしている。見直す項目も無いので終わり
                     }
-                    else if (w >= target - 0.5f && !plain && !addOn && best.settings.gridSize < 64)
+                    else if (w >= -0.5f && !plain && !addOn && best.settings.gridSize < 64)
                         Evaluate(With(best.settings, x => x.gridSize += 16), "slightly below → larger palette");
                     else if (StepIndex(best.settings.indexBlock, -1) is SVCFormat finer)
                         Evaluate(With(best.settings, x => x.indexBlock = finer), "below → finer index");
@@ -696,8 +746,6 @@ namespace SpriteVariantCompressor.Editor
                 {
                     var tweaks = new List<(string reason, bool forOk, Func<SpriteVariantBuildSettings, SpriteVariantBuildSettings> apply)>
                     {
-                        ("downscale ↓", true, s => addOn || s.HasBase || !s.autoTuneDownscale || s.downscale <= 0.5f ? null
-                            : With(s, x => x.downscale = Mathf.Max(0.5f, Mathf.Round(s.downscale * 0.85f * 20f) / 20f))),
                         ("share tolerance ↑", true, s => !s.reuseBlocks || s.shareDeltaE >= 9f ? null : With(s, x => x.shareDeltaE = Mathf.Min(9f, s.shareDeltaE + 1.5f))),
                         ("shrink tolerance ↑", true, s => !s.shrinkSimpleAreas || s.shrinkDeltaE >= 6f ? null : With(s, x => x.shrinkDeltaE = Mathf.Min(6f, s.shrinkDeltaE + 1f))),
                         ("image optimization ↑", true, s => addOn || s.filterMode == SVCFilter.Point || s.optimizeImage >= 70 ? null : With(s, x => x.optimizeImage = Math.Min(70, s.optimizeImage + 15))),
@@ -705,10 +753,8 @@ namespace SpriteVariantCompressor.Editor
                         ("noise tolerance ↑", true, s => !s.reuseBlocks || s.noiseTolerance >= 0.9f ? null : With(s, x => x.noiseTolerance = Mathf.Min(0.9f, s.noiseTolerance + 0.15f))),
                         ("share tolerance ↓", false, s => !s.reuseBlocks || s.shareDeltaE <= 1f ? null : With(s, x => x.shareDeltaE = Mathf.Max(1f, s.shareDeltaE - 1f))),
                         ("shrink tolerance ↓", false, s => !s.shrinkSimpleAreas || s.shrinkDeltaE <= 1f ? null : With(s, x => x.shrinkDeltaE = Mathf.Max(1f, s.shrinkDeltaE - 1f))),
-                        ("magnify criterion ↓", false, s => !s.magnifyComplexAreas || s.magnifyLambda <= 0.006f ? null : With(s, x => x.magnifyLambda = Mathf.Max(0.005f, Mathf.Round(s.magnifyLambda * 0.6f * 1000f) / 1000f))),
+                        ("magnify criterion ↓", false, s => !s.magnifyComplexAreas || s.magnifyLambda <= 0.011f ? null : With(s, x => x.magnifyLambda = Mathf.Max(0.01f, Mathf.Round(s.magnifyLambda * 0.6f * 1000f) / 1000f))),
                         ("palette size ↑", false, s => addOn || s.gridSize >= 64 ? null : With(s, x => x.gridSize += 16)),
-                        ("downscale ↑", false, s => addOn || s.HasBase || !s.autoTuneDownscale || s.downscale >= 1f ? null
-                            : With(s, x => x.downscale = Mathf.Min(1f, Mathf.Round(s.downscale / 0.85f * 20f) / 20f))),
                         ("image optimization ↓", false, s => addOn || s.optimizeImage <= 0 ? null : With(s, x => x.optimizeImage = Math.Max(0, s.optimizeImage - 15))),
                     };
                     var failed = new HashSet<string>(); // 試して良くならなかった見直し (一番良いものが変わるまで飛ばす)
@@ -767,14 +813,14 @@ namespace SpriteVariantCompressor.Editor
             $"refine {s.paletteRefinePasses}, sigma {s.somFinalSigma:0.0#}, contrast {s.somContrastWeight:0}, smooth {s.smoothness:0e0}/{s.smoothIterations}, palSmooth {s.paletteSmoothness:0e0}, seed {s.seed}{(s.snapPaletteCoords ? "" : ", no snap")}, " +
             $"share {s.shareDeltaE:0.#}, shrink {s.shrinkDeltaE:0.#}, opt {s.optimizeImage}, rdo {s.rdoLz4}/{s.uniformBlockDeltaE:0.##}, noise {s.noiseTolerance:0.##}{(s.magnifyComplexAreas ? $", mag {s.magnifyLambda:0.###}" : "")}{(s.diceBlockSize > 0 ? $", dice {s.diceBlockSize}" : s.diceBlockSize < 0 ? ", no pack" : "")}{(s.reuseBlocks ? ", share" : "")}{(s.shrinkSimpleAreas ? ", shrink" : "")}{(s.noVariants ? ", plain" : "")}{(s.downscale < 1f ? $", ×{s.downscale:0.##}" : "")}";
 
-        static string FeatureLine(Features f, float target) => f == null ? "" :
-            SVCLoc.T($"特徴: 色 {f.distinctColors:N0} 種、明るさのばらつき {f.lumStd:F2}、彩度 {f.satMean:F2}、色相の広がり {f.hueSpread:F2}、グラデーション {f.gradientRatio:P0}、色の豊かさ {f.colorRichness:F2}、対称 {f.mirrorScore:P0} / 目標: 目安 {target:+0.00;-0.00} dB 以上",
-                $"Features: {f.distinctColors:N0} colors, lightness spread {f.lumStd:F2}, saturation {f.satMean:F2}, hue spread {f.hueSpread:F2}, gradients {f.gradientRatio:P0}, richness {f.colorRichness:F2}, symmetry {f.mirrorScore:P0} / target: reference {target:+0.00;-0.00} dB or better");
+        static string FeatureLine(Features f, float minDb, float goalDb) => f == null ? "" :
+            SVCLoc.T($"特徴: 色 {f.distinctColors:N0} 種、明るさのばらつき {f.lumStd:F2}、彩度 {f.satMean:F2}、色相の広がり {f.hueSpread:F2}、グラデーション {f.gradientRatio:P0}、色の豊かさ {f.colorRichness:F2}、対称 {f.mirrorScore:P0} / 最低限: すべての色違いが目安 {minDb:+0.0;-0.0} dB 以上・目標: 1 つ以上が目安 {goalDb:+0.0;-0.0} dB 以上",
+                $"Features: {f.distinctColors:N0} colors, lightness spread {f.lumStd:F2}, saturation {f.satMean:F2}, hue spread {f.hueSpread:F2}, gradients {f.gradientRatio:P0}, richness {f.colorRichness:F2}, symmetry {f.mirrorScore:P0} / minimum: every variant at reference {minDb:+0.0;-0.0} dB or better, goal: at least one at {goalDb:+0.0;-0.0} dB or better");
 
         static string Short(SVCFormat f) => (SVCFormats.IsHdr(f) ? "HDR " : "") + $"{SVCFormats.Block(f)}x{SVCFormats.Block(f)}";
 
 
         public static string Describe(Trial t) =>
-            $"{(t.best ? "★" : t.aside ? "・" : "  ")} #{t.number} [{t.reason}] {t.label}: {t.bytes:N0} B, {t.psnr:F2} dB, worst {t.worstDiff:+0.00;-0.00} dB, lines {t.bands * 100:0.00} % ({t.seconds:F1}s)";
+            $"{(t.best ? "★" : t.aside ? "・" : "  ")} #{t.number} [{t.reason}] {t.label}: {t.bytes:N0} B, {t.psnr:F2} dB, worst {t.worstDiff:+0.00;-0.00} dB, best {t.bestDiff:+0.00;-0.00} dB, mean {t.meanDiff:+0.00;-0.00} dB, lines {t.bands * 100:0.00} % ({t.seconds:F1}s)";
     }
 }

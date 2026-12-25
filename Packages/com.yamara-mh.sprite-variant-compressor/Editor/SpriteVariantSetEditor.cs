@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -25,17 +25,17 @@ namespace SpriteVariantCompressor.Editor
         {
             var importer = (SpriteVariantSetImporter)target;
             string path = importer.assetPath;
-            SVCLoc.LanguagePopup();
-
             var data = SvcSetFile.ReadCached(path);
+            _panel ??= new SVCSetPanel(path, Repaint);
+            // 「既定値に戻す」は設定を出しているときだけ、「詳しいヒント」の行の左に
+            SVCLoc.LanguagePopup(data != null && (!data.IsBuilt || Tab == 0) ? () => _panel.DrawResetButton(data) : (Action)null);
             if (data == null)
             {
                 EditorGUILayout.HelpBox(SVCLoc.T(".svcset を読み込めませんでした。", "Could not read the .svcset file."), MessageType.Error);
                 return;
             }
 
-            _panel ??= new SVCSetPanel(path, Repaint);
-            _panel.DrawBuildBar(data);
+            _panel.DrawBuildBar(data, !data.IsBuilt || Tab == 0);
             if (data.IsBuilt)
             {
                 EditorGUILayout.Space(2);
@@ -214,10 +214,9 @@ namespace SpriteVariantCompressor.Editor
         static readonly bool[] MapShow = { true, true, true, true, true, true };
         static bool _mapDots;
         static float _mapZoom = 1f;
-        static int _mapView; // 0 = 元画像、1 = 加工後 (最適加工したとき)、2 = 描画結果、3 = 元画像との差 (2・3 は開いたときに作る)
-        static bool _mapSmooth; // 拡大した画像をなめらかに (バイリニアで) 表示する
+        static int _mapView; // 0 = 元画像、1 = 描画結果、2 = 元画像との差 (1・2 は開いたときに作る)
 
-        static readonly Dictionary<string, Texture2D[]> ProcessedCache = new Dictionary<string, Texture2D[]>();
+        static bool _mapSmooth; // 拡大した画像をなめらかに (バイリニアで) 表示する
 
         static readonly Color[] MapColors =
         {
@@ -242,7 +241,7 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>
         /// 色違いの元画像を並べ、縮小 (赤)・拡大 (青)・共有元 (緑)・共有先 (黄)・目安を下回る区画 (紫) を枠で示す。
-        /// 共有元・共有先にカーソルを合わせると、対応するブロックへ線を引く。画像をクリックすると、元画像・加工後・描画結果・差を切り替える。
+        /// 共有元・共有先にカーソルを合わせると、対応するブロックへ線を引く。画像をクリックすると、元画像・描画結果・差を切り替える。
         /// </summary>
         /// <summary>区画のマップだけを描く (ビルド前の予測用)。</summary>
         public static void DrawAreaMap(SvcSetData data) => DrawBelowCells(data);
@@ -317,8 +316,8 @@ namespace SpriteVariantCompressor.Editor
 
             EditorGUILayout.Space(4);
             EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("区画のマップ", "Area map"),
-                    SVCLoc.T("色違いの元画像に、縮小・拡大・共有・目安を下回る所を枠で示します。共有元・共有先にカーソルを合わせると、対応するブロックに線を引きます。画像をクリックすると、元画像 → 加工後 (最適加工したとき) → 描画結果 → 元画像との差 の順に切り替えます。描画結果は、.svcset のインデックス (圧縮済み) ・パレットから、シェーダーと同じ計算で等倍に描いたもの (バイリニア・縮小記録の引き伸ばし・パレットの位置の丸めなどを含む。保存せず、表示するときに作る) で、どれも同じ表示のしかた (画素をそのまま、または「なめらか」) で並べるので、加工・設定の違いだけを見比べられます。差は、元画像との色の差を 4 倍にして赤で示します (灰色の背景に重ねた見た目の差)。",
-                        "Frames on each variant's source image show shrunk, magnified, shared and below-reference areas. Hover over a shared block to draw lines to its counterparts. Click an image to cycle original → optimized (when optimized) → rendered → difference. Rendered is drawn at 1:1 with the shader's math (bilinear, stretching shrunk areas, palette snapping, etc.), and all views are shown the same way (raw pixels or \"Smooth\"), so only the processing and settings differ. Difference shows the color difference from the original ×4 in red (as composited over gray).")),
+                    SVCLoc.T("色違いの元画像に、縮小・拡大・共有・目安を下回る所を枠で示します。共有元・共有先にカーソルを合わせると、対応するブロックに線を引きます。画像をクリックすると、元画像 → 描画結果 → 元画像との差 の順に切り替えます。描画結果は、.svcset のインデックス (圧縮済み) ・パレットから、シェーダーと同じ計算で等倍に描いたもの (バイリニア・縮小記録の引き伸ばし・パレットの位置の丸めなどを含む。保存せず、表示するときに作る) で、どれも同じ表示のしかた (画素をそのまま、または「なめらか」) で並べるので、加工・設定の違いだけを見比べられます。差は、元画像との色の差を 4 倍にして赤で示します (灰色の背景に重ねた見た目の差)。",
+                        "Frames on each variant's source image show shrunk, magnified, shared and below-reference areas. Hover over a shared block to draw lines to its counterparts. Click an image to cycle original → rendered → difference. Rendered is drawn at 1:1 with the shader's math (bilinear, stretching shrunk areas, palette snapping, etc.), and all views are shown the same way (raw pixels or \"Smooth\"), so only the processing and settings differ. Difference shows the color difference from the original ×4 in red (as composited over gray).")),
                 EditorStyles.miniBoldLabel);
             using (new EditorGUILayout.HorizontalScope())
             {
@@ -363,13 +362,12 @@ namespace SpriteVariantCompressor.Editor
             float fit = Mathf.Min(384, (avail - 4 * (Mathf.Clamp(Mathf.FloorToInt((avail + 4) / 160f), 1, K) - 1)) / Mathf.Clamp(Mathf.FloorToInt((avail + 4) / 160f), 1, K));
             float tw0 = Mathf.Max(32, fit * _mapZoom);
             int cols = Mathf.Clamp(Mathf.FloorToInt((avail + 4) / (tw0 + 4)), 1, K);
-            var processed = ProcessedTextures(data);
             // 描画結果は、表示するときだけ作る (作れないセットは切り替えの候補にしない)
             bool renderable = CanRender(data);
             // 描画結果は、表示の大きさに合わせた倍率 (1〜4) で描く (拡大して見たときのテクセルの間の補間も、シェーダーと同じ)
-            int renderScale = _mapView == 2 ? Mathf.Clamp(Mathf.RoundToInt(tw0 * EditorGUIUtility.pixelsPerPoint / Mathf.Max(1, r.sourceWidth)), 1, 4) : 1;
-            var rendered = renderable && _mapView >= 2 ? RenderedTextures(data, renderScale) : null;
-            bool ViewOk(int v) => v == 0 || v == 1 && processed != null || v >= 2 && renderable;
+            int renderScale = _mapView == 1 ? Mathf.Clamp(Mathf.RoundToInt(tw0 * EditorGUIUtility.pixelsPerPoint / Mathf.Max(1, r.sourceWidth)), 1, 4) : 1;
+            var rendered = renderable && (_mapView == 1 || _mapView == 2) ? RenderedTextures(data, renderScale) : null;
+            bool ViewOk(int v) => v == 0 || renderable;
             if (!ViewOk(_mapView)) _mapView = 0;
             var ir = r.indexRect;
             int sw = Mathf.Max(1, r.sourceWidth), sh = Mathf.Max(1, r.sourceHeight);
@@ -381,9 +379,9 @@ namespace SpriteVariantCompressor.Editor
                 {
                     var rect = new Rect(line.x + (k - row * cols) * (tw0 + 4), line.y, tw0, th);
                     float epx = rect.width / sw, epy = rect.height / sh;
-                    if (ev.type == EventType.MouseDown && ev.button == 0 && rect.Contains(ev.mousePosition) && (processed != null || renderable))
+                    if (ev.type == EventType.MouseDown && ev.button == 0 && rect.Contains(ev.mousePosition) && renderable)
                     {
-                        do _mapView = (_mapView + 1) % 4;
+                        do _mapView = (_mapView + 1) % 3;
                         while (!ViewOk(_mapView));
                         ev.Use();
                         win?.Repaint();
@@ -393,9 +391,8 @@ namespace SpriteVariantCompressor.Editor
                     // カーソルが画像の上にある間は描き直し続ける (線をカーソルに追従させる)
                     if (rect.Contains(ev.mousePosition)) win?.Repaint();
                     var raw = k < data.sourcePaths.Length ? RawSource(data.sourcePaths[k]) : null;
-                    var tex = _mapView == 1 && k < processed.Length ? processed[k]
-                        : _mapView == 2 && rendered != null && k < rendered.Length ? rendered[k]
-                        : _mapView == 3 && rendered != null && k < rendered.Length ? DiffTexture(raw, rendered[k])
+                    var tex = _mapView == 1 && rendered != null && k < rendered.Length ? rendered[k]
+                        : _mapView == 2 && rendered != null && k < rendered.Length ? DiffTexture(raw, rendered[k])
                         : raw;
                     if (tex != null)
                     {
@@ -405,10 +402,9 @@ namespace SpriteVariantCompressor.Editor
                     else EditorGUI.DrawRect(rect, new Color(0, 0, 0, 0.2f));
                     string viewName = _mapView switch
                     {
-                        1 => SVCLoc.T(" (加工後)", " (optimized)"),
-                        2 => SVCLoc.T(" (描画結果)", " (rendered)"),
-                        3 => SVCLoc.T(" (元画像との差 ×4)", " (difference ×4)"),
-                        _ => processed != null || renderable ? SVCLoc.T(" (元画像)", " (original)") : "",
+                        1 => SVCLoc.T(" (描画結果)", " (rendered)"),
+                        2 => SVCLoc.T(" (元画像との差 ×4)", " (difference ×4)"),
+                        _ => renderable ? SVCLoc.T(" (元画像)", " (original)") : "",
                     };
                     GUI.Label(new Rect(rect.x, line.y + th, tw0, 16), (k < data.variantNames.Length ? data.variantNames[k] : $"#{k}") + viewName, EditorStyles.miniLabel);
                     float px = rect.width / sw, py = rect.height / sh;
@@ -504,34 +500,9 @@ namespace SpriteVariantCompressor.Editor
             }
 
             // 切り替えられない表示があるときは理由を書く
-            if (!data.isPreview && (processed == null || !renderable))
-            {
-                var why = new List<string>();
-                bool canRemake = processed == null && !data.IsAddOn && data.settings != null && data.settings.optimizeImage > 0;
-                if (canRemake)
-                {
-                    using (new EditorGUILayout.HorizontalScope())
-                    {
-                        EditorGUILayout.LabelField(SVCLoc.T("加工後の画像は人が見るためだけのものなので .svcset には入れず、作ったパソコンの Library にだけ置いています。",
-                            "The optimized images are only for viewing, so they aren't stored in the .svcset, only in the Library of the computer that built it."), EditorStyles.wordWrappedMiniLabel);
-                        if (GUILayout.Button(SVCLoc.T("加工後を作る", "Make optimized view"), EditorStyles.miniButton, GUILayout.Width(120)))
-                        {
-                            RemakeProcessed(data);
-                            GUIUtility.ExitGUI();
-                        }
-                    }
-                }
-                else if (processed == null)
-                    why.Add(data.IsAddOn
-                        ? SVCLoc.T("追加の色違いのセットは画像を加工しない (インデックスはベースのもの) ため、加工後の画像はありません。",
-                            "Add-on variant sets don't process images (the index is the base's), so there is no optimized image.")
-                        : SVCLoc.T("「画像の最適加工度」(「元画像の下ごしらえ」) が 0 なので加工後の画像はありません (1 以上にして作り直すと出ます)。",
-                            "\"Image optimization\" is 0, so there is no optimized image (set it to 1 or more and rebuild)."));
-                if (!renderable)
-                    why.Add(SVCLoc.T("このセットは描画結果・差を作れません (追加の色違いのセットはベースのセットで見てください)。",
-                        "Rendered and difference views aren't available for this set (for add-on variant sets, view the base set)."));
-                EditorGUILayout.LabelField(string.Join(" ", why), EditorStyles.wordWrappedMiniLabel);
-            }
+            if (!data.isPreview && !renderable)
+                EditorGUILayout.LabelField(SVCLoc.T("このセットは描画結果・差を作れません (追加の色違いのセットはベースのセットで見てください)。",
+                    "Rendered and difference views aren't available for this set (for add-on variant sets, view the base set)."), EditorStyles.wordWrappedMiniLabel);
 
             void Frame(Rect g, Color col, int inset)
             {
@@ -692,124 +663,95 @@ namespace SpriteVariantCompressor.Editor
             return t;
         }
 
-        /// <summary>加工後の元画像を、並べ方だけ作るビルド (予測と同じ。ファイルは書かない) で作り直して Library に置く。</summary>
-        static void RemakeProcessed(SvcSetData data)
-        {
-            try
-            {
-                var s = data.settings.Clone();
-                s.autoTune = false;
-                var req = new SpriteVariantBuilder.BuildRequest { sourcePaths = data.InputPaths, outputPath = "Temp/svc_remake." + SvcSetFile.Extension, settings = s, variantNames = data.InputNames };
-                var res = SpriteVariantBuilder.Build(req, new SpriteVariantBuilder.BuildOptions { skipIfUpToDate = false, layoutOnly = true, logResult = false });
-                if (res.data?.processedPng != null) SVCProcessedCache.Save(data.inputHash, res.data.processedPng);
-                ProcessedCache.Remove(data.inputHash ?? "");
-            }
-            catch (Exception e)
-            {
-                Debug.LogException(e);
-            }
-        }
-
-        /// <summary>最適加工後の元画像 (なければ null)。.svcset を読み直したときだけ作り直す。</summary>
-        static Texture2D[] ProcessedTextures(SvcSetData data)
-        {
-            // ヘッダーだけ読んだデータは base64 のまま
-            // .svcset には入れず Library に置く (SVCProcessedCache)
-            string key = data.inputHash ?? "";
-            if (ProcessedCache.TryGetValue(key, out var t) && t != null && t.All(x => x != null)) return t;
-            var pngs = data.processedPng
-                       ?? (data.processedPngBase64 != null && data.processedPngBase64.Length > 0 ? data.processedPngBase64.Where(b => !string.IsNullOrEmpty(b)).Select(Convert.FromBase64String).ToArray() : null)
-                       ?? SVCProcessedCache.Load(data.inputHash);
-            if (pngs == null || pngs.Length == 0) return null;
-            t = pngs.Select(png =>
-            {
-                var px = TextureUtil.DecodePng(png, out int w, out int h);
-                var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Point };
-                tex.SetPixels32(px);
-                tex.Apply(false, false);
-                return tex;
-            }).ToArray();
-            ProcessedCache[key] = t;
-            return t;
-        }
 
         public static void DrawReport(SvcSetData data)
         {
             var r = data.report;
             int K = data.VariantCount;
             EditorGUILayout.LabelField(SVCTexts.Report, EditorStyles.boldLabel);
-            EditorGUILayout.LabelField(SVCLoc.T("元画像", "Sources"), $"{r.sourceWidth} x {r.sourceHeight} × {K}");
-            // インデックス: 大きさ・形式・容量と、内訳 (ダイシング・縮小・共有・色違いごとのブロック)
-            EditorGUILayout.LabelField(SVCLoc.T("インデックス", "Index"), $"{data.indexWidth} x {data.indexHeight}  {r.indexFormat}  {r.indexBytes:N0} B");
-            using (new EditorGUI.IndentLevelScope())
-            {
-                string Pct(float v) => $"{v * 100:0.#} %";
-                if (data.IsDiced)
-                    EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("ダイシング", "Dicing"),
-                            SVCLoc.T("作業用の画像 (切り取った範囲) を帯に分け、不透明な区間だけを詰めた四角形の数", "Number of quads after cutting the work image (cropped area) into bands and packing only the opaque spans")),
-                        new GUIContent(SVCLoc.T($"{r.indexRect.width} x {r.indexRect.height} を帯 {data.diceBlock} px・四角形 {r.indexQuads}", $"{r.indexRect.width} x {r.indexRect.height} into {data.diceBlock} px bands, {r.indexQuads} quads")));
-                else
-                    EditorGUILayout.LabelField(SVCLoc.T("ダイシング", "Dicing"), SVCLoc.T($"詰めない (四角形 {r.indexQuads})", $"not packed ({r.indexQuads} quads)"));
-                EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("縮小した箇所", "Shrunk area"),
-                        SVCLoc.T("「単純な箇所を縮小記録」で縮小した区間の面積の割合 (共通の区間の面積に対して)", "Share of the area stored shrunk by \"Shrink simple areas\" (of the shared spans' area)")),
-                    new GUIContent(Pct(r.shrunkAreaRatio)));
-                if (r.magnifiedAreaRatio > 0)
-                    EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("拡大した箇所", "Magnified area"),
-                            SVCLoc.T("「複雑な箇所を拡大記録」で縦横 2 倍に拡大した区間の面積の割合 (共通の区間の面積に対して)", "Share of the area stored magnified 2× by \"Magnify complex areas\" (of the shared spans' area)")),
-                        new GUIContent(Pct(r.magnifiedAreaRatio)));
-                EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("共有した箇所", "Shared area"),
-                        SVCLoc.T("「類似ブロックを共有する」で共有したブロックの面積の割合 (共通の区間の面積に対して)", "Share of the area covered by shared blocks (of the shared spans' area)")),
-                    new GUIContent(Pct(r.reusedAreaRatio)));
-                if (r.lz4BeforeRdo > 0)
-                    EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("インデックスの LZ4 後", "Index after LZ4"),
-                            SVCLoc.T("インデックスの ASTC を LZ4 で圧縮した大きさの目安 (単色ブロック・RDO の前 → 後) と、RDO で置き換えたブロックの数", "Estimated LZ4 size of the index ASTC (before → after uniform blocks and RDO) and the number of blocks replaced by RDO")),
-                        new GUIContent($"{r.lz4BeforeRdo / 1024f:F1} KB → {r.lz4AfterRdo / 1024f:F1} KB  ({r.rdoBlocks})"));
-                if (r.variantBlocks > 0)
-                    EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("色違いごとのブロック", "Per-variant blocks"),
-                            SVCLoc.T("色違いごとに大きく違う所 (表情差分など) に足した、その色違い専用のブロックの数と、面積の割合 (共通の区間の面積に対して)", "Number of variant-only blocks added where a variant differs a lot (e.g. facial expressions), and their area share (of the shared spans' area)")),
-                        new GUIContent($"{r.variantBlocks}  ({Pct(r.variantBlockAreaRatio)})"));
-            }
-
-            if (data.plain)
-                EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), SVCLoc.T("なし (色をそのまま記録)", "none (colors stored as is)"));
-            else
-                EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), $"{data.gridSize} x {data.gridSize * data.PaletteRows}  {SVCFormats.Label(data.paletteFormat)}  {r.paletteBytes:N0} B");
-            EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("画像以外", "Non-image data"),
-                    SVCLoc.T("画像以外でゲームに入るものの推定 (Unity 6 でバイナリにシリアライズした大きさを測った値から)。内訳は下",
-                        "Estimated size of non-image data included in the game (based on measured binary serialized sizes in Unity 6). Breakdown below")),
-                new GUIContent($"{r.otherBytes:N0} B"));
-            EditorGUI.indentLevel++;
-            bool uiMat = data.settings != null && data.settings.generateUiMaterial;
-            int matN = 1 + (uiMat ? 1 : 0) + SpriteVariantBuilder.VariantMaterialCount(data);
-            void Sub(string ja, string en, string tipJa, string tipEn, long bytes)
-            {
-                if (bytes <= 0) return;
-                EditorGUILayout.LabelField(new GUIContent(SVCLoc.T(ja, en), SVCLoc.T(tipJa, tipEn)), new GUIContent($"{bytes:N0} B"), EditorStyles.miniLabel);
-            }
-
-            Sub($"マテリアル × {matN}", $"Materials × {matN}",
-                "SpriteRenderer 用 1 つ (全部の色違いで共通) と、uGUI 用。1 つ約 560 B。色違いは Renderer Shader User Value で選びます (SpriteRenderer で使えない Unity の版では、表示する色違いのマテリアルを実行時に作ります。保存はしないので配布する大きさは増えません)。「色違いごとのマテリアルを作っておく」なら、色違いの数だけ作っておきます",
-                "One for SpriteRenderer (shared by every variant), plus one for uGUI. About 560 B each. The variant is chosen with the Renderer Shader User Value (on Unity versions where SpriteRenderer lacks it, materials for the shown variants are created at runtime; they are not saved, so the distributed size does not grow). With \"Create a material per variant\", one is stored for each variant", r.materialBytes);
-            Sub("SpriteVariantSet", "SpriteVariantSet", "セット本体 (ScriptableObject) と色違いの名前", "The set itself (ScriptableObject) and the variant names", r.setBytes);
-            int q0 = DicedSprite.QuadCount(data);
-            Sub($"Sprite ({q0} ブロック)", $"Sprite ({q0} blocks)",
-                "描画用の Sprite のメッシュ。ブロック = インデックスを帯ごとに分けた区間 (と共有するブロック) で、1 つにつき四角形 1 つ。固定分 約 850 B + ブロック 1 つ約 172 B",
-                "Mesh of the drawing sprite. A block is one span of the index per band (or a shared block), drawn as one quad. About 850 B + 172 B per block", r.spriteBytes);
-            Sub($"Physics Shape (点 {(data.physicsShapeCounts ?? Array.Empty<int>()).Sum()})", $"Physics Shape ({(data.physicsShapeCounts ?? Array.Empty<int>()).Sum()} points)",
-                "Sprite の Physics Shape。点 1 つ 8 B", "The sprite's physics shape. 8 B per point", r.physicsShapeBytes);
-            Sub("テクスチャの画素以外", "Texture headers", "テクスチャ (インデックス・パレット) 1 枚につき約 210 B (名前・設定など)",
-                "About 210 B per texture (index, palette) for its name and settings", r.textureHeaderBytes);
-            EditorGUI.indentLevel--;
-            EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("合計 (圧縮前)", "Total (uncompressed)"),
-                SVCLoc.T("モバイル向けの形式で、ビルドに入るものの合計 (圧縮前)。", "Everything included in the build in the mobile formats (before build compression).")),
-                new GUIContent($"{r.TotalBytes:N0} B"), EditorStyles.boldLabel);
+            // いつも出す: 容量比・配布時・実行時のメモリ。元画像〜目安は折りたたむ (負荷・画質・区画のマップはいつも出す)
             if (r.baselineBytesTotal > 0)
             {
-                EditorGUILayout.LabelField(new GUIContent(SVCLoc.T($"目安 ({r.baselineFormat} × {K})", $"Reference ({r.baselineFormat} × {K})"),
-                        SVCLoc.T("元画像をそのまま圧縮した場合。画像 + Sprite などの推定", "Each original simply compressed: images + sprites etc. (estimated)")),
-                    new GUIContent($"{r.BaselineTotal:N0} B"));
                 EditorGUILayout.LabelField(SVCLoc.T("容量比", "Size ratio"), $"{r.SizeRatio * 100:F1} %", EditorStyles.boldLabel);
                 DrawSizeComparison(r, K);
+            }
+
+            bool open = EditorPrefs.GetBool("SpriteVariantCompressor.Open.reportDetail", true);
+            bool now = EditorGUILayout.Foldout(open, SVCLoc.T("内訳", "Breakdown"), true);
+            if (now != open) EditorPrefs.SetBool("SpriteVariantCompressor.Open.reportDetail", now);
+            if (now)
+            {
+                EditorGUILayout.LabelField(SVCLoc.T("元画像", "Sources"), $"{r.sourceWidth} x {r.sourceHeight} × {K}");
+                // インデックス: 大きさ・形式・容量と、内訳 (ダイシング・縮小・共有・色違いごとのブロック)
+                EditorGUILayout.LabelField(SVCLoc.T("インデックス", "Index"), $"{data.indexWidth} x {data.indexHeight}  {r.indexFormat}  {r.indexBytes:N0} B");
+                using (new EditorGUI.IndentLevelScope())
+                {
+                    string Pct(float v) => $"{v * 100:0.#} %";
+                    if (data.IsDiced)
+                        EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("ダイシング", "Dicing"),
+                                SVCLoc.T("作業用の画像 (切り取った範囲) を帯に分け、不透明な区間だけを詰めた四角形の数", "Number of quads after cutting the work image (cropped area) into bands and packing only the opaque spans")),
+                            new GUIContent(SVCLoc.T($"{r.indexRect.width} x {r.indexRect.height} を帯 {data.diceBlock} px・四角形 {r.indexQuads}", $"{r.indexRect.width} x {r.indexRect.height} into {data.diceBlock} px bands, {r.indexQuads} quads")));
+                    else
+                        EditorGUILayout.LabelField(SVCLoc.T("ダイシング", "Dicing"), SVCLoc.T($"詰めない (四角形 {r.indexQuads})", $"not packed ({r.indexQuads} quads)"));
+                    EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("縮小した箇所", "Shrunk area"),
+                            SVCLoc.T("「単純な箇所を縮小記録」で縮小した区間の面積の割合 (共通の区間の面積に対して)", "Share of the area stored shrunk by \"Shrink simple areas\" (of the shared spans' area)")),
+                        new GUIContent(Pct(r.shrunkAreaRatio)));
+                    if (r.magnifiedAreaRatio > 0)
+                        EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("拡大した箇所", "Magnified area"),
+                                SVCLoc.T("「複雑な箇所を拡大記録」で縦横 2 倍に拡大した区間の面積の割合 (共通の区間の面積に対して)", "Share of the area stored magnified 2× by \"Magnify complex areas\" (of the shared spans' area)")),
+                            new GUIContent(Pct(r.magnifiedAreaRatio)));
+                    EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("共有した箇所", "Shared area"),
+                            SVCLoc.T("「類似ブロックを共有する」で共有したブロックの面積の割合 (共通の区間の面積に対して)", "Share of the area covered by shared blocks (of the shared spans' area)")),
+                        new GUIContent(Pct(r.reusedAreaRatio)));
+                    if (r.lz4BeforeRdo > 0)
+                        EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("インデックスの LZ4 後", "Index after LZ4"),
+                                SVCLoc.T("インデックスの ASTC を LZ4 で圧縮した大きさの目安 (単色ブロック・RDO の前 → 後) と、RDO で置き換えたブロックの数", "Estimated LZ4 size of the index ASTC (before → after uniform blocks and RDO) and the number of blocks replaced by RDO")),
+                            new GUIContent($"{r.lz4BeforeRdo / 1024f:F1} KB → {r.lz4AfterRdo / 1024f:F1} KB  ({r.rdoBlocks})"));
+                    if (r.variantBlocks > 0)
+                        EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("色違いごとのブロック", "Per-variant blocks"),
+                                SVCLoc.T("色違いごとに大きく違う所 (表情差分など) に足した、その色違い専用のブロックの数と、面積の割合 (共通の区間の面積に対して)", "Number of variant-only blocks added where a variant differs a lot (e.g. facial expressions), and their area share (of the shared spans' area)")),
+                            new GUIContent($"{r.variantBlocks}  ({Pct(r.variantBlockAreaRatio)})"));
+                }
+
+                if (data.plain)
+                    EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), SVCLoc.T("なし (色をそのまま記録)", "none (colors stored as is)"));
+                else
+                    EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), $"{data.gridSize} x {data.gridSize * data.PaletteRows}  {SVCFormats.Label(data.paletteFormat)}  {r.paletteBytes:N0} B");
+                EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("画像以外", "Non-image data"),
+                        SVCLoc.T("画像以外でゲームに入るものの推定 (Unity 6 でバイナリにシリアライズした大きさを測った値から)。内訳は下",
+                            "Estimated size of non-image data included in the game (based on measured binary serialized sizes in Unity 6). Breakdown below")),
+                    new GUIContent($"{r.otherBytes:N0} B"));
+                EditorGUI.indentLevel++;
+                bool uiMat = data.settings != null && data.settings.generateUiMaterial;
+                int matN = 1 + (uiMat ? 1 : 0) + SpriteVariantBuilder.VariantMaterialCount(data);
+                void Sub(string ja, string en, string tipJa, string tipEn, long bytes)
+                {
+                    if (bytes <= 0) return;
+                    EditorGUILayout.LabelField(new GUIContent(SVCLoc.T(ja, en), SVCLoc.T(tipJa, tipEn)), new GUIContent($"{bytes:N0} B"), EditorStyles.miniLabel);
+                }
+
+                Sub($"マテリアル × {matN}", $"Materials × {matN}",
+                    "SpriteRenderer 用 1 つ (全部の色違いで共通) と、uGUI 用。1 つ約 560 B。色違いは Renderer Shader User Value で選びます (SpriteRenderer で使えない Unity の版では、表示する色違いのマテリアルを実行時に作ります。保存はしないので配布する大きさは増えません)。「色違いごとのマテリアルを作っておく」なら、色違いの数だけ作っておきます",
+                    "One for SpriteRenderer (shared by every variant), plus one for uGUI. About 560 B each. The variant is chosen with the Renderer Shader User Value (on Unity versions where SpriteRenderer lacks it, materials for the shown variants are created at runtime; they are not saved, so the distributed size does not grow). With \"Create a material per variant\", one is stored for each variant", r.materialBytes);
+                Sub("SpriteVariantSet", "SpriteVariantSet", "セット本体 (ScriptableObject) と色違いの名前", "The set itself (ScriptableObject) and the variant names", r.setBytes);
+                int q0 = DicedSprite.QuadCount(data);
+                Sub($"Sprite ({q0} ブロック)", $"Sprite ({q0} blocks)",
+                    "描画用の Sprite のメッシュ。ブロック = インデックスを帯ごとに分けた区間 (と共有するブロック) で、1 つにつき四角形 1 つ。固定分 約 850 B + ブロック 1 つ約 172 B",
+                    "Mesh of the drawing sprite. A block is one span of the index per band (or a shared block), drawn as one quad. About 850 B + 172 B per block", r.spriteBytes);
+                Sub($"Physics Shape (点 {(data.physicsShapeCounts ?? Array.Empty<int>()).Sum()})", $"Physics Shape ({(data.physicsShapeCounts ?? Array.Empty<int>()).Sum()} points)",
+                    "Sprite の Physics Shape。点 1 つ 8 B", "The sprite's physics shape. 8 B per point", r.physicsShapeBytes);
+                Sub("テクスチャの画素以外", "Texture headers", "テクスチャ (インデックス・パレット) 1 枚につき約 210 B (名前・設定など)",
+                    "About 210 B per texture (index, palette) for its name and settings", r.textureHeaderBytes);
+                EditorGUI.indentLevel--;
+                EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("合計 (圧縮前)", "Total (uncompressed)"),
+                    SVCLoc.T("モバイル向けの形式で、ビルドに入るものの合計 (圧縮前)。", "Everything included in the build in the mobile formats (before build compression).")),
+                    new GUIContent($"{r.TotalBytes:N0} B"), EditorStyles.boldLabel);
+                if (r.baselineBytesTotal > 0)
+                {
+                    EditorGUILayout.LabelField(new GUIContent(SVCLoc.T($"目安 ({r.baselineFormat} × {K})", $"Reference ({r.baselineFormat} × {K})"),
+                            SVCLoc.T("元画像を (縮小率が 1 未満でも縮小しないで) そのまま圧縮した場合。画像 + Sprite などの推定", "Each original simply compressed: images + sprites etc. (estimated)")),
+                        new GUIContent($"{r.BaselineTotal:N0} B"));
+                }
             }
 
             DrawCostEstimate(data);
@@ -817,6 +759,7 @@ namespace SpriteVariantCompressor.Editor
             if (r.measured)
             {
                 EditorGUILayout.Space(4);
+                bool hasProc = r.psnrProcessed != null && r.psnrProcessed.Length == K;
                 using (new EditorGUILayout.HorizontalScope())
                 {
                     GUILayout.Label(SVCLoc.T("色違い", "Variant"), EditorStyles.miniBoldLabel, GUILayout.MinWidth(80));
@@ -826,6 +769,15 @@ namespace SpriteVariantCompressor.Editor
                         SVCLoc.T("元画像を 6 × 6 の区画に分けて区画ごとに測った PSNR の中央値 (画素がほとんど無い区画は除く)",
                             "Median PSNR over a 6 × 6 grid of cells of the original (cells with hardly any pixels are skipped)")),
                         EditorStyles.miniBoldLabel, GUILayout.Width(80));
+                    if (hasProc)
+                        GUILayout.Label(new GUIContent(SVCLoc.T("加工後と", "Vs. optimized"),
+                            SVCLoc.T($"画像の最適加工をした後の画像との {mn} (dB)。圧縮でどれだけ再現できたかを表します (加工で変えた分は含みません)",
+                                $"{mn} (dB) against the image after optimization: how well compression reproduced it (changes made by optimization are not counted)")),
+                            EditorStyles.miniBoldLabel, GUILayout.Width(64));
+                    GUILayout.Label(new GUIContent(SVCLoc.T("大きな誤差", "Big errors"),
+                        SVCLoc.T("色の差が大きい画素 (黒・白・灰のどれかの背景で RGB の差の 2 乗平均が 25 % を超える) の割合。加工したときは「元画像と / 加工後と」",
+                            "Share of pixels with a large color error (RGB RMS above 25 % on a black, white or gray background). When optimized: \"vs. original / vs. optimized\"")),
+                        EditorStyles.miniBoldLabel, GUILayout.Width(hasProc ? 96 : 60));
                     if (r.baselineMeasured)
                     {
                         GUILayout.Label(r.baselineFormat, EditorStyles.miniBoldLabel, GUILayout.Width(64));
@@ -876,6 +828,9 @@ namespace SpriteVariantCompressor.Editor
                         GUILayout.Label(data.variantNames[k], GUILayout.MinWidth(80));
                         GUILayout.Label($"{a:F2} dB", GUILayout.Width(64));
                         GUILayout.Label(F(At(r.psnrCellMedian), "F1"), GUILayout.Width(80));
+                        if (hasProc) GUILayout.Label($"{F(At(r.psnrProcessed), "F2")} dB", GUILayout.Width(64));
+                        string Sp(float v) => float.IsNaN(v) ? "-" : $"{v * 100:0.00} %";
+                        GUILayout.Label(hasProc ? $"{Sp(At(r.spotRatio))} / {Sp(At(r.spotRatioProcessed))}" : Sp(At(r.spotRatio)), GUILayout.Width(hasProc ? 96 : 60));
                         if (r.baselineMeasured)
                         {
                             GUILayout.Label($"{b:F2} dB", GUILayout.Width(64));
@@ -951,13 +906,13 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            Line("配布時 (圧縮後の目安)", "Distribution (compressed, est.)",
-                "アプリ・アセットバンドルに入れて圧縮したときの大きさの目安を、元画像全部と比べます。画像はゲームに入る生データを実際に Deflate で圧縮して測り、画像以外は約 3 割とみなします (Unity のビルドの LZ4 だと少し大きめになります)。ASTC などの圧縮形式はほとんど縮まず、パレット (非圧縮) はよく縮みます。",
-                "Estimated size once packed and compressed in the app or an asset bundle. Images are measured by actually Deflate-compressing the data that goes into the game; non-image data is taken as about 30% (Unity's LZ4 build compression is a little larger). Compressed formats such as ASTC barely shrink; palettes (uncompressed) shrink well.",
+            Line("配布時 (LZ4 圧縮後の目安)", "Distribution (LZ4, est.)",
+                "端末に置かれる大きさ (Unity のビルド・AssetBundle の LZ4 圧縮。ダウンロードを LZMA にしても、端末では LZ4 にして置かれます) の目安を、縮小していない元画像を全部そのまま目安の形式で圧縮したものと比べます。画像はゲームに入る生データを実際に LZ4HC 相当 (128 KB ごと) で圧縮して測り、画像以外は約 45 % とみなします。ASTC などの圧縮形式はほとんど縮まず、パレット (非圧縮) はよく縮みます。",
+                "Estimated size stored on the device (Unity's LZ4 build / asset bundle compression; even if downloaded as LZMA, bundles are cached as LZ4), compared with all the originals compressed at their full size. Images are measured by actually compressing the data that goes into the game the LZ4HC way (in 128 KB chunks); non-image data is taken as about 45%. Compressed formats such as ASTC barely shrink; palettes (uncompressed) shrink well.",
                 r.DistributionTotal, r.BaselineDistributionTotal);
             Line("実行時のメモリ (1 枚表示)", "Runtime memory (one shown)",
-                "1 枚を表示するために読み込んだときのメモリを、元画像 1 枚 (平均) の Sprite と比べます。このセットは 1 色だけ使うときも全部の色違いのパレットを読み込みます。画像は GPU 上の大きさ (読み書き不可なので CPU 側にコピーは残りません)。マテリアル・Sprite などはエディタで測った値からの推定です。",
-                "Memory loaded to show one image, compared with one source sprite (average). This set loads every variant's palettes even when only one is used. Images count their GPU size (they are not readable, so no CPU copy remains). Materials, sprites and the like are estimated from values measured in the editor.",
+                "1 枚を表示するために読み込んだときのメモリを、縮小していない元画像 1 枚 (平均) の Sprite と比べます。このセットは 1 色だけ使うときも全部の色違いのパレットを読み込みます。画像は GPU 上の大きさ (読み書き不可なので CPU 側にコピーは残りません)。マテリアル・Sprite などはエディタで測った値からの推定です。",
+                "Memory loaded to show one image, compared with one full-size source sprite (average). This set loads every variant's palettes even when only one is used. Images count their GPU size (they are not readable, so no CPU copy remains). Materials, sprites and the like are estimated from values measured in the editor.",
                 r.RuntimeTotal, r.BaselineRuntimeTotal / K);
         }
 
@@ -1013,7 +968,7 @@ namespace SpriteVariantCompressor.Editor
                 SVCLoc.T($"×1  (頂点 {verts})", $"×1  ({verts} vertices)"));
         }
 
-        /// <summary>uGUI のプレビュー: Canvas (Screen Space - Overlay) に、全部の色違いを Image で横に並べる。</summary>
+        /// <summary>uGUI のプレビュー: Canvas (Screen Space - Overlay) に、全部の色違いを Image で縦に並べる。</summary>
         public static void CreateUiPreview(SpriteVariantSet set)
         {
             if (set == null || set.sprite == null) return;
@@ -1029,8 +984,8 @@ namespace SpriteVariantCompressor.Editor
 
             // 大きさは Sprite の元の大きさ (ピクセル)。全部が画面に収まるように縮める
             var size = set.sprite.rect.size / Mathf.Max(1e-3f, set.sprite.pixelsPerUnit) * 100f;
-            float step = size.x * 1.05f;
-            float fit = Mathf.Min(1f, 1800f / Mathf.Max(1f, step * set.VariantCount), 900f / Mathf.Max(1f, size.y));
+            float step = size.y * 1.05f;
+            float fit = Mathf.Min(1f, 1800f / Mathf.Max(1f, size.x), 1000f / Mathf.Max(1f, step * set.VariantCount));
             for (int k = 0; k < set.VariantCount; k++)
             {
                 var go = new GameObject(set.variantNames[k], typeof(RectTransform), typeof(UnityEngine.UI.Image));
@@ -1038,7 +993,7 @@ namespace SpriteVariantCompressor.Editor
                 var rt = (RectTransform)go.transform;
                 rt.sizeDelta = size * fit;
                 rt.pivot = set.sprite.pivot / set.sprite.rect.size;
-                rt.anchoredPosition = new Vector2((k - (set.VariantCount - 1) * 0.5f) * step * fit, 0);
+                rt.anchoredPosition = new Vector2(0, ((set.VariantCount - 1) * 0.5f - k) * step * fit);
                 var sv = go.AddComponent<SpriteVariantImage>();
                 sv.VariantSet = set;
                 sv.Variant = k;
@@ -1052,19 +1007,19 @@ namespace SpriteVariantCompressor.Editor
             if (set == null || set.sprite == null) return;
             var root = new GameObject(set.name + " Preview");
             Undo.RegisterCreatedObjectUndo(root, "Create Sprite Variant Preview");
-            // 横 = 色違い、縦 = サブアセット (複数の Sprite を入れたとき)
-            float width = Enumerable.Range(0, set.SpriteCount).Max(i => set.GetSprite(i).bounds.size.x) * 1.05f, top = 0;
+            // 縦 = 色違い (上から)、横 = サブアセット (複数の Sprite を入れたとき)
+            float height = Enumerable.Range(0, set.SpriteCount).Max(i => set.GetSprite(i).bounds.size.y) * 1.05f, left = 0;
             for (int i = 0; i < set.SpriteCount; i++)
             {
                 var sp = set.GetSprite(i);
                 var b = sp.bounds;
-                float y = set.SpriteCount > 1 ? top - b.max.y : 0;
-                top -= b.size.y * 1.05f;
+                float x = set.SpriteCount > 1 ? left - b.min.x : 0;
+                left += b.size.x * 1.05f;
                 for (int k = 0; k < set.VariantCount; k++)
                 {
                     var go = new GameObject(set.SpriteCount > 1 ? $"{sp.name} {set.variantNames[k]}" : set.variantNames[k], typeof(SpriteRenderer));
                     go.transform.SetParent(root.transform, false);
-                    go.transform.localPosition = new Vector3((k - (set.VariantCount - 1) * 0.5f) * width, y, 0);
+                    go.transform.localPosition = new Vector3(x, PreviewY(set, k, height), 0);
                     var sv = go.AddComponent<SpriteVariantRenderer>();
                     sv.VariantSet = set;
                     sv.SpriteIndex = i;
@@ -1072,7 +1027,41 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
+            // 元画像 (Sprite として読み込まれているもの) があれば、色違いの左に並べる (見比べ用)
+            if (set.SpriteCount == 1) PlaceSources(set, root.transform, height);
             Selection.activeGameObject = root;
+        }
+
+        /// <summary>シーンのプレビューでの、色違い k の高さ (上から順に。全体の真ん中が 0)。</summary>
+        static float PreviewY(SpriteVariantSet set, int k, float height) => ((set.VariantCount - 1) * 0.5f - k) * height;
+
+        /// <summary>
+        /// シーンのプレビュー: 色違いごとの元画像を、描いた色違いの左に、描いたものと同じ大きさで並べる (縮小率によらず、元画像の Scale は 1。
+        /// 「1 ユニットの画素数」を元画像と変えたときだけ、それに合わせる)。元画像が Sprite でなければ並べない。
+        /// </summary>
+        static void PlaceSources(SpriteVariantSet set, Transform root, float height)
+        {
+            var data = SvcSetFile.ReadHeaderOnly(AssetDatabase.GetAssetPath(set));
+            if (data == null || data.HasParts || data.sourcePaths == null) return;
+            var r = data.report;
+            var b = set.GetSprite(0).bounds;
+            // 作業用の画像 (縮小したあと) の 1 画素の大きさ (ワールド)。sourceWidth・indexRect はどちらも縮小したあとの画素数
+            float unit = r.indexRect.width > 0 ? b.size.x / r.indexRect.width : 0;
+            float fullW = unit > 0 && r.sourceWidth > 0 ? unit * r.sourceWidth : b.size.x;
+            for (int k = 0; k < set.VariantCount && k < data.sourcePaths.Length; k++)
+            {
+                var sp = AssetDatabase.LoadAllAssetsAtPath(data.sourcePaths[k]).OfType<Sprite>().FirstOrDefault();
+                if (sp == null) continue;
+                var go = new GameObject(SVCLoc.T($"{set.variantNames[k]} (元画像)", $"{set.variantNames[k]} (source)"), typeof(SpriteRenderer));
+                go.transform.SetParent(root, false);
+                float sc = fullW / Mathf.Max(1e-5f, sp.bounds.size.x);
+                if (Mathf.Abs(sc - 1) < 0.02f) sc = 1; // 縮小した画素数を整数に丸めた分のずれ
+                go.transform.localScale = new Vector3(sc, sc, 1);
+                var sb = sp.bounds;
+                // 右端を、描いた色違いの左端 − 少しの隙間に合わせる。縦は、切り取った分を戻して同じ高さにそろえる
+                go.transform.localPosition = new Vector3(b.min.x - b.size.x * 0.05f - sb.max.x * sc, PreviewY(set, k, height) + b.min.y - r.indexRect.y * unit - sb.min.y * sc, 0);
+                go.GetComponent<SpriteRenderer>().sprite = sp;
+            }
         }
     }
 }

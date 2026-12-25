@@ -112,7 +112,7 @@ namespace SpriteVariantCompressor.Editor
             _repaint = repaint;
             _gui = new SVCSettingsGUI
             {
-                repaint = repaint, record = Record, presetFolder = () => Path.GetDirectoryName(path)?.Replace('\\', '/'),
+                repaint = repaint, record = Record, legendOutside = true, resetOutside = true, presetFolder = () => Path.GetDirectoryName(path)?.Replace('\\', '/'),
                 previousResult = () =>
                 {
                     var d = SvcSetFile.ReadCached(path);
@@ -123,10 +123,28 @@ namespace SpriteVariantCompressor.Editor
 
         void Record() => Undo.RecordObject(_draft, "Sprite Variant Settings");
 
-        /// <summary>ビルドのボタンと、まだ反映していない変更の知らせ。</summary>
-        public void DrawBuildBar(SvcSetData data)
+        /// <summary>「既定値に戻す」のボタン (インスペクタの一番上、「詳しいヒント」の行の左)。</summary>
+        public void DrawResetButton(SvcSetData data)
         {
             _draft = SVCDraft.For(_path, data);
+            _gui.settings = _draft.settings;
+            _gui.sources = _draft.sources;
+            _gui.DrawResetButton();
+            _draft.settings = _gui.settings;
+        }
+
+        /// <summary>ビルドのボタンと、まだ反映していない変更の知らせ。settingsTab なら、ボタンの上に色の凡例、下に GPU で高速化 も出す。</summary>
+        public void DrawBuildBar(SvcSetData data, bool settingsTab)
+        {
+            _draft = SVCDraft.For(_path, data);
+            if (settingsTab)
+            {
+                _gui.settings = _draft.settings;
+                _gui.sources = _draft.sources;
+                _gui.DrawLegend();
+                _draft.settings = _gui.settings;
+            }
+
             string problem = Validate();
             using (new EditorGUI.DisabledScope(problem != null))
             using (new EditorGUILayout.HorizontalScope())
@@ -136,20 +154,41 @@ namespace SpriteVariantCompressor.Editor
                 if (GUILayout.Button(SVCTexts.PredictMap, GUILayout.Height(28), GUILayout.Width(150))) EditorApplication.delayCall += Predict;
             }
 
-            if (problem != null) EditorGUILayout.HelpBox(problem, MessageType.Warning);
+            if (settingsTab) DrawFooter(_draft.settings);
+            // 知らせは、出さないときも高さ 0 で描く: 入力の途中で部品の数が変わると、下の入力欄の番号がずれて、カーソルが別の欄に移る
+            Collapsible(problem != null, () => EditorGUILayout.HelpBox(problem ?? "", MessageType.Warning));
             if (!data.IsBuilt)
             {
                 EditorGUILayout.HelpBox(SVCLoc.T("まだビルドしていません。設定を決めて「ビルド」を押してください。", "Not built yet. Adjust the settings and press Build."), MessageType.Info);
                 return;
             }
 
-            if (!_draft.Changed(data)) return;
-            bool onlyLocks = _draft.OnlyLocksChanged(data);
+            bool changed = _draft.Changed(data);
+            Collapsible(changed, () => DrawChanged(data, changed && _draft.OnlyLocksChanged(data)));
+        }
+
+        /// <summary>show でないときは高さ 0 で描く (部品の数は変わらない)。高さ 0 の枠は中身を切り取らないので、透明にして下のタブと重ならないようにする。</summary>
+        static void Collapsible(bool show, Action draw)
+        {
+            EditorGUILayout.BeginFadeGroup(show ? 1f : 0f);
+            var color = GUI.color;
+            if (!show) GUI.color = Color.clear;
+            using (new EditorGUI.DisabledScope(!show)) draw();
+            GUI.color = color;
+            EditorGUILayout.EndFadeGroup();
+        }
+
+        void DrawChanged(SvcSetData data, bool onlyLocks)
+        {
             using (new EditorGUILayout.HorizontalScope())
             {
                 EditorGUILayout.HelpBox(onlyLocks ? SVCLoc.T("プリセット・固定の変更をまだ保存していません (値は変わっていないので、ビルドは要りません)。", "The preset / lock changes aren't saved yet (no values changed, so no build is needed).")
                     : SVCLoc.T("変更はまだ反映されていません。ビルドすると反映されます。", "Your changes take effect when you build."), MessageType.Info);
-                if (onlyLocks && GUILayout.Button(SVCLoc.T("保存", "Save"), GUILayout.Width(50), GUILayout.Height(38))) EditorApplication.delayCall += SaveLocks;
+                if (onlyLocks)
+                {
+                    if (GUILayout.Button(SVCLoc.T("保存", "Save"), GUILayout.Width(50), GUILayout.Height(38))) EditorApplication.delayCall += SaveLocks;
+                }
+                else GUI.Button(new Rect(-10, -10, 1, 1), GUIContent.none, GUIStyle.none); // 部品の数をそろえる
                 if (GUILayout.Button(SVCLoc.T("元に戻す", "Revert"), GUILayout.Width(70), GUILayout.Height(38)))
                 {
                     Record();
@@ -171,7 +210,6 @@ namespace SpriteVariantCompressor.Editor
             _gui.sources = _draft.sources;
             _gui.Draw();
             _draft.settings = _gui.settings;
-            DrawFooter(_draft.settings);
             DrawPrediction();
         }
 
@@ -194,6 +232,7 @@ namespace SpriteVariantCompressor.Editor
             bool open = EditorPrefs.GetBool("SpriteVariantCompressor.Open.images", true);
             bool now = EditorGUILayout.Foldout(open, SVCLoc.T($"元画像 ({_draft.sources.Count})", $"Source images ({_draft.sources.Count})"), true);
             if (now != open) EditorPrefs.SetBool("SpriteVariantCompressor.Open.images", now);
+            DrawRetouch();
             if (!open) return;
             _list.DoLayoutList();
 
@@ -210,6 +249,20 @@ namespace SpriteVariantCompressor.Editor
             }
 
             e.Use();
+        }
+
+        /// <summary>元画像の手直し (AI エージェントが入れる) の数と、消すボタン。</summary>
+        void DrawRetouch()
+        {
+            var list = _draft.settings.retouch;
+            if (list == null || list.Count == 0) return;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                string tip = string.Join("\n", list.Take(30).Select(r => $"{r.tool} ({r.x:0}, {r.y:0}) {r.note}")) + (list.Count > 30 ? "\n…" : "");
+                EditorGUILayout.LabelField(new GUIContent(SVCLoc.T($"元画像の手直し: {list.Count} か所 (元のファイルは変えていません)", $"Source retouches: {list.Count} (files are untouched)"), tip));
+                if (GUILayout.Button(new GUIContent(SVCLoc.T("手直しを消す", "Remove retouches"), SVCLoc.T("ビルドすると、手直しなしで作り直します。", "Build to rebuild without them.")), GUILayout.ExpandWidth(false)))
+                    list.Clear();
+            }
         }
 
         /// <summary>追加の色違い: ベースのセット。</summary>

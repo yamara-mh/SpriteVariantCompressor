@@ -26,6 +26,20 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>最適加工の仕上げのあと、並べ方を探し直す (false = 仕上げの前と同じ大きさ・境目で作り直すだけ)。</summary>
         internal static bool s_relayoutSearch = false;
 
+        static ulong HashOf(Color32[][] work)
+        {
+            var part = new ulong[work.Length];
+            System.Threading.Tasks.Parallel.For(0, work.Length, k =>
+            {
+                ulong x = 14695981039346656037UL;
+                foreach (var c in work[k]) x = (x ^ (uint)(c.r | c.g << 8 | c.b << 16 | c.a << 24)) * 1099511628211UL;
+                part[k] = x;
+            });
+            ulong r = 14695981039346656037UL;
+            foreach (ulong x in part) r = (r ^ x) * 1099511628211UL;
+            return r;
+        }
+
         static void ChooseLayout(Color32[][] work, int w, int h, SpriteVariantBuildSettings settings, System.Text.StringBuilder log,
             out DiceLayout diceOut, out int[] meshRectsOut, int fixX, int fixY, bool[][] variantDiff, float[][] variantResidual, out string gridNoteOut,
             DiceLayout reuse = null)
@@ -62,8 +76,6 @@ namespace SpriteVariantCompressor.Editor
 
             // 単純な所を縮小して記録する (描くときに引き伸ばす。ポイントでは粗い画素のまま)
             bool shrink = settings.shrinkSimpleAreas && settings.AllowsScaledAreas;
-            // 2 回目は、1 回目で縮小しない方が良かったなら縮小しない (縮小のありなしを決め直すと四角形が増えることがある)
-            if (pinned && !mfb.shrink) shrink = false;
             bool mirror = fixX >= 0 || fixY >= 0;
 
             double best = double.MaxValue;
@@ -90,7 +102,11 @@ namespace SpriteVariantCompressor.Editor
 
             var pm = DiceLayout.Premultiplied(work, w, h);
             var any = DiceLayout.Occupancy(work, w, h);
-            var shareCache = new DiceLayout.ShareCache();
+            // 同じ画像なら、前に作ったときの下ごしらえと判定を使い回す
+            DiceLayout.ShareCache shareCache = null;
+            ulong workHash = mfb != null ? HashOf(work) : 0;
+            if (mfb == null || !mfb.shareCaches.TryGetValue(workHash, out shareCache)) shareCache = new DiceLayout.ShareCache();
+            if (mfb != null) mfb.shareCaches[workHash] = shareCache;
             int fb = SVCFormats.Block(fmt);
             bool usedMirror = false, usedStrict = false;
             var triedCells = new HashSet<int>();
@@ -135,7 +151,7 @@ namespace SpriteVariantCompressor.Editor
                 var p = new DiceLayout.Params
                 {
                     requestedBlock = b, formatBlock = fb, bitsPerPixel = bpp, share = settings.reuseBlocks, tolerance = settings.ReuseTolRms,
-                    noiseTolerance = settings.noiseTolerance, shiftShare = settings.shiftShare, mirrorDiffTolerance = settings.mirrorDeltaE, shareDeltaE = settings.shareDeltaE, shareCenterLoose = settings.shareCenterLooseness, shareByLines = settings.shareByLines, shareClumpTolerance = settings.shareClumpTolerance, shareLooseness = settings.shareLooseness, shrinkDeltaE = settings.shrinkDeltaE, point = settings.filterMode == SVCFilter.Point, sameSpotTolerance = settings.sameSpotDeltaE, variantSpread = settings.variantSpread,
+                    noiseTolerance = settings.noiseTolerance, shiftShare = settings.shiftShare, mirrorDiffTolerance = settings.mirrorDeltaE, shareDeltaE = settings.shareDeltaE, shareByLines = settings.shareByLines, shareClumpTolerance = settings.shareClumpTolerance, shareLooseness = settings.shareLooseness, shrinkDeltaE = settings.shrinkDeltaE, point = settings.filterMode == SVCFilter.Point, sameSpotTolerance = settings.sameSpotDeltaE,
                     // 拡大は描き戻した誤差で選んだブロックだけ (1 回目は拡大なし、2 回目は誤差で選んだブロック)
                     magnifyFactor = settings.MagnifyFactorFor(B),
                     magnifyPick = pinned ? mfb.mag : null,
@@ -153,9 +169,22 @@ namespace SpriteVariantCompressor.Editor
                         : shrink && !pinned ? new[] { (tr.Item1, tr.Item2, tr.Item3, tr.Item4, true), (tr.Item1, tr.Item2, tr.Item3, tr.Item4, false) }
                         : new[] { (tr.Item1, tr.Item2, tr.Item3, tr.Item4, shrink) }).ToList();
                 var made = new DiceLayout[trials.Count];
+                // 境目を決め打ちするときは、縮小しないもの (下で、縮小したものと比べる) も同時に作る
+                DiceLayout pinnedPlain = null;
+                bool withPlain = shrink && pinned && trials.Count == 1 && DiceLayout.ShareDiag == null;
+                // 並べ方によらない下ごしらえは、並列に作り始める前に済ませる (中で並列に計算する。候補どうしで待ち合わせると 1 スレッドになる)
+                if (settings.reuseBlocks && (trials.Count > 1 || withPlain))
+                {
+                    var q = p.Clone();
+                    q.prepareOnly = true;
+                    q.shrinkTolerance = shrink ? 0f : -1f;
+                    DiceLayout.Create(work, w, h, q);
+                }
+
                 void MakeTrial(int i)
                 {
-                    var (gx, gy, mir, strict, sh) = trials[i];
+                    bool plain = i >= trials.Count;
+                    var (gx, gy, mir, strict, sh) = trials[plain ? 0 : i];
                     var q = p.Clone();
                     q.gridX = gx;
                     q.gridY = gy;
@@ -163,14 +192,16 @@ namespace SpriteVariantCompressor.Editor
                     // 対称線に合わせた並びでは、対称な位置のブロックを先に共有の候補にする
                     q.mirrorX = mir ? fixX : -1;
                     q.mirrorY = mir ? fixY : -1;
-                    q.shrinkTolerance = sh ? 0f : -1f;
-                    made[i] = DiceLayout.Create(work, w, h, q);
+                    q.shrinkTolerance = sh && !plain ? 0f : -1f;
+                    var d = DiceLayout.Create(work, w, h, q);
+                    if (plain) pinnedPlain = d;
+                    else made[i] = d;
                 }
 
                 if (DiceLayout.ShareDiag != null)
                     for (int i = 0; i < trials.Count; i++) MakeTrial(i);
                 else
-                    System.Threading.Tasks.Parallel.For(0, trials.Count, MakeTrial);
+                    System.Threading.Tasks.Parallel.For(0, trials.Count + (withPlain ? 1 : 0), MakeTrial);
                 for (int ti = 0; ti < trials.Count; ti++)
                 {
                     var (gx, gy, mir, strict, _) = trials[ti];
@@ -198,7 +229,7 @@ namespace SpriteVariantCompressor.Editor
                     p.mirrorY = bestHereMir ? fixY : -1;
                     p.mirrorStrict = bestHereStrict;
                     p.shrinkTolerance = -1f;
-                    var d = DiceLayout.Create(work, w, h, p);
+                    var d = pinnedPlain ?? DiceLayout.Create(work, w, h, p);
                     double c = Cost(SVCFormats.Bytes(fmt, d.atlasWidth, d.atlasHeight), d.Count, Area(d.rects));
                     notes.Add($"{d.block}@{d.gridX},{d.gridY} noshrink {c:F0}");
                     if (c < bestHereCost)
@@ -258,9 +289,18 @@ namespace SpriteVariantCompressor.Editor
                     mfb.gridY = dice.gridY;
                     mfb.mirror = usedMirror;
                     mfb.mirrorStrict = usedStrict;
-                    mfb.shrink = dice.Shrunk > 0;
                     mfb.rects1 = (int[])dice.rects.Clone();
                 }
+            }
+
+            // 2 回目の最初の並べ方は同じ画像から作るので、1 回目の最初の下ごしらえだけ残す
+            if (dice?.MadeWith != null) dice.MadeWith.pm = null;
+            if (dice?.MadeWith != null) dice.MadeWith.cache = null;
+            BurstOps.Return(pm);
+            if (mfb == null || !mfb.pass1 || reuse != null)
+            {
+                shareCache.Release();
+                mfb?.shareCaches.Remove(workHash);
             }
 
             diceOut = dice;

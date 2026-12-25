@@ -10,8 +10,6 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     public static partial class Quality
     {
-        static readonly float[] Backgrounds = { 0f, 0.5f, 1f };
-
         /// <summary>
         /// 今のビルドの画質の測り方 (ビルドの最初に決める。ビルドは 1 つずつ動く)。SSIM・FLIP でも値は dB、区画ごとの値も同じ測り方。
         /// </summary>
@@ -43,6 +41,7 @@ namespace SpriteVariantCompressor.Editor
             /// <summary>区画の画素数。</summary>
             public int Area => _w * _h / (N * N);
             public int Width => _w;
+            public int Left => _ox;
         }
 
         /// <summary>区画の PSNR の上限 (ベタ塗りなど、ほぼ誤差の無い区画どうしの差が極端にならないように)。</summary>
@@ -57,12 +56,16 @@ namespace SpriteVariantCompressor.Editor
 
             public Cells(Grid grid) => _grid = grid;
 
-            public void Add(int x, int y, double[] d)
+            /// <summary>1 行分 (区画の列ごとに 2 乗誤差 3・画素数) を足す。</summary>
+            public void AddRow(int y, double[] row, int o)
             {
-                int c = _grid.Cell(x, y);
-                if (c < 0) return;
-                for (int i = 0; i < 3; i++) _acc[c * 3 + i] += d[i];
-                _count[c]++;
+                int cy = _grid.Cell(_grid.Left, y);
+                if (cy < 0) return;
+                for (int x = 0; x < Grid.N; x++)
+                {
+                    for (int i = 0; i < 3; i++) _acc[(cy + x) * 3 + i] += row[o + x * 4 + i];
+                    _count[cy + x] += (long)row[o + x * 4 + 3];
+                }
             }
 
             /// <summary>区画ごとの PSNR (画素が少なすぎる区画は NaN)。</summary>
@@ -100,50 +103,33 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>同上。spots = 色の差が大きい画素の割合 (PsnrReconstruction と同じ決め方)。</summary>
         public static float PsnrStraight(Color32[] original, Color32[] decoded, Grid grid, out float[] cells, out float spots, out float bands)
         {
-            long spot = 0;
+            return Compare(original, decoded, null, Math.Max(1, grid.Width), grid, out cells, out spots, out bands);
+        }
+
+        /// <summary>元の絵と描画結果 (decoded = ストレートアルファ、または px = 乗算済み) を比べる。</summary>
+        static float Compare(Color32[] original, Color32[] decoded, Unity.Mathematics.float4[] px, int W, Grid grid, out float[] cells, out float spots, out float bands)
+        {
+            int n = original.Length, H = n / W;
+            float[] oP = BurstOps.Rent(n * 4), dP = BurstOps.Rent(n * 4);
+            var rows = BurstOps.Diff(original, decoded, px, oP, dP, W, grid.Left, grid.Width, out int len);
             var acc = new double[3];
-            var d3 = new double[3];
             var cs = new Cells(grid);
-            long count = 0;
-            bands = 0;
-            for (int i = 0; i < original.Length; i++)
+            long count = 0, spot = 0;
+            for (int y = 0, o = 0; o < rows.Length; y++, o += len)
             {
-                var o = original[i];
-                var d = decoded[i];
-                if (o.a == 0 && d.a == 0) continue;
-                Accumulate(acc, o, d.r / 255f * (d.a / 255f), d.g / 255f * (d.a / 255f), d.b / 255f * (d.a / 255f), d.a / 255f, d3);
-                count++;
-                if (Math.Max(d3[0], Math.Max(d3[1], d3[2])) > 0.25 * 0.25) spot++;
-                cs.Add(i % grid.Width, i / grid.Width, d3);
+                for (int i = 0; i < 3; i++) acc[i] += rows[o + i];
+                count += (long)rows[o + 3];
+                spot += (long)rows[o + 4];
+                cs.AddRow(y, rows, o + 5);
             }
 
             cells = cs.Result();
             spots = count > 0 ? spot / (float)count : 0;
-            if (count > 0)
-            {
-                int W = grid.Width, H = original.Length / Math.Max(1, W);
-                var oP = new float[W * H * 4];
-                var dP = new float[W * H * 4];
-                for (int i = 0; i < W * H; i++)
-                {
-                    Premul(original[i], oP, i);
-                    Premul(decoded[i], dP, i);
-                }
-
-                bands = BandRatio(oP, dP, W, H);
-                if (UsedMetric != SVCMetric.Psnr) return OtherMetric(oP, dP, W, H, grid, out cells);
-            }
-
-            return ToPsnr(acc, count);
-        }
-
-        static void Premul(Color32 c, float[] f, int i)
-        {
-            float a = c.a / 255f;
-            f[i * 4] = c.r / 255f * a;
-            f[i * 4 + 1] = c.g / 255f * a;
-            f[i * 4 + 2] = c.b / 255f * a;
-            f[i * 4 + 3] = a;
+            bands = count > 0 ? BandRatio(oP, dP, W, H) : 0;
+            float res = count > 0 && UsedMetric != SVCMetric.Psnr ? OtherMetric(oP, dP, W, H, grid, out cells) : ToPsnr(acc, count);
+            BurstOps.Return(oP, dP);
+            if (px != null) BurstOps.Return(px);
+            return res;
         }
 
         /// <summary>再構成に使うもの: 元画像の画素の中心 → インデックス画像の連続座標 (x, y の組。x &lt; 0 = 描かれない)、インデックス・パレット。</summary>
@@ -158,6 +144,16 @@ namespace SpriteVariantCompressor.Editor
             public bool snap;
             /// <summary>補間しない (フィルターモードがポイント): 一番近い 1 テクセルを読む (シェーダーの SVC_Texel(floor(p + 0.5)))。</summary>
             public bool point;
+            /// <summary>拡大して描く所 (テクセルが画素より大きい所) は FSR 1 (EASU) で補間する (シェーダーの SVC_Easu)。</summary>
+            public bool easu;
+            /// <summary>FSR 1 で描く所: 1 画素あたりのテクセルがこれ以下 (設定の easuMaxScale)。</summary>
+            public float easuMaxScale = 0.99f;
+            /// <summary>画素ごとの、FSR 1 を使わずバイリニアで描く印 (null = 無し。色違いごと。1 つだけなら全部の色違いで共通)。</summary>
+            public bool[][] bilinear;
+            internal bool[] Bilinear(int variant) => bilinear == null || bilinear.Length == 0 ? null : bilinear[variant < bilinear.Length ? variant : 0];
+
+            /// <summary>色違い variant の座標。</summary>
+            internal float[] Pos(int variant) => posByVariant != null && variant < posByVariant.Length ? posByVariant[variant] : pos;
 
             public ReconSource(float[] pos, int width, int height, Color32[] index, Color32[] palette, int G)
             {
@@ -177,33 +173,7 @@ namespace SpriteVariantCompressor.Editor
         /// </summary>
         public static float PsnrReconstruction(Color32[] original, int W, int H, ReconSource src, int variant, Grid grid, out float[] cells, out float spots, out float bands)
         {
-            long spot = 0;
-            var acc = new double[3];
-            var d3 = new double[3];
-            var cs = new Cells(grid);
-            long count = 0;
-            bool other = UsedMetric != SVCMetric.Psnr;
-            var oP = new float[W * H * 4];
-            var dP = new float[W * H * 4];
-            for (int i = 0; i < W * H; i++)
-            {
-                SampleAt(src, i, variant, out float r, out float g, out float b, out float a);
-                var o = original[i];
-                Premul(o, oP, i);
-                dP[i * 4] = r; dP[i * 4 + 1] = g; dP[i * 4 + 2] = b; dP[i * 4 + 3] = a;
-
-                if (o.a == 0 && a <= 0) continue;
-                Accumulate(acc, o, r, g, b, a, d3);
-                count++;
-                if (Math.Max(d3[0], Math.Max(d3[1], d3[2])) > 0.25 * 0.25) spot++;
-                cs.Add(i % W, i / W, d3);
-            }
-
-            spots = count > 0 ? spot / (float)count : 0;
-            cells = cs.Result();
-            bands = count > 0 ? BandRatio(oP, dP, W, H) : 0;
-            if (other && count > 0) return OtherMetric(oP, dP, W, H, grid, out cells);
-            return ToPsnr(acc, count);
+            return Compare(original, null, BurstOps.Recon(src, src.Pos(variant), W, variant), W, grid, out cells, out spots, out bands);
         }
 
         /// <summary>
@@ -213,60 +183,21 @@ namespace SpriteVariantCompressor.Editor
         public static Color32[] ReconImage(int W, int H, ReconSource src, int variant, int ox, int oy, int w, int h)
         {
             var res = new Color32[w * h];
+            var px = BurstOps.Recon(src, src.Pos(variant), W, variant);
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
                 {
                     int sx = x + ox, sy = y + oy;
                     if (sx < 0 || sy < 0 || sx >= W || sy >= H) continue;
-                    SampleAt(src, sy * W + sx, variant, out float r, out float g, out float b, out float a);
+                    var p = px[sy * W + sx];
+                    float r = p.x, g = p.y, b = p.z, a = p.w;
                     if (a <= 0) continue;
                     res[y * w + x] = new Color32((byte)Mathf.Clamp(Mathf.RoundToInt(r / a * 255), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(g / a * 255), 0, 255),
                         (byte)Mathf.Clamp(Mathf.RoundToInt(b / a * 255), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(a * 255), 0, 255));
                 }
 
+            BurstOps.Return(px);
             return res;
-        }
-
-        /// <summary>元画像の画素 i を段 variant で描いたときの色 (乗算済み)。シェーダーの SVC_Sample と同じバイリニア。</summary>
-        static void SampleAt(ReconSource s, int i, int variant, out float r, out float g, out float b, out float a)
-        {
-            r = g = b = a = 0;
-            var pos = s.posByVariant != null && variant < s.posByVariant.Length ? s.posByVariant[variant] : s.pos;
-            float px = pos[i * 2], py = pos[i * 2 + 1];
-            if (px < 0) return;
-            if (s.point)
-            {
-                Texel(s, (int)Math.Floor(px), (int)Math.Floor(py), variant, out r, out g, out b, out a);
-                return;
-            }
-
-            float u = px - 0.5f, v = py - 0.5f;
-            int x0 = (int)Math.Floor(u), y0 = (int)Math.Floor(v);
-            float fx = u - x0, fy = v - y0;
-            if (fx < 1e-4f && fy < 1e-4f)
-            {
-                Texel(s, x0, y0, variant, out r, out g, out b, out a);
-                return;
-            }
-
-            Texel(s, x0, y0, variant, out float r00, out float g00, out float b00, out float a00);
-            Texel(s, x0 + 1, y0, variant, out float r10, out float g10, out float b10, out float a10);
-            Texel(s, x0, y0 + 1, variant, out float r01, out float g01, out float b01, out float a01);
-            Texel(s, x0 + 1, y0 + 1, variant, out float r11, out float g11, out float b11, out float a11);
-            float w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
-            r = r00 * w00 + r10 * w10 + r01 * w01 + r11 * w11;
-            g = g00 * w00 + g10 * w10 + g01 * w01 + g11 * w11;
-            b = b00 * w00 + b10 * w10 + b01 * w01 + b11 * w11;
-            a = a00 * w00 + a10 * w10 + a01 * w01 + a11 * w11;
-            ClampPremultiplied(ref r, ref g, ref b, ref a);
-        }
-
-        /// <summary>インデックス画像のテクセル (x, y) (画像の外は端に寄せる) を段 variant で描いたときの色 (乗算済み)。</summary>
-        static void Texel(ReconSource s, int x, int y, int variant, out float r, out float g, out float b, out float a)
-        {
-            x = Math.Min(Math.Max(x, 0), s.width - 1);
-            y = Math.Min(Math.Max(y, 0), s.height - 1);
-            Recon(s.index[y * s.width + x], s.palette, s.G, variant, out r, out g, out b, out a, s.snap);
         }
 
         /// <summary>
@@ -326,21 +257,6 @@ namespace SpriteVariantCompressor.Editor
             g = Mathf.Clamp(g, 0, a);
             b = Mathf.Clamp(b, 0, a);
             if (a < 0.75f / 255f) r = g = b = a = 0;
-        }
-
-        static void Accumulate(double[] acc, Color32 o, float r, float g, float b, float a, double[] each)
-        {
-            float oa = o.a / 255f;
-            float or = o.r / 255f * oa, og = o.g / 255f * oa, ob = o.b / 255f * oa;
-            for (int i = 0; i < 3; i++)
-            {
-                float bg = Backgrounds[i];
-                float dr = (or + bg * (1 - oa)) - (r + bg * (1 - a));
-                float dg = (og + bg * (1 - oa)) - (g + bg * (1 - a));
-                float db = (ob + bg * (1 - oa)) - (b + bg * (1 - a));
-                each[i] = (dr * dr + dg * dg + db * db) / 3.0;
-                acc[i] += each[i];
-            }
         }
 
         static float ToPsnr(double[] acc, long count)

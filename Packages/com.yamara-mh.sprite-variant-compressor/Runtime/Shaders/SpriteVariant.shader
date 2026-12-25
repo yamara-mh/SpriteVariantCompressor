@@ -58,7 +58,7 @@ Shader "SpriteVariantCompressor/Sprite"
             {
                 float4 positionCS : SV_POSITION;
                 half4 color : COLOR;
-                float2 uv : TEXCOORD0;
+                float3 uv : TEXCOORD0;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -71,7 +71,7 @@ Shader "SpriteVariantCompressor/Sprite"
                 SetUpSpriteInstanceProperties();
                 v.positionOS = UnityFlipSprite(v.positionOS, unity_SpriteProps.xy);
                 o.positionCS = TransformObjectToHClip(v.positionOS);
-                o.uv = v.uv;
+                o.uv = float3(v.uv, 0);
                 // 色違いごとのブロック: 描かない色違いの四角形は潰す
                 if (!SVC_VariantVisible(o.uv, _Variant + (float)(unity_RendererUserValue & 0xFFFFu))) o.positionCS = float4(0, 0, 0, 0);
                 o.color = v.color * _Color * unity_SpriteColor;
@@ -129,7 +129,7 @@ Shader "SpriteVariantCompressor/Sprite"
             {
                 float4 positionCS : SV_POSITION;
                 half4 color : COLOR;
-                float2 uv : TEXCOORD0;
+                float3 uv : TEXCOORD0;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -142,7 +142,7 @@ Shader "SpriteVariantCompressor/Sprite"
                 SetUpSpriteInstanceProperties();
                 v.positionOS = UnityFlipSprite(v.positionOS, unity_SpriteProps.xy);
                 o.positionCS = TransformObjectToHClip(v.positionOS);
-                o.uv = v.uv;
+                o.uv = float3(v.uv, 0);
                 // 色違いごとのブロック: 描かない色違いの四角形は潰す
                 if (!SVC_VariantVisible(o.uv, _Variant + (float)(unity_RendererUserValue & 0xFFFFu))) o.positionCS = float4(0, 0, 0, 0);
                 o.color = v.color * _Color * unity_SpriteColor;

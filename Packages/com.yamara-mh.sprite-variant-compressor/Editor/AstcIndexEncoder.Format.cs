@@ -8,7 +8,7 @@ namespace SpriteVariantCompressor.Editor
     static partial class AstcIndexEncoder
     {
         // ---------------------------------------------------------------- 整数列の符号 (BISE)
-        struct Range { public int levels, bits, trits, quints; }
+        internal struct Range { public int levels, bits, trits, quints; }
 
         static Range MakeRange(int levels)
         {
@@ -128,7 +128,7 @@ namespace SpriteVariantCompressor.Editor
         }
 
         // ---------------------------------------------------------------- 量子化の表 (値の小さい順: 展開した値と符号)
-        sealed class Quant
+        internal sealed class Quant
         {
             public Range range;
             public int[] value, code; // 小さい順
@@ -231,7 +231,7 @@ namespace SpriteVariantCompressor.Editor
         }).ToArray();
 
         // ---------------------------------------------------------------- ブロックの形
-        sealed class Config
+        internal sealed class Config
         {
             public int mode, gw, gh, planes, parts;
             public Quant w, c;
@@ -401,17 +401,9 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
-        static int Pop(ulong v)
-        {
-            v -= (v >> 1) & 0x5555555555555555UL;
-            v = (v & 0x3333333333333333UL) + ((v >> 2) & 0x3333333333333333UL);
-            return (int)((((v + (v >> 4)) & 0x0F0F0F0F0F0F0F0FUL) * 0x0101010101010101UL) >> 56);
-        }
-
         /// <summary>一番良かったものを 16 バイトのブロックに書く。</summary>
-        static void Write(Work k, byte[] raw, int o)
+        static unsafe void Write(Config c, AstcBurst.Best* k, byte[] raw, int o)
         {
-            var c = k.bestC;
             var z = new Bits();
             z.Put(0, c.mode, 11);
             z.Put(11, c.parts - 1, 2);
@@ -423,17 +415,17 @@ namespace SpriteVariantCompressor.Editor
             }
             else
             {
-                z.Put(13, k.bestSeed, 10);
+                z.Put(13, k->seed, 10);
                 z.Put(23, 4 << 2, 6); // 領域で共通の方式
                 start = 29;
             }
 
             var ev = new int[4 * c.parts];
-            for (int i = 0; i < ev.Length; i++) ev[i] = c.c.code[k.best_ep[i]];
+            for (int i = 0; i < ev.Length; i++) ev[i] = c.c.code[k->ep[i]];
             WriteIse(ref z, start, c.c.range, ev, ev.Length);
             var wv = new int[c.n * c.planes];
             for (int g = 0; g < c.n; g++)
-                for (int p = 0; p < c.planes; p++) wv[g * c.planes + p] = c.w.code[k.best_wt[p * c.n + g]];
+                for (int p = 0; p < c.planes; p++) wv[g * c.planes + p] = c.w.code[k->wt[p * c.n + g]];
             var wb = new Bits();
             WriteIse(ref wb, 0, c.w.range, wv, wv.Length);
             for (int i = 0; i < c.wbits; i++) z.Put(127 - i, wb.Get(i), 1); // 重みは後ろから逆順
