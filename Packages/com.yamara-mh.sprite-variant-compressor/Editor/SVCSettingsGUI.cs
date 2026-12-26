@@ -551,12 +551,9 @@ namespace SpriteVariantCompressor.Editor
 
         void DrawTabs()
         {
-            var labels = new[]
-            {
-                new GUIContent(SVCLoc.T("画像ごとの設定", "Per image"), SVCLoc.T("画像によって合う値が違う設定。まとまりの中は、影響の大きい順に並んでいます。", "Settings whose best values depend on the image. Each group is ordered by impact.")),
-                new GUIContent(SVCLoc.T("プロジェクト共通の設定", "Project-wide"), SVCLoc.T("描き方・Sprite・画質の測り方など、一度決めたらプロジェクトで変えないことが多い設定。", "Settings usually decided once per project: drawing, Sprite, quality metric and so on.")),
-            };
-            int sel = GUILayout.Toolbar(ActiveTab, labels, GUILayout.Height(22));
+            int sel = SVCTabs.Draw(ActiveTab, 44,
+                new SVCTabs.Item(SVCLoc.T("画像ごとの設定", "Per image"), SVCLoc.T("絵に合わせて変える", "Change for each picture"), SVCLoc.T("画像によって合う値が違う設定。まとまりの中は、影響の大きい順に並んでいます。", "Settings whose best values depend on the image. Each group is ordered by impact."), SVCTabs.PerImage),
+                new SVCTabs.Item(SVCLoc.T("プロジェクト共通の設定", "Project-wide"), SVCLoc.T("最初に決めて、そろえておく", "Decide once, keep the same"), SVCLoc.T("描き方・Sprite・画質の測り方など、一度決めたらプロジェクトで変えないことが多い設定。", "Settings usually decided once per project: drawing, Sprite, quality metric and so on."), SVCTabs.Project));
             if (sel != ActiveTab)
             {
                 ActiveTab = sel;
@@ -622,6 +619,8 @@ namespace SpriteVariantCompressor.Editor
             s_summaryStyle ??= new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleRight, clipping = TextClipping.Clip };
             var r = EditorGUILayout.GetControlRect(false, 20);
             EditorGUI.DrawRect(new Rect(r.x - 3, r.y, r.width + 6, r.height), EditorGUIUtility.isProSkin ? new Color(1, 1, 1, 0.07f) : new Color(0, 0, 0, 0.08f));
+            // どちらのタブの項目かが、スクロールしても分かるように、見出しの左にタブと同じ色を付ける
+            EditorGUI.DrawRect(new Rect(r.x - 3, r.y, 3, r.height), g.tab == ProjectTab ? SVCTabs.Project : SVCTabs.PerImage);
             int ch = g.items.Count(p => p.changed);
             var title = new GUIContent(g.Title + (finding ? SVCLoc.T(g.tab == ProjectTab ? " — プロジェクト共通" : " — 画像ごと", g.tab == ProjectTab ? " — project-wide" : " — per image") : ""));
             float w = Mathf.Min(r.width, s_headStyle.CalcSize(title).x + 8);
@@ -861,17 +860,20 @@ namespace SpriteVariantCompressor.Editor
             using (new EditorGUI.DisabledScope(sources.Any(x => x == null)))
             {
                 if (GUILayout.Button(SVCTexts.SuggestSettings)) SuggestSettings();
-                using (new EditorGUILayout.HorizontalScope())
-                {
-                    if (GUILayout.Button(SVCTexts.RecommendQuality)) Recommend(true);
-                    if (GUILayout.Button(SVCTexts.RecommendSize)) Recommend(false);
-                }
+                GUILayout.Space(4);
+                int pick = SVCTabs.Buttons(38,
+                    new SVCTabs.Item(SVCLoc.T("▲ 画質を上げる", "▲ Raise quality"), SVCTexts.RecommendQuality.Text, SVCTexts.RecommendQuality.Tooltip, SVCTabs.Quality),
+                    new SVCTabs.Item(SVCLoc.T("▼ 容量を減らす", "▼ Cut size"), SVCTexts.RecommendSize.Text, SVCTexts.RecommendSize.Tooltip, SVCTabs.Size));
+                if (pick >= 0) Recommend(pick == 0);
             }
 
             if (_recommend == null) return;
             using (new EditorGUILayout.HorizontalScope())
             {
                 EditorGUILayout.HelpBox(_recommend, MessageType.Info);
+                // どちらのボタンの答えかが分かるように、ボタンと同じ色を付ける
+                var r = GUILayoutUtility.GetLastRect();
+                if (_recommendColor.HasValue) EditorGUI.DrawRect(new Rect(r.x, r.y, 4, r.height), _recommendColor.Value);
                 if (GUILayout.Button("×", GUILayout.Width(22))) _recommend = null;
             }
         }
@@ -927,6 +929,7 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>おすすめの項目 (自動調整の中に出す。× で閉じる)。</summary>
         [NonSerialized] string _recommend;
+        [NonSerialized] Color? _recommendColor;
 
         /// <summary>「おすすめの品質向上項目」「おすすめの容量削減項目」: 画像の特徴・今の設定・前の結果から挙げる (値は変えない)。</summary>
         void Recommend(bool quality)
@@ -937,9 +940,10 @@ namespace SpriteVariantCompressor.Editor
                 var r = previousResult?.Invoke()?.report;
                 var items = quality ? SVCRecommend.Quality(settings, f, r) : SVCRecommend.Size(settings, f, r);
                 string head = quality
-                    ? SVCLoc.T("おすすめの品質向上項目 (◎ = 容量が増えない)", "Suggested quality improvements (◎ = no size increase)")
-                    : SVCLoc.T("おすすめの容量削減項目 (◎ = 画質に影響しない)", "Suggested size reductions (◎ = no quality impact)");
+                    ? SVCLoc.T("▲ おすすめの品質向上項目 (◎ = 容量が増えない)", "Suggested quality improvements (◎ = no size increase)")
+                    : SVCLoc.T("▼ おすすめの容量削減項目 (◎ = 画質に影響しない)", "Suggested size reductions (◎ = no quality impact)");
                 if (r == null) head += SVCLoc.T("。まだ作っていないので、画像の特徴と設定だけから", "; not built yet, so from features and settings only");
+                _recommendColor = quality ? SVCTabs.Quality : SVCTabs.Size;
                 _recommend = items.Count == 0
                     ? head + "\n" + SVCLoc.T("特にありません。", "Nothing in particular.")
                     : head + "\n" + string.Join("\n", items.Select(x => (x.free ? "◎ " : "・ ") + x.text));
@@ -964,6 +968,7 @@ namespace SpriteVariantCompressor.Editor
                 var s = SubAssets.WithEffective(sources, settings, x => SpriteVariantAutoTuner.Suggest(x, settings, out message));
                 settings = s;
                 _recommend = message;
+                _recommendColor = null;
                 Debug.Log("[SpriteVariantCompressor] " + message);
             }
             catch (Exception e)
