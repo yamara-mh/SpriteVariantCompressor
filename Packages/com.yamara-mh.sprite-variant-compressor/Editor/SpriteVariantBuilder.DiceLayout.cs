@@ -63,6 +63,8 @@ namespace SpriteVariantCompressor.Editor
             /// </summary>
             public int[] masks;
             public int variantCount;
+            /// <summary>区間ごとの描く範囲 (x0, y0, w, h)。null = 区間の全部 (SvcSetData.diceClips)。</summary>
+            public int[] clips;
             public const int MaxVariantBlocks = 20; // UV の整数部に色違いのビットを入れる (u・v に 10 ビットずつ)
             public bool HasMasks => masks != null;
             /// <summary>色違いごとのブロックの数。</summary>
@@ -492,6 +494,8 @@ namespace SpriteVariantCompressor.Editor
                 /// 反転したもの (左右・上下・180°) を最初に共有の候補にする (4 つの象限で同じブロックを使える)。
                 /// </summary>
                 public int mirrorX = -1, mirrorY = -1;
+                /// <summary>左右・上下の「線対称の許容度」での共有を、この高さより下だけにする (0 = 全部)。似た画像の共有で、上に並べた専用のブロックを、たまたま反対側にある別の場所の絵と共有しないように。</summary>
+                public int mirrorAreaH;
                 /// <summary>
                 /// 対称線があるとき、最初の象限 (対称線の手前) のブロックどうしは共有しない。最初の象限がそのままアトラスに入るので、
                 /// ほかの象限は象限ごと反転した続きの共有 (帯ごとに 1 つの四角形) になる。
@@ -2041,7 +2045,7 @@ namespace SpriteVariantCompressor.Editor
 
                         foreach (var sp in spans)
                         {
-                            if (sp.h != B) continue;
+                            if (sp.h != B || (p.mirrorAreaH > 0 && sp.y0 + sp.h > p.mirrorAreaH)) continue;
                             foreach (int bx in BlockXs(sp.x0, sp.w, B, gx, p.mirrorX))
                             {
                                 int px = bx, py = sp.y0;
@@ -3757,7 +3761,7 @@ namespace SpriteVariantCompressor.Editor
                 {
                     block = data.diceBlock, atlasWidth = data.indexWidth, atlasHeight = data.indexHeight,
                     workWidth = data.report.indexRect.width, workHeight = data.report.indexRect.height, rects = data.diceRects,
-                    masks = data.diceMasks, variantCount = data.VariantCount,
+                    masks = data.diceMasks, variantCount = data.VariantCount, clips = data.diceClips != null && data.diceClips.Length > 0 ? data.diceClips : null,
                     bilinear = data.diceBilinear != null && data.diceBilinear.Length > 0 ? data.diceBilinear : null,
                 };
                 d.Reused = Enumerable.Range(0, d.Count).Count(r => (d.rects[r * Stride + 6] & ReuseFlag) != 0);
@@ -3802,6 +3806,12 @@ namespace SpriteVariantCompressor.Editor
                     for (int y = 0; y < h; y++)
                         for (int x = 0; x < w; x++)
                         {
+                            if (clips != null)
+                            {
+                                int c = r * 4, wx = x0 + x - clips[c], wy = y0 + y - clips[c + 1];
+                                if (wx < 0 || wy < 0 || wx >= clips[c + 2] || wy >= clips[c + 3]) continue;
+                            }
+
                             // 画素の中心が入るテクセル
                             int px0 = x, py0 = y;
                             if (t != 0) Xf(t, w, h, x, y, out px0, out py0);

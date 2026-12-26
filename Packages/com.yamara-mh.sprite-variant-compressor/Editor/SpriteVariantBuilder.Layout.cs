@@ -156,6 +156,7 @@ namespace SpriteVariantCompressor.Editor
                 bool bestHereMir = false, bestHereStrict = false;
                 var p = new DiceLayout.Params
                 {
+                    mirrorAreaH = settings.mirrorAreaH,
                     requestedBlock = b, formatBlock = fb, bitsPerPixel = bpp, share = settings.reuseBlocks, tolerance = settings.ReuseTolRms,
                     noiseTolerance = settings.noiseTolerance, shiftShare = settings.shiftShare, mirrorDiffTolerance = settings.mirrorDeltaE, shareDeltaE = settings.shareDeltaE, shareByLines = settings.shareByLines, shareClumpTolerance = settings.shareClumpTolerance, shareLooseness = settings.shareLooseness, shrinkDeltaE = settings.shrinkDeltaE, point = settings.filterMode == SVCFilter.Point, sameSpotTolerance = settings.sameSpotDeltaE,
                     // 拡大は描き戻した誤差で選んだブロックだけ (1 回目は拡大なし、2 回目は誤差で選んだブロック)

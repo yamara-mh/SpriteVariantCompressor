@@ -145,9 +145,20 @@ namespace SpriteVariantCompressor.Editor
             P(SVCTexts.IndexBlock, Kind.Tradeoff, "indexBlock", l => settings.indexBlock = FormatPopup(l, settings.indexBlock), auto: true, byBase: true);
             P(SVCTexts.NoVariants, null, "noVariants", l => settings.noVariants = EditorGUILayout.Toggle(l, settings.noVariants),
                 visible: () => (isPreset || sources.Count == 1) && !settings.HasBase);
-            P(SVCTexts.SharedBackground, null, "sharedBackground", l => settings.sharedBackground = EditorGUILayout.Toggle(l, settings.sharedBackground),
+            P(SVCTexts.SharedBackground, null, "sharedBackground", l =>
+                {
+                    bool on = EditorGUILayout.Toggle(l, settings.sharedBackground);
+                    if (on && !settings.sharedBackground)
+                    {
+                        // 不透明な絵では、拡大記録・最適加工は容量や時間のわりに画質が上がらないので、オンにしたときに外す (あとから使ってもよい)
+                        if (!settings.lockedFields.Contains("magnifyComplexAreas")) settings.magnifyComplexAreas = false;
+                        if (!settings.lockedFields.Contains("optimizeImage")) settings.optimizeImage = 0;
+                    }
+
+                    settings.sharedBackground = on;
+                },
                 visible: () => (isPreset || sources.Count > 1) && !settings.HasBase);
-            P(SVCTexts.SharedTolerance, Kind.Tradeoff, "sharedTolerance", l => settings.sharedTolerance = EditorGUILayout.IntSlider(l, settings.sharedTolerance, 4, 40),
+            P(SVCTexts.SharedTolerance, Kind.Tradeoff, "sharedTolerance", l => settings.sharedTolerance = EditorGUILayout.IntSlider(l, settings.sharedTolerance, 1, 40),
                 visible: () => SharedActive);
             P(SVCTexts.SharedMapCell, Kind.Tradeoff, "sharedMapCell", l => settings.sharedMapCell = EditorGUILayout.Slider(l, settings.sharedMapCell, 4f, 32f),
                 detail: true, visible: () => SharedActive);

@@ -58,6 +58,7 @@ namespace SpriteVariantCompressor.Editor
             scale = Math.Max(1, scale);
             int W = sw * scale, H = sh * scale;
             var pos = new float[W * H * 2];
+            var mapPos = data.IsShared ? new float[W * H * 2] : null; // 似た画像の共有: 地図を読む位置
             var bil = dice?.bilinear == null ? null : new bool[W * H];
             System.Threading.Tasks.Parallel.For(0, H, y =>
             {
@@ -65,6 +66,7 @@ namespace SpriteVariantCompressor.Editor
                 {
                     int i = (y * W + x) * 2;
                     pos[i] = -1;
+                    if (mapPos != null) mapPos[i] = -1;
                     // 作業用の画像の連続座標 (画素の中心 = 整数 + 0.5)
                     float wxc = (x + 0.5f) / scale * dx + ox - ir.x, wyc = (y + 0.5f) / scale * dy + oy - ir.y;
                     int wx = (int)Math.Floor(wxc), wy = (int)Math.Floor(wyc);
@@ -73,6 +75,7 @@ namespace SpriteVariantCompressor.Editor
                     {
                         int rr = dice.RectOf(wx, wy, k);
                         if (rr < 0) continue;
+                        if (mapPos != null && dice.MaskOf(rr) == 0) (mapPos[i], mapPos[i + 1]) = (wxc, wyc);
                         if (bil != null) bil[y * W + x] = data.IsBilinear(rr);
                         var ap = SpriteVariantBuilder.DiceLayout.AtlasPoint(dice.rects, rr, wxc, wyc);
                         pos[i] = ap.x;
@@ -90,7 +93,7 @@ namespace SpriteVariantCompressor.Editor
             outW = W;
             outH = H;
             var img = Quality.ReconImage(W, H, src, k, 0, 0, W, H);
-            if (data.IsShared) SpriteVariantBuilder.SharedMap.ApplyTo(data, k, img, pos, W);
+            if (data.IsShared) SpriteVariantBuilder.SharedMap.ApplyTo(data, k, img, mapPos, W);
             return img;
         }
     }

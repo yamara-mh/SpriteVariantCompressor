@@ -8,9 +8,11 @@ using UnityEngine;
 namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
-    /// 似た背景 (朝・昼・夜、季節違い) を 1 枚の絵で共有するセットのビルド (settings.sharedBackground)。
-    /// 基準の 1 枚だけを丸ごと入れ、ほかの絵は「基準の色 × 倍率 + ずれ」の粗い地図 (色の変化の地図) で描く。
+    /// 似た画像 (背景の朝・昼・夜や季節違いなど) を 1 枚の絵で共有するセットのビルド (settings.sharedBackground)。
+    /// 基準の 1 枚だけを入れ、ほかの絵は「基準の色 × 倍率 + ずれ」の粗い地図 (色の変化の地図) で描く。
     /// 地図で表せない所 (小さな文字・細い線など) だけ、その絵の専用のブロックを足し、境目が見えないように縁の色をまわりへ合わせる。
+    /// 基準の絵と専用のブロックは 1 枚に並べて、色違いなしのセットと同じやり方で作る (縮小率・ブロックの共有・縮小記録・拡大記録・RDO が使える)。
+    /// 地図は絵の中の位置で読むので、アトラスの中でブロックがどう並んでいてもよい。
     /// 描く側の計算は SpriteVariantCompressor.hlsl の SVC_SharedColor。
     /// </summary>
     public static partial class SpriteVariantBuilder
@@ -44,7 +46,7 @@ namespace SpriteVariantCompressor.Editor
                 return Mathf.Clamp01(v + (off - 128f) / 127f + (gain - 128f) / 127f * 2f * (v - 0.5f)) * 255f;
             }
 
-            /// <summary>描いた絵 (色違い k、元画像の scale 倍) のうち、基準の絵を読んだ画素に地図を当てる。</summary>
+            /// <summary>描いた絵 (色違い k) のうち、基準の絵を読んだ画素に地図を当てる。pos = 画素ごとの、作業用の画像の連続座標 (x が負 = 地図を当てない所)。</summary>
             public static void ApplyTo(SvcSetData d, int k, Color32[] px, float[] pos, int W)
             {
                 if (k == d.sharedBase) return;
@@ -56,10 +58,9 @@ namespace SpriteVariantCompressor.Editor
                 {
                     for (int i = y * W; i < (y + 1) * W; i++)
                     {
-                        float x = pos[i * 2], v = pos[i * 2 + 1];
-                        if (x < 0 || v > bh) continue; // 描かない所・専用のブロック (基準の絵より上にある)
+                        if (pos[i * 2] < 0) continue;
                         float r = px[i].r, g = px[i].g, b = px[i].b;
-                        Apply(map, mw, d.mapNodesX, d.mapNodesY, row, x, v, bw, bh, ref r, ref g, ref b);
+                        Apply(map, mw, d.mapNodesX, d.mapNodesY, row, pos[i * 2], pos[i * 2 + 1], bw, bh, ref r, ref g, ref b);
                         px[i] = new Color32((byte)(r + 0.5f), (byte)(g + 0.5f), (byte)(b + 0.5f), px[i].a);
                     }
                 });
@@ -71,7 +72,7 @@ namespace SpriteVariantCompressor.Editor
         const int SharedBlockTexels = 24;    // 専用のブロックの一辺の目安 (のりしろ込みのテクセル)
         internal const int SharedMaxVariants = 20; // 頂点に入る色違いのビットの数
 
-        /// <summary>このビルドで背景の共有を使うか (色違いが 1 枚だけなら使わない)。</summary>
+        /// <summary>このビルドで似た画像の共有を使うか (色違いが 1 枚だけなら使わない)。</summary>
         internal static bool UsesShared(SpriteVariantBuildSettings s, int variants) => s.sharedBackground && variants > 1;
 
         static SvcSetData BuildShared(IList<Texture2D> sources, IList<string> sourcePaths, SpriteVariantBuildSettings settings, IList<string> variantNames, out string logText)
@@ -88,9 +89,9 @@ namespace SpriteVariantCompressor.Editor
             // ---------------------------------------------------------- 読み込みと確認
             Progress(SVCLoc.T("元画像を読み込み中", "Reading sources"), 0.01f);
             int K = sources.Count, W = 0, H = 0;
-            if (settings.HasBase) throw new InvalidOperationException(SVCLoc.T("「似た背景を共有する」は追加の色違いでは使えません", "\"Share similar backgrounds\" cannot be used for add-on sets"));
-            if (!string.IsNullOrEmpty(settings.subAssetPattern)) throw new InvalidOperationException(SVCLoc.T("「似た背景を共有する」は複数の Sprite を入れるセットでは使えません", "\"Share similar backgrounds\" cannot be used with sub-assets"));
-            if (K > SharedMaxVariants) throw new InvalidOperationException(SVCLoc.T($"「似た背景を共有する」は {SharedMaxVariants} 枚までです", $"\"Share similar backgrounds\" supports up to {SharedMaxVariants} images"));
+            if (settings.HasBase) throw new InvalidOperationException(SVCLoc.T("「似た画像を共有する」は追加の色違いでは使えません", "\"Share similar images\" cannot be used for add-on sets"));
+            if (!string.IsNullOrEmpty(settings.subAssetPattern)) throw new InvalidOperationException(SVCLoc.T("「似た画像を共有する」は複数の Sprite を入れるセットでは使えません", "\"Share similar images\" cannot be used with sub-assets"));
+            if (K > SharedMaxVariants) throw new InvalidOperationException(SVCLoc.T($"「似た画像を共有する」は {SharedMaxVariants} 枚までです", $"\"Share similar images\" supports up to {SharedMaxVariants} images"));
             var src = new Color32[K][];
             for (int k = 0; k < K; k++)
             {
@@ -99,13 +100,37 @@ namespace SpriteVariantCompressor.Editor
                 else if (w != W || h != H) throw new InvalidOperationException(SVCLoc.T($"画像サイズが違います: {sources[k].name} は {w}x{h} (1 枚目は {W}x{H})", $"Image size differs: {sources[k].name} is {w}x{h} (first is {W}x{H})"));
                 src[k] = Retouch.Apply(src[k], W, H, settings.retouch, k);
                 if (src[k].Any(c => c.a < 255))
-                    throw new InvalidOperationException(SVCLoc.T($"「似た背景を共有する」は不透明な画像だけで使えます: {sources[k].name} に透明な所があります", $"\"Share similar backgrounds\" needs opaque images: {sources[k].name} has transparent pixels"));
+                    throw new InvalidOperationException(SVCLoc.T($"「似た画像を共有する」は不透明な画像だけで使えます: {sources[k].name} に透明な所があります", $"\"Share similar images\" needs opaque images: {sources[k].name} has transparent pixels"));
             }
+
+            // ---------------------------------------------------------- 縮小 (「縮小率」)。以後 W・H・src は縮小した絵、fullW・fullH・full は元の大きさの絵
+            var full = src;
+            int fullW = W, fullH = H;
+            float ds = Mathf.Clamp(settings.downscale, 0.1f, 1f);
+            if (ds < 0.999f)
+            {
+                Downscaler.easu = settings.filterMode == SVCFilter.Easu;
+                Downscaler.shape = true;
+                var pm = full.Select(Downscaler.Premul).ToArray();
+                float[][] weight = null;
+                if (EdgeSmooth.Enabled && Downscaler.easu && settings.downscaleMethod != SVCDownscale.Nearest)
+                {
+                    weight = new float[K][];
+                    for (int k = 0; k < K; k++) pm[k] = EdgeSmooth.Apply(pm[k], fullW, fullH, out _, out weight[k], keep: Retouch.Keep(fullW, fullH, settings.retouch, k));
+                }
+
+                src = Downscaler.Apply(pm, weight, fullW, fullH, ds, settings.downscaleMethod, out W, out H);
+                foreach (var p in src)
+                    for (int i = 0; i < p.Length; i++) p[i].a = 255;
+            }
+            else ds = 1f;
 
             int N = W * H, f = SVCFormats.Block(settings.indexBlock), quality = settings.compressionQuality;
             // 地図は縦に並べるので、枚数が多くてもテクスチャの高さが 4096 に収まる間隔にする
             float cell = Mathf.Max(Mathf.Clamp(settings.sharedMapCell, 4, 64), H / (4096f / Math.Max(1, K - 1) - 2)), tol = Mathf.Clamp(settings.sharedTolerance, 1, 50) / 100f;
-            int B = Math.Max(16, (SharedBlockTexels + f - 1) / f * f) - 2;
+            // 専用のブロックのまわりに付ける、となりの絵の幅。補間で外の色を拾わないため (FSR 1 は 2 画素先まで読む)
+            int gut = settings.filterMode == SVCFilter.Easu ? 2 : 1;
+            int B = Math.Max(16, (SharedBlockTexels + f - 1) / f * f) - 2 * gut;
             var rgb = src.Select(ToRgb).ToArray();
             Lap("read");
 
@@ -114,16 +139,16 @@ namespace SpriteVariantCompressor.Editor
             {
                 Progress(SVCLoc.T("基準の絵を選んでいます", "Choosing the base image"), 0.05f);
                 int q = K > 6 ? 4 : 2, hw = Math.Max(8, W / q), hh = Math.Max(8, H / q);
-                var small = rgb.Select(p => Shrink(p, W, H, hw, hh)).ToArray();
+                var tiny = rgb.Select(p => Shrink(p, W, H, hw, hh)).ToArray();
                 var one = Enumerable.Repeat(1f, hw * hh).ToArray();
                 var err = new double[K];
                 Parallel.For(0, K * K, i =>
                 {
                     int b = i / K, t = i % K;
                     if (b == t) return;
-                    var p = Predict(FitMap(small[b], small[t], one, hw, hh, cell / q, out int nx0, out int ny0), nx0, ny0, small[b], hw, hh);
+                    var p = Predict(FitMap(tiny[b], tiny[t], one, hw, hh, cell / q, out int nx0, out int ny0), nx0, ny0, tiny[b], hw, hh);
                     double e = 0;
-                    for (int j = 0; j < p.Length; j++) e += Math.Abs(p[j] - small[t][j]);
+                    for (int j = 0; j < p.Length; j++) e += Math.Abs(p[j] - tiny[t][j]);
                     lock (err) err[b] += e / p.Length;
                 });
                 for (int k = 1; k < K; k++) if (err[k] < err[baseK]) baseK = k;
@@ -131,15 +156,10 @@ namespace SpriteVariantCompressor.Editor
                 Lap("choose base");
             }
 
-            // ---------------------------------------------------------- 基準の絵を圧縮
+            // ---------------------------------------------------------- 描かれる基準の絵の見込み (そのまま圧縮したもの)。地図と専用のブロックを決めるのに使い、地図は最後に実際の絵で解き直す
             int aw = (W + f - 1) / f * f, bh = (H + f - 1) / f * f;
-            var baseIn = PadEdge(src[baseK], W, H, aw, bh);
-            var baseDec = SVCFormats.CompressIndex(baseIn, aw, bh, settings.indexBlock, quality, out string cerr, out byte[] baseRaw);
-            if (baseDec == null || baseRaw == null) throw new InvalidOperationException(settings.indexBlock + ": " + cerr);
-            long lz4Before = TextureUtil.Lz4Size(baseRaw);
-            float rdo = settings.rdoLz4 / 100f * 0.03f * 255f;
-            int rdoN = 0;
-            if (settings.rdoLz4 > 0) baseRaw = RdoAstc(baseRaw, baseDec, baseIn, null, aw, bh, f, rdo, out rdoN);
+            var baseDec = SVCFormats.CompressIndex(PadEdge(src[baseK], W, H, aw, bh), aw, bh, settings.indexBlock, quality, out string cerr, out _);
+            if (baseDec == null) throw new InvalidOperationException(settings.indexBlock + ": " + cerr);
             var A = new float[N * 3];
             for (int y = 0; y < H; y++)
                 for (int x = 0; x < W; x++)
@@ -180,15 +200,10 @@ namespace SpriteVariantCompressor.Editor
 
             Lap("maps and own blocks");
 
-            // ---------------------------------------------------------- 地図を 1 枚に並べる。圧縮はしない (ASTC にすると、粗い点の誤差が広い面のむらになって FLIP が 1.3〜2 dB 下がる)
-            int mw = nx, mh = ny * (K - 1);
-            var map = new Color32[mw * mh];
-            for (int k = 0; k < K; k++)
-                if (k != baseK) Array.Copy(maps[k], 0, map, SharedMap.Row(k, baseK) * nx * ny, nx * ny);
-
-            // ---------------------------------------------------------- 専用のブロック: 横につながったものを 1 つの四角形にして、基準の絵の上に詰める
+            // ---------------------------------------------------------- 専用のブロック: 横につながったものを 1 つの四角形にして、基準の絵の上の段に並べる
             var runs = new List<(int k, int x, int y, int w, int h)>();
-            int maxRun = Math.Max(1, (aw - 2) / B);
+            int maxRun = (W / f * f - 2 * gut) / B;
+            if (maxRun < 1) throw new InvalidOperationException(SVCLoc.T($"「似た画像を共有する」には画像が小さすぎます (縮小したあとの幅 {W})", $"The images are too small for \"Share similar images\" (width {W} after downscaling)"));
             for (int k = 0; k < K; k++)
                 if (own[k] != null)
                     for (int by = 0; by < gy; by++)
@@ -202,109 +217,216 @@ namespace SpriteVariantCompressor.Editor
                         }
 
             var shelves = new List<int>(); // 段ごとの、使った幅
-            int cellH = B + 2;
-            var rects = new List<int> { 0, 0, W, H, 0, 0, 0 };
-            var masks = new List<int> { 0 };
-            var slots = new List<(int k, int x, int y, int sx, int sy, int sw)>();
+            int cellH = B + 2 * gut;
+            var slots = new List<(int k, int x, int y, int w, int h, int sx, int sy, int sw)>();
             foreach (var r in runs.OrderByDescending(r => r.w).ThenBy(r => r.k).ThenBy(r => r.y).ThenBy(r => r.x))
             {
-                int need = (r.w + 2 + f - 1) / f * f, s = shelves.FindIndex(u => u + need <= aw);
+                int need = (r.w + 2 * gut + f - 1) / f * f, s = shelves.FindIndex(u => u + need <= W);
                 if (s < 0)
                 {
                     s = shelves.Count;
                     shelves.Add(0);
                 }
 
-                int sx = shelves[s], sy = bh + s * cellH;
+                slots.Add((r.k, r.x, r.y, r.w, r.h, shelves[s], bh + s * cellH, need));
                 shelves[s] += need;
-                rects.AddRange(new[] { r.x, r.y, r.w, r.h, sx + 1, sy + 1, 0 });
-                masks.Add(1 << r.k);
-                slots.Add((r.k, r.x, r.y, sx, sy, need));
             }
 
-            int ah = bh + shelves.Count * cellH;
-            var atlas = new Color32[aw * ah];
-            Array.Copy(baseIn, atlas, aw * bh);
-            for (int i = aw * bh; i < atlas.Length; i++) atlas[i] = atlas[i - aw]; // 使わない所は下の色を伸ばす (LZ4 で縮む)
+            // ---------------------------------------------------------- 1 枚に並べた絵 (基準の絵 + 専用のブロック。空きは透明)
+            int ch = H, fullC = fullH;
+            if (slots.Count > 0)
+            {
+                ch = (bh + shelves.Count * cellH + 3) / 4 * 4;
+                fullC = ch;
+                if (ds < 1f)
+                {
+                    // 縮小する前の絵も同じ並びで作る。縦の倍率が基準の絵とそろう高さを選ぶ (拡大記録が、縮小する前の絵の同じ位置から細かさを取り戻せるように)
+                    double ratio = fullH / (double)H, bestErr = double.MaxValue;
+                    int need = ch;
+                    for (int h = need; h < need + 64; h += 4)
+                    {
+                        int hi = (int)Math.Round(h * ratio);
+                        double e = Math.Abs(hi / (double)h - ratio);
+                        if (e < bestErr - 1e-9) (bestErr, ch, fullC) = (e, h, hi);
+                    }
+                }
+            }
+
+            var small = new Color32[W * ch];
+            for (int y = 0; y < Math.Min(ch, bh); y++) Array.Copy(src[baseK], Math.Min(y, H - 1) * W, small, y * W, W);
+            var slotAt = new int[W * ch]; // 画素 → 専用のブロックの番号 + 1
+            var fix = new float[K][];     // 縁の色をまわりへ合わせる補正
             for (int k = 0; k < K; k++)
             {
-                if (k == baseK) continue;
-                var P = new float[N * 3];
-                int row = SharedMap.Row(k, baseK);
-                Parallel.For(0, H, y =>
+                if (k == baseK || !own[k].Any(v => v)) continue;
+                var R = Membrane(Predict(maps[k], nx, ny, A, W, H), rgb[k], MaskOf(own[k], gx, B, W, H), W, H);
+                fix[k] = new float[R.Length];
+                for (int i = 0; i < R.Length; i++) fix[k][i] = R[i] - rgb[k][i];
+                for (int j = 0; j < slots.Count; j++)
                 {
-                    for (int x = 0; x < W; x++)
-                    {
-                        int o = (y * W + x) * 3;
-                        float r = A[o] * 255f, g = A[o + 1] * 255f, b = A[o + 2] * 255f;
-                        SharedMap.Apply(map, mw, nx, ny, row, x + 0.5f, y + 0.5f, W, H, ref r, ref g, ref b);
-                        (P[o], P[o + 1], P[o + 2]) = (r / 255f, g / 255f, b / 255f);
-                    }
-                });
-                var R = Membrane(P, rgb[k], MaskOf(own[k], gx, B, W, H), W, H);
-                foreach (var s in slots)
-                {
+                    var s = slots[j];
                     if (s.k != k) continue;
                     for (int y = 0; y < cellH; y++)
-                        for (int x = 0; x < s.sw; x++)
+                        for (int x = 0; x < s.w + 2 * gut; x++)
                         {
-                            int o = (Mathf.Clamp(s.y + y - 1, 0, H - 1) * W + Mathf.Clamp(s.x + x - 1, 0, W - 1)) * 3;
-                            atlas[(s.sy + y) * aw + s.sx + x] = new Color32((byte)(R[o] * 255 + 0.5f), (byte)(R[o + 1] * 255 + 0.5f), (byte)(R[o + 2] * 255 + 0.5f), 255);
+                            int o = (Mathf.Clamp(s.y + y - gut, 0, H - 1) * W + Mathf.Clamp(s.x + x - gut, 0, W - 1)) * 3, q = (s.sy + y) * W + s.sx + x;
+                            slotAt[q] = j + 1;
+                            small[q] = new Color32((byte)(R[o] * 255 + 0.5f), (byte)(R[o + 1] * 255 + 0.5f), (byte)(R[o + 2] * 255 + 0.5f), 255);
                         }
                 }
             }
 
-            Progress(SVCLoc.T("圧縮中", "Compressing"), 0.75f);
-            byte[] raw = baseRaw;
-            if (ah > bh)
+            var canvas = small;
+            if (ds < 1f)
             {
-                // 基準の部分は、地図を合わせたときと同じブロックを使う (ブロックの境目で分けてあるので、そのままつなげられる)
-                var part = new Color32[aw * (ah - bh)];
-                Array.Copy(atlas, aw * bh, part, 0, part.Length);
-                var ownDec = SVCFormats.CompressIndex(part, aw, ah - bh, settings.indexBlock, quality, out cerr, out byte[] ownRaw);
-                if (ownDec == null || ownRaw == null) throw new InvalidOperationException(settings.indexBlock + ": " + cerr);
-                lz4Before += TextureUtil.Lz4Size(ownRaw);
-                raw = baseRaw.Concat(ownRaw).ToArray();
-                if (settings.rdoLz4 > 0)
+                canvas = new Color32[fullW * fullC];
+                float sx = W / (float)fullW, sy = ch / (float)fullC;
+                Parallel.For(0, fullC, y =>
                 {
-                    var hold = new byte[raw.Length / 16];
-                    for (int i = 0; i < baseRaw.Length / 16; i++) hold[i] = 1;
-                    raw = RdoAstc(raw, baseDec.Concat(ownDec).ToArray(), atlas, null, aw, ah, f, rdo, out int n2, hold);
-                    rdoN += n2;
+                    float wy = (y + 0.5f) * sy;
+                    for (int x = 0; x < fullW; x++)
+                    {
+                        if (y < fullH || wy < bh)
+                        {
+                            canvas[y * fullW + x] = full[baseK][Math.Min(y, fullH - 1) * fullW + x];
+                            continue;
+                        }
+
+                        float wx = (x + 0.5f) * sx;
+                        int j = slotAt[Math.Min(ch - 1, (int)wy) * W + Math.Min(W - 1, (int)wx)] - 1;
+                        if (j < 0) continue;
+                        var s = slots[j];
+                        float tx = Mathf.Clamp(s.x - gut + wx - s.sx, 0.5f, W - 0.5f), ty = Mathf.Clamp(s.y - gut + wy - s.sy, 0.5f, H - 0.5f);
+                        var c = Bilinear(full[s.k], fullW, fullH, tx / W * fullW - 0.5f, ty / H * fullH - 0.5f) + Bilinear(fix[s.k], W, H, tx - 0.5f, ty - 0.5f) * 255f;
+                        canvas[y * fullW + x] = new Color32((byte)(Mathf.Clamp(c.x, 0, 255) + 0.5f), (byte)(Mathf.Clamp(c.y, 0, 255) + 0.5f), (byte)(Mathf.Clamp(c.z, 0, 255) + 0.5f), 255);
+                    }
+                });
+            }
+
+            Lap("arrange own blocks");
+
+            // ---------------------------------------------------------- 並べた絵を、色違いなしのセットと同じやり方で詰めて圧縮する (ブロックの共有・縮小記録・拡大記録・RDO など)
+            var inner = settings.Clone();
+            inner.sharedBackground = false;
+            inner.noVariants = true;
+            inner.autoTune = inner.cropToContent = inner.alignVariants = inner.useSkinning = inner.generatePhysicsShape = false;
+            inner.measureQuality = inner.measureBaseline = false;
+            inner.sizeTarget = 0;
+            // 拡大記録・ならさない所の指定は、基準の絵のものだけ引き継ぐ (ほかの手直しは、もう当ててある)。座標は左上からなので、上に足した分だけずらす
+            inner.retouch = settings.retouch.Where(r => (r.tool == "magnify" || r.tool == "keep") && (r.variant < 0 || r.variant == baseK)).Select(r =>
+            {
+                var c = r.Clone();
+                c.variant = -1;
+                c.y += fullC - fullH;
+                return c;
+            }).ToList();
+            if (ds < 1f) (inner.presetSmall, inner.presetSmallW, inner.presetSmallH) = (small, W, ch);
+            inner.noRepair = true; // 並べた絵は大きいので、1 回の作り直しに 10 秒以上かかる
+            (inner.mirrorAreaW, inner.mirrorAreaH) = (W, H);
+            var tex = new Texture2D(fullW, fullC, TextureFormat.RGBA32, false) { name = variantNames[baseK], hideFlags = HideFlags.HideAndDontSave };
+            SvcSetData packed;
+            string innerLog = null;
+            try
+            {
+                tex.SetPixels32(canvas);
+                tex.Apply(false, false);
+                packed = MeasuredRefine.Build(inner, () => BuildDataOnce(new[] { tex }, new[] { SharedCanvasPath }, inner, new[] { variantNames[baseK] }, out innerLog));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(tex);
+            }
+
+            foreach (var line in (innerLog ?? "").Split('\n'))
+                if (line.Trim().Length > 0) log.AppendLine("  " + line.TrimEnd());
+            Lap("pack and compress");
+
+            // ---------------------------------------------------------- 実際に描かれる基準の絵で地図を解き直し、1 枚に並べる。圧縮はしない (ASTC にすると、粗い点の誤差が広い面のむらになって FLIP が 1.3〜2 dB 下がる)
+            var drawn = SVCRender.RenderVariant(packed, 0, 1, out int dw, out int dh, workScale: true);
+            if (drawn == null || dw < W || dh < H) throw new InvalidOperationException("could not draw the base image");
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    var c = drawn[y * dw + x];
+                    int o = (y * W + x) * 3;
+                    (A[o], A[o + 1], A[o + 2]) = (c.r / 255f, c.g / 255f, c.b / 255f);
+                }
+
+            int mw = nx, mh = ny * (K - 1);
+            var map = new Color32[mw * mh];
+            for (int k = 0; k < K; k++)
+            {
+                if (k == baseK) continue;
+                var m = FitMap(A, rgb[k], MaskOf(own[k], gx, B, W, H).Select(v => v ? 0f : 1f).ToArray(), W, H, cell, out _, out _);
+                Array.Copy(m, 0, map, SharedMap.Row(k, baseK) * nx * ny, nx * ny);
+            }
+
+            Lap("final maps");
+
+            // ---------------------------------------------------------- 区間を元の位置へ戻す: 並べた絵の区間を、基準の絵・専用のブロックの範囲ごとに切り取る
+            var rects = new List<int>();
+            var masks = new List<int>();
+            var clips = new List<int>();
+            var bilinear = new List<int>();
+            const int S7 = DiceLayout.Stride;
+            var qr = packed.QuadRects;
+            var ir = packed.report.indexRect;
+            double drawnArea = 0, shrunk = 0, magnified = 0, reused = 0;
+            void Place(RectInt area, int dx, int dy, int mask)
+            {
+                for (int r = 0; r < qr.Length / S7; r++)
+                {
+                    int o = r * S7, x0 = qr[o] + ir.x, y0 = qr[o + 1] + ir.y;
+                    int cx0 = Math.Max(area.xMin, x0), cy0 = Math.Max(area.yMin, y0), cx1 = Math.Min(area.xMax, x0 + qr[o + 2]), cy1 = Math.Min(area.yMax, y0 + qr[o + 3]);
+                    if (cx1 <= cx0 || cy1 <= cy0) continue;
+                    rects.AddRange(new[] { x0 + dx, y0 + dy, qr[o + 2], qr[o + 3], qr[o + 4], qr[o + 5], qr[o + 6] });
+                    clips.AddRange(new[] { cx0 + dx, cy0 + dy, cx1 - cx0, cy1 - cy0 });
+                    masks.Add(mask);
+                    bilinear.Add(packed.IsBilinear(r) ? 1 : 0);
+                    double a = (double)(cx1 - cx0) * (cy1 - cy0), ar = DiceLayout.AreaRatio(qr, r);
+                    drawnArea += a;
+                    if (ar < 1) shrunk += a;
+                    if (ar > 1) magnified += a;
+                    if ((qr[o + 6] & DiceLayout.ReuseFlag) != 0) reused += a;
                 }
             }
 
-            Lap("pack and compress");
+            Place(new RectInt(0, 0, W, H), 0, 0, 0);
+            foreach (var s in slots) Place(new RectInt(s.sx + gut, s.sy + gut, s.w, s.h), s.x - s.sx - gut, s.y - s.sy - gut, 1 << s.k);
 
             // ---------------------------------------------------------- 書き出す内容
             GetSpriteInfo(sources[0], W, H, out Vector2 pivotPx, out float ppu);
-            if (settings.pixelsPerUnit > 0) ppu = settings.pixelsPerUnit;
+            if (settings.pixelsPerUnit > 0) ppu = settings.pixelsPerUnit * W / fullW; // 縮小しても、表示の大きさは変えない
             var pivot = settings.pivot != SVCPivot.Source ? PivotFraction(settings.pivot, settings.customPivot) : new Vector2(pivotPx.x / W, pivotPx.y / H);
+            var pr = packed.report;
             var report = new SpriteVariantReport
             {
-                sourceWidth = W, sourceHeight = H, indexRect = new RectInt(0, 0, W, H), downscale = 1f,
-                indexFormat = settings.indexBlock.ToString(), indexBytes = SVCFormats.Bytes(settings.indexBlock, aw, ah),
+                sourceWidth = W, sourceHeight = H, indexRect = new RectInt(0, 0, W, H), downscale = ds,
+                indexFormat = settings.indexBlock.ToString(), indexBytes = pr.indexBytes,
                 paletteBytes = mw * mh * 4,
-                baselineFormat = settings.baselineBlock.ToString(), baselineBytesTotal = K * SVCFormats.Bytes(settings.baselineBlock, W, H),
-                mirror = "", alignment = "", metric = (int)settings.qualityMetric,
-                indexQuads = runs.Count + 1, variantBlocks = runs.Count,
+                baselineFormat = settings.baselineBlock.ToString(), baselineBytesTotal = K * SVCFormats.Bytes(settings.baselineBlock, fullW, fullH),
+                mirror = pr.mirror, gridOffsetX = pr.gridOffsetX, gridOffsetY = pr.gridOffsetY, alignment = "", metric = (int)settings.qualityMetric,
+                indexQuads = masks.Count, variantBlocks = masks.Count(m => m != 0),
                 variantBlockAreaRatio = (float)(runs.Sum(r => (double)r.w * r.h) / N),
-                rdoBlocks = rdoN, lz4BeforeRdo = lz4Before, lz4AfterRdo = TextureUtil.Lz4Size(raw),
-                notes = SVCLoc.T($"似た背景を共有: 基準の絵は「{variantNames[baseK]}」。ほかの絵は色の変化の地図 ({nx} x {ny}) と専用のブロックで描きます。",
-                    $"Sharing similar backgrounds: the base image is \"{variantNames[baseK]}\"; the others are drawn with a color map ({nx} x {ny}) plus their own blocks."),
+                shrunkAreaRatio = (float)(shrunk / drawnArea), magnifiedAreaRatio = (float)(magnified / drawnArea), reusedAreaRatio = (float)(reused / drawnArea),
+                rdoBlocks = pr.rdoBlocks, lz4BeforeRdo = pr.lz4BeforeRdo, lz4AfterRdo = pr.lz4AfterRdo,
+                notes = SVCLoc.T($"似た画像を共有: 基準の絵は「{variantNames[baseK]}」。ほかの絵は色の変化の地図 ({nx} x {ny}) と専用のブロックで描きます。",
+                    $"Sharing similar images: the base image is \"{variantNames[baseK]}\"; the others are drawn with a color map ({nx} x {ny}) plus their own blocks."),
             };
-            if (settings.downscale < 0.999f)
-                report.notes += "\n" + SVCLoc.T("「縮小率」は、背景の共有では使いません。", "\"Downscale\" is not used when sharing backgrounds.");
+            if (ds < 1f)
+                report.notes += "\n" + SVCLoc.T($"縮小率 {ds:0.##}: 画質は元画像の大きさで描いて元画像と比べています (縮小で失われた分を含む。目安の画質も同じ縮小率で測ったもの)。",
+                    $"Downscale {ds:0.##}: quality is measured by drawing at the original size and comparing with the original (including what downscaling lost; the reference uses the same downscale).");
             var data = new SvcSetData
             {
-                gridSize = settings.gridSize, variantNames = variantNames.ToArray(), indexWidth = aw, indexHeight = ah,
-                pixelsPerUnit = ppu, heightScale = 1f, pivot = pivot, plain = true,
-                edgeInset = settings.filterMode == SVCFilter.Point ? EdgeInset : 0f,
-                indexBlock = settings.indexBlock, compressionQuality = quality, paletteFormat = SVCPaletteFormat.Uncompressed,
+                gridSize = settings.gridSize, variantNames = variantNames.ToArray(), indexWidth = packed.indexWidth, indexHeight = packed.indexHeight,
+                pixelsPerUnit = ppu, heightScale = H / (float)fullH * fullW / W, pivot = pivot, plain = true,
+                edgeInset = packed.edgeInset,
+                indexBlock = packed.indexBlock, compressionQuality = quality, paletteFormat = SVCPaletteFormat.Uncompressed,
                 sourceGuids = sourcePaths.Select(AssetDatabase.AssetPathToGUID).ToArray(), sourcePaths = sourcePaths.ToArray(),
                 settings = settings, report = report, builderVersion = BuilderVersion,
-                diceBlock = B, diceRects = rects.ToArray(), diceMasks = masks.ToArray(),
-                indexPng = TextureUtil.EncodePng(atlas, aw, ah), indexAstc = raw,
+                diceBlock = packed.diceBlock > 0 ? packed.diceBlock : B, diceRects = rects.ToArray(), diceMasks = masks.ToArray(), diceClips = clips.ToArray(),
+                diceBilinear = packed.diceBilinear != null && packed.diceBilinear.Length > 0 ? bilinear.ToArray() : null,
+                indexPng = packed.indexPng, indexAstc = packed.indexAstc,
                 sharedBase = baseK, mapNodesX = nx, mapNodesY = ny, mapWidth = mw, mapHeight = mh,
                 mapPng = TextureUtil.EncodePng(map, mw, mh),
             };
@@ -316,16 +438,43 @@ namespace SpriteVariantCompressor.Editor
 
             // ---------------------------------------------------------- 画質 (シェーダーと同じ計算で描いて元画像と比べる)
             Progress(SVCLoc.T("画質を計測中", "Measuring quality"), 0.85f);
-            MeasureShared(data, src, W, H, settings);
+            MeasureShared(data, full, fullW, fullH, settings);
             Lap("quality");
 
             report.drawPixels = N + runs.Sum(r => (long)r.w * r.h) / Math.Max(1, K); // 専用のブロックは基準の絵に重ねて描く (1 枚の平均)
-            report.opaquePixels = report.baselineDrawPixels = N;
-            report.distTextureBytes = TextureUtil.Lz4HcSize(raw) + TextureUtil.Lz4HcSize(map.SelectMany(c => new[] { c.r, c.g, c.b, c.a }).ToArray());
+            report.opaquePixels = N;
+            report.baselineDrawPixels = N;
+            report.distTextureBytes = pr.distTextureBytes + TextureUtil.Lz4HcSize(map.SelectMany(c => new[] { c.r, c.g, c.b, c.a }).ToArray());
             EstimateOtherBytes(data);
             log.AppendLine($"Total: {sw.Elapsed.TotalSeconds:F2}s");
             logText = log.ToString();
             return data;
+        }
+
+        /// <summary>並べた絵の仮のパス (元画像のファイルは無い)。</summary>
+        internal const string SharedCanvasPath = "pvshared:canvas";
+
+        static Vector3 Bilinear(Color32[] p, int W, int H, float x, float y) => Bilinear((i, c) => c == 0 ? p[i].r : c == 1 ? p[i].g : p[i].b, W, H, x, y);
+        static Vector3 Bilinear(float[] p, int W, int H, float x, float y) => Bilinear((i, c) => p[i * 3 + c], W, H, x, y);
+
+        static Vector3 Bilinear(Func<int, int, float> at, int W, int H, float x, float y)
+        {
+            x = Mathf.Clamp(x, 0, W - 1);
+            y = Mathf.Clamp(y, 0, H - 1);
+            int x0 = (int)x, y0 = (int)y, x1 = Math.Min(W - 1, x0 + 1), y1 = Math.Min(H - 1, y0 + 1);
+            float fx = x - x0, fy = y - y0;
+            var v = Vector3.zero;
+            for (int c = 0; c < 3; c++)
+                v[c] = Mathf.Lerp(Mathf.Lerp(at(y0 * W + x0, c), at(y0 * W + x1, c), fx), Mathf.Lerp(at(y1 * W + x0, c), at(y1 * W + x1, c), fx), fy);
+            return v;
+        }
+
+        /// <summary>画像の左下の w × h。</summary>
+        static Color32[] CropCorner(Color32[] p, int W, int w, int h)
+        {
+            var o = new Color32[w * h];
+            for (int y = 0; y < h; y++) Array.Copy(p, y * W, o, y * w, w);
+            return o;
         }
 
         static void MeasureShared(SvcSetData data, Color32[][] src, int W, int H, SpriteVariantBuildSettings settings)
@@ -361,8 +510,10 @@ namespace SpriteVariantCompressor.Editor
             var fmt = SVCFormats.ToTextureFormat(settings.baselineBlock);
             for (int k = 0; k < K; k++)
             {
-                r.baselinePsnr[k] = BaselinePsnr(src[k], W, H, fmt, settings.compressionQuality, out long dist, out var bc);
-                (r.baselineSpotRatio[k], r.baselineBandRatio[k]) = BaselineSpots(src[k], W, H, fmt, settings.compressionQuality);
+                // 縮小したら、目安の画質も同じ縮小率で測る (大きさは縮小しない元画像のもの)
+                r.baselinePsnr[k] = BaselinePsnr(src[k], W, H, fmt, settings.compressionQuality, out long dist, out var bc, r.downscale, settings.downscaleMethod);
+                (r.baselineSpotRatio[k], r.baselineBandRatio[k]) = BaselineSpots(src[k], W, H, fmt, settings.compressionQuality, r.downscale, settings.downscaleMethod);
+                if (r.downscale < 0.999f) dist = FullSizeDistBytes(src[k], W, H, settings);
                 r.baselineDistTextureBytes += dist;
                 r.diffCellMedian[k] = r.cellsBelowBaseline[k] = float.NaN;
                 if (cells[k] == null || bc == null) continue;

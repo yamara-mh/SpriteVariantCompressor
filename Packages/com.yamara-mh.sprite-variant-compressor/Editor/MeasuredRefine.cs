@@ -109,7 +109,7 @@ namespace SpriteVariantCompressor.Editor
                 fb.betweenSeconds = sw.Elapsed.TotalSeconds;
                 fb.pass1 = false;
                 var d1 = build();
-                if (d1 == null || !d1.IsDiced || d1.VariantCount != 1 || !FixDamage(settings)) return d1;
+                if (d1 == null || !d1.IsDiced || d1.VariantCount != 1 || settings.noRepair || !FixDamage(settings)) return d1;
                 // 直しては描き戻して確かめる。作り直すと圧縮のブロックの切れ目がずれ、無事だった所が崩れることもあるので、崩れの一番少ないものを使う
                 var best = d1;
                 double bestLeft = double.MaxValue;
