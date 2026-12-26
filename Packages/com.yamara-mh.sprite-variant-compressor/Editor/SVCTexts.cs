@@ -382,15 +382,15 @@
             "Saves the palette, and colors match compressing the original directly. With dicing, sharing and cropping it can be smaller than a normal sprite.",
             "Color variants cannot be added later (it cannot be a base for add-ons either); it has to be rebuilt.");
 
-        public static readonly LocText SharedBackground = S("似た背景を共有する (朝昼夜・季節違い)", "Share similar backgrounds (day/night, seasons)",
-            "同じ場所を描いた不透明な背景 (朝・昼・夜、季節違いなど) を 1 つのセットにまとめるときに使います。パレットの代わりに、基準の 1 枚を丸ごと入れ、ほかの絵は「基準の色をどう変えるか」の粗い地図で描きます。地図で表せない所 (小さな文字・細い線など) だけ、その絵の専用のブロックを足します。基準の絵は自動で選びます。",
-            "光の当たり方・色味がなめらかに変わる絵では、2 枚目からの容量が 1 枚分の 1〜3 割ほどで済みます。色の多い背景でも、パレットのように色が足りなくなりません。",
-            "不透明で、大きさと構図が同じ絵だけで使えます (20 枚まで)。もとの絵をそのまま圧縮するより画質は下がり、地図の点より細かい影の縁・ごく小さな星などはぼけたり消えたりします。自動調整・ダイシング・縮小率・拡大記録などの設定は使いません。",
-            "For opaque backgrounds of the same place (morning, day, night, seasons) in one set. Instead of palettes, one base image is stored whole and the others are drawn from it with a coarse map of how its colors change. Only places the map cannot express (clock digits, the view outside) get their own blocks. The base image is chosen automatically.",
-            "When lighting and tint change smoothly, each extra image costs about 10-30% of a full one. Images with many colors do not run out of palette entries.",
-            "Only for opaque images with the same size and composition (up to 20). Quality is below compressing each original; shadow edges finer than the map and tiny stars may blur or vanish. Auto-tune, dicing, downscale, magnify and similar settings are not used.");
+        public static readonly LocText SharedBackground = S("似た画像を共有する (色の変化と差分だけを記録)", "Share similar images (store color changes and differences)",
+            "構図が同じで、光の当たり方・色味や一部分だけが違う不透明な画像 (背景の朝・昼・夜や季節違い、一枚絵の差分など) を 1 つのセットにまとめるときに使います。パレットの代わりに基準の 1 枚を入れ、ほかの絵は「基準の色をどう変えるか」の粗い地図で描きます。地図で表せない所だけ、その絵の専用のブロックを足します。基準の絵は自動で選びます。縮小率・ブロックの共有・縮小記録・拡大記録・RDO などは、基準の絵と専用のブロックの両方にかかります。",
+            "色の変化がなめらかな絵では、2 枚目からの容量が小さく済みます。色の多い絵でも、パレットのように色が足りなくなりません。",
+            "不透明で、大きさと構図が同じ絵だけで使えます (20 枚まで)。もとの絵をそのまま圧縮するより画質は下がり、違う所が多い絵では容量もほとんど減りません。自動調整は使いません。拡大記録は時間がかかり、容量も増えるので、オンにすると拡大記録と最適加工を外します (あとから使えます)。",
+            "For opaque images with the same composition that differ in lighting, tint or a few places (a background at day and night or in different seasons, variations of one illustration) in one set. Instead of palettes, one base image is stored and the others are drawn from it with a coarse map of how its colors change. Only places the map cannot express get their own blocks. The base image is chosen automatically. Downscale, block sharing, shrink, magnify and RDO apply to both the base image and the own blocks.",
+            "When colors change smoothly, extra images cost little. Images with many colors do not run out of palette entries.",
+            "Only for opaque images with the same size and composition (up to 20). Quality is below compressing each original, and images with many differences save almost nothing. Auto-tune is not used. Magnify takes time and adds size, so turning this on turns off magnify and image optimization (you can turn them back on).");
 
-        public static readonly LocText SharedTolerance = S("背景の共有の許容誤差 (%)", "Background share tolerance (%)",
+        public static readonly LocText SharedTolerance = S("似た画像の共有の許容誤差 (%)", "Similar image share tolerance (%)",
             "地図で描いた絵と元画像の、見て気づく差 (FLIP) がこれを超えるブロックを、その絵の専用のブロックにします。",
             "小さくするほど、細かい違い (星・影の縁など) が残ります。",
             "小さくするほど専用のブロックが増え、容量が増えます。",

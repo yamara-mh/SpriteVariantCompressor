@@ -444,7 +444,7 @@ namespace SpriteVariantCompressor.Editor
                             }
 
                             if ((kind[i] & bit) == 0 || !Visible(i)) continue;
-                            var g = ToGui(rects[i * S], rects[i * S + 1], rects[i * S + 2], rects[i * S + 3]);
+                            var g = ToGui(data.VisibleRect(i).x, data.VisibleRect(i).y, data.VisibleRect(i).width, data.VisibleRect(i).height);
                             Frame(g, MapColors[c], c >= 2 ? 1 : 0);
                             if (c == 3 && g.Contains(ev.mousePosition)) hover = i;
                         }
@@ -454,7 +454,7 @@ namespace SpriteVariantCompressor.Editor
                     if (MapShow[5] && data.diceMasks != null)
                         for (int i = 0; i < R && i < data.diceMasks.Length; i++)
                             if (data.diceMasks[i] == mask)
-                                Frame(ToGui(rects[i * S], rects[i * S + 1], rects[i * S + 2], rects[i * S + 3]), MapColors[5], 1);
+                                Frame(ToGui(data.VisibleRect(i).x, data.VisibleRect(i).y, data.VisibleRect(i).width, data.VisibleRect(i).height), MapColors[5], 1);
 
                     if (cells && MapShow[4])
                         for (int c = 0; c < N * N; c++)
@@ -485,7 +485,7 @@ namespace SpriteVariantCompressor.Editor
                     // 共有の対応に線を引く
                     if (hover != -1)
                     {
-                        Vector2 Center(int i) => ToGui(rects[i * S], rects[i * S + 1], rects[i * S + 2], rects[i * S + 3]).center;
+                        Vector2 Center(int i) => ToGui(data.VisibleRect(i).x, data.VisibleRect(i).y, data.VisibleRect(i).width, data.VisibleRect(i).height).center;
                         Vector2 SrcCenter(int i) => ToGui(srcArea[i].x, srcArea[i].y, srcArea[i].width, srcArea[i].height).center;
                         Handles.BeginGUI();
                         if (hover >= 0)
@@ -547,7 +547,7 @@ namespace SpriteVariantCompressor.Editor
 
         internal static Texture2D RawSource(string path)
         {
-            if (string.IsNullOrEmpty(path)) return null;
+            if (string.IsNullOrEmpty(path) || path == SpriteVariantBuilder.SharedCanvasPath) return null;
             try
             {
                 var t = SubAssets.WriteTime(path);
@@ -943,7 +943,7 @@ namespace SpriteVariantCompressor.Editor
             for (int i = 0; i < q.Length / S; i++)
             {
                 int w = q[i * S + 2], h = q[i * S + 3], t = q[i * S + 6];
-                double a = (double)w * h;
+                double a = (double)data.VisibleRect(i).width * data.VisibleRect(i).height;
                 all += a;
                 float scale = ds * Mathf.Max(SpriteVariantBuilder.DiceLayout.TexW(t, w) / (float)w, SpriteVariantBuilder.DiceLayout.TexH(t, h) / (float)h);
                 if (scale <= limit && !data.IsBilinear(i)) easu += a;
@@ -984,7 +984,7 @@ namespace SpriteVariantCompressor.Editor
             {
                 easu = PlainEasuShare(data);
                 reads = easu * 12 + (1 - easu) * (1 + 4 * Mathf.Clamp01(r.translucentRatio));
-                // 似た背景の共有: 基準以外の絵は、地図をもう 1 回読む。平均で出す
+                // 似た画像の共有: 基準以外の絵は、地図をもう 1 回読む。平均で出す
                 if (data.IsShared) reads += 1f * (data.VariantCount - 1) / data.VariantCount;
             }
 

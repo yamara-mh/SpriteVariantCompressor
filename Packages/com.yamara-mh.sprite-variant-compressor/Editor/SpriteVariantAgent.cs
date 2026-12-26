@@ -111,13 +111,13 @@ namespace SpriteVariantCompressor.Editor
                 var b = new BlockInfo
                 {
                     index = i,
-                    x = rects[o], y = rects[o + 1], w = w, h = h,
+                    x = d.VisibleRect(i).x, y = d.VisibleRect(i).y, w = d.VisibleRect(i).width, h = d.VisibleRect(i).height,
                     texScaleX = tw / (float)w, texScaleY = th / (float)h,
                     orientation = shared ? t & 7 : 0,
                     regionShare = (t & SpriteVariantBuilder.DiceLayout.RegionFlag) != 0,
                 };
                 b.kind = shared ? "shared" : tw * th < w * h ? "shrunk" : tw * th > w * h ? "magnified" : "atlas";
-                var img = WorkToImage(d, b.x, b.y + h - 1);
+                var img = WorkToImage(d, b.x, b.y + b.h - 1);
                 b.imgX = img.x;
                 b.imgY = img.y;
                 int mask = d.diceMasks != null && i < d.diceMasks.Length ? d.diceMasks[i] : 0;

@@ -161,7 +161,7 @@ namespace SpriteVariantCompressor.Editor
         public bool HasBones => boneData != null && boneData.Length >= 13;
         // ---- 単純描画 (パレット不使用)。インデックスに色をそのまま入れる
         public bool plain;
-        // ---- 似た背景の共有 (plain = true)。基準の絵がインデックスの左下に丸ごと入り、その上に専用のブロックが並ぶ。
+        // ---- 似た画像の共有 (plain = true)。基準の絵がインデックスの左下に丸ごと入り、その上に専用のブロックが並ぶ。
         // ほかの絵は、基準の絵の色に色の変化の地図 (RGB = ずれ、A = 倍率。縦に基準以外の絵) を当てて描く
         public int sharedBase;             // 基準の絵の番号
         public int mapNodesX, mapNodesY;   // 地図の点の数 (0 = 共有していない)
@@ -178,6 +178,18 @@ namespace SpriteVariantCompressor.Editor
         public int[] diceRects;
         public int[] diceMasks;    // 区間ごとの描く色違い (ビット。0 = 全部)。null なら全部。色違いごとのブロックを作ったときだけ
         public int[] diceBilinear; // 区間ごとの、FSR 1 のセットでもバイリニアで描く印 (1)。null・空なら全部同じ (倍率だけで決まる)
+        // 似た画像の共有だけ: 区間ごとの、実際に描く範囲 (x0, y0, w, h。作業用の画像の画素)。基準の絵と専用のブロックを 1 枚に並べて詰めたあと、
+        // 区間を元の位置へ戻すので、区間がとなりのブロックにまたがっていれば切り取って描く。null・空なら区間の全部を描く
+        public int[] diceClips;
+        /// <summary>四角形 r の描く範囲 (作業用の画像の画素)。</summary>
+        public RectInt VisibleRect(int r)
+        {
+            var q = diceClips != null && diceClips.Length >= (r + 1) * 4 && IsDiced ? diceClips : null;
+            if (q != null) return new RectInt(q[r * 4], q[r * 4 + 1], q[r * 4 + 2], q[r * 4 + 3]);
+            q = QuadRects;
+            int o = r * SpriteVariantBuilder.DiceLayout.Stride;
+            return new RectInt(q[o], q[o + 1], q[o + 2], q[o + 3]);
+        }
         /// <summary>区間 r をバイリニアで描く印があるか。</summary>
         public bool IsBilinear(int r) => diceBilinear != null && r >= 0 && r < diceBilinear.Length && diceBilinear[r] != 0;
         /// <summary>頂点に入れる印: 描く色違い (ビット 0〜19) とバイリニアで描く印。</summary>

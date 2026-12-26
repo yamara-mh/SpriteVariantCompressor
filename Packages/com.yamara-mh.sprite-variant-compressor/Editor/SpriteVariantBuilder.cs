@@ -94,7 +94,7 @@ namespace SpriteVariantCompressor.Editor
         const float NaturalLooseness = 2f;
 
         /// <summary>作られるものが変わった版。入力ハッシュに入るので、画面だけの変更では上げない (全部作り直しになるため)。</summary>
-        public const string BuilderVersion = "0.100.0";
+        public const string BuilderVersion = "0.101.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -253,7 +253,7 @@ namespace SpriteVariantCompressor.Editor
             h.Append(BuilderVersion);
             // useGpu は速さだけの設定なので、切り替えても作り直さない
             // 自動調整がオンなら、自動で決める項目は結果なので含めない
-            // (似た背景の共有では自動調整をしない)
+            // (似た画像の共有では自動調整をしない)
             bool tuned = settings.autoTune && !UsesShared(settings, sourcePaths.Count);
             var hs = tuned ? SpriteVariantAutoTuner.Normalize(settings) : settings.Clone();
             hs.useGpu = true;
@@ -393,10 +393,13 @@ namespace SpriteVariantCompressor.Editor
             if (UsesShared(settings, sources.Count))
             {
                 if (options.layoutOnly)
-                    throw new InvalidOperationException(SVCLoc.T("「似た背景を共有する」では、並べ方の予測は使えません (そのままビルドしてください)", "Layout prediction is not available with \"Share similar backgrounds\" (just build)"));
+                    throw new InvalidOperationException(SVCLoc.T("「似た画像を共有する」では、並べ方の予測は使えません (そのままビルドしてください)", "Layout prediction is not available with \"Share similar images\" (just build)"));
                 Quality.Metric = settings.qualityMetric;
                 BurstOps.Warm();
                 data = BuildShared(sources, sourcePaths, settings, variantNames, out log);
+                log += MeasureEnlarged(data, sources, settings);
+                Flip.ClearCache();
+                BurstOps.ClearPool();
                 WriteResult(res, options, data, log, settings, inputHash, sw);
                 return;
             }
@@ -664,7 +667,9 @@ namespace SpriteVariantCompressor.Editor
                                 Lap("smooth along lines for FSR 1");
                             }
 
-                            src = Downscaler.Apply(pm, smoothWeight, W, H, ds, bs.downscaleMethod, out nw, out nh);
+                            // 似た画像の共有: 縮小した絵は渡されたものを使う (専用のブロックは、縮小した絵の画素に合わせて並べてある)
+                            if (settings.presetSmall != null) (src, nw, nh) = (new[] { (Color32[])settings.presetSmall.Clone() }, settings.presetSmallW, settings.presetSmallH);
+                            else src = Downscaler.Apply(pm, smoothWeight, W, H, ds, bs.downscaleMethod, out nw, out nh);
                             // 縮小で失われた分 (縮小して描き戻した絵と元の差)。拡大記録で取り戻す所を選ぶのと、品質レポートに使う
                             // 拡大記録のテクセル: バイリニアで描くなら、線に沿ってならす前の元画像から作る (ならすのは FSR 1 のためなので、
                             // 細かい文字がかすれるだけになる)。FSR 1 で描くなら、ならした絵から、FSR 1 で描いた結果が合うように作る
@@ -905,7 +910,9 @@ namespace SpriteVariantCompressor.Editor
                         Progress(SVCLoc.T("対称線を探しています", "Finding mirror lines"), 0.03f);
                         var notes = new List<string>();
                         var fbMirror = MeasuredRefine.Current;
-                        var axes = fbMirror?.mirrorAxes ?? MirrorDetector.DetectBoth(src, cwW, chW);
+                        // 似た画像の共有では、基準の絵の範囲 (左下) だけで探す (上に並べた専用のブロックは対称でない)
+                        int mirrorW = settings.mirrorAreaW > 0 ? Math.Min(cwW, settings.mirrorAreaW) : cwW, mirrorH = settings.mirrorAreaH > 0 ? Math.Min(chW, settings.mirrorAreaH) : chW;
+                        var axes = fbMirror?.mirrorAxes ?? MirrorDetector.DetectBoth(mirrorW == cwW && mirrorH == chW ? src : src.Select(p => CropCorner(p, cwW, mirrorW, mirrorH)).ToArray(), mirrorW, mirrorH);
                         if (fbMirror != null) fbMirror.mirrorAxes = axes;
                         foreach (bool vert in new[] { true, false })
                         {

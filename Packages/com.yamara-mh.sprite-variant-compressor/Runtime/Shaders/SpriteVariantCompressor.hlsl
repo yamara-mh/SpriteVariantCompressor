@@ -32,7 +32,7 @@ SAMPLER(sampler_PaletteTex);
 CBUFFER_START(UnityPerMaterial)
     float4 _IndexParams;    // (幅, 高さ, 補間: 0 = バイリニア、1 = ポイント、2 + 倍率 = FSR 1 (EASU。1 画面画素あたりのテクセルが倍率以下の所), フラグ SVC_FLAG_*)
     float4 _PaletteParams;  // (G, K, 1/テクスチャの幅, 1/テクスチャの高さ)。圧縮したパレットは段ごとに広げてある (段の間隔 = 高さ / K)
-    float4 _MapParams;      // 似た背景の共有 (_PaletteParams.x < 0): (UV → 地図の点の倍率 x, y, 基準の絵の上端の UV, 地図の 1 枚分の高さ)
+    float4 _MapParams;      // 似た画像の共有 (_PaletteParams.x < 0): (地図の点の数 − 1 (x, y), 0, 地図の 1 枚分の高さ)
     half4 _Color;
     float _Variant;         // バリアント番号 (SpriteRenderer は Renderer Shader User Value、uGUI は UV1 を足す)
 CBUFFER_END
@@ -163,22 +163,23 @@ inline half4 SVC_Bilerp(half4 c00, half4 c10, half4 c01, half4 c11, float2 f)
     return lerp(lerp(c00, c10, f.x), lerp(c01, c11, f.x), f.y);
 }
 
-// 似た背景の共有 (_PaletteParams = (-1, 基準の絵の番号, 1 / 地図の幅, 1 / 地図の高さ)): 基準の絵の色を、色の変化の地図でこの絵の色に変える。
-// 地図は RGB = ずれ、A = 倍率で、縦に基準以外の絵が並ぶ。色 = 色 + ずれ + 倍率 × (色 − 0.5)。専用のブロック (基準の絵より上) はそのまま。
+// 似た画像の共有 (_PaletteParams = (-1, 基準の絵の番号, 1 / 地図の幅, 1 / 地図の高さ)): 基準の絵の色を、色の変化の地図でこの絵の色に変える。
+// 地図は RGB = ずれ、A = 倍率で、縦に基準以外の絵が並ぶ。色 = 色 + ずれ + 倍率 × (色 − 0.5)。
+// mapUV = 絵の中の位置 (0〜1。頂点の UV1)。アトラスの中の位置とは別なので、ブロックの共有・縮小記録・拡大記録と一緒に使える。専用のブロックは負で、そのまま描く。
 // ビルド側の同じ計算: Editor/SpriteVariantBuilder.Shared.cs の SharedMap
-inline half3 SVC_SharedColor(half3 c, float2 uv, float variant)
+inline half3 SVC_SharedColor(half3 c, float2 mapUV, float variant)
 {
     float base = _PaletteParams.y;
-    if (uv.y > _MapParams.z || abs(variant - base) < 0.5) return c;
+    if (mapUV.x < -0.5 || abs(variant - base) < 0.5) return c;
     float row = variant > base ? variant - 1 : variant;
-    float2 muv = (max(uv * _MapParams.xy, 0) + 0.5 + float2(0, row * _MapParams.w)) * _PaletteParams.zw;
+    float2 muv = (saturate(mapUV) * _MapParams.xy + 0.5 + float2(0, row * _MapParams.w)) * _PaletteParams.zw;
     float4 m = SAMPLE_TEXTURE2D_LOD(_PaletteTex, sampler_PaletteTex, muv, 0) * (255.0 / 127.0) - 128.0 / 127.0;
     return (half3)saturate(c + m.rgb + 2.0 * m.a * (c - 0.5));
 }
 
 // 4 テクセルそれぞれをパレットで色に変換してから補間する (座標を補間すると無関係な色が混ざるため)。
 // 戻り値は乗算済みアルファ。プロジェクトがリニア色空間ならリニアに変換済み。
-inline half4 SVC_Sample(float3 uvb, float variant)
+inline half4 SVC_Sample(float3 uvb, float variant, float2 mapUV)
 {
     float2 uv = uvb.xy;
     uint flags = SVC_Flags();
@@ -253,9 +254,14 @@ inline half4 SVC_Sample(float3 uvb, float variant)
         }
     }
 
-    // 似た背景の共有 (不透明な絵だけ)
+    // 似た画像の共有 (不透明な絵だけ)
     UNITY_BRANCH
-    if (_PaletteParams.x < -0.5) c.rgb = SVC_SharedColor(c.rgb, uv, variant);
+    if (_PaletteParams.x < -0.5)
+    {
+        // PC 向けの BC7 は不透明な所のアルファが 254 になることがあり、暗い色では後ろの明るい色が透けて見えるので、1 に戻す
+        c.rgb = SVC_SharedColor(c.rgb / max(c.a, 1.0 / 255.0), mapUV, variant);
+        c.a = 1;
+    }
 
     c.a = saturate(c.a);
     c.rgb = clamp(c.rgb, 0, c.a);

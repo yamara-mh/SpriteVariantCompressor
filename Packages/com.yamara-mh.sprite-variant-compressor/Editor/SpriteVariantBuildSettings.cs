@@ -180,6 +180,11 @@ namespace SpriteVariantCompressor.Editor
         [System.NonSerialized] internal bool measureAtWorkScale;
         /// <summary>目安の形式と 1 段違う形式でも目安を測る (自動調整の画質と容量の交換比に使う。保存しない)。</summary>
         [System.NonSerialized] internal bool measureReferenceSlope;
+        /// <summary>似た画像の共有が中で使う (保存しない): 縮小した絵 (縮小する代わりに使う) と、対称線を探す範囲 (左下からの大きさ。0 = 全体)。</summary>
+        [System.NonSerialized] internal Color32[] presetSmall;
+        [System.NonSerialized] internal int presetSmallW, presetSmallH, mirrorAreaW, mirrorAreaH;
+        /// <summary>拡大記録で、崩れを確かめて作り直す 3 回目以降をしない。</summary>
+        [System.NonSerialized] internal bool noRepair;
         // オリジナル維持度 (0〜100): 元の見た目を保つか、多少違ってもきれいなら許すか。動かすと RDO と共有の判定
         // (shareByLines・shareClumpTolerance・shareLooseness・mirrorFlipExceptDiff) をまとめて決める
         public int originalFidelity = 100;
@@ -248,9 +253,9 @@ namespace SpriteVariantCompressor.Editor
         public bool lz4AwareCost = true; // 縮小・共有などの損得を、LZ4 (AssetBundle) で圧縮したあとの大きさで判断する
         public bool noPadding;  // 区間のまわりののりしろ (1px) を使わない。補間しない (Point) 向け。バイリニアでは区間の境目でとなりの色を少し拾う
         public bool noVariants;        // 単純描画 (パレット不使用。元画像が 1 枚のときだけ): パレットを使わず素直に描く
-        // ---- 似た背景の共有 (朝・昼・夜、季節違いなど。不透明な絵が 2 枚以上のとき): パレットの代わりに、基準の 1 枚 + 色の変化の粗い地図 + 絵ごとの専用のブロックで描く
+        // ---- 似た画像の共有 (朝・昼・夜、季節違いなど。不透明な絵が 2 枚以上のとき): パレットの代わりに、基準の 1 枚 + 色の変化の粗い地図 + 絵ごとの専用のブロックで描く
         public bool sharedBackground;
-        public int sharedTolerance = 12;   // 目立ち度 (FLIP、%) がこれを超えるブロックは、その絵の専用にする。小さいほどきれいで大きい
+        public int sharedTolerance = 5;    // 目立ち度 (FLIP、%) がこれを超えるブロックは、その絵の専用にする。小さいほどきれいで大きい
         public float sharedMapCell = 14f;   // 色の変化の地図の点の間隔 (画素)
         public int compressionQuality = 100;
 
