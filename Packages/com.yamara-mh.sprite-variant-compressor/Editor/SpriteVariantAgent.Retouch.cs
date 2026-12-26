@@ -122,6 +122,31 @@ namespace SpriteVariantCompressor.Editor
             return files;
         }
 
+        /// <summary>AI に見せる、元画像 (左) と試しに作った描画結果 (右。2 倍で描いたもの) を並べた拡大図。160 画素四方の 4 倍 (大きな絵は、64 枚に収まるように広げる)。</summary>
+        internal static List<string> CompareSheets(Color32[] src, Color32[] ren, int sw, int sh, string outDir)
+        {
+            var files = new List<string>();
+            int tile = 160;
+            while (((sw + tile - 1) / tile) * ((sh + tile - 1) / tile) > 64) tile += 16;
+            int zoom = Mathf.Clamp(640 / tile, 2, 4);
+            for (int y = 0; y < sh; y += tile)
+                for (int x = 0; x < sw; x += tile)
+                {
+                    int w = Math.Min(tile, sw - x), h = Math.Min(tile, sh - y);
+                    bool any = false;
+                    for (int j = y; j < y + h && !any; j++)
+                        for (int i = x; i < x + w && !any; i++) any = src[(sh - 1 - j) * sw + i].a > 0;
+                    if (!any) continue;
+                    int cw = w * zoom + Sheet.Left;
+                    var s = new Sheet(cw * 2, h * zoom + Sheet.Top);
+                    s.Crop(src, sw, sh, 1, x, y, w, h, zoom, 0, 0, false);
+                    s.Crop(ren, sw * 2, sh * 2, 2, x, y, w, h, zoom, cw, 0, false);
+                    files.Add(s.Write(Path.Combine(outDir, $"compare_x{x:0000}_y{y:0000}.png")));
+                }
+
+            return files;
+        }
+
         /// <summary>AI に見せる絵: 色違いごとの全体図と、1 番目の色違いの、全体を分けた拡大図 (多くて 64 枚。縦長の背景なら 128 画素四方の 6 倍。粗いと、1〜3 画素の傷をほとんど見落とす。何も描かれていない区画は書かない)。</summary>
         internal static List<string> AiSheets(IList<Color32[]> src, int sw, int sh, string outDir)
         {
