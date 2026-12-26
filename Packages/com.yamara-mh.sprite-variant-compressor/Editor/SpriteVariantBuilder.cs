@@ -94,7 +94,7 @@ namespace SpriteVariantCompressor.Editor
         const float NaturalLooseness = 2f;
 
         /// <summary>作られるものが変わった版。入力ハッシュに入るので、画面だけの変更では上げない (全部作り直しになるため)。</summary>
-        public const string BuilderVersion = "0.102.0";
+        public const string BuilderVersion = "0.103.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -249,11 +249,12 @@ namespace SpriteVariantCompressor.Editor
         public static Hash128 ComputeInputHash(IList<string> sourcePaths, SpriteVariantBuildSettings settings,
             IList<string> variantNames)
         {
+            settings = ColorMethod.Resolve(settings, sourcePaths);
             var h = new Hash128();
             h.Append(BuilderVersion);
             // useGpu は速さだけの設定なので、切り替えても作り直さない
             // 自動調整がオンなら、自動で決める項目は結果なので含めない
-            // (似た画像の共有では自動調整をしない)
+            // (カラーシフトでは自動調整をしない)
             bool tuned = settings.autoTune && !UsesShared(settings, sourcePaths.Count);
             var hs = tuned ? SpriteVariantAutoTuner.Normalize(settings) : settings.Clone();
             hs.useGpu = true;
@@ -268,7 +269,10 @@ namespace SpriteVariantCompressor.Editor
             hs.autoBounds.Clear();
             // 使っていない項目は文字列に入れない (結果に関わらないので、作り直しにならないように)
             string json = JsonUtility.ToJson(hs).Replace("\"presetGuid\":\"\",\"lockedFields\":[],\"autoBounds\":[],", "").Replace("\"useSkinning\":false,", "");
-            if (!UsesShared(settings, sourcePaths.Count)) json = SharedFields.Replace(json, "");
+            // 持ち方は、決まった結果だけを見る
+            json = MethodFields.Replace(json, "");
+            if (UsesShared(settings, sourcePaths.Count)) json += "shift";
+            else json = SharedFields.Replace(json, "");
             h.Append(json);
             if (keep.Length > 0) h.Append(keep);
             if (bound.Length > 0) h.Append(bound);
@@ -285,7 +289,8 @@ namespace SpriteVariantCompressor.Editor
             return h;
         }
 
-        static readonly System.Text.RegularExpressions.Regex SharedFields = new System.Text.RegularExpressions.Regex("\"shared(Background|Tolerance|MapCell)\":[^,}]*,");
+        static readonly System.Text.RegularExpressions.Regex SharedFields = new System.Text.RegularExpressions.Regex("\"shared(Tolerance|MapCell)\":[^,}]*,");
+        static readonly System.Text.RegularExpressions.Regex MethodFields = new System.Text.RegularExpressions.Regex("\"(colorMethod|sharedBackground)\":[^,}]*,");
 
         /// <summary>色違い画像の名前の先頭から共通している部分 (区切り文字 _ - . 空白 は末尾から除く)。</summary>
         public static string CommonPrefix(IEnumerable<string> names)
@@ -340,6 +345,7 @@ namespace SpriteVariantCompressor.Editor
 
             var settings = (req.settings ?? new SpriteVariantBuildSettings()).Clone();
             SVCPresets.Resolve(settings);
+            settings = ColorMethod.Resolve(settings, sourcePaths);
             var variantNames = Enumerable.Range(0, sources.Count)
                 .Select(k => req.variantNames != null && k < req.variantNames.Count && !string.IsNullOrEmpty(req.variantNames[k])
                     ? req.variantNames[k]
@@ -393,7 +399,7 @@ namespace SpriteVariantCompressor.Editor
             if (UsesShared(settings, sources.Count))
             {
                 if (options.layoutOnly)
-                    throw new InvalidOperationException(SVCLoc.T("「似た画像を共有する」では、並べ方の予測は使えません (そのままビルドしてください)", "Layout prediction is not available with \"Share similar images\" (just build)"));
+                    throw new InvalidOperationException(SVCLoc.T("カラーシフトでは、並べ方の予測は使えません (そのままビルドしてください)", "Layout prediction is not available with Color Shift (just build)"));
                 Quality.Metric = settings.qualityMetric;
                 BurstOps.Warm();
                 data = BuildShared(sources, sourcePaths, settings, variantNames, out log);
@@ -559,6 +565,17 @@ namespace SpriteVariantCompressor.Editor
         {
             BurstOps.Warm();
             string lg = null;
+            settings = ColorMethod.Resolve(settings, sourcePaths);
+            if (UsesShared(settings, sources.Count))
+            {
+                Quality.Metric = settings.qualityMetric;
+                var shared = BuildShared(sources, sourcePaths, settings, variantNames, out logText);
+                logText += MeasureEnlarged(shared, sources, settings);
+                Flip.ClearCache();
+                BurstOps.ClearPool();
+                return shared;
+            }
+
             var data = MeasuredRefine.Build(settings, () => BuildDataOnce(sources, sourcePaths, settings, variantNames, out lg));
             lg += MeasureEnlarged(data, sources, settings);
             Flip.ClearCache();
@@ -667,7 +684,7 @@ namespace SpriteVariantCompressor.Editor
                                 Lap("smooth along lines for FSR 1");
                             }
 
-                            // 似た画像の共有: 縮小した絵は渡されたものを使う (専用のブロックは、縮小した絵の画素に合わせて並べてある)
+                            // カラーシフト: 縮小した絵は渡されたものを使う (専用のブロックは、縮小した絵の画素に合わせて並べてある)
                             if (settings.presetSmall != null) (src, nw, nh) = (new[] { (Color32[])settings.presetSmall.Clone() }, settings.presetSmallW, settings.presetSmallH);
                             else src = Downscaler.Apply(pm, smoothWeight, W, H, ds, bs.downscaleMethod, out nw, out nh);
                             // 縮小で失われた分 (縮小して描き戻した絵と元の差)。拡大記録で取り戻す所を選ぶのと、品質レポートに使う
@@ -910,7 +927,7 @@ namespace SpriteVariantCompressor.Editor
                         Progress(SVCLoc.T("対称線を探しています", "Finding mirror lines"), 0.03f);
                         var notes = new List<string>();
                         var fbMirror = MeasuredRefine.Current;
-                        // 似た画像の共有では、基準の絵の範囲 (左下) だけで探す (上に並べた専用のブロックは対称でない)
+                        // カラーシフトでは、基準の絵の範囲 (左下) だけで探す (上に並べた専用のブロックは対称でない)
                         int mirrorW = settings.mirrorAreaW > 0 ? Math.Min(cwW, settings.mirrorAreaW) : cwW, mirrorH = settings.mirrorAreaH > 0 ? Math.Min(chW, settings.mirrorAreaH) : chW;
                         var axes = fbMirror?.mirrorAxes ?? MirrorDetector.DetectBoth(mirrorW == cwW && mirrorH == chW ? src : src.Select(p => CropCorner(p, cwW, mirrorW, mirrorH)).ToArray(), mirrorW, mirrorH);
                         if (fbMirror != null) fbMirror.mirrorAxes = axes;

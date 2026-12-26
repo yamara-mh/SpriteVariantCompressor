@@ -1,4 +1,4 @@
-"""「似た画像を共有する」と減色パレットの比較の図 (README の Docs/images/share_vs_palette.png) を組み立てる。
+"""カラーシフトとカラーパレットの比較の図 (README の Docs/images/share_vs_palette.png) を組み立てる。
 
 使い方: python share_vs_palette.py <元画像のフォルダ> <描画結果のフォルダ> <出力 png>
 元画像 = make_scenes.py が描く scene_1..3.png。描画結果 = それを 1 倍で描いた shared_1..3.png と palette_1..3.png。
@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 
 from compose import BG, font
 
-ROWS = [('元画像', ''), ('似た画像を共有する', '容量 51 % / 画質 30.1 dB'), ('減色パレット', '容量 46 % / 画質 27.2 dB')]
+ROWS = [('元画像', ''), ('カラーシフト', '容量 33 % / 画質 30.2 dB'), ('カラーパレット', '容量 40 % / 画質 27.2 dB')]
 BOX = (0, 90, 640, 730)  # 描く範囲
 CROP = 160  # 右下に重ねる拡大図の大きさの元 (この半分の範囲を拡大する)
 SPOTS = [(240, 120), (120, 320), (520, 0)]  # 拡大する所。2 つの方法の誤差の合計が一番大きい 80 × 80

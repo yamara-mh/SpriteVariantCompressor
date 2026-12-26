@@ -288,10 +288,10 @@
             "Plain areas near boundaries become slightly smoother than the original, so the reported quality drops a little.");
 
         public static readonly LocText NoiseTolerance = S("ノイズ許容度 (%)", "Noise tolerance (%)",
-            "共有の判定で、見た目に影響しにくい細かな違いをどれだけ無視するかです (0〜100 %)。手描きの左右や拡縮した絵では、線や色の変わり目が所々 1 画素ずれていて、見た目は同じでも画素ごとの差が大きくなります。画素ごとの差を、この割合だけ「3x3 でぼかした絵どうしの差」に寄せ、さらに孤立した 1 画素の誤差 (まわり 8 画素の最大を超える分) をこの割合だけ差し引いてから、許容誤差と比べます。ずれの平均 (陰影の違い) はぼかさずに比べます。",
+            "共有の判定で、見た目に影響しにくい細かな違いをどれだけ無視するかです (0〜100 %)。手描きの左右や拡縮した絵では、線や色の変わり目が所々 1 画素ずれていて、見た目は同じでも画素ごとの差が大きくなります。画素ごとの差を、この割合だけ「3x3 でぼかした絵どうしの差」に寄せ、さらに孤立した 1 画素の誤差 (まわり 8 画素の最大を超える分) をこの割合だけ差し引いてから、許容誤差と比べます。ずれの平均 (陰影の違い) はぼかさずに比べます。\nカラーシフトでは、専用のブロックにするかの判定にも使います: その絵をそのまま圧縮しても出る差 × この割合の 2 倍までは、許容誤差を超えても見逃します (専用にしても良くならないため)。",
             "1 画素のずれや点のノイズで共有できなくなるのを防ぎ、共有が増えます。",
             "大きくすると、細い線や点のような小さな違いまで同じとみなし、画質が下がります。",
-            "How much fine differences that barely affect the look are ignored when judging sharing (0–100 %). Hand-drawn left/right halves and scaled pictures have lines and color changes off by a pixel here and there, so per-pixel differences are large even when they look the same. Each pixel's difference is moved by this ratio toward the difference of the 3×3-blurred pictures, and isolated single-pixel errors (above the largest of the 8 neighbors) are reduced by this ratio, before comparing with the tolerance. The mean offset (shading differences) is compared without blurring.",
+            "How much fine differences that barely affect the look are ignored when judging sharing (0–100 %). Hand-drawn left/right halves and scaled pictures have lines and color changes off by a pixel here and there, so per-pixel differences are large even when they look the same. Each pixel's difference is moved by this ratio toward the difference of the 3×3-blurred pictures, and isolated single-pixel errors (above the largest of the 8 neighbors) are reduced by this ratio, before comparing with the tolerance. The mean offset (shading differences) is compared without blurring.\nColor Shift also uses it to decide own blocks: differences up to twice this ratio × what compression alone causes are let through even above the tolerance, since an own block would not look better.",
             "Stops 1-pixel offsets and dot noise from preventing sharing, so more blocks are shared.",
             "Larger treats small differences such as thin lines and dots as the same and lowers quality.");
 
@@ -382,19 +382,19 @@
             "Saves the palette, and colors match compressing the original directly. With dicing, sharing and cropping it can be smaller than a normal sprite.",
             "Color variants cannot be added later (it cannot be a base for add-ons either); it has to be rebuilt.");
 
-        public static readonly LocText SharedBackground = S("似た画像を共有する (色の変化と差分だけを記録)", "Share similar images (store color changes and differences)",
-            "構図が同じで、光の当たり方・色味や一部分だけが違う不透明な画像 (背景の朝・昼・夜や季節違い、一枚絵の差分など) を 1 つのセットにまとめるときに使います。パレットの代わりに基準の 1 枚を入れ、ほかの絵は「基準の色をどう変えるか」の粗い地図で描きます。地図で表せない所だけ、その絵の専用のブロックを足します。基準の絵は自動で選びます。縮小率・ブロックの共有・縮小記録・拡大記録・RDO などは、基準の絵と専用のブロックの両方にかかります。",
-            "色の変化がなめらかな絵では、2 枚目からの容量が小さく済みます。色の多い絵でも、パレットのように色が足りなくなりません。",
-            "不透明で、大きさと構図が同じ絵だけで使えます (20 枚まで)。もとの絵をそのまま圧縮するより画質は下がり、違う所が多い絵では容量もほとんど減りません。自動調整は使いません。拡大記録は時間がかかり、容量も増えるので、オンにすると拡大記録と最適加工を外します (あとから使えます)。",
-            "For opaque images with the same composition that differ in lighting, tint or a few places (a background at day and night or in different seasons, variations of one illustration) in one set. Instead of palettes, one base image is stored and the others are drawn from it with a coarse map of how its colors change. Only places the map cannot express get their own blocks. The base image is chosen automatically. Downscale, block sharing, shrink, magnify and RDO apply to both the base image and the own blocks.",
-            "When colors change smoothly, extra images cost little. Images with many colors do not run out of palette entries.",
-            "Only for opaque images with the same size and composition (up to 20). Quality is below compressing each original, and images with many differences save almost nothing. Auto-tune is not used. Magnify takes time and adds size, so turning this on turns off magnify and image optimization (you can turn them back on).");
+        public static readonly LocText ColorMethod = S("色違いの持ち方", "How variants are stored",
+            "色違いを小さく持つやり方を選びます。\n・自動判定: 絵を見て、下の 2 つから決めます (結果は下に出ます)。透明な所がある・パレットの色数で足りるならカラーパレット、色が多く、絵の違いを色の変化で表せるならカラーシフトです。\n・ダイシング＆カラーパレット: 「どの色か」の番号の絵 1 枚と、色違いごとのパレットで描きます。衣装や小物の色替え向けです。\n・ダイシング＆カラーシフト: 基準の 1 枚と、「基準の色をどう変えるか」の粗い地図で描きます。地図で表せない所だけ、その絵の専用のブロックを足します。背景の朝・昼・夜や季節違いなど、色の多い不透明な絵向けです。基準の絵は自動で選びます。",
+            "カラーパレットは、色違いが増えてもパレットの分しか増えません。カラーシフトは、色の多い絵でも色が足りなくなりません。",
+            "カラーパレットは、写真のように色の多い絵では色が足りず、荒れます。カラーシフトは、不透明で大きさと構図が同じ絵だけで使えます (20 枚まで)。違う所が多い絵では容量がほとんど減らず、自動調整も使えません。拡大記録と最適加工は時間のわりに効果が小さいので、カラーシフトを選ぶと外します (あとから使えます)。",
+            "How color variants are stored.\n- Auto: looks at the images and picks one of the two below (the result is shown underneath). Images with transparency, or few enough colors, use Color Palette; images with many colors that differ by smooth color changes use Color Shift.\n- Dicing & Color Palette: one image of color numbers plus a palette per variant. For recolored outfits and items.\n- Dicing & Color Shift: one base image plus a coarse map of how its colors change. Only places the map cannot express get their own blocks. For opaque images with many colors, such as a background at day, evening and night or in different seasons. The base image is chosen automatically.",
+            "Color Palette grows only by a palette per extra variant. Color Shift does not run out of colors.",
+            "Color Palette runs out of colors on photo-like images. Color Shift needs opaque images of the same size and composition (up to 20), saves almost nothing when they differ in many places, and cannot use auto-tune. Magnify and image optimization gain little for their time there, so choosing Color Shift turns them off (you can turn them back on).");
 
-        public static readonly LocText SharedTolerance = S("似た画像の共有の許容誤差 (%)", "Similar image share tolerance (%)",
-            "地図で描いた絵と元画像の、見て気づく差 (FLIP) がこれを超えるブロックを、その絵の専用のブロックにします。",
+        public static readonly LocText SharedTolerance = S("カラーシフトの許容誤差 (%)", "Color shift tolerance (%)",
+            "地図で描いた絵と元画像の、見て気づく差 (FLIP) がこれを超えるブロックを、その絵の専用のブロックにします。細かい柄では、圧縮するだけでもこれを超えるので、「ノイズ許容度」の分だけ見逃します (50 % で、圧縮だけで出る差と同じまで)。",
             "小さくするほど、細かい違い (星・影の縁など) が残ります。",
             "小さくするほど専用のブロックが増え、容量が増えます。",
-            "Blocks where the visible difference (FLIP) between the mapped image and the original exceeds this get their own block.",
+            "Blocks where the visible difference (FLIP) between the mapped image and the original exceeds this get their own block. Fine patterns exceed it from compression alone, so \"Noise tolerance\" lets that much pass (at 50 %, up to the difference compression alone makes).",
             "Lower values keep small differences (stars, shadow edges).",
             "Lower values add more own blocks and size.");
 

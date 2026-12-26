@@ -8,7 +8,7 @@ using UnityEngine;
 namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
-    /// 似た画像 (背景の朝・昼・夜や季節違いなど) を 1 枚の絵で共有するセットのビルド (settings.sharedBackground)。
+    /// 色が少しずつ変わる似た画像 (背景の朝・昼・夜や季節違いなど) を、1 枚の絵をもとに描くセットのビルド (settings.colorMethod = Shift。画面では「カラーシフト」)。
     /// 基準の 1 枚だけを入れ、ほかの絵は「基準の色 × 倍率 + ずれ」の粗い地図 (色の変化の地図) で描く。
     /// 地図で表せない所 (小さな文字・細い線など) だけ、その絵の専用のブロックを足し、境目が見えないように縁の色をまわりへ合わせる。
     /// 基準の絵と専用のブロックは 1 枚に並べて、色違いなしのセットと同じやり方で作る (縮小率・ブロックの共有・縮小記録・拡大記録・RDO が使える)。
@@ -23,8 +23,13 @@ namespace SpriteVariantCompressor.Editor
             /// <summary>色違い k の地図が、縦に並べた地図の何段目か。地図は RGB = ずれ、A = 倍率 (3 色共通) で、基準以外の絵の数だけ並ぶ。</summary>
             public static int Row(int variant, int baseVariant) => variant > baseVariant ? variant - 1 : variant;
 
-            /// <summary>基準の絵の画素 rgb (0〜255) に、色違い k の地図を当てる。x, y = 基準の絵の連続座標 (画素の中心 = 整数 + 0.5)。</summary>
-            public static void Apply(Color32[] map, int mw, int nx, int ny, int row, float x, float y, int W, int H, ref float r, ref float g, ref float b)
+            /// <summary>
+            /// 基準の絵の画素 rgb (0〜255) に、色違い k の地図を当てる。x, y = 基準の絵の連続座標 (画素の中心 = 整数 + 0.5)。
+            /// white = 2 枚目の地図 (白さの係数) までのテクセル数 (0 = 無い)。白さ = R・G・B の最小。白い所と色の付いた所を別々に動かせるので、
+            /// 白い柄を残したまま地の色相だけを変えられる (倍率が 3 色共通の 1 枚目だけだと、白まで色が付く)。
+            /// 2 枚のときは、倍率・白さとも白 (1) を基準に測る。白い所はずれだけで決まり、8 ビットに丸めても白のまま残る。
+            /// </summary>
+            public static void Apply(Color32[] map, int mw, int nx, int ny, int row, float x, float y, int W, int H, ref float r, ref float g, ref float b, int white = 0)
             {
                 float fx = Mathf.Clamp(x / W * (nx - 1), 0, nx - 1), fy = Mathf.Clamp(y / H * (ny - 1), 0, ny - 1);
                 int x0 = Math.Min((int)fx, nx - 2), y0 = Math.Min((int)fy, ny - 2);
@@ -34,16 +39,28 @@ namespace SpriteVariantCompressor.Editor
                 float w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
                 Color32 a = map[o], c = map[o + 1], d = map[o + mw], e = map[o + mw + 1];
                 float gain = a.a * w00 + c.a * w10 + d.a * w01 + e.a * w11;
-                r = One(r, a.r * w00 + c.r * w10 + d.r * w01 + e.r * w11, gain);
-                g = One(g, a.g * w00 + c.g * w10 + d.g * w01 + e.g * w11, gain);
-                b = One(b, a.b * w00 + c.b * w10 + d.b * w01 + e.b * w11, gain);
+                float s = 0, mid = white > 0 ? 1f : 0.5f, ur = 128, ug = 128, ub = 128;
+                if (white > 0)
+                {
+                    o += white;
+                    (a, c, d, e) = (map[o], map[o + 1], map[o + mw], map[o + mw + 1]);
+                    s = Math.Min(r, Math.Min(g, b)) / 255f - 1f;
+                    ur = a.r * w00 + c.r * w10 + d.r * w01 + e.r * w11;
+                    ug = a.g * w00 + c.g * w10 + d.g * w01 + e.g * w11;
+                    ub = a.b * w00 + c.b * w10 + d.b * w01 + e.b * w11;
+                    (a, c, d, e) = (map[o - white], map[o - white + 1], map[o - white + mw], map[o - white + mw + 1]);
+                }
+
+                r = One(r, a.r * w00 + c.r * w10 + d.r * w01 + e.r * w11, gain, mid, ur, s);
+                g = One(g, a.g * w00 + c.g * w10 + d.g * w01 + e.g * w11, gain, mid, ug, s);
+                b = One(b, a.b * w00 + c.b * w10 + d.b * w01 + e.b * w11, gain, mid, ub, s);
             }
 
             // ずれ = (値 − 128) / 127 (±1)、倍率 − 1 = (値 − 128) / 127 × 2 (±2)。0 がちょうど表せるので、変わらない所の色は変わらない
-            static float One(float v, float off, float gain)
+            static float One(float v, float off, float gain, float mid, float u, float s)
             {
                 v /= 255f;
-                return Mathf.Clamp01(v + (off - 128f) / 127f + (gain - 128f) / 127f * 2f * (v - 0.5f)) * 255f;
+                return Mathf.Clamp01(v + (off - 128f) / 127f + (gain - 128f) / 127f * 2f * (v - mid) + (u - 128f) / 127f * 2f * s) * 255f;
             }
 
             /// <summary>描いた絵 (色違い k) のうち、基準の絵を読んだ画素に地図を当てる。pos = 画素ごとの、作業用の画像の連続座標 (x が負 = 地図を当てない所)。</summary>
@@ -53,14 +70,14 @@ namespace SpriteVariantCompressor.Editor
                 var png = d.mapPng ?? (string.IsNullOrEmpty(d.mapPngBase64) ? null : Convert.FromBase64String(d.mapPngBase64));
                 if (png == null) return;
                 var map = TextureUtil.DecodePng(png, out int mw, out _);
-                int row = Row(k, d.sharedBase), bw = d.report.indexRect.width, bh = d.report.indexRect.height;
+                int row = Row(k, d.sharedBase), white = d.mapWhite ? d.mapNodesY * (d.VariantCount - 1) * mw : 0, bw = d.report.indexRect.width, bh = d.report.indexRect.height;
                 Parallel.For(0, px.Length / W, y =>
                 {
                     for (int i = y * W; i < (y + 1) * W; i++)
                     {
                         if (pos[i * 2] < 0) continue;
                         float r = px[i].r, g = px[i].g, b = px[i].b;
-                        Apply(map, mw, d.mapNodesX, d.mapNodesY, row, pos[i * 2], pos[i * 2 + 1], bw, bh, ref r, ref g, ref b);
+                        Apply(map, mw, d.mapNodesX, d.mapNodesY, row, pos[i * 2], pos[i * 2 + 1], bw, bh, ref r, ref g, ref b, white);
                         px[i] = new Color32((byte)(r + 0.5f), (byte)(g + 0.5f), (byte)(b + 0.5f), px[i].a);
                     }
                 });
@@ -72,8 +89,8 @@ namespace SpriteVariantCompressor.Editor
         const int SharedBlockTexels = 24;    // 専用のブロックの一辺の目安 (のりしろ込みのテクセル)
         internal const int SharedMaxVariants = 20; // 頂点に入る色違いのビットの数
 
-        /// <summary>このビルドで似た画像の共有を使うか (色違いが 1 枚だけなら使わない)。</summary>
-        internal static bool UsesShared(SpriteVariantBuildSettings s, int variants) => s.sharedBackground && variants > 1;
+        /// <summary>このビルドでカラーシフトを使うか (色違いが 1 枚だけなら使わない)。s は ColorMethod.Resolve を済ませたもの。</summary>
+        internal static bool UsesShared(SpriteVariantBuildSettings s, int variants) => variants > 1 && (s.useShift ?? s.AsksShift);
 
         static SvcSetData BuildShared(IList<Texture2D> sources, IList<string> sourcePaths, SpriteVariantBuildSettings settings, IList<string> variantNames, out string logText)
         {
@@ -89,9 +106,9 @@ namespace SpriteVariantCompressor.Editor
             // ---------------------------------------------------------- 読み込みと確認
             Progress(SVCLoc.T("元画像を読み込み中", "Reading sources"), 0.01f);
             int K = sources.Count, W = 0, H = 0;
-            if (settings.HasBase) throw new InvalidOperationException(SVCLoc.T("「似た画像を共有する」は追加の色違いでは使えません", "\"Share similar images\" cannot be used for add-on sets"));
-            if (!string.IsNullOrEmpty(settings.subAssetPattern)) throw new InvalidOperationException(SVCLoc.T("「似た画像を共有する」は複数の Sprite を入れるセットでは使えません", "\"Share similar images\" cannot be used with sub-assets"));
-            if (K > SharedMaxVariants) throw new InvalidOperationException(SVCLoc.T($"「似た画像を共有する」は {SharedMaxVariants} 枚までです", $"\"Share similar images\" supports up to {SharedMaxVariants} images"));
+            if (settings.HasBase) throw new InvalidOperationException(SVCLoc.T("「カラーシフト」は追加の色違いでは使えません", "\"Color Shift\" cannot be used for add-on sets"));
+            if (!string.IsNullOrEmpty(settings.subAssetPattern)) throw new InvalidOperationException(SVCLoc.T("「カラーシフト」は複数の Sprite を入れるセットでは使えません", "\"Color Shift\" cannot be used with sub-assets"));
+            if (K > SharedMaxVariants) throw new InvalidOperationException(SVCLoc.T($"「カラーシフト」は {SharedMaxVariants} 枚までです", $"\"Color Shift\" supports up to {SharedMaxVariants} images"));
             var src = new Color32[K][];
             for (int k = 0; k < K; k++)
             {
@@ -100,7 +117,7 @@ namespace SpriteVariantCompressor.Editor
                 else if (w != W || h != H) throw new InvalidOperationException(SVCLoc.T($"画像サイズが違います: {sources[k].name} は {w}x{h} (1 枚目は {W}x{H})", $"Image size differs: {sources[k].name} is {w}x{h} (first is {W}x{H})"));
                 src[k] = Retouch.Apply(src[k], W, H, settings.retouch, k);
                 if (src[k].Any(c => c.a < 255))
-                    throw new InvalidOperationException(SVCLoc.T($"「似た画像を共有する」は不透明な画像だけで使えます: {sources[k].name} に透明な所があります", $"\"Share similar images\" needs opaque images: {sources[k].name} has transparent pixels"));
+                    throw new InvalidOperationException(SVCLoc.T($"「カラーシフト」は不透明な画像だけで使えます: {sources[k].name} に透明な所があります", $"\"Color Shift\" needs opaque images: {sources[k].name} has transparent pixels"));
             }
 
             // ---------------------------------------------------------- 縮小 (「縮小率」)。以後 W・H・src は縮小した絵、fullW・fullH・full は元の大きさの絵
@@ -126,84 +143,105 @@ namespace SpriteVariantCompressor.Editor
             else ds = 1f;
 
             int N = W * H, f = SVCFormats.Block(settings.indexBlock), quality = settings.compressionQuality;
-            // 地図は縦に並べるので、枚数が多くてもテクスチャの高さが 4096 に収まる間隔にする
-            float cell = Mathf.Max(Mathf.Clamp(settings.sharedMapCell, 4, 64), H / (4096f / Math.Max(1, K - 1) - 2)), tol = Mathf.Clamp(settings.sharedTolerance, 1, 50) / 100f;
+            // 地図は縦に並べるので、枚数が多くてもテクスチャの高さが 4096 に収まる間隔にする (Plan の limit)
+            float tol = Mathf.Clamp(settings.sharedTolerance, 1, 50) / 100f;
             // 専用のブロックのまわりに付ける、となりの絵の幅。補間で外の色を拾わないため (FSR 1 は 2 画素先まで読む)
             int gut = settings.filterMode == SVCFilter.Easu ? 2 : 1;
             int B = Math.Max(16, (SharedBlockTexels + f - 1) / f * f) - 2 * gut;
             var rgb = src.Select(ToRgb).ToArray();
             Lap("read");
 
-            // ---------------------------------------------------------- 基準の絵を選ぶ: 小さくした絵で、ほかの絵を一番よく表せるもの
-            int baseK = 0;
+            // ---------------------------------------------------------- 計画: 基準の絵・地図・専用のブロックを決める。地図は 2 通り (1 枚 / 白さの係数を足した 2 枚) 試して、小さくなる方を使う
+            int bh = (H + f - 1) / f * f, gx = (W + B - 1) / B, gy = (H + B - 1) / B;
+            var truth = rgb.Select(ToRgba).ToArray();
+            // ブロックごとの許容誤差: その絵をそのまま圧縮しても出る誤差 × ノイズ許容度の 2 倍までは、専用のブロックにしても良くならないので見逃す
+            // (レースのような細かい柄は、圧縮だけで許容誤差を超える)
+            float noise = 2f * Mathf.Clamp01(settings.noiseTolerance);
+            var allow = new float[K][];
+            for (int k = 0; k < K; k++)
             {
-                Progress(SVCLoc.T("基準の絵を選んでいます", "Choosing the base image"), 0.05f);
+                allow[k] = Enumerable.Repeat(tol, gx * gy).ToArray();
+                if (noise <= 0) continue;
+                int aw = (W + f - 1) / f * f;
+                var dec = SVCFormats.CompressIndex(PadEdge(src[k], W, H, aw, bh), aw, bh, settings.indexBlock, Math.Min(quality, 50), out string cerr, out _);
+                if (dec == null) throw new InvalidOperationException(settings.indexBlock + ": " + cerr);
+                var self = BlockScore(Flip.Map(truth[k], ToRgba(ToRgb(aw == W ? dec : CropCorner(dec, aw, W, H))), W, H), W, H, B, gx, gy);
+                for (int i = 0; i < self.Length; i++) allow[k][i] = Math.Max(tol, self[i] * noise);
+            }
+
+            Lap("compression noise");
+            ShiftPlan Plan(bool white, float from, float to)
+            {
+                // 2 枚にするときは、同じ容量になるように点を粗くする
+                float limit = H / (4096f / (Math.Max(1, K - 1) * (white ? 2 : 1)) - 2);
+                var p = new ShiftPlan { white = white, cell = Mathf.Max(Mathf.Clamp(settings.sharedMapCell, 4, 64) * (white ? 1.4142f : 1f), limit), own = new bool[K][], maps = new Color32[K][] };
+
+                // 基準の絵: 小さくした絵で、ほかの絵を一番よく表せるもの
+                Progress(SVCLoc.T("基準の絵を選んでいます", "Choosing the base image"), from);
                 int q = K > 6 ? 4 : 2, hw = Math.Max(8, W / q), hh = Math.Max(8, H / q);
-                var tiny = rgb.Select(p => Shrink(p, W, H, hw, hh)).ToArray();
+                var tiny = rgb.Select(x => Shrink(x, W, H, hw, hh)).ToArray();
                 var one = Enumerable.Repeat(1f, hw * hh).ToArray();
                 var err = new double[K];
                 Parallel.For(0, K * K, i =>
                 {
                     int b = i / K, t = i % K;
                     if (b == t) return;
-                    var p = Predict(FitMap(tiny[b], tiny[t], one, hw, hh, cell / q, out int nx0, out int ny0), nx0, ny0, tiny[b], hw, hh);
+                    var g = Predict(FitMap(tiny[b], tiny[t], one, hw, hh, p.cell / q, white, out int nx0, out int ny0), nx0, ny0, tiny[b], hw, hh);
                     double e = 0;
-                    for (int j = 0; j < p.Length; j++) e += Math.Abs(p[j] - tiny[t][j]);
-                    lock (err) err[b] += e / p.Length;
+                    for (int j = 0; j < g.Length; j++) e += Math.Abs(g[j] - tiny[t][j]);
+                    lock (err) err[b] += e / g.Length;
                 });
-                for (int k = 1; k < K; k++) if (err[k] < err[baseK]) baseK = k;
-                log.AppendLine($"  base image: {variantNames[baseK]} (mean error {string.Join(" / ", err.Select(e => (e / (K - 1) * 255).ToString("F1")))})");
-                Lap("choose base");
-            }
+                for (int k = 1; k < K; k++) if (err[k] < err[p.baseK]) p.baseK = k;
 
-            // ---------------------------------------------------------- 描かれる基準の絵の見込み (そのまま圧縮したもの)。地図と専用のブロックを決めるのに使い、地図は最後に実際の絵で解き直す
-            int aw = (W + f - 1) / f * f, bh = (H + f - 1) / f * f;
-            var baseDec = SVCFormats.CompressIndex(PadEdge(src[baseK], W, H, aw, bh), aw, bh, settings.indexBlock, quality, out string cerr, out _);
-            if (baseDec == null) throw new InvalidOperationException(settings.indexBlock + ": " + cerr);
-            var A = new float[N * 3];
-            for (int y = 0; y < H; y++)
-                for (int x = 0; x < W; x++)
+                // 絵ごとに、地図と専用のブロックを決める。圧縮する前の基準の絵で比べる: 圧縮のノイズは専用のブロックにしても同じだけ出るので、
+                // 数に入れると、色の変化を表せている所まで専用のブロックになる (細かい柄では、ノイズだけで許容誤差を超える)
+                var A0 = rgb[p.baseK];
+                for (int k = 0; k < K; k++)
                 {
-                    var c = baseDec[y * aw + x];
-                    int o = (y * W + x) * 3;
-                    (A[o], A[o + 1], A[o + 2]) = (c.r / 255f, c.g / 255f, c.b / 255f);
+                    if (k == p.baseK) continue;
+                    var T = rgb[k];
+                    bool[] sel = new bool[gx * gy];
+                    for (int round = 0; round < SharedRounds; round++)
+                    {
+                        Progress(SVCLoc.T($"色の変化の地図を作成中 ({variantNames[k]})", $"Fitting the color map ({variantNames[k]})"), Mathf.Lerp(from, to, (k + round / (float)SharedRounds) / K));
+                        var m = MaskOf(sel, gx, B, W, H);
+                        p.maps[k] = FitMap(A0, T, m.Select(v => v ? 0f : 1f).ToArray(), W, H, p.cell, white, out p.nx, out p.ny);
+                        if (round == SharedRounds - 1) break;
+                        var P = Predict(p.maps[k], p.nx, p.ny, A0, W, H);
+                        // 1・2 回目は地図だけで描いた絵の差から選び直し、そのあとは縁を合わせた絵で足りない所を足す
+                        if (round >= 2) P = Membrane(P, T, m, W, H);
+                        var score = BlockScore(Flip.Map(truth[k], ToRgba(P), W, H), W, H, B, gx, gy);
+                        for (int i = 0; i < sel.Length; i++) sel[i] = score[i] > allow[k][i] || round >= 2 && sel[i];
+                    }
+
+                    p.own[k] = sel;
                 }
 
-            Lap("compress base");
+                p.count = p.own.Where(o => o != null).Sum(o => o.Count(v => v));
+                log.AppendLine($"  {(white ? "2 maps" : "1 map")}, {p.cell:F1} px: base {variantNames[p.baseK]}, own blocks " +
+                               string.Join(" / ", p.own.Where(o => o != null).Select(o => $"{o.Count(v => v) / (float)o.Length:P1}")));
+                return p;
+            }
 
-            // ---------------------------------------------------------- 絵ごとに、地図と専用のブロックを決める
-            int gx = (W + B - 1) / B, gy = (H + B - 1) / B, nx = 0, ny = 0;
-            var own = new bool[K][];
-            var maps = new Color32[K][];
-            for (int k = 0; k < K; k++)
+            var plan = Plan(false, 0.05f, 0.35f);
+            // 専用のブロックが絵 1 枚の 2 % より多く、1 割以上減るときだけ 2 枚にする (描くときの読み込みが 1 回増えるので)
+            if (plan.count > gx * gy * 0.02f)
             {
-                if (k == baseK) continue;
-                var T = rgb[k];
-                var truth = ToRgba(T);
-                bool[] sel = new bool[gx * gy];
-                for (int round = 0; round < SharedRounds; round++)
-                {
-                    Progress(SVCLoc.T($"色の変化の地図を作成中 ({variantNames[k]})", $"Fitting the color map ({variantNames[k]})"), 0.1f + 0.6f * (k + round / (float)SharedRounds) / K);
-                    var m = MaskOf(sel, gx, B, W, H);
-                    maps[k] = FitMap(A, T, m.Select(v => v ? 0f : 1f).ToArray(), W, H, cell, out nx, out ny);
-                    if (round == SharedRounds - 1) break;
-                    var P = Predict(maps[k], nx, ny, A, W, H);
-                    // 1・2 回目は地図だけで描いた絵の差から選び直し、そのあとは縁を合わせた絵で足りない所を足す
-                    if (round >= 2) P = Membrane(P, T, m, W, H);
-                    var score = BlockScore(Flip.Map(truth, ToRgba(P), W, H), W, H, B, gx, gy);
-                    for (int i = 0; i < sel.Length; i++) sel[i] = score[i] > tol || round >= 2 && sel[i];
-                }
-
-                own[k] = sel;
-                log.AppendLine($"  {variantNames[k]}: own blocks {sel.Count(v => v)} / {sel.Length} ({sel.Count(v => v) / (float)sel.Length:P1})");
+                var two = Plan(true, 0.35f, 0.65f);
+                if (two.count < plan.count * 0.9f && plan.count - two.count > gx * gy * 0.02f) plan = two;
             }
 
+            int baseK = plan.baseK, nx = plan.nx, ny = plan.ny, layers = plan.white ? 2 : 1;
+            float cell = plan.cell;
+            var own = plan.own;
+            var maps = plan.maps;
+            var A = (float[])rgb[baseK].Clone();
             Lap("maps and own blocks");
 
             // ---------------------------------------------------------- 専用のブロック: 横につながったものを 1 つの四角形にして、基準の絵の上の段に並べる
             var runs = new List<(int k, int x, int y, int w, int h)>();
             int maxRun = (W / f * f - 2 * gut) / B;
-            if (maxRun < 1) throw new InvalidOperationException(SVCLoc.T($"「似た画像を共有する」には画像が小さすぎます (縮小したあとの幅 {W})", $"The images are too small for \"Share similar images\" (width {W} after downscaling)"));
+            if (maxRun < 1) throw new InvalidOperationException(SVCLoc.T($"「カラーシフト」には画像が小さすぎます (縮小したあとの幅 {W})", $"The images are too small for \"Color Shift\" (width {W} after downscaling)"));
             for (int k = 0; k < K; k++)
                 if (own[k] != null)
                     for (int by = 0; by < gy; by++)
@@ -307,7 +345,7 @@ namespace SpriteVariantCompressor.Editor
 
             // ---------------------------------------------------------- 並べた絵を、色違いなしのセットと同じやり方で詰めて圧縮する (ブロックの共有・縮小記録・拡大記録・RDO など)
             var inner = settings.Clone();
-            inner.sharedBackground = false;
+            inner.useShift = inner.sharedBackground = false;
             inner.noVariants = true;
             inner.autoTune = inner.cropToContent = inner.alignVariants = inner.useSkinning = inner.generatePhysicsShape = false;
             inner.measureQuality = inner.measureBaseline = false;
@@ -352,13 +390,13 @@ namespace SpriteVariantCompressor.Editor
                     (A[o], A[o + 1], A[o + 2]) = (c.r / 255f, c.g / 255f, c.b / 255f);
                 }
 
-            int mw = nx, mh = ny * (K - 1);
+            int mw = nx, mh = ny * (K - 1) * layers;
             var map = new Color32[mw * mh];
             for (int k = 0; k < K; k++)
             {
                 if (k == baseK) continue;
-                var m = FitMap(A, rgb[k], MaskOf(own[k], gx, B, W, H).Select(v => v ? 0f : 1f).ToArray(), W, H, cell, out _, out _);
-                Array.Copy(m, 0, map, SharedMap.Row(k, baseK) * nx * ny, nx * ny);
+                var m = FitMap(A, rgb[k], MaskOf(own[k], gx, B, W, H).Select(v => v ? 0f : 1f).ToArray(), W, H, cell, plan.white, out _, out _);
+                for (int l = 0; l < layers; l++) Array.Copy(m, l * nx * ny, map, (l * (K - 1) + SharedMap.Row(k, baseK)) * nx * ny, nx * ny);
             }
 
             Lap("final maps");
@@ -410,8 +448,8 @@ namespace SpriteVariantCompressor.Editor
                 variantBlockAreaRatio = (float)(runs.Sum(r => (double)r.w * r.h) / N),
                 shrunkAreaRatio = (float)(shrunk / drawnArea), magnifiedAreaRatio = (float)(magnified / drawnArea), reusedAreaRatio = (float)(reused / drawnArea),
                 rdoBlocks = pr.rdoBlocks, lz4BeforeRdo = pr.lz4BeforeRdo, lz4AfterRdo = pr.lz4AfterRdo,
-                notes = SVCLoc.T($"似た画像を共有: 基準の絵は「{variantNames[baseK]}」。ほかの絵は色の変化の地図 ({nx} x {ny}) と専用のブロックで描きます。",
-                    $"Sharing similar images: the base image is \"{variantNames[baseK]}\"; the others are drawn with a color map ({nx} x {ny}) plus their own blocks."),
+                notes = SVCLoc.T($"カラーシフト: 基準の絵は「{variantNames[baseK]}」。ほかの絵は色の変化の地図 ({nx} x {ny}) と専用のブロックで描きます。",
+                    $"Color shift: the base image is \"{variantNames[baseK]}\"; the others are drawn with a color map ({nx} x {ny}) plus their own blocks."),
             };
             if (ds < 1f)
                 report.notes += "\n" + SVCLoc.T($"縮小率 {ds:0.##}: 画質は元画像の大きさで描いて元画像と比べています (縮小で失われた分を含む。目安の画質も同じ縮小率で測ったもの)。",
@@ -423,11 +461,11 @@ namespace SpriteVariantCompressor.Editor
                 edgeInset = packed.edgeInset,
                 indexBlock = packed.indexBlock, compressionQuality = quality, paletteFormat = SVCPaletteFormat.Uncompressed,
                 sourceGuids = sourcePaths.Select(AssetDatabase.AssetPathToGUID).ToArray(), sourcePaths = sourcePaths.ToArray(),
-                settings = settings, report = report, builderVersion = BuilderVersion,
+                settings = ColorMethod.AsAsked(settings), report = report, builderVersion = BuilderVersion,
                 diceBlock = packed.diceBlock > 0 ? packed.diceBlock : B, diceRects = rects.ToArray(), diceMasks = masks.ToArray(), diceClips = clips.ToArray(),
                 diceBilinear = packed.diceBilinear != null && packed.diceBilinear.Length > 0 ? bilinear.ToArray() : null,
                 indexPng = packed.indexPng, indexAstc = packed.indexAstc,
-                sharedBase = baseK, mapNodesX = nx, mapNodesY = ny, mapWidth = mw, mapHeight = mh,
+                sharedBase = baseK, mapWhite = plan.white, mapNodesX = nx, mapNodesY = ny, mapWidth = mw, mapHeight = mh,
                 mapPng = TextureUtil.EncodePng(map, mw, mh),
             };
             if (settings.generatePhysicsShape)
@@ -449,6 +487,16 @@ namespace SpriteVariantCompressor.Editor
             log.AppendLine($"Total: {sw.Elapsed.TotalSeconds:F2}s");
             logText = log.ToString();
             return data;
+        }
+
+        /// <summary>地図の作り方 1 通りの結果。</summary>
+        sealed class ShiftPlan
+        {
+            public bool white;      // 白さの係数の地図も持つ
+            public float cell;
+            public int baseK, nx, ny, count;
+            public bool[][] own;
+            public Color32[][] maps;
         }
 
         /// <summary>並べた絵の仮のパス (元画像のファイルは無い)。</summary>
@@ -526,7 +574,7 @@ namespace SpriteVariantCompressor.Editor
         }
 
         // ------------------------------------------------------------------ 画素の下ごしらえ
-        static float[] ToRgb(Color32[] px)
+        internal static float[] ToRgb(Color32[] px)
         {
             var o = new float[px.Length * 3];
             for (int i = 0; i < px.Length; i++) (o[i * 3], o[i * 3 + 1], o[i * 3 + 2]) = (px[i].r / 255f, px[i].g / 255f, px[i].b / 255f);
@@ -541,7 +589,7 @@ namespace SpriteVariantCompressor.Editor
             return o;
         }
 
-        static float[] Shrink(float[] p, int W, int H, int w, int h)
+        internal static float[] Shrink(float[] p, int W, int H, int w, int h)
         {
             var o = new float[w * h * 3];
             Parallel.For(0, h, y =>
@@ -626,9 +674,10 @@ namespace SpriteVariantCompressor.Editor
         /// 描いた絵そのものの誤差を最小にする (点ごとに別々に合わせると、点の間を混ぜたときの分だけずれる)。
         /// となりの点との差に弱い重みを付け、使う画素の無い所 (専用のブロック) はまわりとなめらかにつなぐ。
         /// 倍率を色ごとに持つより、その分だけ点を細かくした方が、同じ大きさで元画像に近い (描くときの読み込みも 1 回で済む)。
-        /// 戻り値は 8 ビットにした地図 (nx × ny、RGB = ずれ、A = 倍率)。
+        /// white なら、白さ (R・G・B の最小 − 1) に掛ける係数 (色ごと) も足す: T ≈ … + 係数 × 白さ。白い柄を残して地の色相だけを変えられる。
+        /// 戻り値は 8 ビットにした地図 (nx × ny、RGB = ずれ、A = 倍率。white なら、続けて同じ大きさの RGB = 白さの係数)。
         /// </summary>
-        static Color32[] FitMap(float[] A, float[] T, float[] weight, int W, int H, float cell, out int nxOut, out int nyOut)
+        internal static Color32[] FitMap(float[] A, float[] T, float[] weight, int W, int H, float cell, bool white, out int nxOut, out int nyOut)
         {
             int nx = Math.Max(2, Mathf.RoundToInt(W / cell) + 1), ny = Math.Max(2, Mathf.RoundToInt(H / cell) + 1), n = nx * ny;
             nxOut = nx;
@@ -649,10 +698,11 @@ namespace SpriteVariantCompressor.Editor
             for (int i = 0; i < rows.Length; i++) rows[i] = new List<int>();
             for (int y = 0; y < H; y++) rows[Math.Min((int)((y + 0.5f) / H * (ny - 1)), ny - 2)].Add(y);
 
-            // 正規方程式: 点 p と、まわり 9 点 (dy + 1) * 3 + dx + 1 ごとに 5 つの係数 (Σw、Σw a'r、Σw a'g、Σw a'b、Σw |a'|²。a' = A − 0.5)
-            const int S = 5;
+            // 正規方程式: 点 p と、まわり 9 点 (dy + 1) * 3 + dx + 1 ごとに 10 の係数 (Σw、Σw a'r、Σw a'g、Σw a'b、Σw |a'|²、Σw s、Σw s²、Σw s a'r、Σw s a'g、Σw s a'b。a' = A − 基準 (0.5。white なら 1)、s = 白さ)
+            const int S = 10, U = 7;
+            float mid = white ? 1f : 0.5f;
             var m = new float[n * 9 * S];
-            var rhs = new float[n * 4]; // 点ごとに (ずれ r, g, b, 倍率)
+            var rhs = new float[n * U]; // 点ごとに (ずれ r, g, b, 倍率, 白さの係数 r, g, b)
             for (int odd = 0; odd < 2; odd++) // 1 段おきに並列 (となりの段と同じ点に書くため)
             {
                 int parity = odd;
@@ -669,17 +719,22 @@ namespace SpriteVariantCompressor.Editor
                             float w = weight[y * W + x];
                             if (w <= 0) continue;
                             int i = (y * W + x) * 3, p = cy * nx + xi[x];
-                            float ar = A[i] - 0.5f, ag = A[i + 1] - 0.5f, ab = A[i + 2] - 0.5f, sq = ar * ar + ag * ag + ab * ab, fx = xf[x];
+                            float ar = A[i] - mid, ag = A[i + 1] - mid, ab = A[i + 2] - mid, sq = ar * ar + ag * ag + ab * ab, fx = xf[x];
                             float tr = T[i] - A[i], tg = T[i + 1] - A[i + 1], tb = T[i + 2] - A[i + 2], tw = tr * ar + tg * ag + tb * ab;
+                            float s = white ? Math.Min(A[i], Math.Min(A[i + 1], A[i + 2])) - 1f : 0f;
                             (ww[0], ww[1], ww[2], ww[3]) = ((1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy);
                             for (int j = 0; j < 4; j++)
                             {
                                 float wj = w * ww[j];
                                 int jx = j & 1, jy = j >> 1, nj = p + jy * nx + jx;
-                                rhs[nj * 4] += wj * tr;
-                                rhs[nj * 4 + 1] += wj * tg;
-                                rhs[nj * 4 + 2] += wj * tb;
-                                rhs[nj * 4 + 3] += wj * tw;
+                                int nu = nj * U;
+                                rhs[nu] += wj * tr;
+                                rhs[nu + 1] += wj * tg;
+                                rhs[nu + 2] += wj * tb;
+                                rhs[nu + 3] += wj * tw;
+                                rhs[nu + 4] += wj * tr * s;
+                                rhs[nu + 5] += wj * tg * s;
+                                rhs[nu + 6] += wj * tb * s;
                                 for (int q = 0; q < 4; q++)
                                 {
                                     float v = wj * ww[q];
@@ -689,6 +744,13 @@ namespace SpriteVariantCompressor.Editor
                                     m[e + 2] += v * ag;
                                     m[e + 3] += v * ab;
                                     m[e + 4] += v * sq;
+                                    if (!white) continue;
+                                    float vs = v * s;
+                                    m[e + 5] += vs;
+                                    m[e + 6] += vs * s;
+                                    m[e + 7] += vs * ar;
+                                    m[e + 8] += vs * ag;
+                                    m[e + 9] += vs * ab;
                                 }
                             }
                         }
@@ -696,87 +758,157 @@ namespace SpriteVariantCompressor.Editor
                 });
             }
 
-            // 4n 個の未知数を、前処理つき共役勾配法で解く
+            // 7n 個の未知数を、前処理つき共役勾配法で解く (white でなければ、白さの係数は 0 のまま)
             void Mul(float[] u, float[] o) => Parallel.For(0, ny, y =>
             {
                 for (int x = 0; x < nx; x++)
                 {
-                    int p = y * nx + x, p4 = p * 4;
-                    float r = Ridge * u[p4], g = Ridge * u[p4 + 1], b = Ridge * u[p4 + 2], k = Ridge * u[p4 + 3];
+                    int p = y * nx + x, pu = p * U;
+                    float r = Ridge * u[pu], g = Ridge * u[pu + 1], b = Ridge * u[pu + 2], k = Ridge * u[pu + 3];
+                    float sr = Ridge * u[pu + 4], sg = Ridge * u[pu + 5], sb = Ridge * u[pu + 6];
                     for (int dy = -1; dy <= 1; dy++)
                         for (int dx = -1; dx <= 1; dx++)
                         {
                             if ((uint)(x + dx) >= (uint)nx || (uint)(y + dy) >= (uint)ny) continue;
-                            int q = (p + dy * nx + dx) * 4, e = (p * 9 + (dy + 1) * 3 + dx + 1) * S;
+                            int q = (p + dy * nx + dx) * U, e = (p * 9 + (dy + 1) * 3 + dx + 1) * S;
                             float ur = u[q], ug = u[q + 1], ub = u[q + 2], uk = u[q + 3];
                             r += m[e] * ur + m[e + 1] * uk;
                             g += m[e] * ug + m[e + 2] * uk;
                             b += m[e] * ub + m[e + 3] * uk;
                             k += m[e + 1] * ur + m[e + 2] * ug + m[e + 3] * ub + m[e + 4] * uk;
-                            if (dx * dx + dy * dy != 1) continue;
-                            r += Smooth * (u[p4] - ur);
-                            g += Smooth * (u[p4 + 1] - ug);
-                            b += Smooth * (u[p4 + 2] - ub);
-                            k += Smooth * (u[p4 + 3] - uk);
+                            bool next = dx * dx + dy * dy == 1;
+                            if (next)
+                            {
+                                r += Smooth * (u[pu] - ur);
+                                g += Smooth * (u[pu + 1] - ug);
+                                b += Smooth * (u[pu + 2] - ub);
+                                k += Smooth * (u[pu + 3] - uk);
+                            }
+
+                            if (!white) continue;
+                            float vr = u[q + 4], vg = u[q + 5], vb = u[q + 6];
+                            r += m[e + 5] * vr;
+                            g += m[e + 5] * vg;
+                            b += m[e + 5] * vb;
+                            k += m[e + 7] * vr + m[e + 8] * vg + m[e + 9] * vb;
+                            sr += m[e + 5] * ur + m[e + 6] * vr + m[e + 7] * uk;
+                            sg += m[e + 5] * ug + m[e + 6] * vg + m[e + 8] * uk;
+                            sb += m[e + 5] * ub + m[e + 6] * vb + m[e + 9] * uk;
+                            if (!next) continue;
+                            sr += Smooth * (u[pu + 4] - vr);
+                            sg += Smooth * (u[pu + 5] - vg);
+                            sb += Smooth * (u[pu + 6] - vb);
                         }
 
-                    (o[p4], o[p4 + 1], o[p4 + 2], o[p4 + 3]) = (r, g, b, k);
+                    (o[pu], o[pu + 1], o[pu + 2], o[pu + 3], o[pu + 4], o[pu + 5], o[pu + 6]) = (r, g, b, k, sr, sg, sb);
                 }
             });
 
-            float[] X = new float[n * 4], R = rhs, Z = new float[n * 4], P = new float[n * 4], Q = new float[n * 4];
-            double rz = 0, first = 0;
-            for (int it = 0; it < 500; it++)
+            float[] X = new float[n * U], R = (float[])rhs.Clone(), Z = new float[n * U], P = new float[n * U], Q = new float[n * U];
+            void KeepOffsets(float[] v)
             {
-                // 前処理: 点ごとの 4 × 4 (ずれどうしは独立) を解く
-                double nz = 0;
-                for (int p = 0; p < n; p++)
-                {
-                    int x = p % nx, y = p / nx, e = (p * 9 + 4) * S, o = p * 4;
-                    float reg = Ridge + Smooth * ((x > 0 ? 1 : 0) + (x < nx - 1 ? 1 : 0) + (y > 0 ? 1 : 0) + (y < ny - 1 ? 1 : 0));
-                    float u = 1f / (m[e] + reg), a = m[e + 1], b = m[e + 2], c = m[e + 3];
-                    float k = (R[o + 3] - (a * R[o] + b * R[o + 1] + c * R[o + 2]) * u) / Math.Max(1e-9f, m[e + 4] + reg - (a * a + b * b + c * c) * u);
-                    Z[o] = (R[o] - a * k) * u;
-                    Z[o + 1] = (R[o + 1] - b * k) * u;
-                    Z[o + 2] = (R[o + 2] - c * k) * u;
-                    Z[o + 3] = k;
-                    nz += (double)R[o] * Z[o] + (double)R[o + 1] * Z[o + 1] + (double)R[o + 2] * Z[o + 2] + (double)R[o + 3] * k;
-                }
+                for (int i = 0; i < v.Length; i++) if (i % U >= 3) v[i] = 0;
+            }
 
-                if (it == 0) first = nz;
-                if (nz <= first * 1e-8 || nz <= 1e-20) break;
-                float beta = it == 0 ? 0 : (float)(nz / rz);
-                rz = nz;
-                for (int i = 0; i < P.Length; i++) P[i] = Z[i] + beta * P[i];
-                Mul(P, Q);
-                double pq = 0;
-                for (int i = 0; i < P.Length; i++) pq += (double)P[i] * Q[i];
-                if (pq <= 0) break;
-                float al = (float)(rz / pq);
-                for (int i = 0; i < P.Length; i++)
+            // offsetsOnly = 倍率と白さの係数は X のまま動かさず、ずれだけを解く
+            void Solve(bool offsetsOnly)
+            {
+                double rz = 0, first = 0;
+                for (int it = 0; it < 500; it++)
                 {
-                    X[i] += al * P[i];
-                    R[i] -= al * Q[i];
+                    // 前処理: 点ごとの 7 × 7 を解く。色ごとの (ずれ, 白さの係数) の 2 × 2 を先に消して、倍率を求める
+                    double nz = 0;
+                    for (int p = 0; p < n; p++)
+                    {
+                        int x = p % nx, y = p / nx, e = (p * 9 + 4) * S, o = p * U;
+                        float reg = Ridge + Smooth * ((x > 0 ? 1 : 0) + (x < nx - 1 ? 1 : 0) + (y > 0 ? 1 : 0) + (y < ny - 1 ? 1 : 0));
+                        if (offsetsOnly)
+                        {
+                            for (int c = 0; c < 3; c++)
+                            {
+                                Z[o + c] = R[o + c] / (m[e] + reg);
+                                nz += (double)R[o + c] * Z[o + c];
+                            }
+
+                            continue;
+                        }
+
+                        // 2 × 2 の逆行列 (i00, i01, i11)
+                        double d00 = m[e] + reg, d01 = m[e + 5], d11 = m[e + 6] + reg, det = 1.0 / Math.Max(1e-12, d00 * d11 - d01 * d01);
+                        double i00 = d11 * det, i01 = -d01 * det, i11 = d00 * det, num = R[o + 3], den = m[e + 4] + reg;
+                        for (int c = 0; c < 3; c++)
+                        {
+                            double a = m[e + 1 + c], s = m[e + 7 + c], za = i00 * a + i01 * s, zs = i01 * a + i11 * s;
+                            num -= za * R[o + c] + zs * R[o + 4 + c];
+                            den -= za * a + zs * s;
+                        }
+
+                        double k = num / Math.Max(1e-9, den);
+                        Z[o + 3] = (float)k;
+                        for (int c = 0; c < 3; c++)
+                        {
+                            double a = R[o + c] - m[e + 1 + c] * k, s = R[o + 4 + c] - m[e + 7 + c] * k;
+                            Z[o + c] = (float)(i00 * a + i01 * s);
+                            Z[o + 4 + c] = (float)(i01 * a + i11 * s);
+                        }
+
+                        for (int c = 0; c < U; c++) nz += (double)R[o + c] * Z[o + c];
+                    }
+
+                    if (it == 0) first = nz;
+                    if (nz <= first * 1e-8 || nz <= 1e-20) break;
+                    float beta = it == 0 ? 0 : (float)(nz / rz);
+                    rz = nz;
+                    for (int i = 0; i < P.Length; i++) P[i] = Z[i] + beta * P[i];
+                    Mul(P, Q);
+                    if (offsetsOnly) KeepOffsets(Q);
+                    double pq = 0;
+                    for (int i = 0; i < P.Length; i++) pq += (double)P[i] * Q[i];
+                    if (pq <= 0) break;
+                    float al = (float)(rz / pq);
+                    for (int i = 0; i < P.Length; i++)
+                    {
+                        X[i] += al * P[i];
+                        R[i] -= al * Q[i];
+                    }
                 }
             }
 
+            Solve(false);
             byte B8(float v) => (byte)Mathf.Clamp(Mathf.RoundToInt(128f + v * 127f), 1, 255);
-            var map = new Color32[n];
-            for (int p = 0; p < n; p++) map[p] = new Color32(B8(X[p * 4]), B8(X[p * 4 + 1]), B8(X[p * 4 + 2]), B8(X[p * 4 + 3] / 2));
+            float Round(float v, float range) => (B8(v / range) - 128) / 127f * range;
+            // 先に倍率と白さの係数を 8 ビットに丸め、その分をずれで直してから、ずれを丸める (まとめて丸めると誤差が重なり、平らな所に 2〜3 / 255 のむらが出る)
+            for (int i = 0; i < X.Length; i++) X[i] = i % U >= 3 ? Round(X[i], 2f) : 0;
+            Mul(X, Q);
+            for (int i = 0; i < R.Length; i++) R[i] = rhs[i] - Q[i];
+            KeepOffsets(R);
+            Array.Clear(P, 0, P.Length);
+            Array.Clear(Z, 0, Z.Length);
+            Solve(true);
+
+            var map = new Color32[white ? n * 2 : n];
+            for (int p = 0; p < n; p++)
+            {
+                int o = p * U;
+                map[p] = new Color32(B8(X[o]), B8(X[o + 1]), B8(X[o + 2]), B8(X[o + 3] / 2f));
+                if (white) map[n + p] = new Color32(B8(X[o + 4] / 2), B8(X[o + 5] / 2), B8(X[o + 6] / 2), 255);
+            }
+
             return map;
         }
 
         /// <summary>地図 1 枚 (FitMap の結果) を基準の絵に当てる。</summary>
-        static float[] Predict(Color32[] map, int nx, int ny, float[] A, int W, int H)
+        internal static float[] Predict(Color32[] map, int nx, int ny, float[] A, int W, int H)
         {
             var P = new float[A.Length];
+            int white = map.Length > nx * ny ? nx * ny : 0;
             Parallel.For(0, H, y =>
             {
                 for (int x = 0; x < W; x++)
                 {
                     int o = (y * W + x) * 3;
                     float r = A[o] * 255f, g = A[o + 1] * 255f, b = A[o + 2] * 255f;
-                    SharedMap.Apply(map, nx, nx, ny, 0, x + 0.5f, y + 0.5f, W, H, ref r, ref g, ref b);
+                    SharedMap.Apply(map, nx, nx, ny, 0, x + 0.5f, y + 0.5f, W, H, ref r, ref g, ref b, white);
                     (P[o], P[o + 1], P[o + 2]) = (r / 255f, g / 255f, b / 255f);
                 }
             });

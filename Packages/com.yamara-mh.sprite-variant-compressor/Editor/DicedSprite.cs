@@ -57,7 +57,7 @@ namespace SpriteVariantCompressor.Editor
             ForEachQuad(d, (x0, y0, x1, y1, r) => quads.Add((x0, y0, x1, y1, r)), part);
             // 下の行から順に、行の中は左から (ラスタ順)。となりの頂点どうしで同じ座標の値が近くに並び、
             // AssetBundle の LZ4 圧縮で頂点のデータが縮みやすくなる (見た目・描く負荷は変わらない)
-            // 似た画像の共有では、専用のブロックを基準の絵に重ねて描くので、基準の絵のあとに置く
+            // カラーシフトでは、専用のブロックを基準の絵に重ねて描くので、基準の絵のあとに置く
             bool Own(int r) => d.IsShared && d.diceMasks != null && r < d.diceMasks.Length && d.diceMasks[r] != 0;
             quads.Sort((a, b) => Own(a.r) != Own(b.r) ? (Own(a.r) ? 1 : -1) : a.y0 != b.y0 ? a.y0.CompareTo(b.y0) : a.x0 != b.x0 ? a.x0.CompareTo(b.x0) : a.r.CompareTo(b.r));
             var rects = d.QuadRects;
@@ -174,7 +174,7 @@ namespace SpriteVariantCompressor.Editor
                 // FSR 1 のセットで、バイリニアで描く四角形は u を負にする (頂点のデータは増えない。シェーダーが −1 − u で戻す)
                 return new Vector2(m != vm ? -1 - u : u, p.y / ah + 2 * (vm >> 10));
             }).ToList();
-            // 似た画像の共有: 色の変化の地図を読む位置 (絵の中の位置、0〜1)。専用のブロックは負 (地図を当てない)
+            // カラーシフト: 色の変化の地図を読む位置 (絵の中の位置、0〜1)。専用のブロックは負 (地図を当てない)
             var mapUv = d.IsShared ? g.pos.Select((p, i) => (i < g.masks.Count ? g.masks[i] & ~SpriteVariantBuilder.DiceLayout.BilinearBit : 0) != 0
                 ? new Vector2(-1, -1) : new Vector2(p.x / ww, p.y / wh)).ToArray() : null;
             var idx = g.idx.Select(i => (ushort)i).ToList();

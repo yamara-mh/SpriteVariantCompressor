@@ -32,7 +32,7 @@ SAMPLER(sampler_PaletteTex);
 CBUFFER_START(UnityPerMaterial)
     float4 _IndexParams;    // (幅, 高さ, 補間: 0 = バイリニア、1 = ポイント、2 + 倍率 = FSR 1 (EASU。1 画面画素あたりのテクセルが倍率以下の所), フラグ SVC_FLAG_*)
     float4 _PaletteParams;  // (G, K, 1/テクスチャの幅, 1/テクスチャの高さ)。圧縮したパレットは段ごとに広げてある (段の間隔 = 高さ / K)
-    float4 _MapParams;      // 似た画像の共有 (_PaletteParams.x < 0): (地図の点の数 − 1 (x, y), 0, 地図の 1 枚分の高さ)
+    float4 _MapParams;      // カラーシフト (_PaletteParams.x < 0): (地図の点の数 − 1 (x, y), 白さの係数の地図までの高さ (0 = 無い), 地図の 1 枚分の高さ)
     half4 _Color;
     float _Variant;         // バリアント番号 (SpriteRenderer は Renderer Shader User Value、uGUI は UV1 を足す)
 CBUFFER_END
@@ -166,8 +166,9 @@ inline half4 SVC_Bilerp(half4 c00, half4 c10, half4 c01, half4 c11, float2 f)
     return lerp(lerp(c00, c10, f.x), lerp(c01, c11, f.x), f.y);
 }
 
-// 似た画像の共有 (_PaletteParams = (-1, 基準の絵の番号, 1 / 地図の幅, 1 / 地図の高さ)): 基準の絵の色を、色の変化の地図でこの絵の色に変える。
+// カラーシフト (_PaletteParams = (-1, 基準の絵の番号, 1 / 地図の幅, 1 / 地図の高さ)): 基準の絵の色を、色の変化の地図でこの絵の色に変える。
 // 地図は RGB = ずれ、A = 倍率で、縦に基準以外の絵が並ぶ。色 = 色 + ずれ + 倍率 × (色 − 0.5)。
+// 白さの係数の地図があれば、色 + ずれ + 倍率 × (色 − 1) + 係数 × (R・G・B の最小 − 1) (白い柄を残して地の色相だけを変える絵)。
 // mapUV = 絵の中の位置 (0〜1。頂点の UV1)。アトラスの中の位置とは別なので、ブロックの共有・縮小記録・拡大記録と一緒に使える。専用のブロックは負で、そのまま描く。
 // ビルド側の同じ計算: Editor/SpriteVariantBuilder.Shared.cs の SharedMap
 inline half3 SVC_SharedColor(half3 c, float2 mapUV, float variant)
@@ -175,9 +176,18 @@ inline half3 SVC_SharedColor(half3 c, float2 mapUV, float variant)
     float base = _PaletteParams.y;
     if (mapUV.x < -0.5 || abs(variant - base) < 0.5) return c;
     float row = variant > base ? variant - 1 : variant;
-    float2 muv = (saturate(mapUV) * _MapParams.xy + 0.5 + float2(0, row * _MapParams.w)) * _PaletteParams.zw;
-    float4 m = SAMPLE_TEXTURE2D_LOD(_PaletteTex, sampler_PaletteTex, muv, 0) * (255.0 / 127.0) - 128.0 / 127.0;
-    return (half3)saturate(c + m.rgb + 2.0 * m.a * (c - 0.5));
+    float2 pos = saturate(mapUV) * _MapParams.xy + 0.5 + float2(0, row * _MapParams.w);
+    float4 m = SAMPLE_TEXTURE2D_LOD(_PaletteTex, sampler_PaletteTex, pos * _PaletteParams.zw, 0) * (255.0 / 127.0) - 128.0 / 127.0;
+    bool white = _MapParams.z > 0.5;
+    float3 o = c + m.rgb + 2.0 * m.a * (c - (white ? 1.0 : 0.5));
+    UNITY_BRANCH
+    if (white)
+    {
+        float3 u = SAMPLE_TEXTURE2D_LOD(_PaletteTex, sampler_PaletteTex, (pos + float2(0, _MapParams.z)) * _PaletteParams.zw, 0).rgb * (255.0 / 127.0) - 128.0 / 127.0;
+        o += 2.0 * u * (min(c.r, min(c.g, c.b)) - 1.0);
+    }
+
+    return (half3)saturate(o);
 }
 
 // 4 テクセルそれぞれをパレットで色に変換してから補間する (座標を補間すると無関係な色が混ざるため)。
@@ -261,7 +271,7 @@ inline half4 SVC_Sample(float3 uvb, float variant, float2 mapUV)
     // ほぼ不透明なら不透明に戻す (c は乗算済みなので、色も同じ倍率で戻す)
     if (c.a >= SVC_OPAQUE) c = half4(c.rgb / c.a, 1);
 
-    // 似た画像の共有 (不透明な絵だけ)
+    // カラーシフト (不透明な絵だけ)
     UNITY_BRANCH
     if (_PaletteParams.x < -0.5)
     {

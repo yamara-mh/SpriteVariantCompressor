@@ -91,7 +91,8 @@ namespace SpriteVariantCompressor.Editor
         static bool IsOpen(string key, bool def) => EditorPrefs.GetBool("SpriteVariantCompressor.Open." + key, def);
         static void SetOpen(string key, bool v) => EditorPrefs.SetBool("SpriteVariantCompressor.Open." + key, v);
 
-        static float Round(float v, float step) => Mathf.Round(v / step) * step;
+        // 10 進で丸め直す: 0.02 が 0.020000001 になって、触っていないのに「変更あり」と出ないように
+        static float Round(float v, float step) => (float)Math.Round(Math.Round(v / step) * step, 6);
 
         // ------------------------------------------------------------------ 項目の一覧
         List<Group> MakeGroups()
@@ -119,7 +120,7 @@ namespace SpriteVariantCompressor.Editor
 
             // ================================================================ 画像ごと
             G("auto", ImageTab, "おまかせ", "Let it decide",
-                summary: () => SharedActive ? SVCLoc.T("自動調整は使わない (似た画像の共有)", "no auto-tune (similar image sharing)") : settings.autoTune ? SVCLoc.T($"自動調整 {settings.autoTuneMinutes:0.##} 分・{settings.autoTuneTrials} 回", $"auto-tune {settings.autoTuneMinutes:0.##} min, {settings.autoTuneTrials} trials") : SVCLoc.T("自動調整 オフ", "auto-tune off"),
+                summary: () => SharedActive ? SVCLoc.T("自動調整は使わない (カラーシフト)", "no auto-tune (Color Shift)") : settings.autoTune ? SVCLoc.T($"自動調整 {settings.autoTuneMinutes:0.##} 分・{settings.autoTuneTrials} 回", $"auto-tune {settings.autoTuneMinutes:0.##} min, {settings.autoTuneTrials} trials") : SVCLoc.T("自動調整 オフ", "auto-tune off"),
                 foot: DrawSuggestButtons);
             P(SVCTexts.AutoTune, null, "autoTune", l => settings.autoTune = EditorGUILayout.Toggle(l, settings.autoTune), visible: () => !SharedActive || settings.autoTune);
             P(SVCTexts.AutoTuneMinutes, Kind.Quality, "autoTuneMinutes",
@@ -141,28 +142,36 @@ namespace SpriteVariantCompressor.Editor
                 after: () => Ends(SVCLoc.T("← 多少違ってもきれいなら", "← Clean is enough"), SVCLoc.T("元の見た目を維持 →", "Keep the original look →")));
 
             G("compress", ImageTab, "圧縮とパレット", "Compression and palette", summary: () =>
-                $"{SVCFormats.Label(settings.indexBlock)}" + (PlainActive ? "" : SharedActive ? SVCLoc.T("・似た画像を共有", ", similar image sharing") : SVCLoc.T($"・パレット {settings.gridSize}", $", palette {settings.gridSize}")));
+                $"{SVCFormats.Label(settings.indexBlock)}" + (PlainActive ? "" : SharedActive ? SVCLoc.T("・カラーシフト", ", Color Shift") : SVCLoc.T($"・パレット {settings.gridSize}", $", palette {settings.gridSize}")));
             P(SVCTexts.IndexBlock, Kind.Tradeoff, "indexBlock", l => settings.indexBlock = FormatPopup(l, settings.indexBlock), auto: true, byBase: true);
             P(SVCTexts.NoVariants, null, "noVariants", l => settings.noVariants = EditorGUILayout.Toggle(l, settings.noVariants),
                 visible: () => (isPreset || sources.Count == 1) && !settings.HasBase);
-            P(SVCTexts.SharedBackground, null, "sharedBackground", l =>
+            P(SVCTexts.ColorMethod, null, "colorMethod sharedBackground", l =>
                 {
-                    bool on = EditorGUILayout.Toggle(l, settings.sharedBackground);
-                    if (on && !settings.sharedBackground)
+                    var old = settings.EffectiveMethod;
+                    var now = (SVCColorMethod)EditorGUILayout.Popup(l, (int)old, new[]
                     {
-                        // 不透明な絵では、拡大記録・最適加工は容量や時間のわりに画質が上がらないので、オンにしたときに外す (あとから使ってもよい)
+                        new GUIContent(SVCLoc.T("自動判定", "Auto")),
+                        new GUIContent(SVCLoc.T("カラーパレット (衣装の色替えなど)", "Color Palette (recolored outfits etc.)")),
+                        new GUIContent(SVCLoc.T("カラーシフト (背景の朝・昼・夜など)", "Color Shift (day/evening/night backgrounds etc.)")),
+                    });
+                    if (now == old) return;
+                    if (now == SVCColorMethod.Shift)
+                    {
+                        // 不透明な絵では、拡大記録・最適加工は容量や時間のわりに画質が上がらないので、選んだときに外す (あとから使ってもよい)
                         if (!settings.lockedFields.Contains("magnifyComplexAreas")) settings.magnifyComplexAreas = false;
                         if (!settings.lockedFields.Contains("optimizeImage")) settings.optimizeImage = 0;
-                        settings.autoTune = false; // 共有とは一緒に使えない
+                        settings.autoTune = false; // カラーシフトとは一緒に使えない
                     }
 
-                    settings.sharedBackground = on;
+                    settings.colorMethod = now;
+                    settings.sharedBackground = false;
                 },
-                visible: () => (isPreset || sources.Count > 1) && !settings.HasBase);
+                visible: () => (isPreset || sources.Count > 1) && !settings.HasBase, after: DrawMethodNote);
             P(SVCTexts.SharedTolerance, Kind.Tradeoff, "sharedTolerance", l => settings.sharedTolerance = EditorGUILayout.IntSlider(l, settings.sharedTolerance, 1, 40),
-                visible: () => SharedActive);
+                visible: () => ShiftPossible);
             P(SVCTexts.SharedMapCell, Kind.Tradeoff, "sharedMapCell", l => settings.sharedMapCell = EditorGUILayout.Slider(l, settings.sharedMapCell, 4f, 32f),
-                detail: true, visible: () => SharedActive);
+                detail: true, visible: () => ShiftPossible);
             P(SVCTexts.GridSize, Kind.Tradeoff, "gridSize", l => settings.gridSize = EditorGUILayout.IntSlider(l, settings.gridSize, 8, 64),
                 auto: true, byBase: true, visible: () => !PlainActive && !SharedActive, after: DrawGridSizeNote);
             P(SVCTexts.PaletteFormat, Kind.Tradeoff, "paletteFormat",
@@ -201,7 +210,7 @@ namespace SpriteVariantCompressor.Editor
             P(SVCTexts.MirrorDiffTolerance, Kind.Tradeoff, "mirrorDeltaE", l => settings.mirrorDeltaE = DeltaESlider(l, settings.mirrorDeltaE, 50f), byBase: true, visible: Sharing);
             P(SVCTexts.MirrorFlipExceptDiff, Kind.Tradeoff, "mirrorFlipExceptDiff", l => settings.mirrorFlipExceptDiff = EditorGUILayout.Toggle(l, settings.mirrorFlipExceptDiff),
                 detail: true, auto: true, byBase: true, visible: () => Sharing() && settings.mirrorDeltaE > 0);
-            P(SVCTexts.NoiseTolerance, Kind.Tradeoff, "noiseTolerance", l => settings.noiseTolerance = PercentSlider(l, settings.noiseTolerance, 100f), detail: true, auto: true, byBase: true, visible: Sharing);
+            P(SVCTexts.NoiseTolerance, Kind.Tradeoff, "noiseTolerance", l => settings.noiseTolerance = PercentSlider(l, settings.noiseTolerance, 100f), detail: true, auto: true, byBase: true, visible: () => Sharing() || ShiftPossible);
             P(SVCTexts.ShareByLines, Kind.Tradeoff, "shareByLines", l => settings.shareByLines = EditorGUILayout.Toggle(l, settings.shareByLines), detail: true, auto: true, byBase: true, visible: Sharing);
             P(SVCTexts.ShareClumpTolerance, Kind.Tradeoff, "shareClumpTolerance", l => settings.shareClumpTolerance = Round(EditorGUILayout.Slider(l, settings.shareClumpTolerance, 0f, 1f), 0.01f),
                 detail: true, auto: true, byBase: true, visible: () => Sharing() && settings.shareByLines);
@@ -567,7 +576,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>まとまり 1 つを描く。出した項目の数を返す。</summary>
         int DrawGroup(Group g, bool finding)
         {
-            if (SharedActive && (g.key == "difference" || g.key == "train")) return 0; // 似た画像の共有では使わない組
+            if (SharedActive && (g.key == "difference" || g.key == "train")) return 0; // カラーシフトでは使わない組
             int shown = g.items.Count(p => p.shown);
             if (finding && shown == 0) return 0;
             GUILayout.Space(3);
@@ -924,7 +933,38 @@ namespace SpriteVariantCompressor.Editor
                 settings.customPivot = EditorGUILayout.Vector2Field(GUIContent.none, settings.customPivot);
         }
 
-        bool SharedActive => settings.sharedBackground && (isPreset || sources.Count > 1) && !settings.HasBase;
+        /// <summary>今の設定と画像で、カラーシフトで作るか (自動判定がまだなら、いいえ)。</summary>
+        bool SharedActive => isPreset ? settings.AsksShift && !settings.HasBase : ShiftActive(settings, sources);
+        bool ShiftPossible => SharedActive || isPreset && settings.EffectiveMethod == SVCColorMethod.Auto;
+
+        internal bool ShiftActive(SpriteVariantBuildSettings s, IList<Texture2D> images)
+        {
+            if (images == null || images.Count < 2 || s.HasBase || s.EffectiveMethod == SVCColorMethod.Palette) return false;
+            return s.AsksShift || Verdict(s, images)?.shift == true;
+        }
+
+        // 判定の結果は、1 回の描画の途中で変わらないように、Layout のときに覚える
+        [NonSerialized] ColorMethod.Verdict _verdict;
+        [NonSerialized] bool _verdictRead;
+        ColorMethod.Verdict Verdict(SpriteVariantBuildSettings s, IList<Texture2D> images)
+        {
+            if (_verdictRead && Event.current != null && Event.current.type != EventType.Layout) return _verdict;
+            _verdictRead = true;
+            return _verdict = images.Any(t => t == null) ? null : ColorMethod.Peek(images.Select(AssetDatabase.GetAssetPath).ToArray(), s);
+        }
+
+        void DrawMethodNote()
+        {
+            if (settings.EffectiveMethod != SVCColorMethod.Auto) return;
+            if (isPreset || sources.Count < 2) return;
+            var v = Verdict(settings, sources);
+            string text = v == null ? SVCLoc.T("判定しています…", "Checking the images…")
+                : v.shift ? SVCLoc.T($"→ カラーシフトで作ります: {v.ja}。拡大記録・最適加工・自動調整は使いません (固定した項目は使います)。",
+                    $"→ Color Shift: {v.en}. Magnify, image optimization and auto-tune are not used (locked settings are kept).")
+                : SVCLoc.T($"→ カラーパレットで作ります: {v.ja}。", $"→ Color Palette: {v.en}.");
+            EditorGUILayout.LabelField(" ", text, EditorStyles.wordWrappedMiniLabel);
+        }
+
         bool PlainActive => settings.noVariants && (isPreset || sources.Count == 1) && !settings.HasBase;
 
         /// <summary>おすすめの項目 (自動調整の中に出す。× で閉じる)。</summary>
