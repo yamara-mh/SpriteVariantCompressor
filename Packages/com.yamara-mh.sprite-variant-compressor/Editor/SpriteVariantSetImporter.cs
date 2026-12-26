@@ -124,7 +124,7 @@ namespace SpriteVariantCompressor.Editor
                 ctx.AddObjectToAsset("palette", palette);
             }
 
-            // ---- 色の変化の地図 (似た画像の共有)。パレットの場所に入れる
+            // ---- 色の変化の地図 (カラーシフト)。パレットの場所に入れる
             if (data.IsShared && data.mapPng != null)
             {
                 var px = TextureUtil.DecodePng(data.mapPng, out int mw, out int mh);
@@ -146,6 +146,7 @@ namespace SpriteVariantCompressor.Editor
             set.plain = data.plain;
             set.sharedBase = data.sharedBase;
             set.mapNodes = new Vector2Int(data.mapNodesX, data.mapNodesY);
+            set.mapWhite = data.mapWhite;
             set.filter = data.settings == null ? 1 : data.settings.filterMode == SVCFilter.Point ? 0 : data.settings.filterMode == SVCFilter.Easu ? 2 : 1;
             set.easuMaxScale = data.EasuScale;
             set.flags = data.settings == null ? 0 : data.settings.ShaderFlags;

@@ -58,7 +58,7 @@ namespace SpriteVariantCompressor.Editor
             scale = Math.Max(1, scale);
             int W = sw * scale, H = sh * scale;
             var pos = new float[W * H * 2];
-            var mapPos = data.IsShared ? new float[W * H * 2] : null; // 似た画像の共有: 地図を読む位置
+            var mapPos = data.IsShared ? new float[W * H * 2] : null; // カラーシフト: 地図を読む位置
             var bil = dice?.bilinear == null ? null : new bool[W * H];
             System.Threading.Tasks.Parallel.For(0, H, y =>
             {

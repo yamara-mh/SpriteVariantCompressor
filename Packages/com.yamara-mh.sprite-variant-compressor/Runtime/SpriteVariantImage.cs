@@ -122,7 +122,7 @@ namespace SpriteVariantCompressor
         {
             if (!IsActive()) return;
             int k = variantSet != null ? variantSet.ClampVariant(variant) : 0;
-            // 似た画像の共有: 色の変化の地図を読む位置 (Sprite の UV1) も渡す。Image は Sprite の頂点を同じ順に並べる
+            // カラーシフト: 色の変化の地図を読む位置 (Sprite の UV1) も渡す。Image は Sprite の頂点を同じ順に並べる
             NativeSlice<Vector2> map = default;
             var sprite = variantSet != null && variantSet.IsShared && _image != null ? _image.sprite : null;
             if (sprite != null && sprite.HasVertexAttribute(VertexAttribute.TexCoord1)) map = sprite.GetVertexAttribute<Vector2>(VertexAttribute.TexCoord1);

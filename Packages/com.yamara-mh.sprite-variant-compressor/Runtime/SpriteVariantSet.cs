@@ -35,11 +35,13 @@ namespace SpriteVariantCompressor
 
         /// <summary>単純描画 (パレット不使用)。インデックス画像に色がそのまま入っている。</summary>
         public bool plain;
-        /// <summary>似た画像の共有 (朝・昼・夜など): 丸ごと入っている基準の絵の番号。ほかの絵は、基準の絵に色の変化の地図 (palette に入っている) を当てて描く。</summary>
+        /// <summary>カラーシフト (朝・昼・夜など): 丸ごと入っている基準の絵の番号。ほかの絵は、基準の絵に色の変化の地図 (palette に入っている) を当てて描く。</summary>
         public int sharedBase;
-        /// <summary>色の変化の地図の、1 枚あたりの点の数 (0 = 似た画像の共有を使っていない)。</summary>
+        /// <summary>色の変化の地図の、1 枚あたりの点の数 (0 = カラーシフトを使っていない)。</summary>
         public Vector2Int mapNodes;
-        /// <summary>似た画像の共有を使っている。</summary>
+        /// <summary>白さの係数の地図も持つ (白い柄を残して地の色相だけを変える絵。読み込みが 1 回増える)。</summary>
+        public bool mapWhite;
+        /// <summary>カラーシフトを使っている。</summary>
         public bool IsShared => mapNodes.x > 1 && palette != null;
         /// <summary>インデックスをダイシングしている (sprite はブロックごとの四角形でアトラスを指す)。uGUI では Use Sprite Mesh が必要。</summary>
         public bool diced;
@@ -92,7 +94,7 @@ namespace SpriteVariantCompressor
         {
             get
             {
-                // 似た画像の共有: x = -1、(基準の絵の番号, 1 / 地図の幅, 1 / 地図の高さ)
+                // カラーシフト: x = -1、(基準の絵の番号, 1 / 地図の幅, 1 / 地図の高さ)
                 if (IsShared) return new Vector4(-1f, sharedBase, 1f / palette.width, 1f / palette.height);
                 if (plain) return Vector4.zero; // x = 0: パレットを使わない
                 float g = Mathf.Max(2, gridSize);
@@ -103,8 +105,8 @@ namespace SpriteVariantCompressor
             }
         }
 
-        /// <summary>似た画像の共有: 絵の中の位置 (0〜1。頂点の UV1) を地図の点の位置に変える倍率 (x, y)、地図の 1 枚分の高さ (w、テクセル)。使わないなら 0。</summary>
-        public Vector4 MapParams => IsShared ? new Vector4(mapNodes.x - 1, mapNodes.y - 1, 0, mapNodes.y) : Vector4.zero;
+        /// <summary>カラーシフト: 絵の中の位置 (0〜1。頂点の UV1) を地図の点の位置に変える倍率 (x, y)、白さの係数の地図までの高さ (z、テクセル。0 = 無い)、地図の 1 枚分の高さ (w、テクセル)。使わないなら 0。</summary>
+        public Vector4 MapParams => IsShared ? new Vector4(mapNodes.x - 1, mapNodes.y - 1, mapWhite ? mapNodes.y * (VariantCount - 1) : 0, mapNodes.y) : Vector4.zero;
 
         /// <summary>描くときの補間 (0 = ポイント、1 = バイリニア、2 = FSR 1 (EASU))。</summary>
         public int filter = 1;

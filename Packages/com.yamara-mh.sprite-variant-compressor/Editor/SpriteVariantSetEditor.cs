@@ -272,8 +272,8 @@ namespace SpriteVariantCompressor.Editor
                 // 共有と色違いなしにはパレットがないので、効く設定だけを勧める
                 EditorGUILayout.HelpBox(
                     data.IsShared ? SVCLoc.T(
-                        "なめらかなグラデーションに境目の線が出ています。「似た画像の共有の許容誤差」を下げる・「単純な箇所を縮小記録」をオフ、の順に試してください (どちらも容量は増えます)。",
-                        "Smooth gradients show visible lines. Try in this order: a lower similar image share tolerance, shrinking simple areas off (both make the data larger).")
+                        "なめらかなグラデーションに境目の線が出ています。「カラーシフトの許容誤差」を下げる・「単純な箇所を縮小記録」をオフ、の順に試してください (どちらも容量は増えます)。",
+                        "Smooth gradients show visible lines. Try in this order: a lower color shift tolerance, shrinking simple areas off (both make the data larger).")
                     : data.plain ? SVCLoc.T(
                         "なめらかなグラデーションに境目の線が出ています。「単純な箇所を縮小記録」をオフ・「RDO (LZ4 向け)」を下げる、の順に試してください (どちらも容量は増えます)。",
                         "Smooth gradients show visible lines. Try in this order: shrinking simple areas off, a lower RDO (both make the data larger).")
@@ -737,7 +737,7 @@ namespace SpriteVariantCompressor.Editor
 
                 if (data.IsShared)
                     EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("色の変化の地図", "Color map"), SVCLoc.T("基準の絵の色を、ほかの絵の色に変えるための粗い地図 (1 枚あたりの点の数 × 基準以外の枚数)", "Coarse map that turns the base image's colors into the other images' (nodes per image × images other than the base)")),
-                        new GUIContent($"{data.mapNodesX} x {data.mapNodesY} × {data.VariantCount - 1}  RGBA32  {r.paletteBytes:N0} B"));
+                        new GUIContent($"{data.mapNodesX} x {data.mapNodesY} × {data.VariantCount - 1}{(data.mapWhite ? " × 2" : "")}  RGBA32  {r.paletteBytes:N0} B"));
                 else if (data.plain)
                     EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), SVCLoc.T("なし (色をそのまま記録)", "none (colors stored as is)"));
                 else
@@ -994,8 +994,8 @@ namespace SpriteVariantCompressor.Editor
             {
                 easu = PlainEasuShare(data);
                 reads = easu * 12 + (1 - easu) * (1 + 4 * Mathf.Clamp01(r.translucentRatio));
-                // 似た画像の共有: 基準以外の絵は、地図をもう 1 回読む。平均で出す
-                if (data.IsShared) reads += 1f * (data.VariantCount - 1) / data.VariantCount;
+                // カラーシフト: 基準以外の絵は、地図をもう 1 回読む。平均で出す
+                if (data.IsShared) reads += (data.mapWhite ? 2f : 1f) * (data.VariantCount - 1) / data.VariantCount;
             }
 
             Row("1 画素の読み込み", "Reads per pixel",

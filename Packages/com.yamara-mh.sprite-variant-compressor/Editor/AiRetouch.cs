@@ -140,6 +140,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>試しに作って描き戻し、元画像と並べた拡大図を書く (拡大記録を使わない設定なら空)。</summary>
         static List<string> Compare(string[] sourcePaths, Color32[] src, int W, int H, SpriteVariantBuildSettings settings, List<SVCRetouch> mine, string dir)
         {
+            settings = ColorMethod.Resolve(settings, sourcePaths);
             if (!MeasuredRefine.Enabled(settings)) return new List<string>();
             EditorUtility.DisplayProgressBar("Sprite Variant Compressor", SVCLoc.T("AI に見せるために、試しに作っています…", "Making a trial build to show the AI…"), 0.05f);
             var s = settings.Clone();
