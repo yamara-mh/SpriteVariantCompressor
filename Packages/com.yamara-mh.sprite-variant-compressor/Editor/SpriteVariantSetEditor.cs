@@ -725,7 +725,10 @@ namespace SpriteVariantCompressor.Editor
                             new GUIContent($"{r.variantBlocks}  ({Pct(r.variantBlockAreaRatio)})"));
                 }
 
-                if (data.plain)
+                if (data.IsShared)
+                    EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("色の変化の地図", "Color map"), SVCLoc.T("基準の絵の色を、ほかの絵の色に変えるための粗い地図 (1 枚あたりの点の数 × 基準以外の枚数)", "Coarse map that turns the base image's colors into the other images' (nodes per image × images other than the base)")),
+                        new GUIContent($"{data.mapNodesX} x {data.mapNodesY} × {data.VariantCount - 1}  RGBA32  {r.paletteBytes:N0} B"));
+                else if (data.plain)
                     EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), SVCLoc.T("なし (色をそのまま記録)", "none (colors stored as is)"));
                 else
                     EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), $"{data.gridSize} x {data.gridSize * data.PaletteRows}  {SVCFormats.Label(data.paletteFormat)}  {r.paletteBytes:N0} B");
@@ -981,6 +984,8 @@ namespace SpriteVariantCompressor.Editor
             {
                 easu = PlainEasuShare(data);
                 reads = easu * 12 + (1 - easu) * (1 + 4 * Mathf.Clamp01(r.translucentRatio));
+                // 似た背景の共有: 基準以外の絵は、地図をもう 1 回読む。平均で出す
+                if (data.IsShared) reads += 1f * (data.VariantCount - 1) / data.VariantCount;
             }
 
             Row("1 画素の読み込み", "Reads per pixel",

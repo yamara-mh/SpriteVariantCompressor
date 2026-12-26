@@ -145,11 +145,17 @@ namespace SpriteVariantCompressor.Editor
             P(SVCTexts.IndexBlock, Kind.Tradeoff, "indexBlock", l => settings.indexBlock = FormatPopup(l, settings.indexBlock), auto: true, byBase: true);
             P(SVCTexts.NoVariants, null, "noVariants", l => settings.noVariants = EditorGUILayout.Toggle(l, settings.noVariants),
                 visible: () => (isPreset || sources.Count == 1) && !settings.HasBase);
+            P(SVCTexts.SharedBackground, null, "sharedBackground", l => settings.sharedBackground = EditorGUILayout.Toggle(l, settings.sharedBackground),
+                visible: () => (isPreset || sources.Count > 1) && !settings.HasBase);
+            P(SVCTexts.SharedTolerance, Kind.Tradeoff, "sharedTolerance", l => settings.sharedTolerance = EditorGUILayout.IntSlider(l, settings.sharedTolerance, 4, 40),
+                visible: () => SharedActive);
+            P(SVCTexts.SharedMapCell, Kind.Tradeoff, "sharedMapCell", l => settings.sharedMapCell = EditorGUILayout.Slider(l, settings.sharedMapCell, 4f, 32f),
+                detail: true, visible: () => SharedActive);
             P(SVCTexts.GridSize, Kind.Tradeoff, "gridSize", l => settings.gridSize = EditorGUILayout.IntSlider(l, settings.gridSize, 8, 64),
-                auto: true, byBase: true, visible: () => !PlainActive, after: DrawGridSizeNote);
+                auto: true, byBase: true, visible: () => !PlainActive && !SharedActive, after: DrawGridSizeNote);
             P(SVCTexts.PaletteFormat, Kind.Tradeoff, "paletteFormat",
                 l => settings.paletteFormat = (SVCPaletteFormat)EditorGUILayout.IntPopup(l, (int)settings.paletteFormat, PaletteFormatLabels, PaletteFormatValues),
-                auto: true, visible: () => !PlainActive);
+                auto: true, visible: () => !PlainActive && !SharedActive);
             P(SVCTexts.RdoLz4, Kind.Tradeoff, "rdoLz4", l => settings.rdoLz4 = EditorGUILayout.IntSlider(l, settings.rdoLz4, 0, 100), auto: true);
             P(SVCTexts.SizeTarget, Kind.Tradeoff, "sizeTarget", l => settings.sizeTarget = EditorGUILayout.IntSlider(l, settings.sizeTarget, 0, 100), visible: () => PlainActive);
             P(SVCTexts.UniformBlockDeltaE, Kind.Tradeoff, "uniformBlockDeltaE", l => settings.uniformBlockDeltaE = DeltaESlider(l, settings.uniformBlockDeltaE, 5f),
@@ -903,6 +909,7 @@ namespace SpriteVariantCompressor.Editor
                 settings.customPivot = EditorGUILayout.Vector2Field(GUIContent.none, settings.customPivot);
         }
 
+        bool SharedActive => settings.sharedBackground && (isPreset || sources.Count > 1) && !settings.HasBase;
         bool PlainActive => settings.noVariants && (isPreset || sources.Count == 1) && !settings.HasBase;
 
         /// <summary>おすすめの項目 (自動調整の中に出す。× で閉じる)。</summary>

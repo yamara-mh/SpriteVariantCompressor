@@ -9,6 +9,7 @@ Shader "SpriteVariantCompressor/UI"
         [NoScaleOffset] _PaletteTex ("Palette", 2D) = "black" {}
         _IndexParams ("Index Size (w, h)", Vector) = (1, 1, 0, 0)
         _PaletteParams ("Palette Params (G, K, 1/width, 1/height)", Vector) = (32, 1, 0.03125, 0.03125)
+        _MapParams ("Color Map Params (shared backgrounds)", Vector) = (0, 0, 0, 0)
         _Variant ("Base Variant", Float) = 0
         _Color ("Tint", Color) = (1,1,1,1)
 

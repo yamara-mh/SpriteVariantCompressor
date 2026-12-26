@@ -382,6 +382,30 @@
             "Saves the palette, and colors match compressing the original directly. With dicing, sharing and cropping it can be smaller than a normal sprite.",
             "Color variants cannot be added later (it cannot be a base for add-ons either); it has to be rebuilt.");
 
+        public static readonly LocText SharedBackground = S("似た背景を共有する (朝昼夜・季節違い)", "Share similar backgrounds (day/night, seasons)",
+            "同じ場所を描いた不透明な背景 (朝・昼・夜、季節違いなど) を 1 つのセットにまとめるときに使います。パレットの代わりに、基準の 1 枚を丸ごと入れ、ほかの絵は「基準の色をどう変えるか」の粗い地図で描きます。地図で表せない所 (小さな文字・細い線など) だけ、その絵の専用のブロックを足します。基準の絵は自動で選びます。",
+            "光の当たり方・色味がなめらかに変わる絵では、2 枚目からの容量が 1 枚分の 1〜3 割ほどで済みます。色の多い背景でも、パレットのように色が足りなくなりません。",
+            "不透明で、大きさと構図が同じ絵だけで使えます (20 枚まで)。もとの絵をそのまま圧縮するより画質は下がり、地図の点より細かい影の縁・ごく小さな星などはぼけたり消えたりします。自動調整・ダイシング・縮小率・拡大記録などの設定は使いません。",
+            "For opaque backgrounds of the same place (morning, day, night, seasons) in one set. Instead of palettes, one base image is stored whole and the others are drawn from it with a coarse map of how its colors change. Only places the map cannot express (clock digits, the view outside) get their own blocks. The base image is chosen automatically.",
+            "When lighting and tint change smoothly, each extra image costs about 10-30% of a full one. Images with many colors do not run out of palette entries.",
+            "Only for opaque images with the same size and composition (up to 20). Quality is below compressing each original; shadow edges finer than the map and tiny stars may blur or vanish. Auto-tune, dicing, downscale, magnify and similar settings are not used.");
+
+        public static readonly LocText SharedTolerance = S("背景の共有の許容誤差 (%)", "Background share tolerance (%)",
+            "地図で描いた絵と元画像の、見て気づく差 (FLIP) がこれを超えるブロックを、その絵の専用のブロックにします。",
+            "小さくするほど、細かい違い (星・影の縁など) が残ります。",
+            "小さくするほど専用のブロックが増え、容量が増えます。",
+            "Blocks where the visible difference (FLIP) between the mapped image and the original exceeds this get their own block.",
+            "Lower values keep small differences (stars, shadow edges).",
+            "Lower values add more own blocks and size.");
+
+        public static readonly LocText SharedMapCell = S("色の変化の地図の間隔 (px)", "Color map spacing (px)",
+            "色の変化の地図の、点と点の間隔です (元画像の画素)。",
+            "小さくすると、細かい影や光の変化まで地図で表せて、専用のブロックが減ります。",
+            "小さくすると地図が大きくなります (間隔が半分で 4 倍)。",
+            "Distance between the nodes of the color map, in source pixels.",
+            "Smaller spacing follows finer light and shadow changes, so fewer own blocks are needed.",
+            "Smaller spacing makes the map larger (half the spacing = 4 times).");
+
         public static readonly LocText Quality = S("ASTC 圧縮の丁寧さ", "ASTC encoding effort",
             "圧縮するときにどれだけ時間をかけて丁寧に作るかです (0〜100)。データの大きさは変わりません。",
             "大きいほど、同じ大きさのままきれいになります。",
