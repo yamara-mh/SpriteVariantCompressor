@@ -48,7 +48,7 @@
             "Lists items that could reduce size, from the image's features, the current settings and the last build (values are not changed). Items that don't affect quality (◎) come first.");
 
         public static readonly LocText Downscale = S("縮小率", "Downscale",
-            "元画像をこの大きさに縮小してから作ります (0.1〜1。1 = 縮小しない)。表示の大きさが変わらないよう、Pixels Per Unit も同じ割合で小さくします。拡大記録のブロックは元の解像度の画像から作るので、細かい所は拡大記録で取り戻せます。追加の色違いではベースと同じです。",
+            "元画像をこの大きさに縮小してから作ります (0.1〜1。1 = 縮小しない)。表示の大きさが変わらないよう、Pixels Per Unit も同じ割合で小さくします。拡大記録のブロックは元の解像度の画像から作るので、細かい所は拡大記録で取り戻せます。追加の色違いではベースと同じです。\n自動調整では、色違いなしの不透明な絵 (背景など) は 1 にします (同じ配布サイズなら、縮小せず RDO で減らす方が細部が残るため)。実行時のメモリを減らしたいときは、この項目を固定してください。",
             "全体の画素数が縮小率の 2 乗に減り、インデックスが大きく小さくなります。",
             "全体がぼやけます (拡大記録した所を除く)。品質レポートは、元画像の大きさで描いて元画像と比べます。目安の画質も、元画像を同じやり方・同じ縮小率で縮小して ASTC にしたものを、元の大きさに引き伸ばして比べます (容量の目安は、縮小しない元画像のものです)。",
             "Downscales the sources to this size before building (0.1-1; 1 = no downscaling). Pixels Per Unit is scaled by the same ratio so the display size doesn't change. Magnified blocks are made from the original-resolution image, so magnify recording restores fine detail. Additional variants use the base's setting.",

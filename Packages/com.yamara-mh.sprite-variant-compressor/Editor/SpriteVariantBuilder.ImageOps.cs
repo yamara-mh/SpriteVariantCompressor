@@ -1302,7 +1302,7 @@ namespace SpriteVariantCompressor.Editor
                 foreach (bool vert in new[] { true, false })
                 {
                     var m = vert ? axes.v : axes.h;
-                    if (m.score < MinMirrorScore) continue;
+                    if (!UsesMirror(m.score, (vert ? axes.h : axes.v).score)) continue;
                     int S = m.sum; // 画素 i の相手 = S − i
                     int len = vert ? w : h, other = vert ? h : w;
                     for (int i = 0; 2 * i < S; i++)

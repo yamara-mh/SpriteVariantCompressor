@@ -94,10 +94,19 @@ namespace SpriteVariantCompressor.Editor
         const float NaturalLooseness = 2f;
 
         /// <summary>作られるものが変わった版。入力ハッシュに入るので、画面だけの変更では上げない (全部作り直しになるため)。</summary>
-        public const string BuilderVersion = "0.99.0";
+        public const string BuilderVersion = "0.99.1";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
+
+        /// <summary>
+        /// もう一方の向きの対称線は、強い方の一致度のこの割合に届くときだけ使う。
+        /// ベタ塗りや余白が多いだけの向き (左右対称のズボンの上下など) に境目を合わせると、境目を選べる余地が減って、かえって容量が増える。
+        /// </summary>
+        internal static float SecondMirrorRatio = 0.75f;
+
+        /// <summary>縦・横の対称線の候補のうち、この向きを対称とみなすか。</summary>
+        static bool UsesMirror(float score, float otherScore) => score >= MinMirrorScore && score >= otherScore * SecondMirrorRatio;
 
         /// <summary>1 セット分のビルド指定。</summary>
         public sealed class BuildRequest
@@ -400,6 +409,9 @@ namespace SpriteVariantCompressor.Editor
                 // 自動調整: 何通りか試して一番良い設定のビルド結果を使う
                 var tune = SpriteVariantAutoTuner.Tune(sources, sourcePaths, settings, variantNames);
                 data = tune.bestData;
+                // 縮小率・拡大記録を自動調整が変えたら、書き出す設定のハッシュにする (元の設定のままだと、次も「作り直しが必要」になる)
+                if (parts == null && (tune.best.downscale != settings.downscale || tune.best.magnifyComplexAreas != settings.magnifyComplexAreas))
+                    inputHash = ComputeInputHash(sourcePaths, tune.best, variantNames);
                 settings = tune.best;
                 data.settings = settings;
                 data.report.autoTune = tune.Summary();
@@ -877,7 +889,7 @@ namespace SpriteVariantCompressor.Editor
 
                             string where = vert ? SVCLoc.T($"縦 x = {m.Line + crop.x:0.#}", $"vertical x = {m.Line + crop.x:0.#}")
                                 : SVCLoc.T($"横 y = {m.Line + crop.y:0.#}", $"horizontal y = {m.Line + crop.y:0.#}");
-                            if (m.score < MinMirrorScore)
+                            if (!UsesMirror(m.score, (vert ? axes.h : axes.v).score))
                             {
                                 notes.Add(SVCLoc.T($"{where} は対称でない (一致度 {m.score:P1})", $"{where} not symmetric ({m.score:P1})"));
                                 continue;
@@ -901,6 +913,8 @@ namespace SpriteVariantCompressor.Editor
                             log.AppendLine(SVCLoc.T($"  mirror: 差分以外を反転 ({flipped} 画素)", $"  mirror: flipped all but differences ({flipped} px)"));
                         }
                     }
+
+                    Lap("mirror lines");
 
                     // 色違いごとのブロック: 作業用の画像で「その色違いだけ絵が違う」画素を探す
                     bool[][] variantDiff = null;
@@ -941,10 +955,14 @@ namespace SpriteVariantCompressor.Editor
                         }
                     }
 
+                    Lap("variant differences");
+                    Progress(SVCLoc.T("ブロックの並べ方を探しています", "Searching the block layout"), 0.035f);
                     ChooseLayout(src, cwW, chW, settings, log, out dice, out meshRects, fixX, fixY, variantDiff, variantResidual, out gridNote);
+                    Lap("block layout");
                     // 画像の最適加工 (仕上げ): ぎりぎり縮小記録・共有できなかったブロックを描き直して、並べ方を決め直す
                     if (settings.optimizeImage > 0 && bi == null && dice != null)
                     {
+                        Progress(SVCLoc.T("並べ方に合わせて仕上げています", "Touching up for the layout"), 0.045f);
                         int fixedN = DiceLayout.TouchUp(src, cwW, chW, dice, fixX, fixY, Mathf.Clamp(settings.optimizeImage, 0, 100) / 100f,
                             settings.shrinkSimpleAreas ? settings.shrinkDeltaE : -1f, settings.reuseBlocks ? settings.ReuseTolRms : 0f,
                             SVCFormats.Block(settings.indexBlock), variantDiff, out int fixShrink, out int fixShare, out int fixSpot);
@@ -958,7 +976,7 @@ namespace SpriteVariantCompressor.Editor
                     if (mirrorNote != null && gridNote != null) mirrorNote += SVCLoc.T("。", ". ") + gridNote;
                 }
 
-                Lap("layout");
+                Lap("layout touch-up");
 
                 if (s_layoutOnly)
                 {
