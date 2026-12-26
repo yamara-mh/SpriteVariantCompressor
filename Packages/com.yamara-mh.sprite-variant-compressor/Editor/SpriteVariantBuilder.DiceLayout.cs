@@ -3179,8 +3179,21 @@ namespace SpriteVariantCompressor.Editor
                 if (p.magnifyPick != null || p.AnyEdit(SVCEditKind.Magnify, true))
                 {
                     double mf = Math.Max(1.01, p.magnifyFactor);
-                    // もう一段上 (bit 4): のりしろ込みで、圧縮のブロック 1 つ分だけ大きいセルを使い切る倍率
-                    double mf2 = (CellSize(Texels(B, mf, fb), fb) + fb - Pad) / (double)B;
+                    // もう i 段上: のりしろ込みで、圧縮のブロック i 個分だけ大きいセルを使い切る倍率
+                    double Finer(int i) => i == 0 ? mf : (CellSize(Texels(B, mf, fb), fb) + i * fb - Pad) / (double)B;
+                    // 段 (magnifyPick の bit 4 から上) が i 以上の画素が半分以上ある、一番大きい i
+                    int StepAt(int x, int y, int cw, int ch)
+                    {
+                        var (a0, b0, a1, b1) = Clip(x, y, cw, ch);
+                        var c = new int[64];
+                        for (int yy = b0; yy < b1; yy++)
+                            for (int xx = a0; xx < a1; xx++) c[p.magnifyPick[yy * w + xx] >> 2]++;
+                        int sum = 0, i = c.Length - 1;
+                        for (; i > 0; i--)
+                            if (2 * (sum += c[i]) >= (a1 - a0) * (b1 - b0)) break;
+                        return i;
+                    }
+
                     bool measured = p.magnifyPick != null;
                     // 描き戻した誤差で選んだ向き (範囲の画素の半分以上に印があれば)
                     bool Picked(int x, int y, int cw, int ch, int bit)
@@ -3237,7 +3250,7 @@ namespace SpriteVariantCompressor.Editor
                             double dx, dy;
                             if (measured)
                             {
-                                double up = !lk && Picked(x, pc.y0, cwid, pc.h, 4) ? mf2 : mf;
+                                double up = lk ? mf : Finer(StepAt(x, pc.y0, cwid, pc.h));
                                 dx = !lk && Picked(x, pc.y0, cwid, pc.h, 1) ? up : 1;
                                 dy = !lk && Picked(x, pc.y0, cwid, pc.h, 2) ? up : 1;
                             }

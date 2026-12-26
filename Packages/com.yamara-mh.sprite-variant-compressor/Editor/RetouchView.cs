@@ -45,7 +45,9 @@ namespace SpriteVariantCompressor.Editor
             return t;
         }
 
-        static bool Changes(SVCRetouch r, int k, int W, int H) => r.tool != "keep" && r.strength > 0 && (r.variant < 0 || r.variant == k) && Retouch.Check(r, W, H) == null;
+        static bool Changes(SVCRetouch r, int k, int W, int H) => r.Paints && Shows(r, k, W, H);
+
+        static bool Shows(SVCRetouch r, int k, int W, int H) => r.tool != "keep" && r.strength > 0 && (r.variant < 0 || r.variant == k) && Retouch.Check(r, W, H) == null;
 
         /// <summary>手直しの範囲とそのまわり (画像座標。左上が原点)。</summary>
         internal static RectInt Box(SVCRetouch r, int W, int H)
@@ -81,7 +83,7 @@ namespace SpriteVariantCompressor.Editor
             }
 
             int W = before.width, H = before.height;
-            var items = Enumerable.Range(0, list.Count).Where(i => Changes(list[i], s_variant, W, H)).ToArray();
+            var items = Enumerable.Range(0, list.Count).Where(i => Shows(list[i], s_variant, W, H)).ToArray();
             if (items.Length == 0)
             {
                 EditorGUILayout.LabelField(SVCLoc.T("この色違いに手直しはありません。", "This variant has no retouches."), EditorStyles.miniLabel);

@@ -14,7 +14,8 @@ namespace SpriteVariantCompressor.Editor
     {
         /// <summary>
         /// erase = 汚れを消す (まわりの色・線をつないで埋める) / flatten = ディザ・ざらつきを均す / smooth = 階段・点線になった輪郭を、線の向きを自動で求めてならす /
-        /// line = (x, y)〜(x2, y2) の線に沿ってならす / paint = 1 色で塗る / clone = 別の所から写す / emphasize = 小さな文字・点を、背景との差を強めてはっきりさせる / keep = 自動の線ならしをしない
+        /// line = (x, y)〜(x2, y2) の線に沿ってならす / paint = 1 色で塗る / clone = 別の所から写す / emphasize = 小さな文字・点を、背景との差を強めてはっきりさせる / keep = 自動の線ならしをしない /
+        /// magnify = 絵は変えず、そこのブロックを拡大記録する (「複雑な箇所を拡大記録」がオンのとき)
         /// </summary>
         public string tool = "erase";
         public float x, y;
@@ -38,13 +39,16 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>誰が入れたか (ai = ビルドのときに AI が入れた。AI に頼み直すと入れ替わる)。</summary>
         public string by = "";
 
+        /// <summary>元画像の色を変える道具か (keep・magnify は記録のしかただけを変える)。</summary>
+        internal bool Paints => tool != "keep" && tool != "magnify";
+
         public SVCRetouch Clone() => (SVCRetouch)MemberwiseClone();
     }
 
     /// <summary>元画像の手直しの計算。</summary>
     internal static class Retouch
     {
-        static readonly string[] Tools = { "erase", "flatten", "smooth", "line", "paint", "clone", "emphasize", "keep" };
+        static readonly string[] Tools = { "erase", "flatten", "smooth", "line", "paint", "clone", "emphasize", "keep", "magnify" };
 
         /// <summary>おかしな指定の説明 (null = 問題なし)。</summary>
         internal static string Check(SVCRetouch r, int W, int H)
@@ -62,7 +66,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>色違い k の画像 (左下から) に当てた、新しい画像。当てるものがなければ px をそのまま返す。</summary>
         internal static Color32[] Apply(Color32[] px, int W, int H, IList<SVCRetouch> items, int k)
         {
-            var use = items?.Where(r => (r.variant < 0 || r.variant == k) && r.tool != "keep" && r.strength > 0 && Check(r, W, H) == null).ToList();
+            var use = items?.Where(r => (r.variant < 0 || r.variant == k) && r.Paints && r.strength > 0 && Check(r, W, H) == null).ToList();
             if (use == null || use.Count == 0) return px;
             // 乗算済み RGBA。上下を画像座標に合わせる
             var f = new Vector4[W * H];
@@ -119,6 +123,11 @@ namespace SpriteVariantCompressor.Editor
 
             return m;
         }
+
+        /// <summary>拡大記録するように指定された範囲 (画像座標)。</summary>
+        internal static IEnumerable<RectInt> Magnify(int W, int H, IList<SVCRetouch> items, int k) =>
+            (items ?? Array.Empty<SVCRetouch>()).Where(r => r.tool == "magnify" && (r.variant < 0 || r.variant == k) && Check(r, W, H) == null)
+            .Select(r => new RectInt((int)r.x, (int)r.y, Math.Min(r.w, W - (int)r.x), Math.Min(r.h, H - (int)r.y)));
 
         static float Dist(Vector4 a, Vector4 b) => (a - b).magnitude * 0.57735f;
 
