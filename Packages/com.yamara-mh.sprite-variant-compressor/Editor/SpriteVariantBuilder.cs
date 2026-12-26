@@ -94,7 +94,7 @@ namespace SpriteVariantCompressor.Editor
         const float NaturalLooseness = 2f;
 
         /// <summary>作られるものが変わった版。入力ハッシュに入るので、画面だけの変更では上げない (全部作り直しになるため)。</summary>
-        public const string BuilderVersion = "0.103.0";
+        public const string BuilderVersion = "0.105.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -1339,7 +1339,7 @@ namespace SpriteVariantCompressor.Editor
                 {
                 // ---------------------------------------------------------- SOM
                 // 学習に使う色を種で選ぶ (1 スレッドの計算。読むだけなので、次の候補の分を裏で用意できる)
-                (float[] train, float[] weights, int count) SomSamples(int seed)
+                (float[] train, float[] weights, int count, int real) SomSamples(int seed)
                 {
                     var rng = new System.Random(seed);
                     int S = Math.Min(opaque.Count, Math.Max(1000, settings.somSamples));
@@ -1432,14 +1432,14 @@ namespace SpriteVariantCompressor.Editor
                         }
                     }
 
-                    return (train, trainW, S + Bn + Z);
+                    return (train, trainW, S + Bn + Z, S);
                 }
 
-                SomEmbedding TrainSom((float[] train, float[] weights, int count) samples)
+                SomEmbedding TrainSom((float[] train, float[] weights, int count, int real) samples)
                 {
-                    var (train, trainW, count) = samples;
+                    var (train, trainW, count, real) = samples;
                     string skey = BuildCache.Key("som", BuildCache.Hash(train), BuildCache.Hash(trainW), G, DR, KR,
-                        settings.somIterations, settings.somFinalSigma, settings.useGpu);
+                        settings.somIterations, settings.somFinalSigma, settings.useGpu, real, SomEmbedding.FocusPower, SomEmbedding.FocusDeltaE, SomEmbedding.FocusCap);
                     SomEmbedding made;
                     if (BuildCache.TryGet(skey, out float[] cachedNodes))
                     {
@@ -1449,7 +1449,7 @@ namespace SpriteVariantCompressor.Editor
                     else
                     {
                         made = SomEmbedding.Train(train, count, DR, G, settings.somIterations, settings.somFinalSigma,
-                            t => Progress(SVCLoc.T("色の並べ方を学習中 (SOM)", "Training color layout (SOM)"), 0.05f + 0.25f * t), trainW, KR, settings.useGpu);
+                            t => Progress(SVCLoc.T("色の並べ方を学習中 (SOM)", "Training color layout (SOM)"), 0.05f + 0.25f * t), trainW, KR, settings.useGpu, real);
                         BuildCache.Put(skey, (float[])made.Nodes.Clone(), made.Nodes.Length * 4L);
                     }
 
@@ -1458,7 +1458,7 @@ namespace SpriteVariantCompressor.Editor
 
                 bool trySeeds = settings.seedTries > 1 && !judgeOnly;
                 // 種の候補 t の学習データを裏で用意し始める (GPU の学習・ほかの計算と並べて進める)
-                System.Threading.Tasks.Task<(float[] train, float[] weights, int count)> nextSamples = null;
+                System.Threading.Tasks.Task<(float[] train, float[] weights, int count, int real)> nextSamples = null;
                 void PrepareSeed(int t) => nextSamples = trySeeds && t < settings.seedTries ? System.Threading.Tasks.Task.Run(() => SomSamples(settings.seed + t * SeedStep)) : null;
                 PrepareSeed(1);
                 var som = TrainSom(SomSamples(settings.seed));
