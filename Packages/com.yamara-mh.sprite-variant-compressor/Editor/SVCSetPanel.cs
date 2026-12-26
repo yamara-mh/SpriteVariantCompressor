@@ -290,8 +290,7 @@ namespace SpriteVariantCompressor.Editor
                 EditorGUILayout.LabelField(string.IsNullOrEmpty(s.aiRetouchKey)
                     ? SVCLoc.T("次の「ビルド」で、元画像を AI のサービスに送って見てもらいます (数分かかります)。", "The next Build sends the source images to the AI service (takes a few minutes).")
                     : SVCLoc.T("AI は確認済みです。元画像を変えるまで、頼み直しません。", "Already checked by the AI. It isn't asked again until the images change."), EditorStyles.wordWrappedMiniLabel);
-                AiRetouch.Model = EditorGUILayout.DelayedTextField(SVCTexts.AiModel, AiRetouch.Model);
-                AiRetouch.Command = EditorGUILayout.DelayedTextField(SVCTexts.AiCommand, AiRetouch.Command);
+                AiService.DrawGUI();
             }
         }
 

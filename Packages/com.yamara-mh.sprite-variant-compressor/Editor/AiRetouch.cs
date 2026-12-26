@@ -10,14 +10,14 @@ using UnityEngine;
 namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
-    /// 「ビルドの前に AI に手直しさせる」: この PC の Claude Code (または指定のコマンド) に元画像を見せ、手直し (SVCRetouch) を JSON で答えさせる。
+    /// 「ビルドの前に AI に手直しさせる」: この PC の AI のコマンド (Claude Code・Codex など。AiServices.cs) に元画像を見せ、手直し (SVCRetouch) を JSON で答えさせる。
     /// 1 回目に手直しを決め (拡大図を手分けして、同時に見せる)、2 回目に手直しの前後を見比べて、おかしなものを外す。AI ができるのは絵のフォルダを読むことだけで、ファイルは変えない。
     /// 「複雑な箇所を拡大記録」がオンなら、先に試しに作って描き戻し、元画像と並べて見せて、圧縮で崩れた所の拡大記録 (magnify) も同時に決めさせる。
     /// 指示の文は Documentation~/AiRetouch.md と AiMagnify.md。
     /// </summary>
     internal static class AiRetouch
     {
-        const string PrefCommand = "SpriteVariantCompressor.AiCommand", PrefModel = "SpriteVariantCompressor.AiModel";
+        const string PrefCommand = "SpriteVariantCompressor.AiCommand";
         const int TimeoutSeconds = 900;
         const float EmphasizeMax = 0.4f, EmphasizeWithMagnify = 0.1f;
         const float MagnifyMaxArea = 0.04f; // magnify 1 つの広さの上限 (絵全体に対する割合)
@@ -28,12 +28,6 @@ namespace SpriteVariantCompressor.Editor
         {
             get => EditorPrefs.GetString(PrefCommand, "");
             set { if (value != Command) EditorPrefs.SetString(PrefCommand, value.Trim()); }
-        }
-
-        internal static string Model
-        {
-            get => EditorPrefs.GetString(PrefModel, "");
-            set { if (value != Model) EditorPrefs.SetString(PrefModel, value.Trim()); }
         }
 
         internal sealed class Result
@@ -49,11 +43,11 @@ namespace SpriteVariantCompressor.Editor
             public NotReadyException(string message, bool canLogin) : base(message) => this.canLogin = canLogin;
         }
 
-        [Serializable]
-        sealed class ClaudeAnswer
+        /// <summary>1 回の頼みごと: 指示の文と、それに出てくる絵。</summary>
+        sealed class Request
         {
-            public bool is_error;
-            public string result;
+            public string text;
+            public List<string> images;
         }
 
         /// <summary>新しい手直しの一覧 (人やエージェントが入れたものは残し、AI のものだけを入れ替える)。前に見た絵と同じなら null。</summary>
@@ -76,8 +70,9 @@ namespace SpriteVariantCompressor.Editor
             string key = hash.ToString();
             if (key == settings.aiRetouchKey) return null;
 
-            string exe = null;
-            if (Command.Length == 0) exe = ReadyClaude();
+            var service = AiService.Current;
+            string exe = service != null ? Ready(service) : null;
+            if (service == null && Command.Length == 0) throw new NotReadyException(SVCLoc.T("「AI のコマンド」が空です。", "\"AI command\" is empty."), false);
             string dir = Path.GetFullPath("Temp/SpriteVariantCompressorAi/" + key);
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
             try
@@ -90,9 +85,10 @@ namespace SpriteVariantCompressor.Editor
                 var prompts = Enumerable.Range(0, parts).Select(i =>
                 {
                     int from = zooms.Count * i / parts, to = zooms.Count * (i + 1) / parts;
-                    return Instructions() + about + List(whole.Concat(zooms.Skip(from).Take(to - from))) + (parts == 1 ? "" :
+                    var show = whole.Concat(zooms.Skip(from).Take(to - from)).ToList();
+                    return new Request { images = show, text = Instructions() + about + List(show) + (parts == 1 ? "" :
                         "\n\n拡大図は、手分けして見るための一部。全体図は場所と周りをつかむために使い、答えるのは、この拡大図に写っている所だけ。" +
-                        "ただし、文字やサインが拡大図の端で切れているときは、全体図で続きを確かめ、切れた先も含めた全体を囲む。");
+                        "ただし、文字やサインが拡大図の端で切れているときは、全体図で続きを確かめ、切れた先も含めた全体を囲む。") };
                 }).ToArray();
                 var compare = Compare(sourcePaths, src[0], W, H, settings, mine, dir);
                 int looks = (compare.Count + SheetsPerPart - 1) / SheetsPerPart;
@@ -100,9 +96,10 @@ namespace SpriteVariantCompressor.Editor
                 var magnifyPrompts = Enumerable.Range(0, looks).Select(i =>
                 {
                     int from = compare.Count * i / looks, to = compare.Count * (i + 1) / looks;
-                    return Instructions("AiMagnify.md") + $"\n\n## この絵\n\n元画像は {W} × {H} 画素。指定は多くて {perLook} か所。\n\n絵のファイル (今のフォルダにある。すべて読む):\n" + List(whole.Take(1).Concat(compare.Skip(from).Take(to - from)));
+                    var show = whole.Take(1).Concat(compare.Skip(from).Take(to - from)).ToList();
+                    return new Request { images = show, text = Instructions("AiMagnify.md") + $"\n\n## この絵\n\n元画像は {W} × {H} 画素。指定は多くて {perLook} か所。\n\n絵のファイル (今のフォルダにある。すべて読む):\n" + List(show) };
                 });
-                var answers = Ask(exe, dir, prompts.Concat(magnifyPrompts).ToArray(), SVCLoc.T("AI が元画像を見ています", "The AI is looking at the source images"));
+                var answers = Ask(service, exe, dir, prompts.Concat(magnifyPrompts).ToArray(), SVCLoc.T("AI が元画像を見ています", "The AI is looking at the source images"));
                 var items = answers.Take(parts).SelectMany(a => Items(a, W, H)).Where(r => r.tool != "magnify").ToList();
                 // 広すぎる範囲は、容量ばかり増えるので使わない
                 var magnify = answers.Skip(parts).SelectMany(a => Items(a, W, H).Where(r => r.tool == "magnify" && (long)r.w * r.h <= MagnifyMaxArea * W * H).Take(perLook)).ToList();
@@ -113,7 +110,7 @@ namespace SpriteVariantCompressor.Editor
                     string check = $"\n\n## 確かめ\n\nこれは 2 回目。1 回目に決めた手直しは次のとおり。\n\n{JsonUtility.ToJson(new SpriteVariantAgent.RetouchList { items = items })}\n\n" +
                                    "0 番の色違いに当てた結果を見て、絵の一部を消した・にじんだ・汚れが残った項目を、外すか直す。同じ物を重ねて直している項目は 1 つにまとめる (サイン全体と、その中の点は別でよい)。よい項目はそのまま入れる。最後に、使う項目すべての JSON を答える。\n" +
                                    "左が前、右が後。左上の赤い数字は一覧の番号 (0 から):\n" + List(shown) + "\n周りに似たものがあるかを確かめるときに見る全体図:\n" + List(whole.Take(1));
-                    items = Items(Ask(exe, dir, new[] { Instructions() + about.Replace("すべて読む", "必要なものだけ読む") + List(files) + check }, SVCLoc.T("AI が手直しの結果を確かめています", "The AI is checking its retouches"))[0], W, H).Where(r => r.tool != "magnify").ToList();
+                    items = Items(Ask(service, exe, dir, new[] { new Request { images = whole.Take(1).Concat(shown).ToList(), text = Instructions() + about.Replace("すべて読む", "必要なものだけ読む") + List(files) + check } }, SVCLoc.T("AI が手直しの結果を確かめています", "The AI is checking its retouches"))[0], W, H).Where(r => r.tool != "magnify").ToList();
                 }
 
                 if (compare.Count > 0)
@@ -184,28 +181,39 @@ namespace SpriteVariantCompressor.Editor
         static string Short(string s) => s.Length > 600 ? s.Substring(0, 600) + "…" : s;
 
         /// <summary>指示ごとに AI を 1 つずつ、同時に動かし、答えを同じ順に返す。</summary>
-        static string[] Ask(string exe, string dir, string[] prompts, string label)
+        static string[] Ask(AiService service, string exe, string dir, Request[] requests, string label)
         {
-            var answerFiles = prompts.Select((_, i) => Path.Combine(dir, $"answer_{i}.json")).ToArray();
+            var answerFiles = requests.Select((_, i) => Path.Combine(dir, $"answer_{i}.json")).ToArray();
             var jobs = new List<Job>();
             try
             {
-                for (int i = 0; i < prompts.Length; i++)
+                for (int i = 0; i < requests.Length; i++)
                 {
                     if (File.Exists(answerFiles[i])) File.Delete(answerFiles[i]);
-                    string file, args;
-                    if (exe != null)
+                    string file, args, input = requests[i].text;
+                    if (service != null)
                     {
-                        // 絵を読むだけにし、プロジェクトの CLAUDE.md・フック・MCP は読み込まない
-                        (file, args) = (exe, "-p \"Follow the instructions given on stdin.\" --safe-mode --tools Read --allowedTools Read --output-format json --no-session-persistence --max-turns 80 --effort high");
-                        if (Model.Length > 0) args += " --model \"" + Model.Replace("\"", "") + "\"";
+                        var call = new AiService.Call { model = service.Model, answer = answerFiles[i], images = requests[i].images.Select(Path.GetFileName).ToList() };
+                        if (service.promptInFile)
+                        {
+                            call.prompt = $"prompt_{i}.md";
+                            File.WriteAllText(Path.Combine(dir, call.prompt), input, new UTF8Encoding(false));
+                            input = null;
+                        }
+
+                        (file, args) = (exe, service.args(call));
                     }
                     else (file, args) = Shell(Command.Replace("{answer}", answerFiles[i]));
 
-                    jobs.Add(new Job(file, args, dir, prompts[i]));
+                    jobs.Add(new Job(file, args, dir, input, service?.keyVariables));
                 }
 
                 Wait(jobs, label, TimeoutSeconds);
+            }
+            catch (TimeoutException e) when (service != null && service.statusArgs == null)
+            {
+                // ログインしているかを先に確かめられないサービスは、ログインの画面を出したまま待っていることがある
+                throw new NotReadyException(e.Message + "\n" + LoginNote(service), true);
             }
             finally
             {
@@ -219,19 +227,17 @@ namespace SpriteVariantCompressor.Editor
             string Answer(int i)
             {
                 var j = jobs[i];
-                if (exe != null)
-                {
-                    ClaudeAnswer r = null;
-                    try { r = JsonUtility.FromJson<ClaudeAnswer>(j.stdout); }
-                    catch (ArgumentException) { }
-                    if (r == null || r.is_error || j.code != 0) throw new InvalidOperationException($"Claude Code ({j.code}): " + Short(r?.result is { Length: > 0 } t ? t : j.stdout + "\n" + j.stderr));
-                    return r.result ?? "";
-                }
-
-                if (j.code != 0) throw new InvalidOperationException($"{Command} ({j.code}):\n" + Short(j.stderr + "\n" + j.stdout));
-                return File.Exists(answerFiles[i]) ? File.ReadAllText(answerFiles[i]) : j.stdout;
+                string written = File.Exists(answerFiles[i]) ? File.ReadAllText(answerFiles[i]) : "";
+                string answer = service?.read != null ? service.read(j.stdout) : written.Trim().Length > 0 ? written : j.stdout;
+                if (j.code == 0 && answer != null && (service == null || answer.Trim().Length > 0)) return answer;
+                string message = $"{service?.label ?? Command} ({j.code}):\n" + Short((j.stderr + "\n" + j.stdout).Trim());
+                if (service != null && service.statusArgs == null && LoginWords.IsMatch(j.stderr + j.stdout)) throw new NotReadyException(message + "\n\n" + LoginNote(service), true);
+                throw new InvalidOperationException(message);
             }
         }
+
+        static readonly System.Text.RegularExpressions.Regex LoginWords =
+            new System.Text.RegularExpressions.Regex(@"log ?in|logged|sign(ed)?[ -]?in|authenticat|unauthori[sz]ed|\b401\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
         static bool Windows => Application.platform == RuntimePlatform.WindowsEditor;
 
@@ -248,15 +254,14 @@ namespace SpriteVariantCompressor.Editor
             public int code = -1;
             public bool finished;
 
-            public Job(string file, string args, string dir, string input)
+            public Job(string file, string args, string dir, string input, string[] keyVariables)
             {
                 var info = new ProcessStartInfo(file, args)
                 {
                     WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
                 };
                 // API キーがあると定額プランより優先され、使った分だけ請求されるので、渡さない
-                if (Command.Length == 0)
-                    foreach (string v in new[] { "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN" }) info.EnvironmentVariables.Remove(v);
+                foreach (string v in keyVariables ?? new string[0]) info.EnvironmentVariables.Remove(v);
                 var p = _p = Process.Start(info) ?? throw new InvalidOperationException("Cannot start " + file);
                 _out = Read(p.StandardOutput.BaseStream);
                 _err = Read(p.StandardError.BaseStream);
@@ -322,9 +327,9 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
-        static int Exec(string file, string args, string dir, int timeout)
+        static int Exec(string file, string args, string dir, int timeout, string[] keyVariables)
         {
-            using var job = new Job(file, args, dir, null);
+            using var job = new Job(file, args, dir, null, keyVariables);
             Wait(new List<Job> { job }, null, timeout);
             return job.code;
         }
@@ -349,48 +354,27 @@ namespace SpriteVariantCompressor.Editor
             catch (Exception ex) when (ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception) { }
         }
 
-        /// <summary>使える Claude Code の場所。無い・ログインしていなければ NotReadyException。</summary>
-        static string ReadyClaude()
+        /// <summary>使えるコマンドの場所。無い・ログインしていなければ NotReadyException。</summary>
+        static string Ready(AiService s)
         {
-            string exe = FindClaude() ?? throw new NotReadyException(SVCLoc.T(
-                "Claude Code が見つかりません。\nhttps://code.claude.com/docs/en/setup の手順で入れるか、「AI のコマンド」にほかの AI のコマンドを入れてください。",
-                "Claude Code was not found.\nInstall it (https://code.claude.com/docs/en/setup) or set another AI in \"AI command\"."), false);
-            if (Exec(exe, "auth status", Path.GetTempPath(), 30) != 0)
-                throw new NotReadyException(SVCLoc.T("Claude Code にログインしていません (デスクトップアプリのログインとは別です)。\n「ログインする」を押すと画面が開きます。終わったら、もう一度「ビルド」を押してください。",
-                    "Claude Code isn't signed in (separate from the desktop app's sign-in).\nPress Sign in, finish it in the window that opens, then press Build again."), true);
+            string exe = s.Find() ?? throw new NotReadyException(SVCLoc.T(
+                $"{s.label} のコマンド ({s.commands[0]}) が見つかりません。\n{s.setupUrl} の手順で入れるか、「AI サービス」でほかのものを選んでください。",
+                $"The {s.label} command ({s.commands[0]}) was not found.\nInstall it ({s.setupUrl}) or choose another \"AI service\"."), false);
+            if (s.statusArgs != null && Exec(exe, s.statusArgs, Path.GetTempPath(), 30, s.keyVariables) != 0) throw new NotReadyException(LoginNote(s), true);
             return exe;
         }
 
+        static string LoginNote(AiService s) => SVCLoc.T(
+            $"{s.label} のコマンドにログインしていません (デスクトップアプリやエディタのログインとは別のことがあります)。\n「ログインする」を押すと画面が開きます。終わったら、もう一度「ビルド」を押してください。",
+            $"The {s.label} command isn't signed in (this can be separate from its desktop app or editor).\nPress Sign in, finish it in the window that opens, then press Build again.");
+
         internal static void OpenLogin()
         {
-            string exe = FindClaude();
+            var s = AiService.Current;
+            string exe = s?.Find();
             if (exe == null) return;
-            if (Windows) Process.Start(new ProcessStartInfo(exe, "auth login") { UseShellExecute = true });
-            else EditorUtility.DisplayDialog("Sprite Variant Compressor", SVCLoc.T("ターミナルで次を実行してください:\n", "Run this in a terminal:\n") + $"\"{exe}\" auth login", "OK");
-        }
-
-        /// <summary>PATH → 公式のインストール先 → npm → デスクトップアプリに入っているもの (新しい順)。</summary>
-        internal static string FindClaude()
-        {
-            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            var names = Windows ? new[] { "claude.exe", "claude.cmd" } : new[] { "claude" };
-            var dirs = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator).Where(d => d.Length > 0).Select(d => d.Trim('"')).ToList();
-            dirs.Add(Path.Combine(home, ".local", "bin"));
-            string app = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            if (Windows) dirs.Add(Path.Combine(app, "npm"));
-            else dirs.AddRange(new[] { "/opt/homebrew/bin", "/usr/local/bin" });
-            foreach (string d in dirs)
-                foreach (string n in names)
-                {
-                    string f;
-                    try { f = Path.Combine(d, n); }
-                    catch (ArgumentException) { continue; }
-                    if (File.Exists(f)) return f;
-                }
-
-            string bundled = Path.Combine(app, "Claude", "claude-code");
-            if (!Windows || !Directory.Exists(bundled)) return null;
-            return Directory.GetFiles(bundled, "claude.exe", SearchOption.AllDirectories).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+            if (Windows) Process.Start(new ProcessStartInfo(exe, s.loginArgs) { UseShellExecute = true });
+            else EditorUtility.DisplayDialog("Sprite Variant Compressor", SVCLoc.T("ターミナルで次を実行してください:\n", "Run this in a terminal:\n") + $"\"{exe}\" {s.loginArgs}", "OK");
         }
     }
 }
