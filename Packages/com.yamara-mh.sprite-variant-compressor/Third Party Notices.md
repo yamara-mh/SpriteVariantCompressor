@@ -32,7 +32,7 @@ THE SOFTWARE.
 
 ## waifu2x (upconv_7, anime style art, 2x)
 
-「拡大の手がかり (waifu2x)」の学習済みモデル (`Editor/Waifu2x.bytes`。waifu2x-ncnn-vulkan に同梱の ncnn 形式。中身は変えていません)。計算は `Editor/Upscaler.cs` で書き直したものです。 / The trained model used by "Upscale hint (waifu2x)", unmodified, in the ncnn format shipped with waifu2x-ncnn-vulkan. The inference code in `Editor/Upscaler.cs` is our own.
+「waifu2x の参考度合い」の学習済みモデル (`Editor/Waifu2x.bytes`。waifu2x-ncnn-vulkan に同梱の ncnn 形式。中身は変えていません)。計算は `Editor/Upscaler.cs` で書き直したものです。 / The trained model used by "waifu2x reference strength", unmodified, in the ncnn format shipped with waifu2x-ncnn-vulkan. The inference code in `Editor/Upscaler.cs` is our own.
 
 https://github.com/nagadomi/waifu2x / https://github.com/nihui/waifu2x-ncnn-vulkan
 

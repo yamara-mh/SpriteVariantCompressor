@@ -120,19 +120,19 @@ namespace SpriteVariantCompressor.Editor
 
             // ================================================================ 画像ごと
             G("auto", ImageTab, "おまかせ", "Let it decide",
-                summary: () => SharedActive ? SVCLoc.T("自動調整は使わない (カラーシフト)", "no auto-tune (Color Shift)") : settings.autoTune ? SVCLoc.T($"自動調整 {settings.autoTuneMinutes:0.##} 分・{settings.autoTuneTrials} 回", $"auto-tune {settings.autoTuneMinutes:0.##} min, {settings.autoTuneTrials} trials") : SVCLoc.T("自動調整 オフ", "auto-tune off"),
+                summary: () => settings.autoTune ? SVCLoc.T($"自動調整 {settings.autoTuneMinutes:0.##} 分・{settings.autoTuneTrials} 回", $"auto-tune {settings.autoTuneMinutes:0.##} min, {settings.autoTuneTrials} trials") : SVCLoc.T("自動調整 オフ", "auto-tune off"),
                 foot: DrawSuggestButtons);
-            P(SVCTexts.AutoTune, null, "autoTune", l => settings.autoTune = EditorGUILayout.Toggle(l, settings.autoTune), visible: () => !SharedActive || settings.autoTune);
+            P(SVCTexts.AutoTune, null, "autoTune", l => settings.autoTune = EditorGUILayout.Toggle(l, settings.autoTune));
             P(SVCTexts.AutoTuneMinutes, Kind.Quality, "autoTuneMinutes",
-                l => settings.autoTuneMinutes = Mathf.Max(0.05f, Round(EditorGUILayout.FloatField(l, settings.autoTuneMinutes), 0.01f)), visible: () => settings.autoTune && !SharedActive);
+                l => settings.autoTuneMinutes = Mathf.Max(0.05f, Round(EditorGUILayout.FloatField(l, settings.autoTuneMinutes), 0.01f)), visible: () => settings.autoTune);
             P(SVCTexts.AutoTuneTrials, Kind.Quality, "autoTuneTrials",
-                l => settings.autoTuneTrials = EditorGUILayout.IntSlider(l, settings.autoTuneTrials, 1, SpriteVariantAutoTuner.MaxTrials), visible: () => settings.autoTune && !SharedActive);
+                l => settings.autoTuneTrials = EditorGUILayout.IntSlider(l, settings.autoTuneTrials, 1, SpriteVariantAutoTuner.MaxTrials), visible: () => settings.autoTune);
             P(SVCTexts.AutoTuneMinDb, Kind.Tradeoff, "autoTuneMinDb", l => settings.autoTuneMinDb = Round(EditorGUILayout.Slider(l, settings.autoTuneMinDb, -10f, 10f), 0.1f),
-                visible: () => !SharedActive, after: () => Ends(SVCLoc.T("← 容量優先", "← Smaller"), SVCLoc.T("画質優先 →", "Better quality →")));
+                after: () => Ends(SVCLoc.T("← 容量優先", "← Smaller"), SVCLoc.T("画質優先 →", "Better quality →")));
             P(SVCTexts.AutoTuneGoalDb, Kind.Tradeoff, "autoTuneGoalDb", l => settings.autoTuneGoalDb = Round(EditorGUILayout.Slider(l, settings.autoTuneGoalDb, -10f, 10f), 0.1f),
-                visible: () => !SharedActive, after: () => Ends(SVCLoc.T("← 容量優先", "← Smaller"), SVCLoc.T("画質優先 →", "Better quality →")));
+                after: () => Ends(SVCLoc.T("← 容量優先", "← Smaller"), SVCLoc.T("画質優先 →", "Better quality →")));
             P(SVCTexts.AutoTuneTradeoff, Kind.Tradeoff, "autoTuneTradeoff", l => settings.autoTuneTradeoff = Round(EditorGUILayout.Slider(l, settings.autoTuneTradeoff, 0f, 4f), 0.05f),
-                visible: () => !SharedActive, after: () => Ends(SVCLoc.T("← 容量優先 (0 = 使わない)", "← Smaller (0 = off)"), SVCLoc.T("画質優先 →", "Better quality →")));
+                after: () => Ends(SVCLoc.T("← 容量優先 (0 = 使わない)", "← Smaller (0 = off)"), SVCLoc.T("画質優先 →", "Better quality →")));
             P(SVCTexts.ShareNatural, Kind.Tradeoff, "originalFidelity", l =>
                 {
                     EditorGUI.BeginChangeCheck();
@@ -152,8 +152,8 @@ namespace SpriteVariantCompressor.Editor
                     var now = (SVCColorMethod)EditorGUILayout.Popup(l, (int)old, new[]
                     {
                         new GUIContent(SVCLoc.T("自動判定", "Auto")),
-                        new GUIContent(SVCLoc.T("カラーパレット (衣装の色替えなど)", "Color Palette (recolored outfits etc.)")),
-                        new GUIContent(SVCLoc.T("カラーシフト (背景の朝・昼・夜など)", "Color Shift (day/evening/night backgrounds etc.)")),
+                        new GUIContent(SVCLoc.T("カラーパレット（色数の少ないイラスト向き）", "Color Palette (illustrations with fewer colors)")),
+                        new GUIContent(SVCLoc.T("カラーシフト（写真・背景画向き、不透明のみ）", "Color Shift (photos and painted backgrounds, opaque only)")),
                     });
                     if (now == old) return;
                     if (now == SVCColorMethod.Shift)
@@ -161,14 +161,13 @@ namespace SpriteVariantCompressor.Editor
                         // 不透明な絵では、拡大記録・最適加工は容量や時間のわりに画質が上がらないので、選んだときに外す (あとから使ってもよい)
                         if (!settings.lockedFields.Contains("magnifyComplexAreas")) settings.magnifyComplexAreas = false;
                         if (!settings.lockedFields.Contains("optimizeImage")) settings.optimizeImage = 0;
-                        settings.autoTune = false; // カラーシフトとは一緒に使えない
                     }
 
                     settings.colorMethod = now;
                     settings.sharedBackground = false;
                 },
                 visible: () => (isPreset || sources.Count > 1) && !settings.HasBase, after: DrawMethodNote);
-            P(SVCTexts.SharedTolerance, Kind.Tradeoff, "sharedTolerance", l => settings.sharedTolerance = EditorGUILayout.IntSlider(l, settings.sharedTolerance, 1, 40),
+            P(SVCTexts.SharedTolerance, Kind.Tradeoff, "sharedTolerance", l => settings.sharedTolerance = EditorGUILayout.IntSlider(l, settings.sharedTolerance, 1, 40), auto: true,
                 visible: () => ShiftPossible);
             P(SVCTexts.SharedMapCell, Kind.Tradeoff, "sharedMapCell", l => settings.sharedMapCell = EditorGUILayout.Slider(l, settings.sharedMapCell, 4f, 32f),
                 detail: true, visible: () => ShiftPossible);
@@ -231,8 +230,6 @@ namespace SpriteVariantCompressor.Editor
             P(SVCTexts.MagnifyPattern, Kind.Tradeoff, "magnifyPattern", l => settings.magnifyPattern = EditorGUILayout.IntSlider(l, settings.magnifyPattern, 0, 100), byBase: true, visible: Magnify);
             P(SVCTexts.MagnifyMode, Kind.Tradeoff, "magnifyMode", l => MagnifyModePopup(settings), detail: true, byBase: true, visible: Magnify,
                 after: () => MagnifyModeInfo(settings));
-            P(SVCTexts.UpscaleHint, Kind.Quality, "upscaleHint", l => settings.upscaleHint = EditorGUILayout.IntSlider(l, settings.upscaleHint, 0, 100), byBase: true,
-                visible: () => Packed() && settings.filterMode != SVCFilter.Point && (settings.magnifyComplexAreas || settings.filterMode == SVCFilter.Easu)).menu = ReferenceMenu;
             P(SVCTexts.SeamBlend, Kind.Quality, "seamBlend", l => settings.seamBlend = PercentSlider(l, settings.seamBlend, 100f), detail: true, byBase: true,
                 visible: () => Packed() && (settings.magnifyComplexAreas || settings.shrinkSimpleAreas));
 
@@ -274,6 +271,8 @@ namespace SpriteVariantCompressor.Editor
                 new[] { (int)SVCEasuUse.Auto, (int)SVCEasuUse.NotMagnified, (int)SVCEasuUse.UpToScale, (int)SVCEasuUse.Always }), visible: () => settings.filterMode == SVCFilter.Easu);
             P(SVCTexts.EasuMaxScale, null, "easuMaxScale", l => settings.easuMaxScale = EditorGUILayout.Slider(l, settings.easuMaxScale, 0.1f, 1f),
                 visible: () => settings.filterMode == SVCFilter.Easu && settings.easuUse == SVCEasuUse.UpToScale);
+            P(SVCTexts.UpscaleHint, Kind.Quality, "upscaleHint", l => settings.upscaleHint = EditorGUILayout.IntSlider(l, settings.upscaleHint, 0, 100), byBase: true,
+                visible: () => settings.filterMode != SVCFilter.Point).menu = ReferenceMenu;
             P(SVCTexts.SnapPaletteCoords, Kind.Tradeoff, "snapPaletteCoords", l => settings.snapPaletteCoords = EditorGUILayout.Toggle(l, settings.snapPaletteCoords), visible: () => !settings.noVariants);
             P(SVCTexts.NoPadding, Kind.Tradeoff, "noPadding", l => settings.noPadding = EditorGUILayout.Toggle(l, settings.noPadding), detail: true, auto: true, byBase: true);
 
@@ -773,7 +772,7 @@ namespace SpriteVariantCompressor.Editor
             m.ShowAsContext();
         }
 
-        /// <summary>「拡大の手がかり」の右クリック: 画質を比べるときに正しいものとして扱う絵を、その場で作って見せる。</summary>
+        /// <summary>「waifu2x の参考度合い」の右クリック: 画質を比べるときに正しいものとして扱う絵を、その場で作って見せる。</summary>
         void ReferenceMenu(GenericMenu m)
         {
             m.AddSeparator("");
@@ -955,12 +954,23 @@ namespace SpriteVariantCompressor.Editor
 
         void DrawMethodNote()
         {
+            string why = SVCLoc.T("拡大記録と最適加工は、この持ち方では画質がほとんど上がらず、容量や時間が増えるだけなので、固定しない限り無効になります",
+                "Magnify and image optimization barely raise quality here and only add size or time, so they are off unless locked");
+            if (settings.EffectiveMethod == SVCColorMethod.Shift)
+            {
+                // 自分で選んだときは、選んだときに外している (あとからオンにした分は使う)
+                if (!settings.magnifyComplexAreas && settings.optimizeImage == 0)
+                    EditorGUILayout.LabelField(" ", SVCLoc.T("拡大記録と最適加工は、この持ち方では画質がほとんど上がらず、容量や時間が増えるだけなので、オフにしてあります。",
+                        "Magnify and image optimization are turned off: they barely raise quality here and only add size or time."), EditorStyles.wordWrappedMiniLabel);
+                return;
+            }
+
             if (settings.EffectiveMethod != SVCColorMethod.Auto) return;
             if (isPreset || sources.Count < 2) return;
             var v = Verdict(settings, sources);
             string text = v == null ? SVCLoc.T("判定しています…", "Checking the images…")
-                : v.shift ? SVCLoc.T($"→ カラーシフトで作ります: {v.ja}。拡大記録・最適加工・自動調整は使いません (固定した項目は使います)。",
-                    $"→ Color Shift: {v.en}. Magnify, image optimization and auto-tune are not used (locked settings are kept).")
+                : v.shift ? SVCLoc.T($"→ カラーシフトで作ります: {v.ja}。{why}。",
+                    $"→ Color Shift: {v.en}. {why}.")
                 : SVCLoc.T($"→ カラーパレットで作ります: {v.ja}。", $"→ Color Palette: {v.en}.");
             EditorGUILayout.LabelField(" ", text, EditorStyles.wordWrappedMiniLabel);
         }
@@ -978,7 +988,7 @@ namespace SpriteVariantCompressor.Editor
             {
                 var f = SubAssets.WithEffective(sources, settings, x => SpriteVariantAutoTuner.Analyze(x, settings.retouch));
                 var r = previousResult?.Invoke()?.report;
-                var items = quality ? SVCRecommend.Quality(settings, f, r) : SVCRecommend.Size(settings, f, r);
+                var items = quality ? SVCRecommend.Quality(settings, f, r, SharedActive) : SVCRecommend.Size(settings, f, r, SharedActive);
                 string head = quality
                     ? SVCLoc.T("▲ おすすめの品質向上項目 (◎ = 容量が増えない)", "Suggested quality improvements (◎ = no size increase)")
                     : SVCLoc.T("▼ おすすめの容量削減項目 (◎ = 画質に影響しない)", "Suggested size reductions (◎ = no quality impact)");

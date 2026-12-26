@@ -92,7 +92,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>このビルドでカラーシフトを使うか (色違いが 1 枚だけなら使わない)。s は ColorMethod.Resolve を済ませたもの。</summary>
         internal static bool UsesShared(SpriteVariantBuildSettings s, int variants) => variants > 1 && (s.useShift ?? s.AsksShift);
 
-        static SvcSetData BuildShared(IList<Texture2D> sources, IList<string> sourcePaths, SpriteVariantBuildSettings settings, IList<string> variantNames, out string logText)
+        internal static SvcSetData BuildShared(IList<Texture2D> sources, IList<string> sourcePaths, SpriteVariantBuildSettings settings, IList<string> variantNames, out string logText)
         {
             var log = new System.Text.StringBuilder();
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -552,6 +552,7 @@ namespace SpriteVariantCompressor.Editor
             }
 
             r.baselineMeasured = true;
+            MeasureReferenceSlope(r, settings, src, W, H, K, r.downscale, settings.downscaleMethod);
             (r.baselinePsnr, r.baselineSpotRatio, r.baselineBandRatio) = (new float[K], new float[K], new float[K]);
             (r.diffCellMedian, r.cellsBelowBaseline) = (new float[K], new float[K]);
             r.cellDiff = Enumerable.Repeat(float.NaN, K * NC).ToArray();

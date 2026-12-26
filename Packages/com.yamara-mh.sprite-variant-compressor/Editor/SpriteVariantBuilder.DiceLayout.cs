@@ -4022,6 +4022,15 @@ namespace SpriteVariantCompressor.Editor
                 return res;
             }
 
+            /// <summary>色違い k の、作業用の画像の画素の記録のしかた: 0 = どの区間にも入らない、1 = 等倍以上、2 = 縮小 (縦か横)。</summary>
+            internal int RecordKind(int x, int y, int k)
+            {
+                int r = RectOf(x, y, k);
+                if (r < 0) return 0;
+                int o = r * Stride, t = rects[o + 6];
+                return TexW(t, rects[o + 2]) < rects[o + 2] || TexH(t, rects[o + 3]) < rects[o + 3] ? 2 : 1;
+            }
+
             public Color32[][] ToAtlas(Color32[][] work, int w, int h, float seamBlend = 0, float seamDeltaE = 3f)
             {
                 float[][] pm = null;

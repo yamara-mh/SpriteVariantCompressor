@@ -526,7 +526,14 @@ namespace SpriteVariantCompressor.Editor
         public Upscaler[] up;
         public float hint;
 
-        /// <summary>拡大記録した区間を作るのに要る所を拡大しておく。戻り値 = 計算した区画の数。</summary>
+        /// <summary>等倍・縮小の記録も waifu2x に合わせる (HintWork)。</summary>
+        public bool whole;
+        /// <summary>等倍の記録を 2 倍に拡大して描くと、FSR 1 (EASU) で描かれる。</summary>
+        public bool easu2x;
+
+        /// <summary>
+        /// 拡大記録した区間 (whole ならアトラスに入れる区間すべて) を作るのに要る所を拡大しておく。戻り値 = 計算した区画の数。
+        /// </summary>
         public int PrepareHint(SpriteVariantBuilder.DiceLayout dice)
         {
             int n = 0;
@@ -537,9 +544,11 @@ namespace SpriteVariantCompressor.Editor
                 {
                     int o = r * SpriteVariantBuilder.DiceLayout.Stride, t = dice.rects[o + 6], rw = dice.rects[o + 2], rh = dice.rects[o + 3];
                     int nx = SpriteVariantBuilder.DiceLayout.TexW(t, rw), ny = SpriteVariantBuilder.DiceLayout.TexH(t, rh);
-                    if ((t & SpriteVariantBuilder.DiceLayout.ReuseFlag) != 0 || nx < rw || ny < rh || nx == rw && ny == rh || !SpriteVariantBuilder.DiceLayout.InMask(dice.MaskOf(r), k)) continue;
-                    int x0 = (int)Math.Floor((dice.rects[o] + offX[k] - 1) * sx) - 2, x1 = (int)Math.Ceiling((dice.rects[o] + offX[k] + rw + 1) * sx) + 2;
-                    int y0 = (int)Math.Floor((dice.rects[o + 1] + offY[k] - 1) * sy) - 2, y1 = (int)Math.Ceiling((dice.rects[o + 1] + offY[k] + rh + 1) * sy) + 2;
+                    // whole では、共有先も作業用の画像の色を直すので要る
+                    if (!whole && ((t & SpriteVariantBuilder.DiceLayout.ReuseFlag) != 0 || nx < rw || ny < rh || nx == rw && ny == rh) || !SpriteVariantBuilder.DiceLayout.InMask(dice.MaskOf(r), k)) continue;
+                    int edge = whole ? HintEdge + 2 : 1;
+                    int x0 = (int)Math.Floor((dice.rects[o] + offX[k] - edge) * sx) - 2, x1 = (int)Math.Ceiling((dice.rects[o] + offX[k] + rw + edge) * sx) + 2;
+                    int y0 = (int)Math.Floor((dice.rects[o + 1] + offY[k] - edge) * sy) - 2, y1 = (int)Math.Ceiling((dice.rects[o + 1] + offY[k] + rh + edge) * sy) + 2;
                     areas.Add(new RectInt(x0, y0, x1 - x0, y1 - y0));
                 }
 
@@ -549,57 +558,156 @@ namespace SpriteVariantCompressor.Editor
             return n;
         }
 
+        const int HintTile = 48, HintEdge = 4;
+        internal static float HintNormal = 0.5f;
+
+        /// <summary>
+        /// 等倍・縮小で記録する所のための、waifu2x に合わせた作業用の画像 (色違いごと。変えなければ work と同じもの)。元画像は大きな絵を縮小したものなので、
+        /// 等倍の所: 等倍で描いた色が元画像に、2 倍に拡大して描いた色が waifu2x の絵に、両方なるべく近くなる色にする (度合いは hint。テクセル 1 つずつを写しただけだと、拡大したときにぼける)。
+        /// 縮小する所 (kind が 2): テクセルは引き伸ばした色が合うようにあとで決めるので、waifu2x の絵の、その画素の範囲の平均へ寄せる。
+        /// 最適加工などで変わった分を残すように、元画像から作った色の差だけを work に足す。
+        /// </summary>
+        public Color32[][] HintWork(Color32[][] work, int w, int h, Func<int, int, int, int> kind)
+        {
+            var res = new Color32[work.Length][];
+            int tw = (w + HintTile - 1) / HintTile, th = (h + HintTile - 1) / HintTile;
+            for (int k = 0; k < work.Length; k++)
+            {
+                var src = work[k];
+                var dst = res[k] = (Color32[])src.Clone();
+                int kk = k;
+                System.Threading.Tasks.Parallel.For(0, tw * th, i =>
+                {
+                    int x0 = i % tw * HintTile, y0 = i / tw * HintTile, x1 = Math.Min(w, x0 + HintTile), y1 = Math.Min(h, y0 + HintTile);
+                    bool full = false, any = false;
+                    for (int y = y0; y < y1; y++)
+                        for (int x = x0; x < x1; x++)
+                        {
+                            int t = src[y * w + x].a == 0 ? 0 : kind(x, y, kk);
+                            any |= t != 0;
+                            full |= t == 1;
+                        }
+
+                    if (!any) return;
+                    // 区画の境目でつながるように、まわりも含めて解いて内側だけ使う
+                    int ax = x0 - HintEdge, ay = y0 - HintEdge, nx = x1 - x0 + 2 * HintEdge, ny = y1 - y0 + 2 * HintEdge, TW = nx + 2;
+                    var mean = Area(kk, ax, ay, nx, ny, nx, ny, false, null);
+                    float[] fit = null, plain = mean;
+                    if (full)
+                    {
+                        fit = Area(kk, ax, ay, nx, ny, nx, ny, false, up[kk], true, hint * HintNormal);
+                        if (sx > 1.0001 || sy > 1.0001) plain = Area(kk, ax, ay, nx, ny, nx, ny, false, null, true);
+                    }
+
+                    for (int y = y0; y < y1; y++)
+                        for (int x = x0; x < x1; x++)
+                        {
+                            int p = y * w + x, t = src[p].a == 0 ? 0 : kind(x, y, kk), q = ((y - ay + 1) * TW + x - ax + 1) * 4;
+                            if (t == 0) continue;
+                            var c = src[p];
+                            float a = c.a / 255f;
+                            var d = t == 1 ? new Vector4(fit[q] - plain[q], fit[q + 1] - plain[q + 1], fit[q + 2] - plain[q + 2], fit[q + 3] - plain[q + 3])
+                                : (UpMean(up[kk], (x + offX[kk]) * sx * 2, (y + offY[kk]) * sy * 2, sx * 2, sy * 2) - new Vector4(mean[q], mean[q + 1], mean[q + 2], mean[q + 3])) * (hint * HintNormal);
+                            float na = c.a == 255 ? 1f : Mathf.Clamp(a + d.w, 1f / 255f, 254f / 255f);
+                            var v = new Vector3(c.r / 255f * a + d.x, c.g / 255f * a + d.y, c.b / 255f * a + d.z);
+                            // 最適加工などで元画像から変えた画素は、まわり 3 × 3 の色の範囲を超えない (均したノイズを戻さないように)
+                            if (Math.Abs(c.r / 255f * a - mean[q]) + Math.Abs(c.g / 255f * a - mean[q + 1]) + Math.Abs(c.b / 255f * a - mean[q + 2]) > 6f / 255f)
+                            {
+                                Vector3 lo = Vector3.one, hi3 = Vector3.zero;
+                                for (int yy = Math.Max(0, y - 1); yy <= Math.Min(h - 1, y + 1); yy++)
+                                    for (int xx = Math.Max(0, x - 1); xx <= Math.Min(w - 1, x + 1); xx++)
+                                    {
+                                        var n = src[yy * w + xx];
+                                        var m = new Vector3(n.r, n.g, n.b) * (n.a / (255f * 255f));
+                                        lo = Vector3.Min(lo, m);
+                                        hi3 = Vector3.Max(hi3, m);
+                                    }
+
+                                v = Vector3.Max(lo, Vector3.Min(hi3, v));
+                            }
+
+                            byte B(float f) => (byte)(Mathf.Clamp01(f / na) * 255f + 0.5f);
+                            dst[p] = new Color32(B(v.x), B(v.y), B(v.z), (byte)(na * 255f + 0.5f));
+                        }
+                });
+            }
+
+            return res;
+        }
+
+        /// <summary>waifu2x の絵の、範囲 (左下 x, y、大きさ w × h。2 倍の絵の画素) の平均。</summary>
+        static Vector4 UpMean(Upscaler u, double x, double y, double w, double h)
+        {
+            var s = Vector4.zero;
+            float sum = 0;
+            for (int py = Math.Max(0, (int)Math.Floor(y)); py < Math.Min(u.Height, Math.Ceiling(y + h)); py++)
+                for (int px = Math.Max(0, (int)Math.Floor(x)); px < Math.Min(u.Width, Math.Ceiling(x + w)); px++)
+                {
+                    float g = (float)((Math.Min(y + h, py + 1) - Math.Max(y, py)) * (Math.Min(x + w, px + 1) - Math.Max(x, px)));
+                    var c = u.pixels[py * u.Width + px];
+                    s += new Vector4(c.r, c.g, c.b, c.a) * g;
+                    sum += g;
+                }
+
+            return sum > 0 ? s / (sum * 255f) : s;
+        }
+
         /// <summary>範囲 (x0, y0, rw, rh) をテクセル nx × ny (まわり 1 テクセルも) で。nearest なら真ん中の画素、そうでなければ覆う範囲の平均。</summary>
         public float[][] Texels(int mask, Func<int, int, bool> inMask, int x0, int y0, int rw, int rh, int nx, int ny, bool nearest)
         {
-            int K = hi.Length, TW = nx + 2, TH = ny + 2;
-            var res = new float[K][];
-            System.Threading.Tasks.Parallel.For(0, K, k =>
+            var res = new float[hi.Length][];
+            System.Threading.Tasks.Parallel.For(0, res.Length, k =>
             {
-                if (!inMask(mask, k)) return;
-                var t = res[k] = new float[TW * TH * 4];
-                var f = (raw ?? hi)[k];
-                for (int j = -1; j <= ny; j++)
-                {
-                    double ya = (y0 + (double)j * rh / ny + offY[k]) * sy, yb = (y0 + (double)(j + 1) * rh / ny + offY[k]) * sy;
-                    for (int i = -1; i <= nx; i++)
-                    {
-                        double xa = (x0 + (double)i * rw / nx + offX[k]) * sx, xb = (x0 + (double)(i + 1) * rw / nx + offX[k]) * sx;
-                        int d = ((j + 1) * TW + i + 1) * 4;
-                        if (nearest)
-                        {
-                            int px = (int)Math.Floor((xa + xb) * 0.5), py = (int)Math.Floor((ya + yb) * 0.5);
-                            if (px < 0 || py < 0 || px >= hw || py >= hh) continue;
-                            Array.Copy(f, (py * hw + px) * 4, t, d, 4);
-                            continue;
-                        }
-
-                        double sum = 0;
-                        for (int py = (int)Math.Floor(ya); py < Math.Ceiling(yb); py++)
-                        {
-                            double wy = Math.Min(yb, py + 1) - Math.Max(ya, py);
-                            if (wy <= 0) continue;
-                            for (int px = (int)Math.Floor(xa); px < Math.Ceiling(xb); px++)
-                            {
-                                double wx = Math.Min(xb, px + 1) - Math.Max(xa, px);
-                                if (wx <= 0) continue;
-                                double wgt = wx * wy;
-                                sum += wgt;
-                                if (px < 0 || py < 0 || px >= hw || py >= hh) continue; // 画像の外は透明
-                                int s = (py * hw + px) * 4;
-                                for (int c = 0; c < 4; c++) t[d + c] += (float)(f[s + c] * wgt);
-                            }
-                        }
-
-                        if (sum > 0)
-                            for (int c = 0; c < 4; c++) t[d + c] = (float)(t[d + c] / sum);
-                    }
-                }
-
-                if (!nearest) Fit(f, up?[k], t, TW, TH, (x0 + offX[k]) * sx, (y0 + offY[k]) * sy, nx / (rw * sx), ny / (rh * sy));
+                if (inMask(mask, k)) res[k] = Area(k, x0, y0, rw, rh, nx, ny, nearest, nearest ? null : up?[k], !nearest, hint);
             });
-
             return res;
+        }
+
+        /// <summary>色違い k の 1 枚分の Texels。fit = 描いた結果が元の絵 (と up2) に合うように直す (false なら覆う範囲の平均のまま)。</summary>
+        float[] Area(int k, int x0, int y0, int rw, int rh, int nx, int ny, bool nearest, Upscaler up2, bool fit = false, float strength = 0)
+        {
+            int TW = nx + 2, TH = ny + 2;
+            var t = new float[TW * TH * 4];
+            var f = (raw ?? hi)[k];
+            for (int j = -1; j <= ny; j++)
+            {
+                double ya = (y0 + (double)j * rh / ny + offY[k]) * sy, yb = (y0 + (double)(j + 1) * rh / ny + offY[k]) * sy;
+                for (int i = -1; i <= nx; i++)
+                {
+                    double xa = (x0 + (double)i * rw / nx + offX[k]) * sx, xb = (x0 + (double)(i + 1) * rw / nx + offX[k]) * sx;
+                    int d = ((j + 1) * TW + i + 1) * 4;
+                    if (nearest)
+                    {
+                        int px = (int)Math.Floor((xa + xb) * 0.5), py = (int)Math.Floor((ya + yb) * 0.5);
+                        if (px < 0 || py < 0 || px >= hw || py >= hh) continue;
+                        Array.Copy(f, (py * hw + px) * 4, t, d, 4);
+                        continue;
+                    }
+
+                    double sum = 0;
+                    for (int py = (int)Math.Floor(ya); py < Math.Ceiling(yb); py++)
+                    {
+                        double wy = Math.Min(yb, py + 1) - Math.Max(ya, py);
+                        if (wy <= 0) continue;
+                        for (int px = (int)Math.Floor(xa); px < Math.Ceiling(xb); px++)
+                        {
+                            double wx = Math.Min(xb, px + 1) - Math.Max(xa, px);
+                            if (wx <= 0) continue;
+                            double wgt = wx * wy;
+                            sum += wgt;
+                            if (px < 0 || py < 0 || px >= hw || py >= hh) continue; // 画像の外は透明
+                            int s = (py * hw + px) * 4;
+                            for (int c = 0; c < 4; c++) t[d + c] += (float)(f[s + c] * wgt);
+                        }
+                    }
+
+                    if (sum > 0)
+                        for (int c = 0; c < 4; c++) t[d + c] = (float)(t[d + c] / sum);
+                }
+            }
+
+            if (fit) Fit(f, up2, t, TW, TH, (x0 + offX[k]) * sx, (y0 + offY[k]) * sy, nx / (rw * sx), ny / (rh * sy), strength);
+            return t;
         }
 
         internal static bool ClampDetail = true;
@@ -610,153 +718,22 @@ namespace SpriteVariantCompressor.Editor
         /// 覆う範囲の平均だけだと、元の画素とテクセルの位置が合わない分だけぼける。不透明な所・透明な所の不透明度は変えない (FitBilinear と同じ)。
         /// (ox, oy) = 範囲の左下 (元の解像度の画素)、ux・uy = 元の 1 画素あたりのテクセル数。t は周り 1 テクセル込み。
         /// </summary>
-        void Fit(float[] f, Upscaler up2, float[] t, int TW, int TH, double ox, double oy, double ux, double uy)
+        unsafe void Fit(float[] f, Upscaler up2, float[] t, int TW, int TH, double ox, double oy, double ux, double uy, float hint)
         {
-            int px0 = Math.Max(0, (int)Math.Floor(ox - 1 / ux)), px1 = Math.Min(hw, (int)Math.Ceiling(ox + (TW - 1) / ux) + 1);
-            int py0 = Math.Max(0, (int)Math.Floor(oy - 1 / uy)), py1 = Math.Min(hh, (int)Math.Ceiling(oy + (TH - 1) / uy) + 1);
-            var corr = new float[TW * TH * 4];
-            var wsum = new float[TW * TH];
-            // 元の絵の近く (テクセルが覆う範囲とそのとなり 1 画素) の色の範囲。これを超えて強めない (暗い線が真っ黒に、白い縁が真っ白になり、
-            // 拡大して見ると線が元より濃くなる)
-            var lo = new float[TW * TH * 3];
-            var hi = new float[TW * TH * 3];
-            for (int j = 0; j < TH; j++)
-                for (int i = 0; i < TW; i++)
-                {
-                    int ax = Math.Max(0, (int)Math.Floor(ox + (i - 1) / ux)), bx = Math.Min(hw - 1, (int)Math.Ceiling(ox + i / ux) - 1);
-                    int ay = Math.Max(0, (int)Math.Floor(oy + (j - 1) / uy)), by = Math.Min(hh - 1, (int)Math.Ceiling(oy + j / uy) - 1);
-                    int o = (j * TW + i) * 3;
-                    for (int c = 0; c < 3; c++) (lo[o + c], hi[o + c]) = (1, 0);
-                    for (int y = ay; y <= by; y++)
-                        for (int x = ax; x <= bx; x++)
-                            for (int c = 0; c < 3; c++)
-                            {
-                                float v = f[(y * hw + x) * 4 + c];
-                                lo[o + c] = Math.Min(lo[o + c], v);
-                                hi[o + c] = Math.Max(hi[o + c], v);
-                            }
-                }
-
-            // 2 倍に拡大した絵にも合わせる: 元の画素 1 つの重み = 1 − hint、拡大した絵の画素 1 つの重み = hint ÷ 4
-            float w1 = up2 != null ? 1 - hint : 1, w2 = up2 != null ? hint / 4 : 0;
-            if (up2 != null)
-                for (int j = 0; j < TH; j++)
-                    for (int i = 0; i < TW; i++)
-                    {
-                        int x = Mathf.Clamp((int)((ox + (i - 0.5) / ux) * 2), 1, 2 * hw - 2), y = Mathf.Clamp((int)((oy + (j - 0.5) / uy) * 2), 1, 2 * hh - 2), o = (j * TW + i) * 3;
-                        for (int v = y - 1; v <= y + 1; v++)
-                            for (int u = x - 1; u <= x + 1; u++)
-                            {
-                                var p = up2.pixels[v * 2 * hw + u];
-                                lo[o] = Math.Min(lo[o], p.r / 255f);
-                                hi[o] = Math.Max(hi[o], p.r / 255f);
-                                lo[o + 1] = Math.Min(lo[o + 1], p.g / 255f);
-                                hi[o + 1] = Math.Max(hi[o + 1], p.g / 255f);
-                                lo[o + 2] = Math.Min(lo[o + 2], p.b / 255f);
-                                hi[o + 2] = Math.Max(hi[o + 2], p.b / 255f);
-                            }
-                    }
-
-            bool fsr = Math.Max(ux, uy) <= easuScale + 0.001;
-            var tap = new Vector4[12];
-            for (int it = 0; it < (up2 != null ? HintRounds : 6); it++)
+            int n = TW * TH;
+            double res = Math.Max(ux, uy);
+            fixed (float* pf = f, pt = t, corr = new float[n * 4], lo = new float[n * 4], hi = new float[n * 4], sum = new float[n])
+            fixed (Color32* pu = up2?.pixels)
             {
-                Array.Clear(corr, 0, corr.Length);
-                Array.Clear(wsum, 0, wsum.Length);
-                for (int py = py0; py < py1; py++)
+                var c = new DetailFitBurst.Ctx
                 {
-                    double v = (py + 0.5 - oy) * uy + 0.5; // 周りの 1 テクセルの分 (+1) と中心 (−0.5)
-                    int j = (int)Math.Floor(v);
-                    if (j < 0 || j + 1 >= TH) continue;
-                    float fv = (float)(v - j);
-                    for (int px = px0; px < px1; px++)
-                    {
-                        double u = (px + 0.5 - ox) * ux + 0.5;
-                        int i = (int)Math.Floor(u);
-                        if (i < 0 || i + 1 >= TW) continue;
-                        float fu = (float)(u - i);
-                        int q = j * TW + i, s = (py * hw + px) * 4;
-                        float a = (1 - fu) * (1 - fv) * w1, b = fu * (1 - fv) * w1, c = (1 - fu) * fv * w1, d = fu * fv * w1;
-                        wsum[q] += a;
-                        wsum[q + 1] += b;
-                        wsum[q + TW] += c;
-                        wsum[q + TW + 1] += d;
-                        if (fsr)
-                        {
-                            for (int n = 0; n < 12; n++)
-                            {
-                                int o = (Mathf.Clamp(j + Easu.TapY[n], 0, TH - 1) * TW + Mathf.Clamp(i + Easu.TapX[n], 0, TW - 1)) * 4;
-                                tap[n] = new Vector4(t[o], t[o + 1], t[o + 2], t[o + 3]);
-                            }
-
-                            Easu.Sample(tap, fu, fv, out float er, out float eg, out float eb, out float ea);
-                            var got = new Vector4(er, eg, eb, ea);
-                            for (int ch = 0; ch < 4; ch++)
-                            {
-                                float e = f[s + ch] - got[ch];
-                                corr[q * 4 + ch] += e * a;
-                                corr[(q + 1) * 4 + ch] += e * b;
-                                corr[(q + TW) * 4 + ch] += e * c;
-                                corr[(q + TW + 1) * 4 + ch] += e * d;
-                            }
-
-                            continue;
-                        }
-
-                        for (int ch = 0; ch < 4; ch++)
-                        {
-                            float e = f[s + ch] - (t[q * 4 + ch] * a + t[(q + 1) * 4 + ch] * b + t[(q + TW) * 4 + ch] * c + t[(q + TW + 1) * 4 + ch] * d) / w1;
-                            corr[q * 4 + ch] += e * a;
-                            corr[(q + 1) * 4 + ch] += e * b;
-                            corr[(q + TW) * 4 + ch] += e * c;
-                            corr[(q + TW + 1) * 4 + ch] += e * d;
-                        }
-                    }
-                }
-
-                if (up2 != null)
-                    for (int py = 2 * py0; py < 2 * py1; py++)
-                    {
-                        double v = ((py + 0.5) / 2 - oy) * uy + 0.5;
-                        int j = (int)Math.Floor(v);
-                        if (j < 0 || j + 1 >= TH) continue;
-                        float fv = (float)(v - j);
-                        for (int px = 2 * px0; px < 2 * px1; px++)
-                        {
-                            double u = ((px + 0.5) / 2 - ox) * ux + 0.5;
-                            int i = (int)Math.Floor(u);
-                            if (i < 0 || i + 1 >= TW) continue;
-                            float fu = (float)(u - i);
-                            int q = j * TW + i, q0 = q * 4, q1 = q0 + 4, q2 = q0 + TW * 4, q3 = q2 + 4;
-                            float a = (1 - fu) * (1 - fv), b = fu * (1 - fv), c = (1 - fu) * fv, d = fu * fv;
-                            wsum[q] += a * w2;
-                            wsum[q + 1] += b * w2;
-                            wsum[q + TW] += c * w2;
-                            wsum[q + TW + 1] += d * w2;
-                            var p = up2.pixels[py * 2 * hw + px];
-                            for (int ch = 0; ch < 4; ch++)
-                            {
-                                float e = ((ch == 0 ? p.r : ch == 1 ? p.g : ch == 2 ? p.b : p.a) / 255f - (t[q0 + ch] * a + t[q1 + ch] * b + t[q2 + ch] * c + t[q3 + ch] * d)) * w2;
-                                corr[q0 + ch] += e * a;
-                                corr[q1 + ch] += e * b;
-                                corr[q2 + ch] += e * c;
-                                corr[q3 + ch] += e * d;
-                            }
-                        }
-                    }
-
-                for (int q = 0; q < TW * TH; q++)
-                {
-                    float a0 = t[q * 4 + 3];
-                    if (wsum[q] < 1e-3f || a0 < 0.5f / 255f) continue;
-                    if (a0 < 0.999f) t[q * 4 + 3] = Mathf.Clamp(a0 + corr[q * 4 + 3] / wsum[q], 1f / 255f, 0.998f);
-                    for (int ch = 0; ch < 3; ch++) 
-                    {
-                        float v = t[q * 4 + ch] + corr[q * 4 + ch] / wsum[q];
-                        if (ClampDetail && lo[q * 3 + ch] <= hi[q * 3 + ch]) v = Mathf.Clamp(v, lo[q * 3 + ch] - 0.02f, hi[q * 3 + ch] + 0.02f);
-                        t[q * 4 + ch] = Mathf.Clamp(v, 0, t[q * 4 + 3]);
-                    }
-                }
+                    f = (Unity.Mathematics.float4*)pf, t = (Unity.Mathematics.float4*)pt, corr = (Unity.Mathematics.float4*)corr, lo = (Unity.Mathematics.float4*)lo, hi = (Unity.Mathematics.float4*)hi, wsum = sum,
+                    up = pu, hw = hw, hh = hh, TW = TW, TH = TH, rounds = up2 != null ? HintRounds : 6, ox = ox, oy = oy, ux = ux, uy = uy, hint = hint, clamp = ClampDetail,
+                    fsr = res <= easuScale + 0.001,
+                    // 等倍以下の記録を 2 倍に拡大して描くと FSR 1 になる (拡大記録の所は区間ごとにバイリニアと使い分けるので、バイリニアで描くとみなす)
+                    fsr2 = easu2x && res <= 1.001,
+                };
+                DetailFitBurst.FitF.Invoke(&c, 0);
             }
         }
 
