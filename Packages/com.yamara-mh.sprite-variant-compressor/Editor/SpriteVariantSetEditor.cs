@@ -257,7 +257,7 @@ namespace SpriteVariantCompressor.Editor
                 new GUIContent(string.Join(" / ", r.psnrEnlarged.Select((v, k) => $"{v:F2} dB" + (hasBase ? $" ({v - r.baselinePsnrEnlarged[k]:+0.00;-0.00})" : "")))));
         }
 
-        static void DrawBands(SpriteVariantReport r)
+        static void DrawBands(SvcSetData data, SpriteVariantReport r)
         {
             if (r.bandRatio == null || r.bandRatio.Length == 0) return;
             float worst = Mathf.Max(r.bandRatio);
@@ -267,9 +267,17 @@ namespace SpriteVariantCompressor.Editor
                         "Share of smooth pixels of the original where only the result has a step above ΔE 3 (per variant)")),
                 new GUIContent(string.Join(" / ", r.bandRatio.Select(v => $"{v * 100:0.00} %")) + SVCLoc.T($"  (上限の目安 {limit * 100:0.0} %)", $"  (suggested limit {limit * 100:0.0} %)")));
             if (worst > limit)
-                EditorGUILayout.HelpBox(SVCLoc.T(
-                    "なめらかなグラデーションに境目の線が出ています。「自動調整」をオンにすると、線が減るように設定を直します。手で直すなら、「パレットの圧縮」を細かく・「パレットの位置を丸める」をオフ・「最適加工度」を下げる・「パレットの大きさ」を上げる、の順に試してください。",
-                    "Smooth gradients show visible lines. Auto-tune adjusts the settings to reduce them. By hand, try in this order: finer palette compression, palette snapping off, less image optimization, a larger palette."), MessageType.Warning);
+                // 共有と色違いなしにはパレットがないので、効く設定だけを勧める
+                EditorGUILayout.HelpBox(
+                    data.IsShared ? SVCLoc.T(
+                        "なめらかなグラデーションに境目の線が出ています。「似た画像の共有の許容誤差」を下げる・「単純な箇所を縮小記録」をオフ、の順に試してください (どちらも容量は増えます)。",
+                        "Smooth gradients show visible lines. Try in this order: a lower similar image share tolerance, shrinking simple areas off (both make the data larger).")
+                    : data.plain ? SVCLoc.T(
+                        "なめらかなグラデーションに境目の線が出ています。「単純な箇所を縮小記録」をオフ・「RDO (LZ4 向け)」を下げる、の順に試してください (どちらも容量は増えます)。",
+                        "Smooth gradients show visible lines. Try in this order: shrinking simple areas off, a lower RDO (both make the data larger).")
+                    : SVCLoc.T(
+                        "なめらかなグラデーションに境目の線が出ています。「自動調整」をオンにすると、線が減るように設定を直します。手で直すなら、「パレットの圧縮」を細かく・「パレットの位置を丸める」をオフ・「最適加工度」を下げる・「パレットの大きさ」を上げる、の順に試してください。",
+                        "Smooth gradients show visible lines. Auto-tune adjusts the settings to reduce them. By hand, try in this order: finer palette compression, palette snapping off, less image optimization, a larger palette."), MessageType.Warning);
         }
 
         static void DrawBelowCells(SvcSetData data)
@@ -862,7 +870,7 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 DrawEnlarged(r);
-                DrawBands(r);
+                DrawBands(data, r);
                 DrawBelowCells(data);
                 if (r.metric != 0)
                     EditorGUILayout.HelpBox(SVCLoc.T(

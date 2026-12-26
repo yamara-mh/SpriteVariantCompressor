@@ -40,6 +40,9 @@ CBUFFER_END
 // _IndexParams.w のフラグ (マテリアルごとの定数なので分岐しても負荷はほぼ増えない)
 #define SVC_FLAG_SNAP     1u  // パレットを読む位置を整数 (マスの中心) に丸める
 
+// PC 向けの BC7 は、不透明な所のアルファが 254 になることがあり、暗い色では後ろの明るい色が透けて見える。これ以上なら不透明とみなす (253.5 / 255)
+#define SVC_OPAQUE 0.9941
+
 inline uint SVC_Flags() { return (uint)_IndexParams.w; }
 
 // インデックスの X (r), Y (a) からパレットの色 (乗算済み) を読む
@@ -212,8 +215,9 @@ inline half4 SVC_Sample(float3 uvb, float variant, float2 mapUV)
         // パレットを使わないセットは、GPU のバイリニアで 1 回読めば足りる。4 テクセルとも不透明 (混ぜた不透明度が 1) か、
         // どれも透明 (0) なら、乗算済みにしてから混ぜるのと同じ色になる。半透明が混じる輪郭だけ、1 テクセルずつ読んで混ぜる
         c = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_LinearClamp, uv, 0);
+        if (c.a >= SVC_OPAQUE) c.a = 1;
         UNITY_BRANCH
-        if (c.a < 0.999 && c.a > 0)
+        if (c.a < 1 && c.a > 0)
             c = SVC_Bilerp(SVC_Texel(i0, variant), SVC_Texel(i0 + int2(1, 0), variant),
                           SVC_Texel(i0 + int2(0, 1), variant), SVC_Texel(i0 + int2(1, 1), variant), f);
     }
@@ -254,11 +258,14 @@ inline half4 SVC_Sample(float3 uvb, float variant, float2 mapUV)
         }
     }
 
+    // ほぼ不透明なら不透明に戻す (c は乗算済みなので、色も同じ倍率で戻す)
+    if (c.a >= SVC_OPAQUE) c = half4(c.rgb / c.a, 1);
+
     // 似た画像の共有 (不透明な絵だけ)
     UNITY_BRANCH
     if (_PaletteParams.x < -0.5)
     {
-        // PC 向けの BC7 は不透明な所のアルファが 254 になることがあり、暗い色では後ろの明るい色が透けて見えるので、1 に戻す
+        // 不透明な絵なので、アルファは必ず 1 にする
         c.rgb = SVC_SharedColor(c.rgb / max(c.a, 1.0 / 255.0), mapUV, variant);
         c.a = 1;
     }

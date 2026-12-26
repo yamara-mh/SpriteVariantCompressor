@@ -119,19 +119,19 @@ namespace SpriteVariantCompressor.Editor
 
             // ================================================================ 画像ごと
             G("auto", ImageTab, "おまかせ", "Let it decide",
-                summary: () => settings.autoTune ? SVCLoc.T($"自動調整 {settings.autoTuneMinutes:0.##} 分・{settings.autoTuneTrials} 回", $"auto-tune {settings.autoTuneMinutes:0.##} min, {settings.autoTuneTrials} trials") : SVCLoc.T("自動調整 オフ", "auto-tune off"),
+                summary: () => SharedActive ? SVCLoc.T("自動調整は使わない (似た画像の共有)", "no auto-tune (similar image sharing)") : settings.autoTune ? SVCLoc.T($"自動調整 {settings.autoTuneMinutes:0.##} 分・{settings.autoTuneTrials} 回", $"auto-tune {settings.autoTuneMinutes:0.##} min, {settings.autoTuneTrials} trials") : SVCLoc.T("自動調整 オフ", "auto-tune off"),
                 foot: DrawSuggestButtons);
-            P(SVCTexts.AutoTune, null, "autoTune", l => settings.autoTune = EditorGUILayout.Toggle(l, settings.autoTune));
+            P(SVCTexts.AutoTune, null, "autoTune", l => settings.autoTune = EditorGUILayout.Toggle(l, settings.autoTune), visible: () => !SharedActive || settings.autoTune);
             P(SVCTexts.AutoTuneMinutes, Kind.Quality, "autoTuneMinutes",
-                l => settings.autoTuneMinutes = Mathf.Max(0.05f, Round(EditorGUILayout.FloatField(l, settings.autoTuneMinutes), 0.01f)), visible: () => settings.autoTune);
+                l => settings.autoTuneMinutes = Mathf.Max(0.05f, Round(EditorGUILayout.FloatField(l, settings.autoTuneMinutes), 0.01f)), visible: () => settings.autoTune && !SharedActive);
             P(SVCTexts.AutoTuneTrials, Kind.Quality, "autoTuneTrials",
-                l => settings.autoTuneTrials = EditorGUILayout.IntSlider(l, settings.autoTuneTrials, 1, SpriteVariantAutoTuner.MaxTrials), visible: () => settings.autoTune);
+                l => settings.autoTuneTrials = EditorGUILayout.IntSlider(l, settings.autoTuneTrials, 1, SpriteVariantAutoTuner.MaxTrials), visible: () => settings.autoTune && !SharedActive);
             P(SVCTexts.AutoTuneMinDb, Kind.Tradeoff, "autoTuneMinDb", l => settings.autoTuneMinDb = Round(EditorGUILayout.Slider(l, settings.autoTuneMinDb, -10f, 10f), 0.1f),
-                after: () => Ends(SVCLoc.T("← 容量優先", "← Smaller"), SVCLoc.T("画質優先 →", "Better quality →")));
+                visible: () => !SharedActive, after: () => Ends(SVCLoc.T("← 容量優先", "← Smaller"), SVCLoc.T("画質優先 →", "Better quality →")));
             P(SVCTexts.AutoTuneGoalDb, Kind.Tradeoff, "autoTuneGoalDb", l => settings.autoTuneGoalDb = Round(EditorGUILayout.Slider(l, settings.autoTuneGoalDb, -10f, 10f), 0.1f),
-                after: () => Ends(SVCLoc.T("← 容量優先", "← Smaller"), SVCLoc.T("画質優先 →", "Better quality →")));
+                visible: () => !SharedActive, after: () => Ends(SVCLoc.T("← 容量優先", "← Smaller"), SVCLoc.T("画質優先 →", "Better quality →")));
             P(SVCTexts.AutoTuneTradeoff, Kind.Tradeoff, "autoTuneTradeoff", l => settings.autoTuneTradeoff = Round(EditorGUILayout.Slider(l, settings.autoTuneTradeoff, 0f, 4f), 0.05f),
-                after: () => Ends(SVCLoc.T("← 容量優先 (0 = 使わない)", "← Smaller (0 = off)"), SVCLoc.T("画質優先 →", "Better quality →")));
+                visible: () => !SharedActive, after: () => Ends(SVCLoc.T("← 容量優先 (0 = 使わない)", "← Smaller (0 = off)"), SVCLoc.T("画質優先 →", "Better quality →")));
             P(SVCTexts.ShareNatural, Kind.Tradeoff, "originalFidelity", l =>
                 {
                     EditorGUI.BeginChangeCheck();
@@ -141,7 +141,7 @@ namespace SpriteVariantCompressor.Editor
                 after: () => Ends(SVCLoc.T("← 多少違ってもきれいなら", "← Clean is enough"), SVCLoc.T("元の見た目を維持 →", "Keep the original look →")));
 
             G("compress", ImageTab, "圧縮とパレット", "Compression and palette", summary: () =>
-                $"{SVCFormats.Label(settings.indexBlock)}" + (PlainActive ? "" : SVCLoc.T($"・パレット {settings.gridSize}", $", palette {settings.gridSize}")));
+                $"{SVCFormats.Label(settings.indexBlock)}" + (PlainActive ? "" : SharedActive ? SVCLoc.T("・似た画像を共有", ", similar image sharing") : SVCLoc.T($"・パレット {settings.gridSize}", $", palette {settings.gridSize}")));
             P(SVCTexts.IndexBlock, Kind.Tradeoff, "indexBlock", l => settings.indexBlock = FormatPopup(l, settings.indexBlock), auto: true, byBase: true);
             P(SVCTexts.NoVariants, null, "noVariants", l => settings.noVariants = EditorGUILayout.Toggle(l, settings.noVariants),
                 visible: () => (isPreset || sources.Count == 1) && !settings.HasBase);
@@ -153,6 +153,7 @@ namespace SpriteVariantCompressor.Editor
                         // 不透明な絵では、拡大記録・最適加工は容量や時間のわりに画質が上がらないので、オンにしたときに外す (あとから使ってもよい)
                         if (!settings.lockedFields.Contains("magnifyComplexAreas")) settings.magnifyComplexAreas = false;
                         if (!settings.lockedFields.Contains("optimizeImage")) settings.optimizeImage = 0;
+                        settings.autoTune = false; // 共有とは一緒に使えない
                     }
 
                     settings.sharedBackground = on;
@@ -185,10 +186,10 @@ namespace SpriteVariantCompressor.Editor
                 new[] { (int)SVCDownscale.Fit, (int)SVCDownscale.Area, (int)SVCDownscale.Lanczos, (int)SVCDownscale.Nearest }),
                 auto: true, byBase: true, visible: () => settings.downscale < 1f);
             P(SVCTexts.OptimizeImage, Kind.Tradeoff, "optimizeImage", l => settings.optimizeImage = EditorGUILayout.IntSlider(l, settings.optimizeImage, 0, 100), auto: true, byBase: true);
-            P(SVCTexts.Crop, Kind.PerImage, "cropToContent", l => settings.cropToContent = EditorGUILayout.Toggle(l, settings.cropToContent), byBase: true);
+            P(SVCTexts.Crop, Kind.PerImage, "cropToContent", l => settings.cropToContent = EditorGUILayout.Toggle(l, settings.cropToContent), byBase: true, visible: () => !SharedActive);
             P(SVCTexts.UseSkinning, null, "useSkinning", l => settings.useSkinning = EditorGUILayout.Toggle(l, settings.useSkinning),
-                visible: () => !settings.HasBase && string.IsNullOrEmpty(settings.subAssetPattern));
-            P(SVCTexts.AlignVariants, Kind.Quality, "alignVariants", l => settings.alignVariants = EditorGUILayout.Toggle(l, settings.alignVariants), detail: true, byBase: true);
+                visible: () => !settings.HasBase && string.IsNullOrEmpty(settings.subAssetPattern) && !SharedActive);
+            P(SVCTexts.AlignVariants, Kind.Quality, "alignVariants", l => settings.alignVariants = EditorGUILayout.Toggle(l, settings.alignVariants), detail: true, byBase: true, visible: () => !SharedActive);
 
             G("share", ImageTab, "詰め方と共有", "Packing and sharing", summary: () =>
                 !Packed() ? SVCLoc.T("詰めない", "no packing")
@@ -569,6 +570,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>まとまり 1 つを描く。出した項目の数を返す。</summary>
         int DrawGroup(Group g, bool finding)
         {
+            if (SharedActive && (g.key == "difference" || g.key == "train")) return 0; // 似た画像の共有では使わない組
             int shown = g.items.Count(p => p.shown);
             if (finding && shown == 0) return 0;
             GUILayout.Space(3);
