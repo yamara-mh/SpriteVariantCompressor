@@ -17,7 +17,7 @@ namespace SpriteVariantCompressor.Editor
     /// 元画像を waifu2x (upconv_7、アニメ・イラスト用、ノイズ除去なし) で 2 倍に拡大した絵。拡大して表示したときの輪郭の手がかりに使う。
     /// 時間がかかるので、必要な区画 (Tile 画素四方) だけを計算し、同じ画像の結果はビルドの間使い回す。
     /// </summary>
-    internal sealed unsafe class Upscaler
+    internal sealed unsafe partial class Upscaler
     {
         /// <summary>1 度に計算する区画の一辺 (元画像の画素) と、結果に影響するまわりの画素の数。</summary>
         internal const int Tile = 64, Margin = 7;
@@ -38,13 +38,25 @@ namespace SpriteVariantCompressor.Editor
             pixels = new Color32[w * h * 4];
         }
 
-        /// <summary>乗算済み RGBA の画像の拡大。メインスレッドで呼ぶ (モデルを読むため)。モデルがなければ null。</summary>
-        internal static Upscaler Get(float[] src, int w, int h)
+        /// <summary>
+        /// 乗算済み RGBA の画像の拡大。メインスレッドで呼ぶ (モデルを読むため)。モデルがなければ null。
+        /// gpu: GPU で速く計算する。CPU と 1/255 ずれる画素がわずかにあるので、画質を測るときだけ使う
+        /// (手がかりに使うと、その差が学習で広がり、PC によってできあがりが変わる)。
+        /// </summary>
+        internal static Upscaler Get(float[] src, int w, int h, bool gpu = false)
         {
             if (!LoadModel()) return null;
             string key = BuildCache.Key("upscale", w, h, BuildCache.Hash(src));
-            if (BuildCache.TryGet(key, out Upscaler u)) return u;
-            u = new Upscaler(src, w, h);
+            bool has = BuildCache.TryGet(key, out Upscaler u);
+            if (gpu && GpuUsable && !(has && Array.TrueForAll(u._done, d => d)))
+            {
+                key += "|gpu";
+                has = BuildCache.TryGet(key, out u);
+            }
+            else gpu = false;
+
+            if (has) return u;
+            u = new Upscaler(src, w, h) { _useGpu = gpu };
             BuildCache.Put(key, u, w * h * 32L);
             return u;
         }
@@ -71,7 +83,9 @@ namespace SpriteVariantCompressor.Editor
                 fixed (int* t = list)
                 {
                     var c = new Ctx { src = (float4*)s, dst = o, model = m, tiles = t, w = _w, h = _h, nx = _nx };
-                    BurstOps.Run(TileF, ref c, list.Length);
+                    int done = RunGpu(ref c, list.Length);
+                    c.tiles = t + done;
+                    if (done < list.Length) BurstOps.Run(TileF, ref c, list.Length - done);
                 }
 
                 return list.Length;
@@ -142,9 +156,14 @@ namespace SpriteVariantCompressor.Editor
             public float* model;
             public int* tiles;
             public int w, h, nx;
+            // GPU で計算するときだけ: 区画ごとに 2 枚分の入力、区画の絵の番号 (Prepare では枚数、Compose では 先頭 × 2 + 不透明度があるか。-1 = 済み)、計算した絵
+            public float4* input, output;
+            public int* jobs;
         }
 
         static readonly FunctionPointer<BurstOps.Kernel> TileF = BurstOps.Compile(UpscaleBurst.RunTile);
+        static readonly FunctionPointer<BurstOps.Kernel> PrepareF = BurstOps.Compile(UpscaleBurst.Prepare);
+        static readonly FunctionPointer<BurstOps.Kernel> ComposeF = BurstOps.Compile(UpscaleBurst.Compose);
 
         [BurstCompile(CompileSynchronously = true)]
         static class UpscaleBurst
@@ -155,28 +174,8 @@ namespace SpriteVariantCompressor.Editor
             internal static void RunTile(void* ctx, int index)
             {
                 ref var c = ref *(Ctx*)ctx;
-                int tx = c.tiles[index] % c.nx * Tile, ty = c.tiles[index] / c.nx * Tile;
                 var src = stackalloc float4[In * In];
-                float4 lo = 2, hi = -1;
-                for (int y = 0; y < In; y++)
-                    for (int x = 0; x < In; x++)
-                    {
-                        // 画像の外は端の画素
-                        float4 v = c.src[math.clamp(ty + y - Margin, 0, c.h - 1) * c.w + math.clamp(tx + x - Margin, 0, c.w - 1)];
-                        src[y * In + x] = v;
-                        lo = math.min(lo, v);
-                        hi = math.max(hi, v);
-                    }
-
-                int outW = math.min(Tile, c.w - tx) * 2, outH = math.min(Tile, c.h - ty) * 2;
-                if (math.all(hi - lo < 0.5f / 255f))
-                {
-                    // 全部同じ色 (透明な所など)
-                    Color32 one = To8((lo + hi) * 0.5f);
-                    for (int y = 0; y < outH; y++)
-                        for (int x = 0; x < outW; x++) c.dst[(ty * 2 + y) * c.w * 2 + tx * 2 + x] = one;
-                    return;
-                }
+                if (Read(ref c, index, src, out float4 lo, out float4 hi)) return;
 
                 const int N6 = In - 12, Work = N6 * N6 * 256;
                 float* a = (float*)UnsafeUtility.Malloc(Work * 4L, 64, Allocator.Persistent), b = (float*)UnsafeUtility.Malloc(Work * 4L, 64, Allocator.Persistent);
@@ -189,23 +188,113 @@ namespace SpriteVariantCompressor.Editor
                 {
                     // 不透明度は、灰色の絵として別に拡大する
                     al = (float3*)UnsafeUtility.Malloc(sizeof(float3) * Tile * Tile * 4L, 64, Allocator.Persistent);
-                    UnsafeUtility.MemClear(a, In * In * 8 * 4L);
-                    for (int i = 0; i < In * In; i++) a[i * 8] = a[i * 8 + 1] = a[i * 8 + 2] = src[i].w;
+                    Alpha(src, a);
                     Net(c.model, a, b, al);
                 }
 
+                Area(ref c, index, out int ox, out int oy, out int outW, out int outH);
                 for (int y = 0; y < outH; y++)
                     for (int x = 0; x < outW; x++)
                     {
                         int i = y * Tile * 2 + x;
-                        float alpha = flatAlpha ? lo.w : math.saturate(math.csum(al[i]) / 3);
-                        c.dst[(ty * 2 + y) * c.w * 2 + tx * 2 + x] = To8(new float4(math.saturate(rgb[i]) * alpha, alpha));
+                        c.dst[(oy + y) * c.w * 2 + ox + x] = Join(rgb[i], flatAlpha ? lo.w : math.csum(al[i]) / 3);
                     }
 
                 UnsafeUtility.Free(a, Allocator.Persistent);
                 UnsafeUtility.Free(b, Allocator.Persistent);
                 UnsafeUtility.Free(rgb, Allocator.Persistent);
                 if (al != null) UnsafeUtility.Free(al, Allocator.Persistent);
+            }
+
+            /// <summary>区画の、2 倍の絵の中での範囲。</summary>
+            static void Area(ref Ctx c, int index, out int x, out int y, out int w, out int h)
+            {
+                int tx = c.tiles[index] % c.nx * Tile, ty = c.tiles[index] / c.nx * Tile;
+                x = tx * 2;
+                y = ty * 2;
+                w = math.min(Tile, c.w - tx) * 2;
+                h = math.min(Tile, c.h - ty) * 2;
+            }
+
+            /// <summary>まわりも含めて区画を読む。全部同じ色 (透明な所など) なら、塗って true。</summary>
+            static bool Read(ref Ctx c, int index, float4* src, out float4 lo, out float4 hi)
+            {
+                int tx = c.tiles[index] % c.nx * Tile, ty = c.tiles[index] / c.nx * Tile;
+                lo = 2;
+                hi = -1;
+                for (int y = 0; y < In; y++)
+                    for (int x = 0; x < In; x++)
+                    {
+                        // 画像の外は端の画素
+                        float4 v = c.src[math.clamp(ty + y - Margin, 0, c.h - 1) * c.w + math.clamp(tx + x - Margin, 0, c.w - 1)];
+                        src[y * In + x] = v;
+                        lo = math.min(lo, v);
+                        hi = math.max(hi, v);
+                    }
+
+                if (!math.all(hi - lo < 0.5f / 255f)) return false;
+                Area(ref c, index, out int ox, out int oy, out int outW, out int outH);
+                Color32 one = To8((lo + hi) * 0.5f);
+                for (int y = 0; y < outH; y++)
+                    for (int x = 0; x < outW; x++) c.dst[(oy + y) * c.w * 2 + ox + x] = one;
+                return true;
+            }
+
+            /// <summary>GPU で計算する絵を用意する (色と、一様でなければ不透明度)。</summary>
+            [BurstCompile(CompileSynchronously = true, FloatMode = FloatMode.Fast), MonoPInvokeCallback(typeof(BurstOps.Kernel))]
+            internal static void Prepare(void* ctx, int index)
+            {
+                ref var c = ref *(Ctx*)ctx;
+                var src = stackalloc float4[In * In];
+                c.jobs[index] = 0;
+                if (Read(ref c, index, src, out float4 lo, out float4 hi)) return;
+                float4* to = c.input + index * 4 * In * In;
+                Color(src, (float*)to);
+                c.jobs[index] = 1;
+                if (hi.w - lo.w < 0.5f / 255f) return;
+                Alpha(src, (float*)(to + 2 * In * In));
+                c.jobs[index] = 2;
+            }
+
+            /// <summary>GPU で計算した絵を 8 ビットにまとめる。</summary>
+            [BurstCompile(CompileSynchronously = true, FloatMode = FloatMode.Fast), MonoPInvokeCallback(typeof(BurstOps.Kernel))]
+            internal static void Compose(void* ctx, int index)
+            {
+                ref var c = ref *(Ctx*)ctx;
+                int job = c.jobs[index];
+                if (job < 0) return;
+                Area(ref c, index, out int ox, out int oy, out int outW, out int outH);
+                const int Size = 4 * Tile * Tile;
+                float4* rgb = c.output + (job >> 1) * Size, al = (job & 1) != 0 ? rgb + Size : null;
+                float flat = 0;
+                if (al == null)
+                {
+                    float lo = 2;
+                    for (int y = 0; y < In; y++)
+                        for (int x = 0; x < In; x++)
+                            lo = math.min(lo, c.src[math.clamp(oy / 2 + y - Margin, 0, c.h - 1) * c.w + math.clamp(ox / 2 + x - Margin, 0, c.w - 1)].w);
+                    flat = lo;
+                }
+
+                for (int y = 0; y < outH; y++)
+                    for (int x = 0; x < outW; x++)
+                    {
+                        int i = y * Tile * 2 + x;
+                        c.dst[(oy + y) * c.w * 2 + ox + x] = Join(rgb[i].xyz, al == null ? flat : math.csum(al[i].xyz) / 3);
+                    }
+            }
+
+            static Color32 Join(float3 rgb, float alpha)
+            {
+                alpha = math.saturate(alpha);
+                return To8(new float4(math.saturate(rgb) * alpha, alpha));
+            }
+
+            /// <summary>不透明度を、灰色の絵として並べる。</summary>
+            static void Alpha(float4* src, float* a)
+            {
+                UnsafeUtility.MemClear(a, In * In * 8 * 4L);
+                for (int i = 0; i < In * In; i++) a[i * 8] = a[i * 8 + 1] = a[i * 8 + 2] = src[i].w;
             }
 
             static Color32 To8(float4 v)
