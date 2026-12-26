@@ -151,7 +151,9 @@ namespace SpriteVariantCompressor.Editor
             {
                 // 描いている途中でアセットを作り直すとインスペクタが壊れるので、描き終わってから
                 if (GUILayout.Button(SVCTexts.Build, GUILayout.Height(28))) EditorApplication.delayCall += Build;
-                if (GUILayout.Button(SVCTexts.PredictMap, GUILayout.Height(28), GUILayout.Width(150))) EditorApplication.delayCall += Predict;
+                // 似た画像の共有には、並べ方だけの予測がない
+                using (new EditorGUI.DisabledScope(SpriteVariantBuilder.UsesShared(_draft.settings, _draft.sources?.Count ?? 0)))
+                    if (GUILayout.Button(SVCTexts.PredictMap, GUILayout.Height(28), GUILayout.Width(150))) EditorApplication.delayCall += Predict;
             }
 
             if (settingsTab) DrawFooter(_draft.settings);
