@@ -151,6 +151,29 @@ namespace SpriteVariantCompressor.Editor
             return SVCPresets.Keep(r, s); // 固定した項目は結果ではなく、使う人が決めた値
         }
 
+        /// <summary>
+        /// 色違いなしで不透明な絵 (背景など) の作り方: 縮小せず、1 枚のまま持つ。容量は RDO で減らす。
+        /// 同じ配布サイズなら、縮小して一部を拡大記録するより細部が残る (縦長の背景で 1 dB 前後)。
+        /// 縮小が勝るのは実行時のメモリだけなので、メモリを優先するときは縮小率を固定する。
+        /// </summary>
+        static void PlainDefaults(SpriteVariantBuildSettings s)
+        {
+            s.downscale = 1f;
+            // 最適加工は共有・縮小のための加工。1 枚のまま持つなら容量は減らず、画質だけ下がる
+            s.optimizeImage = 0;
+            // 拡大すると決めた所 (人・AI) があるなら、拡大記録は残す
+            if (s.blockEdits == null || s.blockEdits.Count == 0) s.magnifyComplexAreas = false;
+        }
+
+        /// <summary>色違いなしで、目安より下がってよい画質 (dB)。</summary>
+        const float PlainSlackDb = 0.5f;
+
+        /// <summary>ほぼ全部が不透明とみなす割合。</summary>
+        const float OpaquePicture = 0.98f;
+
+        /// <summary>色違いなしの RDO を、画質を見ながら強める上限 (これより強いと崩れが目立つ)。</summary>
+        const int PlainMaxRdo = (int)SpriteVariantBuildSettings.SizeTargetMaxRdo;
+
         /// <summary>自動で決める項目だけを from から to へ写す。</summary>
         public static void CopyTuned(SpriteVariantBuildSettings from, SpriteVariantBuildSettings to)
         {
@@ -352,6 +375,7 @@ namespace SpriteVariantCompressor.Editor
             s.mirrorFlipExceptDiff = f != null && f.mirrorScore * 100f > s.originalFidelity;
             // RDO は目標の高さから決めた値とオリジナル維持度の大きい方
             s.rdoLz4 = Math.Max(balRdo, s.FidelityRdo);
+            if (s.noVariants && f.variants == 1 && !s.HasBase && f.opaqueRatio >= OpaquePicture) PlainDefaults(s);
             return SVCPresets.Keep(s, baseSettings);
         }
 
@@ -451,12 +475,15 @@ namespace SpriteVariantCompressor.Editor
             // 画質と容量の交換比: refSlope = 目安の方式で、画質 1 dB あたり容量が何倍 (自然対数) になるか。最初の試行で、目安の形式と 1 段違う形式の目安から求める
             float tradeoff = Mathf.Clamp(settings.autoTuneTradeoff, 0f, 4f), refSlope = 0f;
             bool addOn = settings.HasBase;
-            // パレットなし (色違いを作る予定がない) は目安と同じ形式で圧縮するので、目安と同じくらいなら良しとする
+            // パレットなし (色違いを作る予定がない) は目安と同じ形式で圧縮するので、目安と見分けにくい差 (0.5 dB) までなら良しとする。
+            // 目安より良くと決めてある (0 より大きい) なら、そのまま従う
             bool plain = settings.noVariants && sources.Count == 1 && !addOn;
             if (plain)
             {
-                minDb = Mathf.Min(minDb, -0.1f);
-                goalDb = Mathf.Min(goalDb, -0.1f);
+                if (minDb <= 0f) minDb = Mathf.Min(minDb, -PlainSlackDb);
+                if (goalDb <= 0f) goalDb = Mathf.Min(goalDb, -PlainSlackDb);
+                // 画質を目安とそろえ (絵によってばらつかないように)、その中で一番小さいものを選ぶ。交換比は使わない
+                tradeoff = 0f;
             }
 
             result.minDb = minDb;
@@ -495,10 +522,14 @@ namespace SpriteVariantCompressor.Editor
                 return Score(a) > Score(b) + 0.005f || (Mathf.Abs(Score(a) - Score(b)) <= 0.005f && a.bytes < b.bytes);
             }
 
+            // 色違いなしの容量は配布時 (LZ4 圧縮後) の大きさで比べる: 縮小しないので、減らせるのは RDO で縮む分
+            long SizeOf(SpriteVariantReport r) => plain && r.distTextureBytes > 0 ? r.distTextureBytes + r.distOtherBytes : r.TotalBytes;
+
             // 判定精度は自動調整が決める (設定の判定精度は使わない): 最初は 50 (ASTC の圧縮品質・境目探索・学習回数を下げた速い試行) で作り、
             // 同じ設定を精度 100 でも作ってずれを補正する。時間に余裕があれば (精度 100 で 8 回以上作れる) 以後は精度 100 で試す
-            int prec = 50;
-            bool fast = true;
+            // 色違いなしは 1 回が速いので、はじめから 100 で試す (RDO の効きを正しく測るため)
+            int prec = plain ? 100 : 50;
+            bool fast = !plain;
             float pf = prec / 100f;
             // 速い試行の補正 (最初の設定を精度 100 でも作って求める): 目安との差に足す dB・容量に掛ける割合
             float diffOffset = 0f, byteScale = 1f, spotOffset = 0f, bandOffset = 0f;
@@ -557,7 +588,7 @@ namespace SpriteVariantCompressor.Editor
                     label = key,
                     reason = reason,
                     settings = s.Clone(),
-                    bytes = r.TotalBytes,
+                    bytes = SizeOf(r),
                     psnr = r.psnr.Length > 0 ? r.psnr.Average() : 0f,
                     worstDiff = diffs.Length > 0 ? diffs.Min() : 0f,
                     bestDiff = diffs.Length > 0 ? diffs.Max() : 0f,
@@ -621,6 +652,8 @@ namespace SpriteVariantCompressor.Editor
             try
             {
                 var first = InitialGuess(result.features, settings);
+                // 色違いなしの RDO は、弱い方から画質を測って決める
+                if (plain) first = SVCPresets.Keep(With(first, x => x.rdoLz4 = Math.Min(x.rdoLz4, x.FidelityRdo)), settings);
                 var t1 = Evaluate(first, "features");
                 // 判定精度 25 以上: 最初の設定を精度 100 でも作り、速い試行のずれ (画質・容量) を求めて補正する
                 if (fast && prec >= 25 && t1 != null && TimeFor(1))
@@ -657,6 +690,21 @@ namespace SpriteVariantCompressor.Editor
                             result.bestLog = exact.log;
                             exact.data = null;
                         }
+                    }
+                }
+
+                // 色違いなし: 画質が目標を満たす範囲で、一番強い RDO を二分して探す。
+                // 絵によって容量は変わるが、画質はそろう (容量の目標を決めると、効きにくい絵だけ画質が落ちる)
+                if (plain && t1 != null && Ok(t1) && settings.sizeTarget == 0)
+                {
+                    int lo = t1.settings.rdoLz4, hi = PlainMaxRdo + 1;
+                    while (hi - lo > 1 && TimeFor(1))
+                    {
+                        int mid = (lo + hi) / 2;
+                        var t = Evaluate(With(t1.settings, x => x.rdoLz4 = mid), $"RDO {mid}: smaller while quality stays near the reference");
+                        if (t == null || t.settings.rdoLz4 != mid) break; // 固定されている
+                        if (Ok(t)) lo = mid;
+                        else hi = mid;
                     }
                 }
 
@@ -738,7 +786,8 @@ namespace SpriteVariantCompressor.Editor
                     }
                     else if (w >= -0.5f && !plain && !addOn && best.settings.gridSize < 64)
                         Evaluate(With(best.settings, x => x.gridSize += 16), "slightly below → larger palette");
-                    else if (StepIndex(best.settings.indexBlock, -1) is SVCFormat finer)
+                    // 色違いなしは、最低限も満たさないときだけ (1 段細かくすると容量が 1.8 倍ほどになる)
+                    else if ((!plain || best.worstDiff < minDb || best.settings.rdoLz4 == 0 && goalDb > 0) && StepIndex(best.settings.indexBlock, -1) is SVCFormat finer)
                         Evaluate(With(best.settings, x => x.indexBlock = finer), "below → finer index");
                 }
 

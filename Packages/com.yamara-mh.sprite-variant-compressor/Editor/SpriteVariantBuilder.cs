@@ -409,6 +409,9 @@ namespace SpriteVariantCompressor.Editor
                 // 自動調整: 何通りか試して一番良い設定のビルド結果を使う
                 var tune = SpriteVariantAutoTuner.Tune(sources, sourcePaths, settings, variantNames);
                 data = tune.bestData;
+                // 縮小率・拡大記録を自動調整が変えたら、書き出す設定のハッシュにする (元の設定のままだと、次も「作り直しが必要」になる)
+                if (parts == null && (tune.best.downscale != settings.downscale || tune.best.magnifyComplexAreas != settings.magnifyComplexAreas))
+                    inputHash = ComputeInputHash(sourcePaths, tune.best, variantNames);
                 settings = tune.best;
                 data.settings = settings;
                 data.report.autoTune = tune.Summary();
