@@ -30,7 +30,7 @@ namespace SpriteVariantCompressor.Editor
             for (int k = 0; k < K; k++)
             {
                 var px = Retouch.Apply(TextureUtil.ReadSourcePixels(sources[k], out int W, out int H), W, H, settings.retouch, k);
-                var up = Upscaler.Get(Downscaler.Premul(px), W, H);
+                var up = Upscaler.Get(Downscaler.Premul(px), W, H, gpu: settings.useGpu);
                 if (up == null) return "";
                 up.Need(new[] { new RectInt(0, 0, W, H) });
                 var img = SVCRender.RenderVariant(data, k, 2, out int w, out int h);
@@ -69,7 +69,7 @@ namespace SpriteVariantCompressor.Editor
                 var px = Retouch.Apply(TextureUtil.ReadSourcePixels(sources[k], out int W, out int H), W, H, settings.retouch, k);
                 string name = string.Join("_", $"{k + 1}_{sources[k].name}".Split(Path.GetInvalidFileNameChars()));
                 File.WriteAllBytes($"{dir}/{name}.png", TextureUtil.EncodePng(px, W, H));
-                var up = Upscaler.Get(Downscaler.Premul(px), W, H);
+                var up = Upscaler.Get(Downscaler.Premul(px), W, H, gpu: settings.useGpu);
                 if (up == null) continue;
                 up.Need(new[] { new RectInt(0, 0, W, H) });
                 File.WriteAllBytes($"{dir}/{name}_waifu2x.png", TextureUtil.EncodePng(Straight(up.pixels), W * 2, H * 2));
