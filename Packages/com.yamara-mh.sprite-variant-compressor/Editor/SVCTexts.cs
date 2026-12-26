@@ -446,6 +446,14 @@
             "Smaller download size (LZ4-compressed AssetBundles).",
             "Slightly lower quality. Runtime memory is unchanged. No effect on PC (BC7).");
 
+        public static readonly LocText SizeTarget = S("配布時の容量の目標 (%)", "Distribution size target (%)",
+            "色違いなしのセットの、配布時 (LZ4 圧縮後) の容量比の目標です (0 = 決めない)。品質レポートの「配布時」がこの値に収まるまで、「RDO (LZ4 向け)」を自動で強めます。収まる中で一番弱い度合いを使います。",
+            "解像度を下げずに、狙った大きさにできます。背景のような不透明な絵では、縮小率 1・拡大記録オフ・縮小記録オフと組み合わせると、縮小するより細部が残ります。",
+            "小さくなるのは配布サイズだけで、実行時のメモリは変わりません (メモリも減らすなら縮小率を下げてください)。崩れが目立つ手前 (RDO 24) で止めるので、低すぎる値には届かないことがあります。",
+            "Target size ratio after LZ4 for sets without variants (0 = none). \"RDO (for LZ4)\" is strengthened automatically until the distribution size in the report fits; the weakest strength that fits is used.",
+            "Hits the size you want without lowering the resolution. For opaque images such as backgrounds, use it with downscale 1, magnify off and shrink off: more detail survives than with downscaling.",
+            "Only the download size shrinks; runtime memory is unchanged (lower the downscale for that). It stops at RDO 24, before damage shows, so very low targets may be missed.");
+
         public static readonly LocText BatchSection = new LocText("まとめて作る", "Batch build",
             "フォルダの中の画像を、名前 (正規表現) か、画像を見比べて「一緒に作る組」に分け、組ごとに .svcset を作ります。",
             "Splits the images in a folder into groups, by name (regex) or by comparing the images, and builds one .svcset per group.");

@@ -236,6 +236,10 @@ namespace SpriteVariantCompressor.Editor
         // 同梱のジャケット・手元の衣装の画像では、容量・画質とも効果がはっきりしなかったので既定はどれもオフ
         // RDO (レート歪み最適化) の度合い (0〜100): わずかに画質を犠牲にして、インデックスの ASTC のブロック列を LZ4 で縮みやすくする
         public int rdoLz4 = 0;
+        // 配布時の容量の目標 (目安に対する %。0 = 決めない): 色違いなしのセットで、配布時 (LZ4 圧縮後) の大きさがこれに収まるまで、RDO を強めて作る。
+        // RDO は rdoLz4 より弱くはせず、SizeTargetMaxRdo で止める (それより強いと、四角い崩れが目立つ)
+        public int sizeTarget = 0;
+        internal const float SizeTargetMaxRdo = 24f;
         // 単色とみなす色の差 (ΔE、0 = しない): インデックスの ASTC のブロックのうち、全色違いで描いた色がブロックの中のある画素の色から
         // どれもこの差以内なら、そのブロックを単色 (void-extent) にする。同じ色の単色ブロックはバイト列も同じなので LZ4 で縮む
         public float uniformBlockDeltaE = 1f;

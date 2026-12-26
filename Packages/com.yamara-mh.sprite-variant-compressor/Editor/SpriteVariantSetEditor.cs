@@ -929,6 +929,26 @@ namespace SpriteVariantCompressor.Editor
                 r.RuntimeTotal, r.BaselineRuntimeTotal / K);
         }
 
+        /// <summary>色違いなしのセットを等倍で描くとき、FSR 1 (EASU) を使う面積の割合 (シェーダーと同じ条件)。</summary>
+        static float PlainEasuShare(SvcSetData data)
+        {
+            if (data.settings == null || data.settings.filterMode != SVCFilter.Easu) return 0;
+            float ds = data.report.downscale > 0 ? data.report.downscale : 1f, limit = data.EasuScale + 0.001f;
+            var q = data.QuadRects;
+            const int S = SpriteVariantBuilder.DiceLayout.Stride;
+            double all = 0, easu = 0;
+            for (int i = 0; i < q.Length / S; i++)
+            {
+                int w = q[i * S + 2], h = q[i * S + 3], t = q[i * S + 6];
+                double a = (double)w * h;
+                all += a;
+                float scale = ds * Mathf.Max(SpriteVariantBuilder.DiceLayout.TexW(t, w) / (float)w, SpriteVariantBuilder.DiceLayout.TexH(t, h) / (float)h);
+                if (scale <= limit && !data.IsBilinear(i)) easu += a;
+            }
+
+            return all > 0 ? (float)(easu / all) : 0;
+        }
+
         public static void DrawCostEstimate(SvcSetData data)
         {
             var r = data.report;
@@ -955,11 +975,21 @@ namespace SpriteVariantCompressor.Editor
                 reads = 2 + 1 + 3 * (1 - u);
             }
 
+            // 色違いなし: 不透明な所は GPU のバイリニア 1 回 + 輪郭の半透明だけ 4 回。縮小率が 1 未満の FSR 1 は、等倍でも拡大して描くことになり 12 回
+            float easu = 0;
+            if (taps == 4 && data.plain)
+            {
+                easu = PlainEasuShare(data);
+                reads = easu * 12 + (1 - easu) * (1 + 4 * Mathf.Clamp01(r.translucentRatio));
+            }
+
             Row("1 画素の読み込み", "Reads per pixel",
                 "1 画素を描くのに読むテクスチャの回数 (等倍で描くとき。標準はバイリニア 1 回。GPU が 4 画素をまとめて読む)。こちらはインデックスを色にしてから混ぜます。バイリニアでは、インデックスを Gather で 2 回 (X と Y を 4 画素ぶん) 読み、4 画素が同じ値の所 (ベタ塗り) はパレットを 1 回、違う所は 4 回読みます (Gather が使えない GPU ではインデックスも 4 回)。ポイントはそれぞれ 1 回。縮小表示・拡大表示では減ることがあります。" +
-                (r.uniformQuads >= 0 ? $" 4 画素が同じ値の所: {r.uniformQuads * 100:0} %。" : ""),
+                (r.uniformQuads >= 0 ? $" 4 画素が同じ値の所: {r.uniformQuads * 100:0} %。" : "") +
+                (data.plain ? $"\n\n色違いなしのセットは、バイリニアなら標準と同じ 1 回です (半透明の輪郭だけ 4 回多く読みます)。FSR 1 で描く所は 12 回: 縮小率が 1 未満だと、等倍でも引き伸ばして描くので使われます (面積の {easu * 100:0} %)。" : ""),
                 "Texture reads to draw one pixel (at 1:1; standard: one bilinear sample, the GPU reads the 4 pixels at once). Here indices are turned into colors before blending. With Bilinear the index is read with 2 gathers (X and Y of 4 pixels), and the palette once where all 4 pixels match (flat areas) or 4 times otherwise (4 index reads on GPUs without gather). Point: 1 each. Fewer when minified or magnified." +
-                (r.uniformQuads >= 0 ? $" Matching 4 pixels: {r.uniformQuads * 100:0} %." : ""),
+                (r.uniformQuads >= 0 ? $" Matching 4 pixels: {r.uniformQuads * 100:0} %." : "") +
+                (data.plain ? $"\n\nSets without variants need one read with Bilinear, like the standard (4 more only on translucent edges). FSR 1 reads 12 texels; with a downscale below 1 it is used even at 1:1, since the image is stretched ({easu * 100:0} % of the area)." : ""),
                 $"×{reads:0.#}");
 
             // 描く画素数: 標準は元画像の Sprite を Unity の Tight メッシュで描いたときの画素数 (1 枚の平均)
