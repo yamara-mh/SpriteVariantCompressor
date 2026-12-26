@@ -122,7 +122,7 @@ namespace SpriteVariantCompressor.Editor
             return files;
         }
 
-        /// <summary>AI に見せる絵: 色違いごとの全体図と、1 番目の色違いの、全体を分けた拡大図 (多くて 48 枚ほど。何も描かれていない区画は書かない)。</summary>
+        /// <summary>AI に見せる絵: 色違いごとの全体図と、1 番目の色違いの、全体を分けた拡大図 (多くて 64 枚。縦長の背景なら 128 画素四方の 6 倍。粗いと、1〜3 画素の傷をほとんど見落とす。何も描かれていない区画は書かない)。</summary>
         internal static List<string> AiSheets(IList<Color32[]> src, int sw, int sh, string outDir)
         {
             Directory.CreateDirectory(outDir);
@@ -136,7 +136,7 @@ namespace SpriteVariantCompressor.Editor
             }
 
             int tile = 128;
-            while (((sw + tile - 1) / tile) * ((sh + tile - 1) / tile) > 48) tile += 16;
+            while (((sw + tile - 1) / tile) * ((sh + tile - 1) / tile) > 64) tile += 16;
             int zoom = Mathf.Clamp(768 / tile, 2, 6);
             for (int y = 0; y < sh; y += tile)
                 for (int x = 0; x < sw; x += tile)
