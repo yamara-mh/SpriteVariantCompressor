@@ -39,7 +39,9 @@ namespace SpriteVariantCompressor.Editor
             if (data.IsBuilt)
             {
                 EditorGUILayout.Space(2);
-                int tab = GUILayout.Toolbar(Tab, new[] { SVCTexts.InspectorTabs.Text, SVCTexts.InspectorResult.Text }, GUILayout.Height(22));
+                int tab = SVCTabs.Draw(Tab, 30,
+                    new SVCTabs.Item("✎ " + SVCTexts.InspectorTabs.Text, null, SVCLoc.T("設定を変えて作り直す", "Change settings and rebuild"), SVCTabs.Settings),
+                    new SVCTabs.Item("▦ " + SVCTexts.InspectorResult.Text, null, SVCLoc.T("できたものの容量・画質・区画のマップを見る", "Size, quality and the area map of the result"), SVCTabs.Result));
                 if (tab != Tab)
                 {
                     Tab = tab;

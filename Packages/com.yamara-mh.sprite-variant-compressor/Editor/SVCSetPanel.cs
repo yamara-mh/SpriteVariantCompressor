@@ -469,7 +469,7 @@ namespace SpriteVariantCompressor.Editor
     /// <summary>画像から、まだビルドしていない .svcset を作る / 選んだ .svcset を作り直す。</summary>
     static class SVCSetMenu
     {
-        const string Root = "Assets/Sprite Variant Compressor/";
+        const string Root = "Assets/Sprite Variant Compressor/", CreateItem = "Assets/Create/Sprite Variant Compressor/Variant Set From Selection";
 
         internal static List<Texture2D> SelectedTextures() =>
             Selection.GetFiltered<Texture2D>(SelectionMode.Assets).OrderBy(t => t.name, StringComparer.Ordinal).ToList();
@@ -477,7 +477,7 @@ namespace SpriteVariantCompressor.Editor
         static List<string> SelectedSets() => Selection.assetGUIDs.Select(AssetDatabase.GUIDToAssetPath)
             .Where(p => p.EndsWith("." + SvcSetFile.Extension, StringComparison.OrdinalIgnoreCase)).ToList();
 
-        [MenuItem(Root + "Create Variant Set From Selection", false, 2000)]
+        [MenuItem(CreateItem, false, 999)]
         internal static void CreateFromSelection()
         {
             string path = Create(SelectedTextures());
@@ -485,7 +485,7 @@ namespace SpriteVariantCompressor.Editor
             EditorGUIUtility.PingObject(Selection.activeObject);
         }
 
-        [MenuItem(Root + "Create Variant Set From Selection", true)]
+        [MenuItem(CreateItem, true)]
         static bool CanCreate() => SelectedTextures().Count > 0;
 
         [MenuItem(Root + "Rebuild Selected Sets", false, 2001)]
