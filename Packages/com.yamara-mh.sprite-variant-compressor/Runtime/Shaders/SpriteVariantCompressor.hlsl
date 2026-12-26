@@ -194,8 +194,13 @@ inline half4 SVC_Sample(float3 uvb, float variant)
     }
     else if (_PaletteParams.x < 0.5)
     {
-        c = SVC_Bilerp(SVC_Texel(i0, variant), SVC_Texel(i0 + int2(1, 0), variant),
-                      SVC_Texel(i0 + int2(0, 1), variant), SVC_Texel(i0 + int2(1, 1), variant), f);
+        // パレットを使わないセットは、GPU のバイリニアで 1 回読めば足りる。4 テクセルとも不透明 (混ぜた不透明度が 1) か、
+        // どれも透明 (0) なら、乗算済みにしてから混ぜるのと同じ色になる。半透明が混じる輪郭だけ、1 テクセルずつ読んで混ぜる
+        c = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_LinearClamp, uv, 0);
+        UNITY_BRANCH
+        if (c.a < 0.999 && c.a > 0)
+            c = SVC_Bilerp(SVC_Texel(i0, variant), SVC_Texel(i0 + int2(1, 0), variant),
+                          SVC_Texel(i0 + int2(0, 1), variant), SVC_Texel(i0 + int2(1, 1), variant), f);
     }
     else
     {

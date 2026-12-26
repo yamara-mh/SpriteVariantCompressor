@@ -151,6 +151,7 @@ namespace SpriteVariantCompressor.Editor
                 l => settings.paletteFormat = (SVCPaletteFormat)EditorGUILayout.IntPopup(l, (int)settings.paletteFormat, PaletteFormatLabels, PaletteFormatValues),
                 auto: true, visible: () => !PlainActive);
             P(SVCTexts.RdoLz4, Kind.Tradeoff, "rdoLz4", l => settings.rdoLz4 = EditorGUILayout.IntSlider(l, settings.rdoLz4, 0, 100), auto: true);
+            P(SVCTexts.SizeTarget, Kind.Tradeoff, "sizeTarget", l => settings.sizeTarget = EditorGUILayout.IntSlider(l, settings.sizeTarget, 0, 100), visible: () => PlainActive);
             P(SVCTexts.UniformBlockDeltaE, Kind.Tradeoff, "uniformBlockDeltaE", l => settings.uniformBlockDeltaE = DeltaESlider(l, settings.uniformBlockDeltaE, 5f),
                 detail: true, byBase: true);
 

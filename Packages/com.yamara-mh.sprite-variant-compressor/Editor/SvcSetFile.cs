@@ -73,6 +73,9 @@ namespace SpriteVariantCompressor.Editor
         // 配布時 (端末に置かれる LZ4 圧縮の大きさの目安) と実行時のメモリ。目安 (元画像をそれぞれ Sprite にしたもの) と比べる
         public long distTextureBytes;          // 画像を圧縮した大きさ
         public long distOtherBytes;            // 画像以外を圧縮した大きさ (推定)
+        public float rdoUsed;                  // 「配布時の容量の目標」に合わせて決めた RDO の度合い (0 = 目標を使っていない)
+        public bool sizeTargetMissed;          // 目標に届かなかった
+        public float translucentRatio;         // 描く画素のうち、半透明の画素の割合 (輪郭など。色違いなしで、ここだけ 4 テクセルを読んで混ぜる)
         public int rdoBlocks;                  // RDO で置き換えた ASTC のブロックの数
         public long lz4BeforeRdo, lz4AfterRdo; // インデックス (ASTC) を LZ4 で圧縮した大きさの目安 (単色ブロック・RDO の前・後)
         public long runtimeOtherBytes;         // 実行時のメモリ: 画像以外 (推定)

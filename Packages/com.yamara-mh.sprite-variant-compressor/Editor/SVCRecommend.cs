@@ -59,7 +59,8 @@ namespace SpriteVariantCompressor.Editor
             if (s.gridSearch < 30 && s.diceBlockSize >= 0) list.Add(I(true, $"「ブロックの境目探索品質」を上げる (今 {s.gridSearch}。時間だけ延びる)", $"Raise \"Block grid search\" (now {s.gridSearch}; only takes longer)"));
             // 品質が少し下がるもの (目安より余裕があるほど先に)
             if (!float.IsNaN(margin) && margin >= 1.5f) list.Add(I(false, $"インデックスの圧縮のブロックを 1 段粗く (目安より {margin:0.0} dB 余裕がある)", $"Use a coarser index block ({margin:0.0} dB above the reference)"));
-            if (s.rdoLz4 < 50) list.Add(I(false, $"「RDO (LZ4 向け)」を上げる (今 {s.rdoLz4} → {Mathf.Min(100, s.rdoLz4 + 25)})", $"Raise \"RDO (for LZ4)\" (now {s.rdoLz4} -> {Mathf.Min(100, s.rdoLz4 + 25)})"));
+            if (s.noVariants && s.sizeTarget == 0) list.Add(I(false, "「配布時の容量の目標」を 80 % ほどに (色違いなし。縮小率 1・拡大記録オフと組み合わせると、縮小するより細部が残る。実行時のメモリは減らない)", "Set \"Distribution size target\" to about 80 % (no variants; with downscale 1 and magnify off it keeps more detail than downscaling; runtime memory is unchanged)"));
+            if (s.rdoLz4 < 50 && !(s.noVariants && s.sizeTarget > 0)) list.Add(I(false, $"「RDO (LZ4 向け)」を上げる (今 {s.rdoLz4} → {Mathf.Min(100, s.rdoLz4 + 25)})", $"Raise \"RDO (for LZ4)\" (now {s.rdoLz4} -> {Mathf.Min(100, s.rdoLz4 + 25)})"));
             if (s.magnifyComplexAreas && s.magnifyLambda < 0.05f) list.Add(I(false, $"「拡大記録の基準」を上げる (今 {s.magnifyLambda:0.###} → {s.magnifyLambda * 1.6f:0.###})", $"Raise \"Magnify criterion\" (now {s.magnifyLambda:0.###} -> {s.magnifyLambda * 1.6f:0.###})"));
             if (!point && s.optimizeImage < 40) list.Add(I(false, $"「画像の最適加工度」を上げる (今 {s.optimizeImage}。ノイズ・ディザが均されて共有・縮小が増える)", $"Raise \"Image optimization\" (now {s.optimizeImage}; smooths noise so more is shared and shrunk)"));
             if (s.reuseBlocks && s.originalFidelity > 50) list.Add(I(false, $"「オリジナル維持度」を下げる (今 {s.originalFidelity}。共有が増え、RDO も使う)", $"Lower \"Original fidelity\" (now {s.originalFidelity}; more sharing, uses RDO)"));

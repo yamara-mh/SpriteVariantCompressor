@@ -293,6 +293,22 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
+            // 色違いなし: 詰めた結果、拡大した所が無く、1 枚のまま持つより得にならないなら、詰めない。
+            // 不透明な絵を詰めても、のりしろの分だけ大きくなり、境目が増えるだけになる (1 枚のままなら元画像をそのまま圧縮したのと同じ大きさ)
+            if (settings.noVariants && work.Length == 1 && dice != null && dice.Magnified == 0 && !(mfb != null && mfb.pass1) && (settings.blockEdits == null || settings.blockEdits.Count == 0))
+            {
+                var m = DiceLayout.MeshRects(work, w, h);
+                double c = Cost(SVCFormats.Bytes(fmt, w, h), m.Length / DiceLayout.Stride, Area(m));
+                double packed = Cost(SVCFormats.Bytes(fmt, dice.atlasWidth, dice.atlasHeight), dice.Count, Area(dice.rects));
+                if (c <= packed)
+                {
+                    log.AppendLine($"  layout: not packed (cost {c:F0}, packed {packed:F0})");
+                    dice = null;
+                    meshRects = m;
+                    gridNote = null;
+                }
+            }
+
             if (pinned)
             {
                 mfb.rects2 = dice != null ? (int[])dice.rects.Clone() : null;

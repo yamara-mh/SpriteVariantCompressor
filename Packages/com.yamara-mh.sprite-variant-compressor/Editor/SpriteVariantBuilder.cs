@@ -94,7 +94,7 @@ namespace SpriteVariantCompressor.Editor
         const float NaturalLooseness = 2f;
 
         /// <summary>作られるものが変わった版。入力ハッシュに入るので、画面だけの変更では上げない (全部作り直しになるため)。</summary>
-        public const string BuilderVersion = "0.98.0";
+        public const string BuilderVersion = "0.99.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -1963,6 +1963,8 @@ namespace SpriteVariantCompressor.Editor
                 // ---------------------------------------------------------- RDO (LZ4 向け): ASTC のブロックを前の似たブロックのバイト列に置き換える
                 byte[] rdoRaw = plainRaw;
                 int rdoReplaced = 0;
+                float rdoUsed = 0;
+                bool rdoMissed = false;
                 long lz4Before = 0, lz4After = 0;
                 if (bi == null && usedDecodedF && indexF != null)
                 {
@@ -2002,7 +2004,10 @@ namespace SpriteVariantCompressor.Editor
                             Lap("uniform blocks");
                         }
 
-                        if (settings.rdoLz4 > 0 || byColor)
+                        // 色違いなし: 配布時の容量の目標から、画像以外と目安の大きさを引いた、インデックスに使ってよい大きさ
+                        long sizeGoal = plain && settings.sizeTarget > 0 && !judgeOnly
+                            ? IndexSizeGoal(settings, srcHi[0], Whi, Hhi, dice?.Count ?? meshRects?.Length / DiceLayout.Stride ?? 1) : 0;
+                        if (settings.rdoLz4 > 0 || byColor || sizeGoal > 0)
                         {
                             // LZ4 で実際に縮んだときだけ使う
                             var dec2 = (Color32[])decodedF.Clone();
@@ -2015,8 +2020,36 @@ namespace SpriteVariantCompressor.Editor
                                 r2 = AstcIndexEncoder.Rdo(raw0, dec2, cw, ch, SVCFormats.Block(ifmt), new AstcIndexEncoder.CellTable(paletteF, G, KR, XI, gw, piece), limit, out rdoReplaced, out double inc);
                                 grow = $", error +{inc:F2}";
                             }
-                            else r2 = RdoAstc(raw0, dec2, indexF, plainImp, cw, ch, SVCFormats.Block(ifmt), settings.rdoLz4 / 100f * 0.03f * 255f, out rdoReplaced,
-                                uniformScale?.Select(v => (byte)(v < 1 ? 1 : 0)).ToArray()); // 縮小記録した所は、小さなずれも大きな四角に引き伸ばされるので置き換えない
+                            else
+                            {
+                                // 縮小記録した所は、小さなずれも大きな四角に引き伸ばされるので置き換えない
+                                var hold = uniformScale?.Select(v => (byte)(v < 1 ? 1 : 0)).ToArray();
+                                byte[] Try(float strength, Color32[] dec, out int n) => RdoAstc(raw0, dec, indexF, plainImp, cw, ch, SVCFormats.Block(ifmt), strength / 100f * 0.03f * 255f, out n, hold);
+                                float strength = settings.rdoLz4;
+                                if (sizeGoal > 0)
+                                {
+                                    // 目標に収まる一番弱い RDO を探す (強いほど小さくなる)
+                                    bool Fits(float v) => TextureUtil.Lz4HcSize(Try(v, (Color32[])decodedF.Clone(), out _)) <= sizeGoal;
+                                    if (!Fits(strength))
+                                    {
+                                        float lo = strength, hi = Math.Max(strength, SpriteVariantBuildSettings.SizeTargetMaxRdo);
+                                        rdoMissed = !Fits(hi);
+                                        for (int i = 0; i < 6 && !rdoMissed; i++)
+                                        {
+                                            float mid = (lo + hi) / 2;
+                                            if (Fits(mid)) hi = mid;
+                                            else lo = mid;
+                                        }
+
+                                        strength = hi;
+                                    }
+
+                                    rdoUsed = strength;
+                                    grow = $", strength {strength:0.#} for the size target {settings.sizeTarget} %{(rdoMissed ? " (missed)" : "")}";
+                                }
+
+                                r2 = Try(strength, dec2, out rdoReplaced);
+                            }
 
                             long l0 = TextureUtil.Lz4Size(raw0), l2 = TextureUtil.Lz4Size(r2);
                             log.AppendLine($"  rdo: replaced {rdoReplaced} blocks, lz4 {l0} -> {l2}{grow}{(l2 < l0 ? "" : " (not used)")}");
@@ -2507,6 +2540,13 @@ namespace SpriteVariantCompressor.Editor
                                           + (plain ? 0 : paletteRaw != null ? TextureUtil.Lz4HcSize(paletteRaw) : TextureUtil.Lz4HcSize(paletteF));
                 report.opaquePixels = opaqueCount;
                 report.rdoBlocks = rdoReplaced;
+                report.rdoUsed = rdoUsed;
+                report.sizeTargetMissed = rdoMissed;
+                if (rdoMissed)
+                    report.notes = (string.IsNullOrEmpty(report.notes) ? "" : report.notes + "\n") + SVCLoc.T(
+                        $"「配布時の容量の目標」{settings.sizeTarget} % に届きませんでした (これ以上 RDO を強めると崩れが目立つので止めました)。縮小率を下げるか、拡大記録をオフにするか、インデックスの圧縮を粗くしてください。",
+                        $"The distribution size target of {settings.sizeTarget} % was not reached (stronger RDO would show visible damage). Lower the downscale, turn off magnify recording, or use a coarser index block.");
+                report.translucentRatio = drawnPx > 0 ? (float)(orig[0].Count(c => c.a > 0 && c.a < 255) / (double)drawnPx) : 0;
                 report.lz4BeforeRdo = lz4Before;
                 report.lz4AfterRdo = lz4After;
                 // 比べる相手: 元画像の Sprite を Unity が作ったメッシュ (Tight) で描いたときの画素数 (1 枚の平均)
@@ -2901,19 +2941,28 @@ namespace SpriteVariantCompressor.Editor
             }
 
             // 目安の配布時の大きさは、縮小しない元画像を圧縮したもの
-            for (int k = 0; k < K0 && k < hi.Length; k++)
-            {
-                string key = BaselineKey(hi[k], Whi, Hhi, baseFmt, settings.compressionQuality, 1f, dsMethod);
-                if (!s_fullSizeCache.TryGetValue(key, out long bytes))
-                {
-                    TextureUtil.CompressAndDecode(hi[k], Whi, Hhi, baseFmt, settings.compressionQuality, out _, out byte[] full);
-                    s_fullSizeCache[key] = bytes = full != null ? TextureUtil.Lz4HcSize(full) : SVCFormats.Bytes(settings.baselineBlock, Whi, Hhi);
-                }
-
-                r.baselineDistTextureBytes += bytes;
-            }
+            for (int k = 0; k < K0 && k < hi.Length; k++) r.baselineDistTextureBytes += FullSizeDistBytes(hi[k], Whi, Hhi, settings);
 
             MeasureReferenceSlope(r, settings, hi, Whi, Hhi, K0, ds, dsMethod);
+        }
+
+        /// <summary>縮小しない元画像を目安の形式で圧縮した、配布時 (LZ4 圧縮後) の大きさ。</summary>
+        static long FullSizeDistBytes(Color32[] px, int w, int h, SpriteVariantBuildSettings settings)
+        {
+            var fmt = SVCFormats.ToTextureFormat(settings.baselineBlock);
+            string key = BaselineKey(px, w, h, fmt, settings.compressionQuality, 1f, SVCDownscale.Fit);
+            if (s_fullSizeCache.TryGetValue(key, out long bytes)) return bytes;
+            TextureUtil.CompressAndDecode(px, w, h, fmt, settings.compressionQuality, out _, out byte[] full);
+            return s_fullSizeCache[key] = full != null ? TextureUtil.Lz4HcSize(full) : SVCFormats.Bytes(settings.baselineBlock, w, h);
+        }
+
+        /// <summary>「配布時の容量の目標」に収めるための、インデックスの大きさ (LZ4 圧縮後) の上限。画像以外の分 (EstimateOtherBytes と同じ見積もり) を引く。</summary>
+        static long IndexSizeGoal(SpriteVariantBuildSettings settings, Color32[] source, int w, int h, int quads)
+        {
+            double all = (FullSizeDistBytes(source, w, h, settings) + BaselineOtherBytesPerImage * OtherLz4Ratio) * settings.sizeTarget / 100.0;
+            long other = MaterialBytes + (settings.generateUiMaterial ? MaterialBytes + 130 : 0) + SetBaseBytes + 32 + SpriteBaseBytes + 4L * SpriteVertexBytes * quads
+                         + (settings.generatePhysicsShape ? PhysicsShapeBytes : 0) + TextureHeaderBytes;
+            return Math.Max(1, (long)(all - other * OtherLz4Ratio));
         }
 
         /// <summary>
