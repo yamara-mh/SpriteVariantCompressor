@@ -94,7 +94,7 @@ namespace SpriteVariantCompressor.Editor
         const float NaturalLooseness = 2f;
 
         /// <summary>作られるものが変わった版。入力ハッシュに入るので、画面だけの変更では上げない (全部作り直しになるため)。</summary>
-        public const string BuilderVersion = "0.105.0";
+        public const string BuilderVersion = "0.106.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -254,8 +254,7 @@ namespace SpriteVariantCompressor.Editor
             h.Append(BuilderVersion);
             // useGpu は速さだけの設定なので、切り替えても作り直さない
             // 自動調整がオンなら、自動で決める項目は結果なので含めない
-            // (カラーシフトでは自動調整をしない)
-            bool tuned = settings.autoTune && !UsesShared(settings, sourcePaths.Count);
+            bool tuned = settings.autoTune;
             var hs = tuned ? SpriteVariantAutoTuner.Normalize(settings) : settings.Clone();
             hs.useGpu = true;
             // プリセットの GUID・固定は結果に関わらないので除く (値は入れてある)。固定は自動調整の結果だけ変える
@@ -402,7 +401,19 @@ namespace SpriteVariantCompressor.Editor
                     throw new InvalidOperationException(SVCLoc.T("カラーシフトでは、並べ方の予測は使えません (そのままビルドしてください)", "Layout prediction is not available with Color Shift (just build)"));
                 Quality.Metric = settings.qualityMetric;
                 BurstOps.Warm();
-                data = BuildShared(sources, sourcePaths, settings, variantNames, out log);
+                if (settings.autoTune)
+                {
+                    // 何通りか試して一番良い設定を使う。試行は拡大記録なしなので、使うなら選んだ設定で作り直す
+                    var tune = SpriteVariantAutoTuner.Tune(sources, sourcePaths, settings, variantNames);
+                    settings = tune.best;
+                    (data, log) = (tune.bestData, tune.bestLog);
+                    if (MeasuredRefine.Enabled(settings)) data = BuildShared(sources, sourcePaths, settings, variantNames, out log);
+                    data.settings = ColorMethod.AsAsked(settings);
+                    data.report.autoTune = tune.Summary();
+                    log = SVCLoc.T("自動調整:\n", "Auto-tune:\n") + string.Join("\n", data.report.autoTune) + "\n" + log;
+                }
+                else data = BuildShared(sources, sourcePaths, settings, variantNames, out log);
+
                 log += MeasureEnlarged(data, sources, settings);
                 Flip.ClearCache();
                 BurstOps.ClearPool();
@@ -827,9 +838,11 @@ namespace SpriteVariantCompressor.Editor
                 if (MeasuredRefine.Current != null && MeasuredRefine.Current.asked == null)
                     MeasuredRefine.Current.asked = Enumerable.Range(0, K).SelectMany(k => Retouch.Magnify(Whi, Hhi, settings.retouch, k).Select(r => new Rect(
                         r.x * Ws / Whi + (alignOx?[k] ?? 0) - crop.x, (float)(Hhi - r.yMax) * Hs / Hhi + (alignOy?[k] ?? 0) - crop.y, (float)r.width * Ws / Whi, (float)r.height * Hs / Hhi))).ToArray();
-                if (detail != null && (bi != null || !settings.magnifyComplexAreas)) detail = null; // 拡大記録をしないなら使わない
-                bool useHint = settings.upscaleHint > 0 && settings.magnifyComplexAreas && bi == null && settings.filterMode != SVCFilter.Point;
-                if (detail == null && useHint) // 縮小しないとき: 拡大の手がかりのために、元画像そのものから作る
+                // 等倍・縮小の記録も waifu2x に合わせるか。拡大記録を選ぶ 1 回目 (崩れを見るためだけに作る) では、合わせてずれた分を崩れに数えないように、しない
+                bool hintAll = settings.upscaleHint > 0 && bi == null && settings.filterMode != SVCFilter.Point && !judgeOnly && (long)Whi * Hhi * K <= UpscaleChoicePixels;
+                bool useHint = hintAll || settings.upscaleHint > 0 && settings.magnifyComplexAreas && bi == null && settings.filterMode != SVCFilter.Point;
+                if (detail != null && (bi != null || !settings.magnifyComplexAreas && !useHint)) detail = null; // 拡大記録も waifu2x も使わないなら要らない
+                if (detail == null && useHint) // 縮小しないとき: 元画像そのものから作る
                 {
                     var pm = srcHi.Select(Downscaler.Premul).ToArray();
                     detail = new DetailSource { hi = pm, raw = pm, hw = Whi, hh = Hhi };
@@ -842,6 +855,8 @@ namespace SpriteVariantCompressor.Editor
                         detail.up = detail.raw.Select(f => Upscaler.Get(f, Whi, Hhi)).ToArray();
                         detail.hint = Mathf.Min(0.95f, settings.upscaleHint / 100f);
                         if (detail.up.Any(u => u == null)) detail.up = null;
+                        detail.whole = hintAll;
+                        detail.easu2x = settings.filterMode == SVCFilter.Easu && settings.EasuScale >= 0.5f;
                     }
 
                     detail.sx = Whi / (double)Ws;
@@ -1090,6 +1105,13 @@ namespace SpriteVariantCompressor.Editor
                     {
                         int tiles = detail.PrepareHint(dice);
                         if (tiles > 0) log.AppendLine($"  upscale hint (waifu2x): {tiles} tiles of {Upscaler.Tile}x{Upscaler.Tile}");
+                        if (detail.whole)
+                        {
+                            src = detail.HintWork(src, cwW, chW, dice.RecordKind);
+                            // まだ崩れている所を探すときの手本も、合わせた絵にする (合わせてずれた分を崩れに数えない)
+                            if (MeasuredRefine.Current?.work2 != null) MeasuredRefine.Current.work2 = src;
+                        }
+
                         Lap("upscale hint");
                     }
 
@@ -1111,6 +1133,13 @@ namespace SpriteVariantCompressor.Editor
                 else
                 {
                     processedFull = ProcessedFull();
+                    if (detail?.up != null && detail.whole)
+                    {
+                        foreach (var u in detail.up) u.Need(new[] { new RectInt(0, 0, Whi, Hhi) });
+                        src = detail.HintWork(src, cwW, chW, (_, _, _) => 1);
+                        Lap("upscale hint");
+                    }
+
                     for (int p = 0; p < canvasW * canvasH; p++)
                     {
                         wOrigX[p] = p % canvasW + crop.x;

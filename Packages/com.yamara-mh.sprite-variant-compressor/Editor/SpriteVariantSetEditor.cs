@@ -59,9 +59,10 @@ namespace SpriteVariantCompressor.Editor
             var set = AssetDatabase.LoadAssetAtPath<SpriteVariantSet>(path);
             using (new EditorGUILayout.HorizontalScope())
             {
+                var tall = GUILayout.Height(EditorGUIUtility.singleLineHeight * 2); // よく使うので、押しやすいように倍の高さ
                 using (new EditorGUI.DisabledScope(set == null))
-                    if (GUILayout.Button(SVCTexts.Preview)) SVCInspectorGUI.CreatePreview(set);
-                if (set != null && set.uiMaterial != null && GUILayout.Button(SVCTexts.PreviewUi)) SVCInspectorGUI.CreateUiPreview(set);
+                    if (GUILayout.Button(SVCTexts.Preview, tall)) SVCInspectorGUI.CreatePreview(set);
+                if (set != null && set.uiMaterial != null && GUILayout.Button(SVCTexts.PreviewUi, tall)) SVCInspectorGUI.CreateUiPreview(set);
             }
 
             if (!data.IsAddOn) DrawEditImage(path, data);

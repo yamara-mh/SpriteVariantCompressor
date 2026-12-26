@@ -56,7 +56,7 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>
-        /// 比較で正しいものとして使う絵を PNG で保存する (設定の「拡大の手がかり」の右クリックから): 手直しを当てた元画像 (番号_名前.png) と、
+        /// 比較で正しいものとして使う絵を PNG で保存する (設定の「waifu2x の参考度合い」の右クリックから): 手直しを当てた元画像 (番号_名前.png) と、
         /// その waifu2x の 2 倍 (番号_名前_waifu2x.png)。戻り値 = 保存したフォルダ (プロジェクトの Temp の中。Unity を閉じると消える)。
         /// </summary>
         internal static string SaveReferences(IList<Texture2D> sources, SpriteVariantBuildSettings settings)
