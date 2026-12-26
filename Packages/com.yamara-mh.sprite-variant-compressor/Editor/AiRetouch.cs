@@ -11,13 +11,14 @@ namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
     /// 「ビルドの前に AI に手直しさせる」: この PC の Claude Code (または指定のコマンド) に元画像を見せ、手直し (SVCRetouch) を JSON で答えさせる。
-    /// 1 回目に手直しを決め、2 回目に手直しの前後を見比べて、おかしなものを外す。AI ができるのは絵のフォルダを読むことだけで、ファイルは変えない。
+    /// 1 回目に手直しを決め (拡大図を手分けして、同時に見せる)、2 回目に手直しの前後を見比べて、おかしなものを外す。AI ができるのは絵のフォルダを読むことだけで、ファイルは変えない。
     /// 指示の文は Documentation~/AiRetouch.md。
     /// </summary>
     internal static class AiRetouch
     {
         const string PrefCommand = "SpriteVariantCompressor.AiCommand", PrefModel = "SpriteVariantCompressor.AiModel";
         const int TimeoutSeconds = 900;
+        const int SheetsPerPart = 20; // 一度に見せる拡大図の数。多いと 1 枚ずつの見方が雑になる
 
         internal static string Command
         {
@@ -79,16 +80,25 @@ namespace SpriteVariantCompressor.Editor
             {
                 var files = SpriteVariantAgent.AiSheets(src, W, H, dir);
                 string about = $"\n\n## この絵\n\n元画像は {W} × {H} 画素、色違い {src.Length} 枚。縮小率 {settings.downscale:0.##} で縮小・圧縮して表示する。拡大図は 0 番の色違い。\n\n絵のファイル (今のフォルダにある。すべて読む):\n";
-                string answer = Ask(exe, dir, Instructions() + about + List(files), SVCLoc.T("AI が元画像を見ています", "The AI is looking at the source images"));
-                var items = Items(answer, W, H);
+                var whole = files.Take(src.Length).ToList();
+                var zooms = files.Skip(src.Length).ToList();
+                int parts = Math.Max(1, (zooms.Count + SheetsPerPart - 1) / SheetsPerPart);
+                var prompts = Enumerable.Range(0, parts).Select(i =>
+                {
+                    int from = zooms.Count * i / parts, to = zooms.Count * (i + 1) / parts;
+                    return Instructions() + about + List(whole.Concat(zooms.Skip(from).Take(to - from))) + (parts == 1 ? "" :
+                        "\n\n拡大図は、手分けして見るための一部。全体図は場所と周りをつかむために使い、答えるのは、この拡大図に写っている所だけ。" +
+                        "ただし、文字やサインが拡大図の端で切れているときは、全体図で続きを確かめ、切れた先も含めた全体を囲む。");
+                }).ToArray();
+                var items = Ask(exe, dir, prompts, SVCLoc.T("AI が元画像を見ています", "The AI is looking at the source images")).SelectMany(a => Items(a, W, H)).ToList();
                 if (items.Count > 0)
                 {
                     var after = Retouch.Apply(src[0], W, H, items, 0);
                     var shown = SpriteVariantAgent.PreviewSheets(src[0], after, W, H, items, dir, 8);
                     string check = $"\n\n## 確かめ\n\nこれは 2 回目。1 回目に決めた手直しは次のとおり。\n\n{JsonUtility.ToJson(new SpriteVariantAgent.RetouchList { items = items })}\n\n" +
-                                   "0 番の色違いに当てた結果を見て、絵の一部を消した・にじんだ・汚れが残った項目を、外すか直す。よい項目はそのまま入れる。最後に、使う項目すべての JSON を答える。\n" +
-                                   "左が前、右が後。左上の赤い数字は一覧の番号 (0 から):\n" + List(shown) + "\n周りに似たものがあるかを確かめるときに見る全体図:\n" + List(files.Take(1));
-                    items = Items(Ask(exe, dir, Instructions() + about.Replace("すべて読む", "必要なものだけ読む") + List(files) + check, SVCLoc.T("AI が手直しの結果を確かめています", "The AI is checking its retouches")), W, H);
+                                   "0 番の色違いに当てた結果を見て、絵の一部を消した・にじんだ・汚れが残った項目を、外すか直す。同じ物を重ねて直している項目は 1 つにまとめる (サイン全体と、その中の点は別でよい)。よい項目はそのまま入れる。最後に、使う項目すべての JSON を答える。\n" +
+                                   "左が前、右が後。左上の赤い数字は一覧の番号 (0 から):\n" + List(shown) + "\n周りに似たものがあるかを確かめるときに見る全体図:\n" + List(whole.Take(1));
+                    items = Items(Ask(exe, dir, new[] { Instructions() + about.Replace("すべて読む", "必要なものだけ読む") + List(files) + check }, SVCLoc.T("AI が手直しの結果を確かめています", "The AI is checking its retouches"))[0], W, H);
                 }
 
                 UnityEngine.Debug.Log($"[SpriteVariantCompressor] AI retouch: {items.Count}\n" + string.Join("\n", items.Select(r => $"  {r.tool} ({r.x:0}, {r.y:0}) {r.note}")));
@@ -128,31 +138,54 @@ namespace SpriteVariantCompressor.Editor
 
         static string Short(string s) => s.Length > 600 ? s.Substring(0, 600) + "…" : s;
 
-        static string Ask(string exe, string dir, string prompt, string label)
+        /// <summary>指示ごとに AI を 1 つずつ、同時に動かし、答えを同じ順に返す。</summary>
+        static string[] Ask(string exe, string dir, string[] prompts, string label)
         {
-            string answerFile = Path.Combine(dir, "answer.json");
-            if (File.Exists(answerFile)) File.Delete(answerFile);
-            string file, args;
-            if (exe != null)
+            var answerFiles = prompts.Select((_, i) => Path.Combine(dir, $"answer_{i}.json")).ToArray();
+            var jobs = new List<Job>();
+            try
             {
-                // 絵を読むだけにし、プロジェクトの CLAUDE.md・フック・MCP は読み込まない
-                (file, args) = (exe, "-p \"Follow the instructions given on stdin.\" --safe-mode --tools Read --allowedTools Read --output-format json --no-session-persistence --max-turns 60");
-                if (Model.Length > 0) args += " --model \"" + Model.Replace("\"", "") + "\"";
-            }
-            else (file, args) = Shell(Command.Replace("{answer}", answerFile));
+                for (int i = 0; i < prompts.Length; i++)
+                {
+                    if (File.Exists(answerFiles[i])) File.Delete(answerFiles[i]);
+                    string file, args;
+                    if (exe != null)
+                    {
+                        // 絵を読むだけにし、プロジェクトの CLAUDE.md・フック・MCP は読み込まない
+                        (file, args) = (exe, "-p \"Follow the instructions given on stdin.\" --safe-mode --tools Read --allowedTools Read --output-format json --no-session-persistence --max-turns 80 --effort high");
+                        if (Model.Length > 0) args += " --model \"" + Model.Replace("\"", "") + "\"";
+                    }
+                    else (file, args) = Shell(Command.Replace("{answer}", answerFiles[i]));
 
-            int code = Exec(file, args, dir, prompt, label, TimeoutSeconds, out string stdout, out string stderr);
-            if (exe != null)
+                    jobs.Add(new Job(file, args, dir, prompts[i]));
+                }
+
+                Wait(jobs, label, TimeoutSeconds);
+            }
+            finally
             {
-                ClaudeAnswer r = null;
-                try { r = JsonUtility.FromJson<ClaudeAnswer>(stdout); }
-                catch (ArgumentException) { }
-                if (r == null || r.is_error || code != 0) throw new InvalidOperationException($"Claude Code ({code}): " + Short(r?.result is { Length: > 0 } t ? t : stdout + "\n" + stderr));
-                return r.result ?? "";
+                foreach (var j in jobs) j.Dispose();
             }
 
-            if (code != 0) throw new InvalidOperationException($"{Command} ({code}):\n" + Short(stderr + "\n" + stdout));
-            return File.Exists(answerFile) ? File.ReadAllText(answerFile) : stdout;
+            // 失敗したものがあれば、待たずに止めたほかのものではなく、それを知らせる
+            int bad = jobs.FindIndex(j => j.finished && j.code != 0);
+            return bad >= 0 ? new[] { Answer(bad) } : jobs.Select((_, i) => Answer(i)).ToArray();
+
+            string Answer(int i)
+            {
+                var j = jobs[i];
+                if (exe != null)
+                {
+                    ClaudeAnswer r = null;
+                    try { r = JsonUtility.FromJson<ClaudeAnswer>(j.stdout); }
+                    catch (ArgumentException) { }
+                    if (r == null || r.is_error || j.code != 0) throw new InvalidOperationException($"Claude Code ({j.code}): " + Short(r?.result is { Length: > 0 } t ? t : j.stdout + "\n" + j.stderr));
+                    return r.result ?? "";
+                }
+
+                if (j.code != 0) throw new InvalidOperationException($"{Command} ({j.code}):\n" + Short(j.stderr + "\n" + j.stdout));
+                return File.Exists(answerFiles[i]) ? File.ReadAllText(answerFiles[i]) : j.stdout;
+            }
         }
 
         static bool Windows => Application.platform == RuntimePlatform.WindowsEditor;
@@ -160,44 +193,95 @@ namespace SpriteVariantCompressor.Editor
         static (string, string) Shell(string command) =>
             Windows ? ("cmd.exe", "/d /s /c \"" + command + "\"") : ("/bin/sh", "-c \"" + command.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("$", "\\$").Replace("`", "\\`") + "\"");
 
-        /// <summary>終わるまで待つ (label があれば進み具合を出し、キャンセルで止める)。</summary>
-        static int Exec(string file, string args, string dir, string input, string label, int timeout, out string stdout, out string stderr)
+        /// <summary>動いている 1 つのコマンド。</summary>
+        sealed class Job : IDisposable
         {
-            var info = new ProcessStartInfo(file, args)
+            readonly Process _p;
+            readonly System.Threading.Tasks.Task<string> _out, _err;
+            readonly System.Threading.Tasks.Task _write;
+            public string stdout = "", stderr = "";
+            public int code = -1;
+            public bool finished;
+
+            public Job(string file, string args, string dir, string input)
             {
-                WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            };
-            // API キーがあると定額プランより優先され、使った分だけ請求されるので、渡さない
-            if (Command.Length == 0)
-                foreach (string v in new[] { "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN" }) info.EnvironmentVariables.Remove(v);
-            using var p = Process.Start(info) ?? throw new InvalidOperationException("Cannot start " + file);
-            var o = Read(p.StandardOutput.BaseStream);
-            var e = Read(p.StandardError.BaseStream);
-            var bytes = new UTF8Encoding(false).GetBytes(input ?? "");
-            var write = System.Threading.Tasks.Task.Run(() =>
+                var info = new ProcessStartInfo(file, args)
+                {
+                    WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                };
+                // API キーがあると定額プランより優先され、使った分だけ請求されるので、渡さない
+                if (Command.Length == 0)
+                    foreach (string v in new[] { "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN" }) info.EnvironmentVariables.Remove(v);
+                var p = _p = Process.Start(info) ?? throw new InvalidOperationException("Cannot start " + file);
+                _out = Read(p.StandardOutput.BaseStream);
+                _err = Read(p.StandardError.BaseStream);
+                var bytes = new UTF8Encoding(false).GetBytes(input ?? "");
+                _write = System.Threading.Tasks.Task.Run(() =>
+                {
+                    try
+                    {
+                        p.StandardInput.BaseStream.Write(bytes, 0, bytes.Length);
+                        p.StandardInput.Close();
+                    }
+                    catch (IOException) { } // 読まずに終わった
+                });
+            }
+
+            public bool Exited(int milliseconds) => _p.WaitForExit(milliseconds);
+
+            public void Finish()
+            {
+                System.Threading.Tasks.Task.WaitAll(new[] { _out, _err, _write }, 5000);
+                stdout = _out.IsCompleted ? _out.Result : "";
+                stderr = _err.IsCompleted ? _err.Result : "";
+                code = _p.ExitCode;
+                finished = true;
+            }
+
+            /// <summary>まだ動いていれば、子も含めて止める。</summary>
+            public void Dispose()
             {
                 try
                 {
-                    p.StandardInput.BaseStream.Write(bytes, 0, bytes.Length);
-                    p.StandardInput.Close();
+                    if (!_p.HasExited) Kill(_p);
                 }
-                catch (IOException) { } // 読まずに終わった
-            });
-            var t = Stopwatch.StartNew();
-            while (!p.WaitForExit(200))
-            {
-                double s = t.Elapsed.TotalSeconds;
-                bool cancel = label != null && EditorUtility.DisplayCancelableProgressBar("Sprite Variant Compressor", $"{label}… {(int)s / 60}:{(int)s % 60:00}", 1 - Mathf.Exp((float)-s / 120));
-                if (!cancel && s < timeout) continue;
-                Kill(p);
-                if (cancel) throw new OperationCanceledException();
-                throw new TimeoutException(SVCLoc.T($"{timeout} 秒待っても終わりませんでした。", $"Not finished after {timeout} seconds."));
+                catch (InvalidOperationException) { }
+                _p.Dispose();
             }
+        }
 
-            System.Threading.Tasks.Task.WaitAll(new System.Threading.Tasks.Task[] { o, e, write }, 5000);
-            stdout = o.IsCompleted ? o.Result : "";
-            stderr = e.IsCompleted ? e.Result : "";
-            return p.ExitCode;
+        /// <summary>すべて終わるまで待つ (label があれば進み具合を出し、キャンセルで止める)。どれかが失敗したら、残りは待たない。</summary>
+        static void Wait(List<Job> jobs, string label, int timeout)
+        {
+            var t = Stopwatch.StartNew();
+            var left = new List<Job>(jobs);
+            while (left.Count > 0)
+            {
+                if (left[0].Exited(200) || left.Any(j => j.Exited(0)))
+                {
+                    foreach (var j in left.Where(j => j.Exited(0)).ToList())
+                    {
+                        j.Finish();
+                        left.Remove(j);
+                        if (j.code != 0) return;
+                    }
+
+                    continue;
+                }
+
+                double s = t.Elapsed.TotalSeconds;
+                string done = jobs.Count > 1 ? $" ({jobs.Count - left.Count}/{jobs.Count})" : "";
+                if (label != null && EditorUtility.DisplayCancelableProgressBar("Sprite Variant Compressor", $"{label}{done}… {(int)s / 60}:{(int)s % 60:00}", 1 - Mathf.Exp((float)-s / 120)))
+                    throw new OperationCanceledException();
+                if (s >= timeout) throw new TimeoutException(SVCLoc.T($"{timeout} 秒待っても終わりませんでした。", $"Not finished after {timeout} seconds."));
+            }
+        }
+
+        static int Exec(string file, string args, string dir, int timeout)
+        {
+            using var job = new Job(file, args, dir, null);
+            Wait(new List<Job> { job }, null, timeout);
+            return job.code;
         }
 
         static System.Threading.Tasks.Task<string> Read(Stream s) => System.Threading.Tasks.Task.Run(() =>
@@ -226,7 +310,7 @@ namespace SpriteVariantCompressor.Editor
             string exe = FindClaude() ?? throw new NotReadyException(SVCLoc.T(
                 "Claude Code が見つかりません。\nhttps://code.claude.com/docs/en/setup の手順で入れるか、「AI のコマンド」にほかの AI のコマンドを入れてください。",
                 "Claude Code was not found.\nInstall it (https://code.claude.com/docs/en/setup) or set another AI in \"AI command\"."), false);
-            if (Exec(exe, "auth status", Path.GetTempPath(), null, null, 30, out _, out _) != 0)
+            if (Exec(exe, "auth status", Path.GetTempPath(), 30) != 0)
                 throw new NotReadyException(SVCLoc.T("Claude Code にログインしていません (デスクトップアプリのログインとは別です)。\n「ログインする」を押すと画面が開きます。終わったら、もう一度「ビルド」を押してください。",
                     "Claude Code isn't signed in (separate from the desktop app's sign-in).\nPress Sign in, finish it in the window that opens, then press Build again."), true);
             return exe;
