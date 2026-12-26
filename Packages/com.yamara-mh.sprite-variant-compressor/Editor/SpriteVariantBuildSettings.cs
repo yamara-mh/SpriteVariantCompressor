@@ -248,6 +248,10 @@ namespace SpriteVariantCompressor.Editor
         public bool lz4AwareCost = true; // 縮小・共有などの損得を、LZ4 (AssetBundle) で圧縮したあとの大きさで判断する
         public bool noPadding;  // 区間のまわりののりしろ (1px) を使わない。補間しない (Point) 向け。バイリニアでは区間の境目でとなりの色を少し拾う
         public bool noVariants;        // 単純描画 (パレット不使用。元画像が 1 枚のときだけ): パレットを使わず素直に描く
+        // ---- 似た背景の共有 (朝・昼・夜、季節違いなど。不透明な絵が 2 枚以上のとき): パレットの代わりに、基準の 1 枚 + 色の変化の粗い地図 + 絵ごとの専用のブロックで描く
+        public bool sharedBackground;
+        public int sharedTolerance = 12;   // 目立ち度 (FLIP、%) がこれを超えるブロックは、その絵の専用にする。小さいほどきれいで大きい
+        public float sharedMapCell = 14f;   // 色の変化の地図の点の間隔 (画素)
         public int compressionQuality = 100;
 
         // ---- 描画用の Sprite・テクスチャ (画像のインポート設定に相当)

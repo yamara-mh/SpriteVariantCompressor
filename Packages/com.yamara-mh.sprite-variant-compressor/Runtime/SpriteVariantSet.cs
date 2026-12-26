@@ -19,6 +19,7 @@ namespace SpriteVariantCompressor
         static readonly int IndexParamsId = Shader.PropertyToID("_IndexParams");
         static readonly int PaletteTexId = Shader.PropertyToID("_PaletteTex");
         static readonly int PaletteParamsId = Shader.PropertyToID("_PaletteParams");
+        static readonly int MapParamsId = Shader.PropertyToID("_MapParams");
         static readonly int VariantId = Shader.PropertyToID("_Variant");
 
         // 各項目の説明はインスペクタ (SpriteVariantSetEditor) に日英で表示する
@@ -34,6 +35,12 @@ namespace SpriteVariantCompressor
 
         /// <summary>単純描画 (パレット不使用)。インデックス画像に色がそのまま入っている。</summary>
         public bool plain;
+        /// <summary>似た背景の共有 (朝・昼・夜など): 丸ごと入っている基準の絵の番号。ほかの絵は、基準の絵に色の変化の地図 (palette に入っている) を当てて描く。</summary>
+        public int sharedBase;
+        /// <summary>色の変化の地図の、1 枚あたりの点の数 (0 = 似た背景の共有を使っていない)。</summary>
+        public Vector2Int mapNodes;
+        /// <summary>似た背景の共有を使っている。</summary>
+        public bool IsShared => mapNodes.x > 1 && palette != null;
         /// <summary>インデックスをダイシングしている (sprite はブロックごとの四角形でアトラスを指す)。uGUI では Use Sprite Mesh が必要。</summary>
         public bool diced;
         /// <summary>Sprite が複数の四角形でできている (透明な所を描かない)。uGUI では Use Sprite Mesh で描くと負荷が下がる。</summary>
@@ -85,6 +92,8 @@ namespace SpriteVariantCompressor
         {
             get
             {
+                // 似た背景の共有: x = -1、(基準の絵の番号, 1 / 地図の幅, 1 / 地図の高さ)
+                if (IsShared) return new Vector4(-1f, sharedBase, 1f / palette.width, 1f / palette.height);
                 if (plain) return Vector4.zero; // x = 0: パレットを使わない
                 float g = Mathf.Max(2, gridSize);
                 float k = Mathf.Max(1, VariantCount);
@@ -93,6 +102,21 @@ namespace SpriteVariantCompressor
                 return new Vector4(g, k, 1f / w, 1f / h);
             }
         }
+
+        /// <summary>似た背景の共有: インデックス画像の UV を地図の点の位置に変える倍率 (x, y)、基準の絵の上端の UV (z)、地図の 1 枚分の高さ (w、テクセル)。使わないなら 0。</summary>
+        public Vector4 MapParams
+        {
+            get
+            {
+                var tex = sprite != null ? sprite.texture : null;
+                if (!IsShared || tex == null) return Vector4.zero;
+                Vector2 size = baseSize;
+                return new Vector4(tex.width / size.x * (mapNodes.x - 1), tex.height / size.y * (mapNodes.y - 1), size.y / tex.height, mapNodes.y);
+            }
+        }
+
+        /// <summary>似た背景の共有: 基準の絵の大きさ (画素)。</summary>
+        public Vector2Int baseSize;
 
         /// <summary>描くときの補間 (0 = ポイント、1 = バイリニア、2 = FSR 1 (EASU))。</summary>
         public int filter = 1;
@@ -129,6 +153,7 @@ namespace SpriteVariantCompressor
             material.SetVector(IndexParamsId, IndexParams);
             material.SetTexture(PaletteTexId, palette);
             material.SetVector(PaletteParamsId, PaletteParams);
+            material.SetVector(MapParamsId, MapParams);
         }
 
         /// <summary>

@@ -94,7 +94,7 @@ namespace SpriteVariantCompressor.Editor
         const float NaturalLooseness = 2f;
 
         /// <summary>作られるものが変わった版。入力ハッシュに入るので、画面だけの変更では上げない (全部作り直しになるため)。</summary>
-        public const string BuilderVersion = "0.99.1";
+        public const string BuilderVersion = "0.100.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -253,19 +253,23 @@ namespace SpriteVariantCompressor.Editor
             h.Append(BuilderVersion);
             // useGpu は速さだけの設定なので、切り替えても作り直さない
             // 自動調整がオンなら、自動で決める項目は結果なので含めない
-            var hs = settings.autoTune ? SpriteVariantAutoTuner.Normalize(settings) : settings.Clone();
+            // (似た背景の共有では自動調整をしない)
+            bool tuned = settings.autoTune && !UsesShared(settings, sourcePaths.Count);
+            var hs = tuned ? SpriteVariantAutoTuner.Normalize(settings) : settings.Clone();
             hs.useGpu = true;
             // プリセットの GUID・固定は結果に関わらないので除く (値は入れてある)。固定は自動調整の結果だけ変える
-            string keep = settings.autoTune && settings.keepFields != null ? string.Join(",", settings.keepFields.OrderBy(x => x, StringComparer.Ordinal)) : "";
+            string keep = tuned && settings.keepFields != null ? string.Join(",", settings.keepFields.OrderBy(x => x, StringComparer.Ordinal)) : "";
             hs.presetGuid = "";
             hs.lockedFields.Clear();
             // 下限・上限は自動調整の結果だけ変える
             var bounds = settings.boundsResolved ?? settings.autoBounds;
-            string bound = settings.autoTune && bounds != null && bounds.Count > 0
+            string bound = tuned && bounds != null && bounds.Count > 0
                 ? string.Join(",", bounds.Select(x => $"{x.field}{(x.upper ? "<=" : ">=")}{x.value.ToString(System.Globalization.CultureInfo.InvariantCulture)}").OrderBy(x => x, StringComparer.Ordinal)) : "";
             hs.autoBounds.Clear();
             // 使っていない項目は文字列に入れない (結果に関わらないので、作り直しにならないように)
-            h.Append(JsonUtility.ToJson(hs).Replace("\"presetGuid\":\"\",\"lockedFields\":[],\"autoBounds\":[],", "").Replace("\"useSkinning\":false,", ""));
+            string json = JsonUtility.ToJson(hs).Replace("\"presetGuid\":\"\",\"lockedFields\":[],\"autoBounds\":[],", "").Replace("\"useSkinning\":false,", "");
+            if (!UsesShared(settings, sourcePaths.Count)) json = SharedFields.Replace(json, "");
+            h.Append(json);
             if (keep.Length > 0) h.Append(keep);
             if (bound.Length > 0) h.Append(bound);
             h.Append(sourcePaths.Count);
@@ -280,6 +284,8 @@ namespace SpriteVariantCompressor.Editor
                     h.Append(n ?? "");
             return h;
         }
+
+        static readonly System.Text.RegularExpressions.Regex SharedFields = new System.Text.RegularExpressions.Regex("\"shared(Background|Tolerance|MapCell)\":[^,}]*,");
 
         /// <summary>色違い画像の名前の先頭から共通している部分 (区切り文字 _ - . 空白 は末尾から除く)。</summary>
         public static string CommonPrefix(IEnumerable<string> names)
@@ -384,6 +390,17 @@ namespace SpriteVariantCompressor.Editor
             string path = res.path;
             SvcSetData data;
             string log;
+            if (UsesShared(settings, sources.Count))
+            {
+                if (options.layoutOnly)
+                    throw new InvalidOperationException(SVCLoc.T("「似た背景を共有する」では、並べ方の予測は使えません (そのままビルドしてください)", "Layout prediction is not available with \"Share similar backgrounds\" (just build)"));
+                Quality.Metric = settings.qualityMetric;
+                BurstOps.Warm();
+                data = BuildShared(sources, sourcePaths, settings, variantNames, out log);
+                WriteResult(res, options, data, log, settings, inputHash, sw);
+                return;
+            }
+
             if (options.layoutOnly)
             {
                 // ビルド前の予測: 並べ方だけ (自動調整はしない。ファイルも書かない)
@@ -449,6 +466,13 @@ namespace SpriteVariantCompressor.Editor
             log += MeasureEnlarged(data, sources, settings);
             AttachParts(data, parts);
             if (settings.useSkinning && parts == null && !data.IsAddOn) CustomMesh.CaptureFromSources(data, sources);
+            WriteResult(res, options, data, log, settings, inputHash, sw);
+        }
+
+        /// <summary>できた中身をファイルに書いてインポートする。</summary>
+        static void WriteResult(Result res, BuildOptions options, SvcSetData data, string log, SpriteVariantBuildSettings settings, Hash128 inputHash, System.Diagnostics.Stopwatch sw)
+        {
+            string path = res.path;
             data.inputHash = inputHash.ToString();
             data.report.buildSeconds = (float)sw.Elapsed.TotalSeconds;
             data.buildTime = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
@@ -2844,7 +2868,7 @@ namespace SpriteVariantCompressor.Editor
                     ? d.parts.Where(p => p.shapeCounts != null).SelectMany(p => p.shapeCounts).ToArray() : d.physicsShapeCounts);
             }
 
-            int textures = (d.IsAddOn ? 0 : 1) + (d.plain ? 0 : 1);
+            int textures = (d.IsAddOn ? 0 : 1) + (d.plain && !d.IsShared ? 0 : 1);
             r.textureHeaderBytes = (long)TextureHeaderBytes * textures;
             r.otherBytes = r.materialBytes + r.setBytes + r.spriteBytes + r.physicsShapeBytes + r.textureHeaderBytes;
 
@@ -2884,7 +2908,7 @@ namespace SpriteVariantCompressor.Editor
         {
             var r = d.report;
             var sb = new System.Text.StringBuilder();
-            sb.Append(SVCLoc.T("容量: ", "Size: ")).Append($"{r.TotalBytes:N0} B (index {r.indexBytes:N0} + palette {r.paletteBytes:N0} + other {r.otherBytes:N0} [materials {r.materialBytes:N0}, set {r.setBytes:N0}, sprites {r.spriteBytes:N0}, physics {r.physicsShapeBytes:N0}, texture headers {r.textureHeaderBytes:N0}])");
+            sb.Append(SVCLoc.T("容量: ", "Size: ")).Append($"{r.TotalBytes:N0} B (index {r.indexBytes:N0} + {(d.IsShared ? "color map" : "palette")} {r.paletteBytes:N0} + other {r.otherBytes:N0} [materials {r.materialBytes:N0}, set {r.setBytes:N0}, sprites {r.spriteBytes:N0}, physics {r.physicsShapeBytes:N0}, texture headers {r.textureHeaderBytes:N0}])");
             if (r.baselineBytesTotal > 0) sb.Append($" / {r.baselineFormat}×{d.VariantCount} {r.BaselineTotal:N0} B = {r.SizeRatio * 100:F1}%");
             sb.AppendLine();
             if (!string.IsNullOrEmpty(r.mirror)) sb.AppendLine("  " + r.mirror);

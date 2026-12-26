@@ -13,7 +13,7 @@ namespace SpriteVariantCompressor.Editor
     [ScriptedImporter(Version, SvcSetFile.Extension)]
     public sealed class SpriteVariantSetImporter : ScriptedImporter
     {
-        public const int Version = 17;
+        public const int Version = 18;
 
         public override void OnImportAsset(AssetImportContext ctx)
         {
@@ -124,6 +124,17 @@ namespace SpriteVariantCompressor.Editor
                 ctx.AddObjectToAsset("palette", palette);
             }
 
+            // ---- 色の変化の地図 (似た背景の共有)。パレットの場所に入れる
+            if (data.IsShared && data.mapPng != null)
+            {
+                var px = TextureUtil.DecodePng(data.mapPng, out int mw, out int mh);
+                palette = new Texture2D(mw, mh, TextureFormat.RGBA32, false, true) { name = baseName + "_ColorMap", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+                palette.SetPixels32(px);
+                palette.Apply(false, false);
+                MarkNotReadable(palette);
+                ctx.AddObjectToAsset("palette", palette);
+            }
+
             // ---- セット本体
             var set = ScriptableObject.CreateInstance<SpriteVariantSet>();
             set.name = baseName;
@@ -133,6 +144,9 @@ namespace SpriteVariantCompressor.Editor
             set.gridSize = data.gridSize;
             set.variantNames = data.variantNames;
             set.plain = data.plain;
+            set.sharedBase = data.sharedBase;
+            set.mapNodes = new Vector2Int(data.mapNodesX, data.mapNodesY);
+            set.baseSize = data.IsShared ? data.report.indexRect.size : Vector2Int.zero;
             set.filter = data.settings == null ? 1 : data.settings.filterMode == SVCFilter.Point ? 0 : data.settings.filterMode == SVCFilter.Easu ? 2 : 1;
             set.easuMaxScale = data.EasuScale;
             set.flags = data.settings == null ? 0 : data.settings.ShaderFlags;

@@ -161,6 +161,12 @@ namespace SpriteVariantCompressor.Editor
         public bool HasBones => boneData != null && boneData.Length >= 13;
         // ---- 単純描画 (パレット不使用)。インデックスに色をそのまま入れる
         public bool plain;
+        // ---- 似た背景の共有 (plain = true)。基準の絵がインデックスの左下に丸ごと入り、その上に専用のブロックが並ぶ。
+        // ほかの絵は、基準の絵の色に色の変化の地図 (RGB = ずれ、A = 倍率。縦に基準以外の絵) を当てて描く
+        public int sharedBase;             // 基準の絵の番号
+        public int mapNodesX, mapNodesY;   // 地図の点の数 (0 = 共有していない)
+        public int mapWidth, mapHeight;    // 地図のテクスチャの大きさ
+        public bool IsShared => mapNodesX > 0;
         [NonSerialized] public bool isPreview; // ビルド前の予測 (並べ方だけ)
         // 画像の最適加工をしたとき、加工後の元画像 (区画のマップで見比べる用。色違いごと)。人が見るためだけのものなので .svcset には書かず、
         // このコンピューターの Library にだけ置く (SVCProcessedCache。無ければ区画のマップから作り直せる)
@@ -220,6 +226,7 @@ namespace SpriteVariantCompressor.Editor
         [NonSerialized] public byte[] indexPng;       // インデックス (RGBA。圧縮前)
         [NonSerialized] public byte[] indexAstc;      // indexBlock で圧縮済みの生データ (ビルドで品質を測ったものと同じ)
         [NonSerialized] public byte[] palettePng;     // パレット (RGBA。圧縮するなら、圧縮して展開した色。幅 G・高さ G × 段数)
+        [NonSerialized] public byte[] mapPng;         // 色の変化の地図 (RGBA。圧縮しないで使う)
         [NonSerialized] public byte[] paletteAstc;    // paletteFormat で圧縮済みの生データ (段ごとにブロックの倍数へ広げた配置)。無圧縮なら null
 
 
@@ -228,6 +235,7 @@ namespace SpriteVariantCompressor.Editor
         public string indexAstcBase64;
         public string palettePngBase64;
         public string paletteAstcBase64;
+        public string mapPngBase64;
 
         /// <summary>
         /// インデックスの PNG を詰めて書いた (R = パレットの X、A = Y、G・B = 0。展開すると G・B を R と同じにする)。
@@ -317,6 +325,7 @@ namespace SpriteVariantCompressor.Editor
             data.indexAstcBase64 = B64(data.indexAstc);
             data.palettePngBase64 = B64(data.palettePng);
             data.paletteAstcBase64 = B64(data.paletteAstc);
+            data.mapPngBase64 = B64(data.mapPng);
             // 加工後の元画像は人が見るためだけのものなので、.svcset には書かずに Library に置く (.svcset を小さく・読み込みを速く)
             if (data.processedPng != null) SVCProcessedCache.Save(data.inputHash, data.processedPng);
             try
@@ -327,7 +336,7 @@ namespace SpriteVariantCompressor.Editor
             finally
             {
                 data.indexPngBase64 = data.indexAstcBase64 = null;
-                data.palettePngBase64 = data.paletteAstcBase64 = null;
+                data.palettePngBase64 = data.paletteAstcBase64 = data.mapPngBase64 = null;
                 if (data.indexPng == null && keepPng != null && !data.indexPacked) data.indexPng = keepPng; // 呼び出し元の手元のデータは元のまま
             }
         }
@@ -341,9 +350,10 @@ namespace SpriteVariantCompressor.Editor
             data.indexAstc = Bytes(data.indexAstcBase64);
             data.palettePng = Bytes(data.palettePngBase64);
             data.paletteAstc = Bytes(data.paletteAstcBase64);
+            data.mapPng = Bytes(data.mapPngBase64);
             data.processedPng = SVCProcessedCache.Load(data.inputHash);
             data.indexPngBase64 = data.indexAstcBase64 = null;
-            data.palettePngBase64 = data.paletteAstcBase64 = null;
+            data.palettePngBase64 = data.paletteAstcBase64 = data.mapPngBase64 = null;
             return data;
         }
 
