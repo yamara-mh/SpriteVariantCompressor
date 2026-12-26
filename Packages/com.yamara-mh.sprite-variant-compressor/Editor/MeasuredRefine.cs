@@ -164,6 +164,34 @@ namespace SpriteVariantCompressor.Editor
             return dr * dr + dg * dg + db * db + da * da;
         }
 
+        /// <summary>
+        /// 拡大の得を数えるとき、まわりと同じ向きの色のずれ (3 × 3 の平均) を、画素ごとの誤差に加えて重く数える倍率 (0 = しない)。
+        /// 細い輪郭の色が薄くなるのは、向きがばらばらの圧縮の粒より目に付くが、画素ごとの誤差では区別できない。
+        /// 拡大する量は少し増える (測った組で、インデックスが 4〜7 %)。
+        /// </summary>
+        internal static float FadeWeight = 2f;
+
+        /// <summary>画素 (x, y) のまわり 3 × 3 の、色のずれ (乗算済み RGBA) の平均の 2 乗。</summary>
+        static double Faded(Color32[] a, Color32[] b, int w, int h, int x, int y)
+        {
+            float dr = 0, dg = 0, db = 0, da = 0;
+            int n = 0;
+            for (int yy = Math.Max(0, y - 1); yy <= Math.Min(h - 1, y + 1); yy++)
+                for (int xx = Math.Max(0, x - 1); xx <= Math.Min(w - 1, x + 1); xx++)
+                {
+                    var p = a[yy * w + xx];
+                    var q = b[yy * w + xx];
+                    float pa = p.a / 255f, qa = q.a / 255f;
+                    dr += p.r / 255f * pa - q.r / 255f * qa;
+                    dg += p.g / 255f * pa - q.g / 255f * qa;
+                    db += p.b / 255f * pa - q.b / 255f * qa;
+                    da += pa - qa;
+                    n++;
+                }
+
+            return ((double)dr * dr + dg * dg + db * db + da * da) / (n * n);
+        }
+
         /// <summary>この設定で、ASTC の圧縮で崩れた所を拡大するか (色違いなし・見直しが 1 回以上)。</summary>
         static bool FixDamage(SpriteVariantBuildSettings s) => s.noVariants && s.paletteRefinePasses >= 1;
 
@@ -454,6 +482,8 @@ namespace SpriteVariantCompressor.Editor
                 float damageMin = DamageDeltaE * Mathf.Sqrt(s.magnifyLambda / 0.02f);
                 var patternLevel = s.magnifyPattern > 0 ? new ClumpLevel(f.pattern, w, h, B, 3) : null;
                 var damageLevel = damage != null ? new ClumpLevel(damage, w, h, B, 8) : null;
+                // 色違いなしは、崩れた所 (damaged) を別に選んでいるので、色が薄くなった所を重くしない
+                float fade = s.noVariants ? 0 : FadeWeight;
                 var gain = new float[n]; // 画素ごとの、拡大で取り戻せる誤差 (そのまま記録した画素だけ)
                 int Cell(int x, int y) => (y - sy) / B * nx + (x - sx) / B;
                 for (int cy = 0; cy < ny; cy++)
@@ -482,6 +512,7 @@ namespace SpriteVariantCompressor.Editor
                                 {
                                     var a = work[k][q];
                                     e += Err2(a, rend[k][q]);
+                                    if (fade > 0) e += fade * Faded(work[k], rend[k], w, h, x, y);
                                     if (x + 1 < x1) ex += Err2(a, work[k][q + 1]);
                                     if (y + 1 < y1) ey += Err2(a, work[k][q + w]);
                                 }
