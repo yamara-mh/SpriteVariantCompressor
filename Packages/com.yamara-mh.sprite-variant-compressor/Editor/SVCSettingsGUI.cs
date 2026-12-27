@@ -17,6 +17,8 @@ namespace SpriteVariantCompressor.Editor
         public SpriteVariantBuildSettings settings = new SpriteVariantBuildSettings();
         /// <summary>元画像 (無ければ空)。</summary>
         public IList<Texture2D> sources = Array.Empty<Texture2D>();
+        /// <summary>null 以外なら、設定のものの代わりに使うサブアセットの正規表現 (一括ビルドで、組ごとに決まるとき)。</summary>
+        public string groupPattern;
         /// <summary>プリセットのアセットを編集している。</summary>
         public bool isPreset;
         /// <summary>色の凡例を Draw の最後に描かない (DrawLegend を呼び出し側が描く)。</summary>
@@ -145,7 +147,7 @@ namespace SpriteVariantCompressor.Editor
                 $"{SVCFormats.Label(settings.indexBlock)}" + (PlainActive ? "" : SharedActive ? SVCLoc.T("・カラーシフト", ", Color Shift") : SVCLoc.T($"・パレット {settings.gridSize}", $", palette {settings.gridSize}")));
             P(SVCTexts.IndexBlock, Kind.Tradeoff, "indexBlock", l => settings.indexBlock = FormatPopup(l, settings.indexBlock), auto: true, byBase: true);
             P(SVCTexts.NoVariants, null, "noVariants", l => settings.noVariants = EditorGUILayout.Toggle(l, settings.noVariants),
-                visible: () => (isPreset || sources.Count == 1) && !settings.HasBase);
+                after: DrawPlainNote);
             P(SVCTexts.ColorMethod, null, "colorMethod sharedBackground", l =>
                 {
                     var old = settings.EffectiveMethod;
@@ -166,7 +168,7 @@ namespace SpriteVariantCompressor.Editor
                     settings.colorMethod = now;
                     settings.sharedBackground = false;
                 },
-                visible: () => (isPreset || sources.Count > 1) && !settings.HasBase, after: DrawMethodNote);
+                visible: () => (isPreset || Variants != 1) && !settings.HasBase, after: DrawMethodNote);
             P(SVCTexts.SharedTolerance, Kind.Tradeoff, "sharedTolerance", l => settings.sharedTolerance = EditorGUILayout.IntSlider(l, settings.sharedTolerance, 1, 40), auto: true,
                 visible: () => ShiftPossible);
             P(SVCTexts.SharedMapCell, Kind.Tradeoff, "sharedMapCell", l => settings.sharedMapCell = EditorGUILayout.Slider(l, settings.sharedMapCell, 4f, 32f),
@@ -229,7 +231,7 @@ namespace SpriteVariantCompressor.Editor
             P(SVCTexts.MagnifyLambda, Kind.Tradeoff, "magnifyLambda", l => settings.magnifyLambda = Round(EditorGUILayout.Slider(l, settings.magnifyLambda, 0.01f, 0.2f), 0.001f), auto: true, byBase: true, visible: Magnify);
             P(SVCTexts.MagnifyPattern, Kind.Tradeoff, "magnifyPattern", l => settings.magnifyPattern = EditorGUILayout.IntSlider(l, settings.magnifyPattern, 0, 100), byBase: true, visible: Magnify);
             P(SVCTexts.MagnifyMode, Kind.Tradeoff, "magnifyMode", l => MagnifyModePopup(settings), detail: true, byBase: true, visible: Magnify,
-                after: () => MagnifyModeInfo(settings));
+                after: () => MagnifyModeInfo(Effective));
             P(SVCTexts.SeamBlend, Kind.Quality, "seamBlend", l => settings.seamBlend = PercentSlider(l, settings.seamBlend, 100f), detail: true, byBase: true,
                 visible: () => Packed() && (settings.magnifyComplexAreas || settings.shrinkSimpleAreas));
 
@@ -273,7 +275,7 @@ namespace SpriteVariantCompressor.Editor
                 visible: () => settings.filterMode == SVCFilter.Easu && settings.easuUse == SVCEasuUse.UpToScale);
             P(SVCTexts.UpscaleHint, Kind.Quality, "upscaleHint", l => settings.upscaleHint = EditorGUILayout.IntSlider(l, settings.upscaleHint, 0, 100), byBase: true,
                 visible: () => settings.filterMode != SVCFilter.Point).menu = ReferenceMenu;
-            P(SVCTexts.SnapPaletteCoords, Kind.Tradeoff, "snapPaletteCoords", l => settings.snapPaletteCoords = EditorGUILayout.Toggle(l, settings.snapPaletteCoords), visible: () => !settings.noVariants);
+            P(SVCTexts.SnapPaletteCoords, Kind.Tradeoff, "snapPaletteCoords", l => settings.snapPaletteCoords = EditorGUILayout.Toggle(l, settings.snapPaletteCoords), visible: () => !PlainActive);
             P(SVCTexts.NoPadding, Kind.Tradeoff, "noPadding", l => settings.noPadding = EditorGUILayout.Toggle(l, settings.noPadding), detail: true, auto: true, byBase: true);
 
             G("sprite", ProjectTab, "Sprite", "Sprite", summary: () => settings.pixelsPerUnit > 0 ? $"PPU {settings.pixelsPerUnit:0.##}" : SVCLoc.T("PPU は元画像と同じ", "PPU as source"));
@@ -888,7 +890,7 @@ namespace SpriteVariantCompressor.Editor
 
         void DownscaleInfo()
         {
-            var s = settings;
+            var s = Effective;
             if (s.downscale >= 1f) return;
             EditorGUILayout.HelpBox(SVCLoc.T(
                 $"{s.downscale:0.##} 倍に縮小して作り、表示の大きさが変わらないよう Pixels Per Unit も {s.downscale:0.##} 倍にします。拡大記録のブロックは元の解像度の画像から作るので、細かい所は拡大記録で取り戻せます (今の倍率 {s.MagnifyFactorFor(BlockSide(s)):0.##}。元の解像度は {1f / s.downscale:0.##} 倍)。画質は元画像の大きさで描いて元画像と比べるので、縮小しすぎると画質の判定が下がります。",
@@ -914,10 +916,10 @@ namespace SpriteVariantCompressor.Editor
             {
                 s.diceBlockSize = Mathf.Clamp(EditorGUILayout.DelayedIntField(SVCTexts.DiceBlockCustom, s.diceBlockSize), 8, 256);
                 int fbk = SVCFormats.Block(s.indexBlock);
-                int actual = SpriteVariantBuilder.DiceBlockActual(s.diceBlockSize, fbk, s.Padding);
+                int actual = SpriteVariantBuilder.DiceBlockActual(s.diceBlockSize, fbk, Effective.Padding);
                 EditorGUILayout.LabelField(" ", s.noPadding
                     ? SVCLoc.T($"実際は {actual} px (圧縮のブロック {fbk} px の倍数)", $"actually {actual} px (multiple of the {fbk} px compression block)")
-                    : SVCLoc.T($"実際は {actual} px (圧縮のブロック {fbk} px の倍数 − のりしろ {s.Padding})", $"actually {actual} px (multiple of the {fbk} px compression block − {s.Padding} px margin)"), EditorStyles.miniLabel);
+                    : SVCLoc.T($"実際は {actual} px (圧縮のブロック {fbk} px の倍数 − のりしろ {Effective.Padding})", $"actually {actual} px (multiple of the {fbk} px compression block − {Effective.Padding} px margin)"), EditorStyles.miniLabel);
             }
         }
 
@@ -938,7 +940,7 @@ namespace SpriteVariantCompressor.Editor
 
         internal bool ShiftActive(SpriteVariantBuildSettings s, IList<Texture2D> images)
         {
-            if (images == null || images.Count < 2 || s.HasBase || s.EffectiveMethod == SVCColorMethod.Palette) return false;
+            if (images == null || images.Count < 2 || VariantCount(s, images) < 2 || s.HasBase || s.EffectiveMethod == SVCColorMethod.Palette) return false;
             return s.AsksShift || Verdict(s, images)?.shift == true;
         }
 
@@ -975,7 +977,22 @@ namespace SpriteVariantCompressor.Editor
             EditorGUILayout.LabelField(" ", text, EditorStyles.wordWrappedMiniLabel);
         }
 
-        bool PlainActive => settings.noVariants && (isPreset || sources.Count == 1) && !settings.HasBase;
+        /// <summary>色違いの数 (画像の数。サブアセットの正規表現があれば、組の数。分けられなければ 0)。</summary>
+        int Variants => VariantCount(settings, sources);
+        int VariantCount(SpriteVariantBuildSettings s, IList<Texture2D> images) =>
+            images.Any(t => t == null) ? images.Count : PlainDrawing.VariantCount(images.Select(t => t.name).ToList(), groupPattern ?? s.subAssetPattern);
+
+        /// <summary>単純描画がオンで、実際に使えるか (プリセットでは、使えるものとして見せる)。</summary>
+        bool PlainActive => settings.noVariants && (isPreset ? !settings.HasBase : PlainDrawing.Possible(settings, Variants));
+        /// <summary>この画像で実際に使う設定 (単純描画が使えないなら、オフにしたもの)。</summary>
+        SpriteVariantBuildSettings Effective => isPreset || sources.Count == 0 ? settings : PlainDrawing.Resolve(settings, Variants);
+
+        void DrawPlainNote()
+        {
+            if (isPreset || sources.Count == 0) return;
+            string problem = PlainDrawing.Problem(settings, Variants);
+            if (problem != null) EditorGUILayout.HelpBox(problem, MessageType.Warning);
+        }
 
         /// <summary>おすすめの項目 (自動調整の中に出す。× で閉じる)。</summary>
         [NonSerialized] string _recommend;
@@ -988,7 +1005,7 @@ namespace SpriteVariantCompressor.Editor
             {
                 var f = SubAssets.WithEffective(sources, settings, x => SpriteVariantAutoTuner.Analyze(x, settings.retouch));
                 var r = previousResult?.Invoke()?.report;
-                var items = quality ? SVCRecommend.Quality(settings, f, r, SharedActive) : SVCRecommend.Size(settings, f, r, SharedActive);
+                var items = quality ? SVCRecommend.Quality(Effective, f, r, SharedActive) : SVCRecommend.Size(Effective, f, r, SharedActive);
                 string head = quality
                     ? SVCLoc.T("▲ おすすめの品質向上項目 (◎ = 容量が増えない)", "Suggested quality improvements (◎ = no size increase)")
                     : SVCLoc.T("▼ おすすめの容量削減項目 (◎ = 画質に影響しない)", "Suggested size reductions (◎ = no quality impact)");

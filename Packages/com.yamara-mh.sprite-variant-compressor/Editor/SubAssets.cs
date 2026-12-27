@@ -336,6 +336,7 @@ namespace SpriteVariantCompressor.Editor
             public string[] paths;         // 組ごとの仮のパス (IsComposite。中身は元画像から作り直せる)
             public IList<Texture2D> sources;
             public IList<string> sourcePaths;
+            public string[] inputNames;    // ビルドに渡された名前 (まとめる前の画像ごと。入力のハッシュ用)
 
             public void Dispose()
             {

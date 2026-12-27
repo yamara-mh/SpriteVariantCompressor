@@ -27,7 +27,7 @@ namespace SpriteVariantCompressor.Editor
             if (!shift && !s.alignVariants && (f?.variants ?? 2) >= 2) list.Add(I(true, "「元画像の下ごしらえ」の詳しい設定で「位置ズレを確認・補正」をオン (ずれた色違いが崩れなくなる)", "Turn on \"Check and fix misalignment\" (advanced): misaligned variants stop breaking"));
             if (s.compressionQuality < 100) list.Add(I(true, $"「ASTC 圧縮の丁寧さ」を 100 に (今 {s.compressionQuality}。時間だけ延びる)", $"Raise \"ASTC compression effort\" to 100 (now {s.compressionQuality}; only takes longer)"));
             if (s.gridSearch < 30 && s.diceBlockSize >= 0) list.Add(I(true, $"「ブロックの境目探索品質」を 30 ほどに (今 {s.gridSearch}。時間だけ延びる)", $"Raise \"Block grid search\" to about 30 (now {s.gridSearch}; only takes longer)"));
-            if (!shift && s.paletteRefinePasses < 2) list.Add(I(true, "「パレットの学習」で「パレットとインデックスの見直し回数」を 2 回に (時間だけ延びる)", "Set palette refine passes to 2 (advanced; only takes longer)"));
+            if (!shift && !s.noVariants && s.paletteRefinePasses < 2) list.Add(I(true, "「パレットの学習」で「パレットとインデックスの見直し回数」を 2 回に (時間だけ延びる)", "Set palette refine passes to 2 (advanced; only takes longer)"));
             if (point && !s.noPadding) list.Add(I(true, "ポイントなら「のりしろを用いない」をオン (画質は同じで、小さくなる)", "With Point, turn on \"No padding\" (same quality, smaller)"));
             if (!point && s.noPadding) list.Add(I(true, "補間するなら「のりしろを用いない」をオフ (区間の境目の細い筋が消える)", "With filtering, turn off \"No padding\" (removes thin lines at area borders)"));
             // 容量が増えるもの
@@ -43,7 +43,7 @@ namespace SpriteVariantCompressor.Editor
             if (s.shrinkSimpleAreas && s.shrinkDeltaE > SpriteVariantBuildSettings.DefaultShrinkDeltaE(s.filterMode))
                 list.Add(I(false, $"「縮小記録の許容色変化量」を下げる (今 {s.shrinkDeltaE:0.#})", $"Lower the shrink tolerance (now {s.shrinkDeltaE:0.#})"));
             if (s.originalFidelity < 100 && s.reuseBlocks) list.Add(I(false, $"「オリジナル維持度」を上げる (今 {s.originalFidelity}。共有の判定が厳しく、RDO も減る)", $"Raise \"Original fidelity\" (now {s.originalFidelity}; stricter sharing, less RDO)"));
-            if (!shift && f != null && f.colorRichness > 0.5f && s.gridSize < 48) list.Add(I(false, $"「パレットの大きさ」を大きく (今 {s.gridSize}。色が豊かな画像)", $"Use a larger palette (now {s.gridSize}; color-rich image)"));
+            if (!shift && !s.noVariants && f != null && f.colorRichness > 0.5f && s.gridSize < 48) list.Add(I(false, $"「パレットの大きさ」を大きく (今 {s.gridSize}。色が豊かな画像)", $"Use a larger palette (now {s.gridSize}; color-rich image)"));
             if (!float.IsNaN(margin) && margin < 0) list.Add(I(false, $"インデックスの圧縮のブロックを細かく (目安より {-margin:0.0} dB 低い)", $"Use a finer index block ({-margin:0.0} dB below the reference)"));
             return Sort(list);
         }
@@ -60,6 +60,7 @@ namespace SpriteVariantCompressor.Editor
             if (s.diceBlockSize < 0) list.Add(I(true, "「インデックスを詰める (ダイシング)」を「自動」に (透明な所・同じ所を詰める)", "Set dicing to Auto (packs out transparent and repeated areas)"));
             if (!s.reuseBlocks && s.diceBlockSize >= 0) list.Add(I(true, "「類似ブロックを共有する」をオン (同じ絵のブロックを 1 つに)", "Turn on block sharing (identical blocks stored once)"));
             if (s.gridSearch < 30 && s.diceBlockSize >= 0) list.Add(I(true, $"「ブロックの境目探索品質」を上げる (今 {s.gridSearch}。時間だけ延びる)", $"Raise \"Block grid search\" (now {s.gridSearch}; only takes longer)"));
+            if (!s.noVariants && !s.HasBase && f != null && f.variants == 1) list.Add(I(true, "色違いを作る予定がなければ「単純描画 (パレット不使用)」をオン (パレットの分だけ小さく、色も元画像に近い)", "If no color variants are planned, turn on \"Simple drawing\" (no palette to store, colors closer to the original)"));
             // 品質が少し下がるもの (目安より余裕があるほど先に)
             if (!float.IsNaN(margin) && margin >= 1.5f) list.Add(I(false, $"インデックスの圧縮のブロックを 1 段粗く (目安より {margin:0.0} dB 余裕がある)", $"Use a coarser index block ({margin:0.0} dB above the reference)"));
             if (s.noVariants && !s.autoTune && s.rdoLz4 == 0 && s.sizeTarget == 0) list.Add(I(false, "「設定を自動で決める」をオン (色違いなし。画質を目安とそろえたまま、配布サイズを減らす)", "Turn on \"Choose settings automatically\" (no variants; cuts the distribution size while keeping quality near the reference)"));
@@ -69,7 +70,7 @@ namespace SpriteVariantCompressor.Editor
             if (!shift && !point && s.optimizeImage < 40) list.Add(I(false, $"「画像の最適加工度」を上げる (今 {s.optimizeImage}。ノイズ・ディザが均されて共有・縮小が増える)", $"Raise \"Image optimization\" (now {s.optimizeImage}; smooths noise so more is shared and shrunk)"));
             if (s.reuseBlocks && s.originalFidelity > 50) list.Add(I(false, $"「オリジナル維持度」を下げる (今 {s.originalFidelity}。共有が増え、RDO も使う)", $"Lower \"Original fidelity\" (now {s.originalFidelity}; more sharing, uses RDO)"));
             if (s.reuseBlocks && s.shareDeltaE < 4f) list.Add(I(false, $"「共有の許容色変化量」を上げる (今 {s.shareDeltaE:0.#})", $"Raise the share tolerance (now {s.shareDeltaE:0.#})"));
-            if (!shift && f != null && f.colorRichness < 0.3f && s.gridSize > 16) list.Add(I(false, $"「パレットの大きさ」を小さく (今 {s.gridSize}。色の少ない画像)", $"Use a smaller palette (now {s.gridSize}; few colors)"));
+            if (!shift && !s.noVariants && f != null && f.colorRichness < 0.3f && s.gridSize > 16) list.Add(I(false, $"「パレットの大きさ」を小さく (今 {s.gridSize}。色の少ない画像)", $"Use a smaller palette (now {s.gridSize}; few colors)"));
             if (s.downscale >= 1f && !s.noVariants && f != null && f.gradientRatio >= 0.3f)
                 list.Add(I(false, "「縮小率」を 0.75 ほどに (グラデーションの多い画像は縮小しても目立ちにくい)" + (shift ? "" : "。拡大記録で細かい所は元の解像度に戻せる"), "Set \"Downscale\" to about 0.75 (gradient-heavy images hide it)"));
             return Sort(list);

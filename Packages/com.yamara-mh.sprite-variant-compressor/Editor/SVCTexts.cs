@@ -11,9 +11,9 @@
             "形が同じで、色や一部分だけが違う画像 (色違い) をまとめて、小さなデータに変換します。",
             "Combines images that share the same shape but differ in colors or in small parts (color variants) into a much smaller set of data.");
 
-        public static readonly LocText Sources = new LocText("色違い画像 (同じサイズ)", "Color variant images (same size)",
-            "変換したい色違いの画像を並べます。すべて同じ大きさ (縦横のピクセル数) である必要があります。\n並び順がそのまま色違いの番号 (0, 1, 2…) になります。",
-            "List the color variant images to convert. They must all be the same size (same width and height in pixels).\nThe order here becomes the variant number (0, 1, 2…).");
+        public static readonly LocText Sources = new LocText("画像をドロップして追加", "Drop images to add",
+            "変換したい画像を並べます。Project ウィンドウから、まとめてドロップできます。\n色違いにする画像は、同じ大きさ (縦横のピクセル数) にしてください。並び順がそのまま色違いの番号 (0, 1, 2…) になります。別々の絵を入れるときは「サブアセットの正規表現」で分けます (絵どうしは違う大きさで構いません)。",
+            "The images to convert. Drop several at once from the Project window.\nColor variants must share the same size (width and height in pixels); their order becomes the variant number (0, 1, 2…). To hold separate pictures, split them with \"Sub-asset regex\" (those may differ in size).");
 
         public static readonly LocText Build = new LocText("ビルド", "Build",
             "変換を実行します。数秒〜数十秒かかります。", "Runs the conversion. Takes a few seconds to a few tens of seconds.");
@@ -52,7 +52,7 @@
             "Lists items that could reduce size, from the image's features, the current settings and the last build (values are not changed). Items that don't affect quality (◎) come first.");
 
         public static readonly LocText Downscale = S("縮小率", "Downscale",
-            "元画像をこの大きさに縮小してから作ります (0.1〜1。1 = 縮小しない)。表示の大きさが変わらないよう、Pixels Per Unit も同じ割合で小さくします。拡大記録のブロックは元の解像度の画像から作るので、細かい所は拡大記録で取り戻せます。追加の色違いではベースと同じです。\n自動調整では、色違いなしの不透明な絵 (背景など) は 1 にします (同じ配布サイズなら、縮小せず RDO で減らす方が細部が残るため)。実行時のメモリを減らしたいときは、この項目を固定してください。",
+            "元画像をこの大きさに縮小してから作ります (0.1〜1。1 = 縮小しない)。表示の大きさが変わらないよう、Pixels Per Unit も同じ割合で小さくします。拡大記録のブロックは元の解像度の画像から作るので、細かい所は拡大記録で取り戻せます。追加の色違いではベースと同じです。\n自動調整では、単純描画のセットは 1 にします (同じ配布サイズなら、縮小せず RDO で減らす方が細部が残るため)。実行時のメモリを減らしたいときは、この項目を固定してください。",
             "全体の画素数が縮小率の 2 乗に減り、インデックスが大きく小さくなります。",
             "全体がぼやけます (拡大記録した所を除く)。品質レポートは、元画像の大きさで描いて元画像と比べます。目安の画質も、元画像を同じやり方・同じ縮小率で縮小して ASTC にしたものを、元の大きさに引き伸ばして比べます (容量の目安は、縮小しない元画像のものです)。",
             "Downscales the sources to this size before building (0.1-1; 1 = no downscaling). Pixels Per Unit is scaled by the same ratio so the display size doesn't change. Magnified blocks are made from the original-resolution image, so magnify recording restores fine detail. Additional variants use the base's setting.",
@@ -379,10 +379,10 @@
             "Larger shares more blocks, making the index smaller.",
             "Larger can merge slightly different pictures, changing small details.");
         public static readonly LocText NoVariants = S("単純描画 (パレット不使用)", "Simple drawing (no palette)",
-            "色違い画像が 1 枚だけで、今後も色違いを作る予定がないときに使います。パレットを使わず、元画像の色をそのまま (インデックスの形式で) 圧縮して素直に描きます。ダイシング・共有・縮小記録と一緒に使えます。",
+            "色違いが無く、今後も作る予定がないときに使います。画像が 1 枚のときと、「サブアセットの正規表現」で全部が別々の Sprite になるとき (例: ^(?<sub>.+)$) に使えます。色違いが 2 つ以上あるときと追加の色違いでは効かず、オフとして作ります。パレットを使わず、元画像の色をそのまま (インデックスの形式で) 圧縮して素直に描きます。ダイシング・共有・縮小記録と一緒に使えます。",
             "パレットの分だけ小さくなり、色の再現も元画像を直接圧縮したのと同じになります。ダイシング・共有・透明な外側の切り取りで、普通の Sprite より小さくできます。",
             "あとから色違いを足せません (追加の色違いのベースにもできません)。作り直しが必要です。",
-            "Use when there is only one image and no color variants are planned. No palette is used: the original's colors are compressed as is (in the index format) and drawn directly. Works with dicing, sharing and shrinking.",
+            "Use when there are no color variants and none are planned: with a single image, or when \"Sub-asset regex\" makes every image a separate sprite (such as ^(?<sub>.+)$). With two or more variants, or in an add-on set, it has no effect. No palette is used: the original's colors are compressed as is (in the index format) and drawn directly. Works with dicing, sharing and shrinking.",
             "Saves the palette, and colors match compressing the original directly. With dicing, sharing and cropping it can be smaller than a normal sprite.",
             "Color variants cannot be added later (it cannot be a base for add-ons either); it has to be rebuilt.");
 
