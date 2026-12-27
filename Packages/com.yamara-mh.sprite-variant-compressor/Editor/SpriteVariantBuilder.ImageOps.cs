@@ -479,6 +479,14 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>なめらかとみなすブロック: 元の色のばらつき (RMS、0〜255) がこれ以下 (2 倍で 0 になるように弱める)。</summary>
         internal static float RdoFlatSpread = 4f;
 
+        /// <summary>乗算済みの色 (不透明ならそのまま)。</summary>
+        static Color32 Premultiply(Color32 c) => c.a == 255 ? c
+            : new Color32((byte)((c.r * c.a + 127) / 255), (byte)((c.g * c.a + 127) / 255), (byte)((c.b * c.a + 127) / 255), c.a);
+
+        /// <summary>
+        /// 誤差は、描くときと同じ乗算済みの色で測る。透明な画素の RGB は見えず、圧縮でも保たれない (元画像が白でも黒になる) ので、
+        /// そのまま比べると、見えない色が合うだけのブロックが選ばれて、輪郭の色と形が崩れる。
+        /// </summary>
         static unsafe byte[] RdoAstc(byte[] raw, Color32[] dec, Color32[] target, float[] imp, int w, int h, int bs, float maxIncrease, out int replaced, byte[] hold = null)
         {
             replaced = 0;
@@ -496,8 +504,12 @@ namespace SpriteVariantCompressor.Editor
                 ok[b] = 1;
                 for (int y = 0; y < bs; y++)
                 {
-                    Array.Copy(dec, (y0 + y) * w + x0, block, b * T + y * bs, bs);
-                    Array.Copy(target, (y0 + y) * w + x0, want, b * T + y * bs, bs);
+                    for (int x = 0, q = (y0 + y) * w + x0, o = b * T + y * bs; x < bs; x++, q++, o++)
+                    {
+                        block[o] = Premultiply(dec[q]);
+                        want[o] = Premultiply(target[q]);
+                    }
+
                     if (im != null) Array.Copy(imp, (y0 + y) * w + x0, im, b * T + y * bs, bs);
                 }
             });
