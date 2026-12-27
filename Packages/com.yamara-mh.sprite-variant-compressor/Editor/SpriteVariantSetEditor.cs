@@ -279,7 +279,7 @@ namespace SpriteVariantCompressor.Editor
                         "なめらかなグラデーションに境目の線が出ています。「単純な箇所を縮小記録」をオフ・「RDO (LZ4 向け)」を下げる、の順に試してください (どちらも容量は増えます)。",
                         "Smooth gradients show visible lines. Try in this order: shrinking simple areas off, a lower RDO (both make the data larger).")
                     : SVCLoc.T(
-                        "なめらかなグラデーションに境目の線が出ています。「自動調整」をオンにすると、線が減るように設定を直します。手で直すなら、「パレットの圧縮」を細かく・「パレットの位置を丸める」をオフ・「最適加工度」を下げる・「パレットの大きさ」を上げる、の順に試してください。",
+                        "なめらかなグラデーションに境目の線が出ています。「自動調整」をオンにすると、線が減るように設定を直します。手で直すなら、「パレットの圧縮」を細かく・「パレットの位置を丸める」をオフ・「画像の最適加工」を弱める・「パレットの大きさ」を上げる、の順に試してください。",
                         "Smooth gradients show visible lines. Auto-tune adjusts the settings to reduce them. By hand, try in this order: finer palette compression, palette snapping off, less image optimization, a larger palette."), MessageType.Warning);
         }
 

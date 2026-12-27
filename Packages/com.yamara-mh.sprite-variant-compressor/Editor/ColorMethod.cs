@@ -50,9 +50,9 @@ namespace SpriteVariantCompressor.Editor
             if (r.useShift.Value && !s.AsksShift)
             {
                 bool Locked(string f) => s.lockedFields != null && s.lockedFields.Contains(f) || s.keepFields != null && s.keepFields.Contains(f);
-                (r.askedMagnify, r.askedOptimize) = (s.magnifyComplexAreas, s.optimizeImage);
+                (r.askedMagnify, r.askedOptimize) = (s.magnifyComplexAreas, s.OptimizeValues);
                 if (!Locked(nameof(s.magnifyComplexAreas))) r.magnifyComplexAreas = false;
-                if (!Locked(nameof(s.optimizeImage))) r.optimizeImage = 0;
+                r.TurnOffOptimize(Locked);
             }
 
             return r;
@@ -64,7 +64,7 @@ namespace SpriteVariantCompressor.Editor
             var r = s.Clone();
             r.useShift = null;
             if (s.askedMagnify.HasValue) r.magnifyComplexAreas = s.askedMagnify.Value;
-            if (s.askedOptimize.HasValue) r.optimizeImage = s.askedOptimize.Value;
+            if (s.askedOptimize != null) r.OptimizeValues = s.askedOptimize;
             r.askedMagnify = null;
             r.askedOptimize = null;
             return r;

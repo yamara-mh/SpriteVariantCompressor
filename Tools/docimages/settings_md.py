@@ -17,8 +17,9 @@ PKG = os.path.join(ROOT, 'Packages', 'com.yamara-mh.sprite-variant-compressor')
 DEFAULTS = {
     'autoTune': 'オフ', 'autoTuneMinutes': '5.0 分', 'autoTuneTrials': '3 回 (1〜40)', 'autoTuneMinDb': '−1 dB (−10〜+10)', 'autoTuneGoalDb': '0 dB (−10〜+10)', 'autoTuneTradeoff': '1 (0〜4。0 = 使わない)', 'originalFidelity': '100 (0〜100)',
     'indexBlock': 'ASTC 8x8', 'noVariants': 'オフ (色違いが 1 つのときだけ効く)',
-    'gridSize': '32 (8〜64)', 'paletteFormat': 'ASTC 4x4', 'rdoLz4': '0 (0〜100)', 'uniformBlockDeltaE': 'ΔE 1 (0〜5)',
-    'downscale': '1 (0.1〜1)', 'downscaleMethod': '復元に合わせて強調', 'optimizeImage': '25 (0〜100)', 'cropToContent': 'オフ',
+    'gridSize': '32 × 32 (8〜64。設定画面では、パレットの圧縮で無駄の出ない大きさから選ぶ)', 'paletteFormat': 'ASTC 4x4', 'rdoDeltaE': 'ΔE 1 (0〜10)', 'uniformBlockDeltaE': 'ΔE 1 (0〜5)',
+    'downscale': '1 (0.1〜1)', 'downscaleMethod': '復元に合わせて強調', 'optimizeSmoothDeltaE': 'ΔE 4 (0〜12。0 = しない)', 'optimizeFlatDeltaE': 'ΔE 0.5 (0〜3。0 = しない)', 'optimizeMirrorDeltaE': 'ΔE 2 (0〜6。0 = しない)',
+    'optimizeRedrawPixels': '3 画素 (0〜16。0 = しない)', 'optimizeStrayDeltaE': 'ΔE 80 (10〜100。100 = しない)', 'optimizeSpotDeltaE': 'ΔE 8 (1〜10。10 = しない)', 'optimizeSeamDeltaE': 'ΔE 8 (1〜10。10 = しない)', 'cropToContent': 'オフ',
     'useSkinning': 'オフ', 'alignVariants': 'オン', 'diceBlockSize': '16 px', 'reuseBlocks': 'オン', 'shareDeltaE': 'ΔE 3 (0〜30)',
     'mirrorDeltaE': 'ΔE 10 (0〜50)', 'mirrorFlipExceptDiff': 'オフ (オリジナル維持度 50 以下でオン。自動調整では線対称の一致度が維持度を超えたらオン)', 'noiseTolerance': '50 %',
     'shareByLines': 'オフ (オリジナル維持度 100 未満でオン)',
@@ -36,12 +37,14 @@ DEFAULTS = {
     'measureQuality': 'オン', 'measureBaseline': 'オン', 'compressionQuality': '100 (0〜100)', 'gridSearch': '10 (0〜100)',
     'precision': '100 (0〜100)', 'lz4AwareCost': 'オン', 'seedTries': '3 (1〜8)',
     'colorMethod': '自動判定 (色違いが 2 つ以上のときだけ出る)', 'sharedTolerance': '5 (1〜40)',
-    'sharedMapCell': '14 (4〜32。枚数が多いときは、地図の高さが 4096 に収まるように自動で広げる)',
+    'sharedMapCell': '14 px (設定画面では 6 / 8 / 10 / 14 / 20 / 28 から選ぶ。枚数が多いときは、地図の高さが 4096 に収まるように自動で広げる)',
     'sizeTarget': '0 = 決めない (0〜100。単純描画のときだけ出る)',
 }
 
 # AI エージェント向けの一覧だけに足す説明 (画面の文には無い、値の意味・古い書き方など)
 AGENT_NOTES = {
+    'rdoDeltaE': '0.108 までの `rdoLz4` (0〜100) も読める (`rdoDeltaE` = `rdoLz4` × 0.0258)。新しく書くときは使わない。',
+    'optimizeSmoothDeltaE': '0.108 までの `optimizeImage` (0〜100) も読める (7 つの項目へ振り分ける。25 が今の既定とほぼ同じ、0 は全部しない)。新しく書くときは使わない。',
     'noVariants': '色違いが 2 つ以上・追加の色違いで `true` にしても、エラーにならずオフとして作る (設定には `true` のまま残る)。',
     'colorMethod': '値: 0 = 自動判定、1 = カラーパレット、2 = カラーシフト。0.102 までの `sharedBackground: true` は、0 のときだけ 2 と同じ意味で読む (新しく書くときは使わない)。',
     'sharedTolerance': '自動調整は、既定で得が小さいときは 12 くらいまで上げる。',
@@ -96,7 +99,7 @@ def slug(h):
 
 # 分けて書くファイル: (ファイル名, 題, 入れるまとまり)
 FILES = [
-    ('settings-basic.md', '基本の設定', ['おまかせ', '圧縮とパレット', '元画像の下ごしらえ']),
+    ('settings-basic.md', '基本の設定', ['おまかせ', '圧縮とパレット', '元画像の下ごしらえ', '画像の最適加工']),
     ('settings-sharing.md', '詰め方と共有', ['詰め方と共有']),
     ('settings-detail.md', '場所ごとの細かさ・色違い・パレットの学習', ['場所ごとの細かさ', '色違いごとに形が違う部分', 'パレットの学習 (ふだんは触らなくてよい)']),
     ('settings-project.md', 'プロジェクト共通の設定', ['描き方', 'Sprite', 'いっしょに作るマテリアル', '画質の目安と測り方', 'ビルドの丁寧さ']),

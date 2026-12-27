@@ -74,7 +74,7 @@ def blur(a, r):
 
 
 # 配布サイズ (LZ4) を減らすための項目: 容量の代わりに配布サイズを書く
-LZ4_ITEMS = {'rdoLz4', 'uniformBlockDeltaE', 'lz4AwareCost'}
+LZ4_ITEMS = {'rdoDeltaE', 'uniformBlockDeltaE', 'lz4AwareCost'}
 USED = {}  # 元画像のフォルダ → ほかの項目で使った場所 (x, y, win)。同じ所ばかりにならないようにする
 
 

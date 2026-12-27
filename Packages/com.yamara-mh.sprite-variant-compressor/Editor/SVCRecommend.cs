@@ -37,8 +37,8 @@ namespace SpriteVariantCompressor.Editor
             if (shift) { }
             else if (!s.magnifyComplexAreas) list.Add(I(false, "「複雑な箇所を拡大記録」をオン (細かい所を高い解像度で)", "Turn on magnify recording (fine detail at higher resolution)"));
             else if (s.magnifyComplexAreas && s.magnifyLambda > 0.016f) list.Add(I(false, $"「拡大記録の基準」を下げる (今 {s.magnifyLambda:0.###} → {Mathf.Max(0.01f, s.magnifyLambda * 0.6f):0.###})", $"Lower \"Magnify criterion\" (now {s.magnifyLambda:0.###} -> {Mathf.Max(0.01f, s.magnifyLambda * 0.6f):0.###})"));
-            if (s.rdoLz4 > 0) list.Add(I(false, $"「RDO (LZ4 向け)」を下げる (今 {s.rdoLz4})", $"Lower \"RDO (for LZ4)\" (now {s.rdoLz4})"));
-            if (!shift && s.optimizeImage > 30) list.Add(I(false, $"「画像の最適加工度」を下げる (今 {s.optimizeImage}。細かな質感が残る)", $"Lower \"Image optimization\" (now {s.optimizeImage}; keeps fine texture)"));
+            if (s.rdoDeltaE > 0) list.Add(I(false, $"「RDO (LZ4 向け)」を下げる (今 ΔE {s.rdoDeltaE:0.##})", $"Lower \"RDO (for LZ4)\" (now ΔE {s.rdoDeltaE:0.##})"));
+            if (!shift && s.optimizeSmoothDeltaE > 4.5f) list.Add(I(false, $"「画像の最適加工」の「似た色をならす」を下げる (今 ΔE {s.optimizeSmoothDeltaE:0.#}。細かな質感が残る)", $"Lower \"Smooth similar colors\" (now ΔE {s.optimizeSmoothDeltaE:0.#}; keeps fine texture)"));
             if (s.shareDeltaE > 3f && s.reuseBlocks) list.Add(I(false, $"「共有の許容色変化量」を下げる (今 {s.shareDeltaE:0.#})", $"Lower the share tolerance (now {s.shareDeltaE:0.#})"));
             if (s.shrinkSimpleAreas && s.shrinkDeltaE > SpriteVariantBuildSettings.DefaultShrinkDeltaE(s.filterMode))
                 list.Add(I(false, $"「縮小記録の許容色変化量」を下げる (今 {s.shrinkDeltaE:0.#})", $"Lower the shrink tolerance (now {s.shrinkDeltaE:0.#})"));
@@ -63,12 +63,12 @@ namespace SpriteVariantCompressor.Editor
             if (!s.noVariants && !s.HasBase && f != null && f.variants == 1) list.Add(I(true, "色違いを作る予定がなければ「単純描画 (パレット不使用)」をオン (パレットの分だけ小さく、色も元画像に近い)", "If no color variants are planned, turn on \"Simple drawing\" (no palette to store, colors closer to the original)"));
             // 品質が少し下がるもの (目安より余裕があるほど先に)
             if (!float.IsNaN(margin) && margin >= 1.5f) list.Add(I(false, $"インデックスの圧縮のブロックを 1 段粗く (目安より {margin:0.0} dB 余裕がある)", $"Use a coarser index block ({margin:0.0} dB above the reference)"));
-            if (s.noVariants && !s.autoTune && s.rdoLz4 == 0 && s.sizeTarget == 0) list.Add(I(false, "「設定を自動で決める」をオン (色違いなし。画質を目安とそろえたまま、配布サイズを減らす)", "Turn on \"Choose settings automatically\" (no variants; cuts the distribution size while keeping quality near the reference)"));
-            if (s.rdoLz4 < 50 && !(s.noVariants && s.sizeTarget > 0)) list.Add(I(false, $"「RDO (LZ4 向け)」を上げる (今 {s.rdoLz4} → {Mathf.Min(100, s.rdoLz4 + 25)})", $"Raise \"RDO (for LZ4)\" (now {s.rdoLz4} -> {Mathf.Min(100, s.rdoLz4 + 25)})"));
+            if (s.noVariants && !s.autoTune && s.rdoDeltaE <= 1f && s.sizeTarget == 0) list.Add(I(false, "「設定を自動で決める」をオン (色違いなし。画質を目安とそろえたまま、配布サイズを減らす)", "Turn on \"Choose settings automatically\" (no variants; cuts the distribution size while keeping quality near the reference)"));
+            if (s.rdoDeltaE < 2f && !(s.noVariants && s.sizeTarget > 0)) list.Add(I(false, $"「RDO (LZ4 向け)」を上げる (今 ΔE {s.rdoDeltaE:0.##} → {s.rdoDeltaE + 0.5f:0.##})", $"Raise \"RDO (for LZ4)\" (now ΔE {s.rdoDeltaE:0.##} -> {s.rdoDeltaE + 0.5f:0.##})"));
             if (shift && s.sharedTolerance < 12) list.Add(I(false, $"「カラーシフトの許容誤差」を上げる (今 {s.sharedTolerance} → {Mathf.Min(12, s.sharedTolerance + 3)}。専用のブロックが減る)", $"Raise the color shift tolerance (now {s.sharedTolerance} -> {Mathf.Min(12, s.sharedTolerance + 3)}; fewer own blocks)"));
             if (!shift && s.magnifyComplexAreas && s.magnifyLambda < 0.05f) list.Add(I(false, $"「拡大記録の基準」を上げる (今 {s.magnifyLambda:0.###} → {s.magnifyLambda * 1.6f:0.###})", $"Raise \"Magnify criterion\" (now {s.magnifyLambda:0.###} -> {s.magnifyLambda * 1.6f:0.###})"));
-            if (!shift && !point && s.optimizeImage < 40) list.Add(I(false, $"「画像の最適加工度」を上げる (今 {s.optimizeImage}。ノイズ・ディザが均されて共有・縮小が増える)", $"Raise \"Image optimization\" (now {s.optimizeImage}; smooths noise so more is shared and shrunk)"));
-            if (s.reuseBlocks && s.originalFidelity > 50) list.Add(I(false, $"「オリジナル維持度」を下げる (今 {s.originalFidelity}。共有が増え、RDO も使う)", $"Lower \"Original fidelity\" (now {s.originalFidelity}; more sharing, uses RDO)"));
+            if (!shift && !point && s.optimizeSmoothDeltaE < 5.5f) list.Add(I(false, $"「画像の最適加工」の「似た色をならす」を上げる (今 ΔE {s.optimizeSmoothDeltaE:0.#}。ノイズ・ディザが均されて共有・縮小が増える)", $"Raise \"Smooth similar colors\" (now ΔE {s.optimizeSmoothDeltaE:0.#}; smooths noise so more is shared and shrunk)"));
+            if (s.reuseBlocks && s.originalFidelity > 50) list.Add(I(false, $"「オリジナル維持度」を下げる (今 {s.originalFidelity}。共有が増え、RDO も強くなる)", $"Lower \"Original fidelity\" (now {s.originalFidelity}; more sharing, stronger RDO)"));
             if (s.reuseBlocks && s.shareDeltaE < 4f) list.Add(I(false, $"「共有の許容色変化量」を上げる (今 {s.shareDeltaE:0.#})", $"Raise the share tolerance (now {s.shareDeltaE:0.#})"));
             if (!shift && !s.noVariants && f != null && f.colorRichness < 0.3f && s.gridSize > 16) list.Add(I(false, $"「パレットの大きさ」を小さく (今 {s.gridSize}。色の少ない画像)", $"Use a smaller palette (now {s.gridSize}; few colors)"));
             if (s.downscale >= 1f && !s.noVariants && f != null && f.gradientRatio >= 0.3f)

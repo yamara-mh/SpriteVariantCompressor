@@ -2,11 +2,11 @@
 indexBlock	expr	1	ASTC 4x4={"indexBlock":4};ASTC 8x8 (既定)={};ASTC 12x12={"indexBlock":12}
 gridSize	grad	1	16={"gridSize":16};32 (既定)={};64={"gridSize":64}
 paletteFormat	expr	1	無圧縮={"paletteFormat":0};ASTC 4x4 (既定)={};ASTC 6x6={"paletteFormat":6};ASTC 8x8={"paletteFormat":8}
-rdoLz4	expr	1	0 (既定)={};50={"rdoLz4":50};100={"rdoLz4":100}
+rdoDeltaE	expr	1	0={"rdoDeltaE":0};1 (既定)={};3={"rdoDeltaE":3}
 uniformBlockDeltaE	grad	1	ΔE 0={"uniformBlockDeltaE":0};ΔE 1 (既定)={};ΔE 5={"uniformBlockDeltaE":5}
 downscale	expr	1	0.25={"downscale":0.25};0.5={"downscale":0.5};1 (既定)={}
 downscaleMethod	expr	1	強調 (既定)={"downscale":0.5};エリア平均={"downscale":0.5,"downscaleMethod":0};Lanczos={"downscale":0.5,"downscaleMethod":2};最近傍={"downscale":0.5,"downscaleMethod":3}
-optimizeImage	noisy	1	0={"optimizeImage":0};25 (既定)={};100={"optimizeImage":100}
+optimizeSmoothDeltaE	noisy	1	0={"optimizeSmoothDeltaE":0};4 (既定)={};12={"optimizeSmoothDeltaE":12}
 alignVariants	shifted	1	オン (既定)={};オフ={"alignVariants":false}
 diceBlockSize	expr	1	詰めない={"diceBlockSize":-1};16 px (既定)={};128 px={"diceBlockSize":128}
 reuseBlocks	tiles	1	オフ={"reuseBlocks":false};オン (既定)={}

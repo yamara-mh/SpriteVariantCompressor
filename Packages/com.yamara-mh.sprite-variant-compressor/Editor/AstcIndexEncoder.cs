@@ -50,6 +50,33 @@ namespace SpriteVariantCompressor.Editor
                     for (int d = 0; d < D; d++) nodes[d * GG + i] = Math.Max(0, Math.Min(1, cells[i * D + d]));
             }
 
+            CellTable(CellTable t, float[] nodes, float[] X)
+            {
+                (G, K, gw, piece) = (t.G, t.K, t.gw, t.piece);
+                this.nodes = nodes;
+                this.X = X;
+            }
+
+            /// <summary>誤差を ΔE の 2 乗で測る表 (値を (L*, a*, b*) × 不透明度、不透明度 × 100 にしたもの)。</summary>
+            public CellTable InLab()
+            {
+                int GG = G * G;
+                var lut = SpriteVariantBuilder.DiceLayout.LinLut;
+                var n = new float[nodes.Length];
+                var cell = new float[GG * 4];
+                for (int k = 0; k < K; k++)
+                {
+                    for (int i = 0; i < GG; i++)
+                        for (int c = 0; c < 4; c++) cell[i * 4 + c] = nodes[(k * 4 + c) * GG + i];
+                    var lab = BurstOps.LabPremul(cell, lut, true);
+                    for (int i = 0; i < GG; i++)
+                        for (int c = 0; c < 4; c++) n[(k * 4 + c) * GG + i] = lab[i * 4 + c];
+                    BurstOps.Return(lab);
+                }
+
+                return new CellTable(this, n, BurstOps.LabPremul(X, lut, true));
+            }
+
             internal unsafe AstcBurst.Cells Ptr(float* n, float* x, float* g, int* p) => new AstcBurst.Cells { nodes = n, X = x, gw = g, piece = p, GG = G * G, K = K };
         }
 
@@ -154,7 +181,7 @@ namespace SpriteVariantCompressor.Editor
         internal const int RdoWindow = 4000;
 
         /// <summary>
-        /// LZ4 向け: ブロックを、前 (LZ4 の窓の中) にある別のブロックと同じバイト列にする。色にしたあとの誤差 (2 乗和) の増え方が画素あたり limit 以下のときだけ。
+        /// LZ4 向け: ブロックを、前 (LZ4 の窓の中) にある別のブロックと同じバイト列にする。色にしたあとの誤差 (cells の 2 乗和。InLab なら ΔE の 2 乗) の増え方が画素あたり limit 以下のときだけ。
         /// dec は展開した値 (書き換える)。
         /// </summary>
         public static unsafe byte[] Rdo(byte[] raw, Color32[] dec, int w, int h, int bs, CellTable cells, float limit, out int replaced, out double increase)
@@ -182,17 +209,19 @@ namespace SpriteVariantCompressor.Editor
 
             int[] id = ContentIds(raw), last = Enumerable.Repeat(-1, nb).ToArray(), pick = new int[batch];
             var inc = new float[batch];
+            var cap = BlockCaps(cells, w, bs, bx, ok, limit);
             var tabs = new float[batch * T * GG];
             fixed (float* pn = cells.nodes, px = cells.X, pg = cells.gw, pt = tabs, pinc = inc)
             fixed (int* pp = cells.piece, pid = id, pl = last, pk = pick)
             fixed (short* pc = cell)
             fixed (byte* po = ok)
+            fixed (float* pcap = cap)
                 for (int from = 0; from < nb; from += batch)
                 {
                     var ctx = new AstcBurst.IndexRdoCtx
                     {
                         cells = cells.Ptr(pn, px, pg, pp), cell = pc, ok = po, id = pid, last = pl, tabs = pt, inc = pinc, pick = pk,
-                        w = w, bs = bs, from = from, count = Math.Min(batch, nb - from), window = RdoWindow, cap = limit * T,
+                        w = w, bs = bs, from = from, count = Math.Min(batch, nb - from), window = RdoWindow, cap = pcap,
                     };
                     BurstOps.Run(AstcBurst.IndexRdoF, ref ctx, ctx.count);
                     AstcBurst.IndexRdoSerialF.Invoke(&ctx, 0);
@@ -207,6 +236,47 @@ namespace SpriteVariantCompressor.Editor
                 }
 
             return r;
+        }
+
+        /// <summary>
+        /// ブロックごとの、増えてよい誤差 (ΔE の 2 乗の和)。なめらかな所では、画素ごとの差が小さくても、ブロックごとの色のずれが四角く見えるので、
+        /// ΔE で半分まで厳しくする (色の RDO が平均のずれを二重に数えるのと同じ)。見分けられない差 (RdoFloor) までは、どこでも許す。
+        /// </summary>
+        static float[] BlockCaps(CellTable cells, int w, int bs, int bx, byte[] ok, float limit)
+        {
+            int T = bs * bs, K = cells.K;
+            var X = cells.X;
+            float per = limit / K, floor = Math.Min(per, SpriteVariantBuilder.RdoFloor * SpriteVariantBuilder.RdoFloor);
+            var cap = new float[ok.Length];
+            System.Threading.Tasks.Parallel.For(0, ok.Length, b =>
+            {
+                if (ok[b] == 0) return;
+                int x0 = b % bx * bs, y0 = b / bx * bs;
+                for (int k = 0; k < K; k++)
+                {
+                    double var = 0;
+                    for (int c = 0; c < 4; c++)
+                    {
+                        double s = 0, s2 = 0;
+                        int n = 0;
+                        for (int t = 0; t < T; t++)
+                        {
+                            int p = (y0 + t / bs) * w + x0 + t % bs;
+                            if (cells.piece != null && cells.piece[p] < 0) continue;
+                            float v = X[(p * K + k) * 4 + c];
+                            s += v;
+                            s2 += v * v;
+                            n++;
+                        }
+
+                        if (n > 0) var += Math.Max(0, s2 / n - s / n * (s / n));
+                    }
+
+                    float flat = Math.Max(0, Math.Min(1, 2 - (float)Math.Sqrt(var) / SpriteVariantBuilder.RdoFlatSpread));
+                    cap[b] += Math.Max(floor, per / ((1 + flat) * (1 + flat))) * T;
+                }
+            });
+            return cap;
         }
 
         /// <summary>ブロック s のバイト列と展開した値を、ブロック b に写す (前から順に呼ぶ)。</summary>
