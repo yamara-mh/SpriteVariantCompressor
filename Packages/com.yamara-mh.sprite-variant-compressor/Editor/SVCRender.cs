@@ -24,8 +24,9 @@ namespace SpriteVariantCompressor.Editor
             var palPng = data.palettePng ?? FromB64(data.palettePngBase64);
             int iw = data.indexWidth, ih = data.indexHeight;
             Color32[] index = null;
-            var fmt = SVCFormats.ToTextureFormat(data.settings != null ? data.settings.indexBlock : SVCFormat.ASTC_6x6);
-            if (astc != null && iw > 0 && ih > 0 && astc.Length == SVCFormats.Bytes(data.settings.indexBlock, iw, ih))
+            var block = data.IsAddOn ? data.indexBlock : data.settings != null ? data.settings.indexBlock : SVCFormat.ASTC_6x6; // 追加の色違いはベースの形式
+            var fmt = SVCFormats.ToTextureFormat(block);
+            if (astc != null && iw > 0 && ih > 0 && astc.Length == SVCFormats.Bytes(block, iw, ih))
             {
                 // その GPU で使えない形式 (PC での ASTC) を直接 new すると警告が出るので、空の画像を圧縮して器を作り、中身を差し替える
                 var tex = new Texture2D(iw, ih, TextureFormat.RGBA32, false, true);

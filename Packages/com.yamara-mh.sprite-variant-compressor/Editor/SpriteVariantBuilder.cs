@@ -261,6 +261,8 @@ namespace SpriteVariantCompressor.Editor
             bool tuned = settings.autoTune;
             var hs = tuned ? SpriteVariantAutoTuner.Normalize(settings) : settings.Clone();
             hs.useGpu = true;
+            // 最適加工がオフなら、残してある 7 項目の値は使わない
+            if (!hs.optimizeEnabled) hs.SetOptimize(0);
             // プリセットの GUID・固定は結果に関わらないので除く (値は入れてある)。固定は自動調整の結果だけ変える
             string keep = tuned && settings.keepFields != null ? string.Join(",", settings.keepFields.OrderBy(x => x, StringComparer.Ordinal)) : "";
             hs.presetGuid = "";
@@ -273,7 +275,7 @@ namespace SpriteVariantCompressor.Editor
             // 使っていない項目は文字列に入れない (結果に関わらないので、作り直しにならないように)
             string json = JsonUtility.ToJson(hs).Replace("\"presetGuid\":\"\",\"lockedFields\":[],\"autoBounds\":[],", "").Replace("\"useSkinning\":false,", "");
             // 持ち方は、決まった結果だけを見る
-            json = MethodFields.Replace(json, "");
+            json = MethodFields.Replace(json, "").Replace("\"optimizeEnabled\":true,", "").Replace("\"optimizeEnabled\":false,", "");
             if (UsesShared(settings, sourcePaths.Count)) json += "shift";
             else json = SharedFields.Replace(json, "");
             h.Append(json);
@@ -378,6 +380,9 @@ namespace SpriteVariantCompressor.Editor
                 return;
             }
 
+            if (settings.HasBase && settings.useShift == true)
+                throw new InvalidOperationException(SVCLoc.T("「カラーシフト」は複数の Sprite を入れるセットでは使えません", "\"Color Shift\" cannot be used with sub-assets"));
+
             // ---- 複数の Sprite: 組ごとにサブアセットを 1 枚にまとめて、それを色違い画像として作る
             var baseData = settings.HasBase ? SvcSetFile.ReadHeaderOnly(AssetDatabase.GUIDToAssetPath(settings.baseSetGuid)) : null;
             var parts = SubAssets.Compose(sources, sourcePaths, settings, baseData);
@@ -407,7 +412,7 @@ namespace SpriteVariantCompressor.Editor
                     throw new InvalidOperationException(SVCLoc.T("カラーシフトでは、並べ方の予測は使えません (そのままビルドしてください)", "Layout prediction is not available with Color Shift (just build)"));
                 Quality.Metric = settings.qualityMetric;
                 BurstOps.Warm();
-                if (settings.autoTune)
+                if (settings.autoTune && !settings.HasBase) // 追加の色違いは、地図のほかに選ぶものが無い
                 {
                     // 何通りか試して一番良い設定を使う。試行は拡大記録なしなので、使うなら選んだ設定で作り直す
                     var tune = SpriteVariantAutoTuner.Tune(sources, sourcePaths, settings, variantNames);
@@ -421,6 +426,7 @@ namespace SpriteVariantCompressor.Editor
                 else data = BuildShared(sources, sourcePaths, settings, variantNames, out log);
 
                 log += MeasureEnlarged(data, sources, settings);
+                ReturnBorrowedIndex(data);
                 Flip.ClearCache();
                 BurstOps.ClearPool();
                 WriteResult(res, options, data, log, settings, inputHash, sw);
@@ -500,6 +506,7 @@ namespace SpriteVariantCompressor.Editor
         {
             string path = res.path;
             data.settings = PlainDrawing.AsAsked(data.settings);
+            data.settings.NormalizeOptimize();
             data.inputHash = inputHash.ToString();
             data.report.buildSeconds = (float)sw.Elapsed.TotalSeconds;
             data.buildTime = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
@@ -589,6 +596,7 @@ namespace SpriteVariantCompressor.Editor
                 Quality.Metric = settings.qualityMetric;
                 var shared = BuildShared(sources, sourcePaths, settings, variantNames, out logText);
                 logText += MeasureEnlarged(shared, sources, settings);
+                ReturnBorrowedIndex(shared);
                 Flip.ClearCache();
                 BurstOps.ClearPool();
                 shared.settings = PlainDrawing.AsAsked(shared.settings);

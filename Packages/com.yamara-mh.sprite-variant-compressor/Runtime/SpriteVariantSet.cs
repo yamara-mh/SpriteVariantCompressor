@@ -37,6 +37,8 @@ namespace SpriteVariantCompressor
         public bool plain;
         /// <summary>カラーシフト (朝・昼・夜など): 丸ごと入っている基準の絵の番号。ほかの絵は、基準の絵に色の変化の地図 (palette に入っている) を当てて描く。</summary>
         public int sharedBase;
+        /// <summary>カラーシフトの追加の色違い: 基準の絵はベースのセットのもので、このセットの色違いは全部、地図を当てて描く。</summary>
+        public bool sharedAddOn;
         /// <summary>色の変化の地図の、1 枚あたりの点の数 (0 = カラーシフトを使っていない)。</summary>
         public Vector2Int mapNodes;
         /// <summary>白さの係数の地図も持つ (白い柄を残して地の色相だけを変える絵。読み込みが 1 回増える)。</summary>
@@ -96,8 +98,8 @@ namespace SpriteVariantCompressor
         {
             get
             {
-                // カラーシフト: x = -1 (不透明な絵) か -2 (透明な所のある絵)、(基準の絵の番号, 1 / 地図の幅, 1 / 地図の高さ)
-                if (IsShared) return new Vector4(sharedAlpha ? -2f : -1f, sharedBase, 1f / palette.width, 1f / palette.height);
+                // カラーシフト: x = -1 (不透明な絵) か -2 (透明な所のある絵)、(基準の絵の番号 (追加の色違いは -1 - 番号), 1 / 地図の幅, 1 / 地図の高さ)
+                if (IsShared) return new Vector4(sharedAlpha ? -2f : -1f, sharedAddOn ? -1 - sharedBase : sharedBase, 1f / palette.width, 1f / palette.height);
                 if (plain) return Vector4.zero; // x = 0: パレットを使わない
                 float g = Mathf.Max(2, gridSize);
                 float k = Mathf.Max(1, VariantCount);
@@ -108,7 +110,7 @@ namespace SpriteVariantCompressor
         }
 
         /// <summary>カラーシフト: 絵の中の位置 (0〜1。頂点の UV1) を地図の点の位置に変える倍率 (x, y)、白さの係数の地図までの高さ (z、テクセル。0 = 無い)、地図の 1 枚分の高さ (w、テクセル)。使わないなら 0。</summary>
-        public Vector4 MapParams => IsShared ? new Vector4(mapNodes.x - 1, mapNodes.y - 1, mapWhite ? mapNodes.y * (VariantCount - 1) : 0, mapNodes.y) : Vector4.zero;
+        public Vector4 MapParams => IsShared ? new Vector4(mapNodes.x - 1, mapNodes.y - 1, mapWhite ? mapNodes.y * (sharedAddOn ? VariantCount : VariantCount - 1) : 0, mapNodes.y) : Vector4.zero;
 
         /// <summary>描くときの補間 (0 = ポイント、1 = バイリニア、2 = FSR 1 (EASU))。</summary>
         public int filter = 1;

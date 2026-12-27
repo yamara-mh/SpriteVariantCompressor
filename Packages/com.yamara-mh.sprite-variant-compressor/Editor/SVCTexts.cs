@@ -43,13 +43,13 @@
             "ビルドせずに、画像の特徴・最低限と目標の画質・オリジナル維持度から各種の値を決めて設定に入れます (自動調整の最初の設定と同じ)。決めた値でそのまま作れるよう、自動調整はオフにします。",
             "Without building, sets the values from the image's features, the minimum and goal quality and original fidelity (the same as auto-tune's starting point). Auto-tune is turned off so you can build with these values as they are.");
 
-        public static readonly LocText RecommendQuality = new LocText("おすすめの品質向上項目", "Suggest quality improvements",
-            "画像の特徴・今の設定・前のビルドの結果から、画質を上げられそうな項目を挙げます (値は変えません)。容量が増えない項目 (◎) を先に並べます。",
-            "Lists items that could improve quality, from the image's features, the current settings and the last build (values are not changed). Items that don't increase size (◎) come first.");
+        public static readonly LocText RecommendQuality = new LocText("1 つずつ確認しながら設定", "Confirm one by one",
+            "画像の特徴・今の設定・前のビルドの結果から、画質を上げられそうな項目を 1 つずつ尋ねます。「はい」で設定、「スキップ」で次へ、「やめる」で終わります (それまでに「はい」にした分は残ります)。容量が増えない項目を先に尋ねます。",
+            "Asks one by one about settings that could improve quality, from the image's features, the current settings and the last build. Yes applies it, Skip moves on, Stop ends (what you accepted is kept). Settings that don't increase size come first.");
 
-        public static readonly LocText RecommendSize = new LocText("おすすめの容量削減項目", "Suggest size reductions",
-            "画像の特徴・今の設定・前のビルドの結果から、容量を下げられそうな項目を挙げます (値は変えません)。画質に影響しない項目 (◎) を先に並べます。",
-            "Lists items that could reduce size, from the image's features, the current settings and the last build (values are not changed). Items that don't affect quality (◎) come first.");
+        public static readonly LocText RecommendSize = new LocText("1 つずつ確認しながら設定", "Confirm one by one",
+            "画像の特徴・今の設定・前のビルドの結果から、容量を減らせそうな項目を 1 つずつ尋ねます。「はい」で設定、「スキップ」で次へ、「やめる」で終わります (それまでに「はい」にした分は残ります)。画質が下がらない項目を先に尋ねます。",
+            "Asks one by one about settings that could reduce size, from the image's features, the current settings and the last build. Yes applies it, Skip moves on, Stop ends (what you accepted is kept). Settings that don't lower quality come first.");
 
         public static readonly LocText Downscale = S("縮小率", "Downscale",
             "元画像をこの大きさに縮小してから作ります (0.1〜1。1 = 縮小しない)。表示の大きさが変わらないよう、Pixels Per Unit も同じ割合で小さくします。拡大記録のブロックは元の解像度の画像から作るので、細かい所は拡大記録で取り戻せます。追加の色違いではベースと同じです。\n自動調整では、単純描画のセットは 1 にします (同じ配布サイズなら、縮小せず RDO で減らす方が細部が残るため)。実行時のメモリを減らしたいときは、この項目を固定してください。",
@@ -83,12 +83,12 @@
             "Maximum memory (MB) for cached intermediate results; the oldest are dropped beyond it. 0 disables caching. The default is 2% of this PC's memory (320 MB for 16 GB).");
 
         public static readonly LocText BaseSet = S("ベースのセット (追加の色違い)", "Base set (add-on variants)",
-            "ここにセットを指定すると「追加の色違い」になります。インデックス画像はベースのセットのものを共通で使い、このセットはパレットだけを持ちます。あとから AssetBundle などで色違いを追加で配るときに使います。指定すると、インデックスに関わる項目 (灰色) はベースと同じになり変えられません。",
+            "ここにセットを指定すると「追加の色違い」になります。インデックス画像はベースのセットのものを共通で使い、このセットはパレットだけ (ベースがカラーシフトなら、色の変化の地図だけ) を持ちます。あとから AssetBundle などで色違いを追加で配るときに使います。指定すると、インデックスに関わる項目 (灰色) はベースと同じになり変えられません。",
             "追加の色違い 1 つあたりの容量がパレット (32 x 32・ASTC 4x4 で 1 KB) だけになり、とても小さくなります。ベースを作り直さずに色違いを増やせます。",
-            "インデックスは追加の色違いに合わせて作られていないので、ベースに無い色や形の部分はうまく再現できず、画質が下がります。ベースを作り直すとインデックスが変わるので、追加のセットもすべて作り直しが必要です (配布済みのものは作り直して配り直す必要があります)。画像サイズはベースと同じにしてください。",
-            "Setting a set here makes this an add-on. The index image of the base set is shared, and this set only holds palettes. Use it to ship extra color variants later (e.g. via AssetBundles). Index-related items (grayed out) follow the base and cannot be changed.",
+            "カラーシフトでは専用のブロックを持てないので、ベースと模様や形の違う所は崩れます (レポートに、地図で表しきれない所の割合が出ます)。インデックスは追加の色違いに合わせて作られていないので、ベースに無い色や形の部分はうまく再現できず、画質が下がります。ベースを作り直すとインデックスが変わるので、追加のセットもすべて作り直しが必要です (配布済みのものは作り直して配り直す必要があります)。画像サイズはベースと同じにしてください。",
+            "Setting a set here makes this an add-on. The index image of the base set is shared, and this set only holds palettes (or, if the base uses Color Shift, only color maps). Use it to ship extra color variants later (e.g. via AssetBundles). Index-related items (grayed out) follow the base and cannot be changed.",
             "Each add-on variant costs only a palette (1 KB at 32 x 32 with ASTC 4x4). You can add variants without rebuilding the base.",
-            "The index was not made for the add-on variants, so colors or shapes the base lacks are reproduced poorly, which costs quality. Rebuilding the base changes its index, so every add-on must be rebuilt (and redistributed). Use the same image size as the base.");
+            "With Color Shift an add-on can't have its own blocks, so places whose pattern or shape differs from the base break (the report shows how much the map could not express). The index was not made for the add-on variants, so colors or shapes the base lacks are reproduced poorly, which costs quality. Rebuilding the base changes its index, so every add-on must be rebuilt (and redistributed). Use the same image size as the base.");
 
         // ------------------------------------------------------------------ 設定: 自動調整
         public static readonly LocText AutoTune = S("設定を自動で決める", "Choose settings automatically",
@@ -155,10 +155,10 @@
             "Larger numbers make noise at color edges, banding in gradients and blur more likely. HDR is slightly coarser for normal images (Unity's encoder).");
 
         public static readonly LocText GridSize = S("パレットの大きさ", "Palette size",
-            "色違いごとに作る「色見本 (パレット)」の 1 辺のマス数です。今の「パレットの圧縮」で無駄の出ない大きさから選びます。無圧縮なら 1 色違いあたり 16 x 16 で 1 KB、32 x 32 で 4 KB、64 x 64 で 16 KB です。\nパレットを ASTC で圧縮するときは、圧縮のブロックの大きさの倍数にすると無駄がありません。倍数でないと、ブロックの倍数に切り上げた大きさの分の容量を使い、余ったマスは使われません (例: 6x6 で 32 → 36 x 36 分の容量)。",
+            "色違いごとに作る「色見本 (パレット)」の 1 辺のマス数です。今の「パレットの圧縮」で無駄の出ない大きさから選びます。圧縮を変えると、選んでいた大きさ以上で、その圧縮に合う一番小さい大きさに変わります (例: 32 → 5x5 で 35)。無圧縮なら 1 色違いあたり 16 x 16 で 1 KB、32 x 32 で 4 KB、64 x 64 で 16 KB です。\nパレットを ASTC で圧縮するときは、圧縮のブロックの大きさの倍数にすると無駄がありません。倍数でないと、ブロックの倍数に切り上げた大きさの分の容量を使い、余ったマスは使われません (例: 6x6 で 32 → 36 x 36 分の容量)。",
             "マスが多いほど、細かい色の違いやたくさんの色を正確に表せます。",
             "マスが多いほどデータが増え、マップの座標が細かくなるぶん圧縮のずれの影響も受けやすくなります。色の少ない画像では無駄になります。",
-            "Number of cells along one side of each variant's color sample sheet (palette). Choose from the sizes that waste nothing with the current palette compression. Uncompressed, it is 1 KB per variant at 16 x 16, 4 KB at 32 x 32, 16 KB at 64 x 64.\nWhen the palette is ASTC-compressed, a multiple of the compression block size wastes nothing. Otherwise the size is rounded up to a block multiple and the extra cells are unused (e.g. 32 with 6x6 costs 36 x 36).",
+            "Number of cells along one side of each variant's color sample sheet (palette). Choose from the sizes that waste nothing with the current palette compression. Changing the compression moves this to the smallest fitting size that is not below the one you chose (e.g. 32 becomes 35 with 5x5). Uncompressed, it is 1 KB per variant at 16 x 16, 4 KB at 32 x 32, 16 KB at 64 x 64.\nWhen the palette is ASTC-compressed, a multiple of the compression block size wastes nothing. Otherwise the size is rounded up to a block multiple and the extra cells are unused (e.g. 32 with 6x6 costs 36 x 36).",
             "More cells represent fine color differences and many colors more accurately.",
             "More cells use more data and make the map more sensitive to compression errors. Wasted on images with few colors.");
 
@@ -418,6 +418,14 @@
             "Higher gives better quality at the same size.",
             "Higher builds take longer. Lower it to around 50 only when building many sets for testing.");
 
+        public static readonly LocText OptimizeEnabled = S("最適加工を使う", "Use image optimization",
+            "ビルドの最初に、圧縮やブロックの共有で扱いやすいように、元画像をわずかに描き直します (元のファイルは変えません)。オフにすると下の項目をまとめて使わなくなり、値は残るので、オンに戻せば元どおりです。",
+            "ノイズや小さな揺れが減り、共有・縮小できる所が増えて容量が減ります。",
+            "細かい質感や、意図したディザが少し失われることがあります。",
+            "At the start of the build, slightly redraws the source so that compression and block sharing work better (the files are untouched). Turning it off disables all the items below at once; their values are kept, so turning it back on restores them.",
+            "Less noise and small wobble, so more is shared and shrunk and the data gets smaller.",
+            "Fine texture and intended dithering may be slightly lost.");
+
         public static readonly LocText OptimizeSmooth = S("似た色をならす (ΔE)", "Smooth similar colors (ΔE)",
             "ビルドの最初に、見分けにくい色の揺れ・ノイズ・ディザを均します。となりの画素との色の差がこの値くらいまでを「同じ色の揺れ」とみなします (ΔE 0〜12。既定 4。0 = しない)。線や模様など、差がこれより大きい所は残します。全部の色違いをまとめて加工し、不透明度は変えません。",
             "ノイズやディザが消えて圧縮のノイズが減り、ブロックの共有・縮小記録もされやすくなります。",
@@ -473,10 +481,6 @@
             "Blends color offsets at the borders between shared blocks and their neighbors. Applies to borders whose offset is at least this much (ΔE 1–10, default 8, 10 = off). Lower blends smaller offsets too.",
             "Block-shaped borders become harder to see.",
             "Lower shifts more colors around the borders away from the original, which may compress slightly worse.");
-
-        public static readonly LocText SuggestOptimize = new LocText("この項目だけ画像の特徴から設定", "Set only these from image features",
-            "最適加工の値だけを、画像の特徴・最低限と目標の画質 (目安の画質との差)・オリジナル維持度から決めます。固定した項目は変えません。",
-            "Sets only the optimization values, from the image's features, the minimum and goal quality (relative to the reference) and original fidelity. Locked items are not changed.");
 
         public static readonly LocText Lz4AwareCost = S("LZ4 で圧縮したあとの大きさで損得を判断", "Judge costs after LZ4",
             "縮小・共有・区間の分け方などの損得を、AssetBundle の LZ4 で圧縮したあとの大きさで判断します。Sprite の頂点・三角形のデータは LZ4 でよく縮み (約 55 %)、インデックスの ASTC はあまり縮まない (約 85 %) ので、四角形 1 つの重みを約 0.65 倍にします。",

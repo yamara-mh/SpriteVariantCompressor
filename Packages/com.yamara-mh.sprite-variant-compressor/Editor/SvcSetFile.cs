@@ -169,6 +169,10 @@ namespace SpriteVariantCompressor.Editor
         public bool mapWhite;              // 白さの係数の地図 (RGB) が、全部の絵の 1 枚目の地図の上に同じ並びで続く
         public bool sharedAlpha;           // 透明な所のある絵 (false = 全部不透明。描くときアルファを必ず 1 にする)
         public bool IsShared => mapNodesX > 0;
+        /// <summary>色の変化の地図の枚数: 基準以外の絵の数。追加の色違いは、基準の絵がベースのセットにあるので、全部の色違いの分。</summary>
+        internal int MapCount => IsAddOn ? VariantCount : VariantCount - 1;
+        /// <summary>色違い k の地図が、縦に並べた地図の何段目か。</summary>
+        internal int MapRow(int k) => IsAddOn ? k : SpriteVariantBuilder.SharedMap.Row(k, sharedBase);
         /// <summary>
         /// カラーシフト: 区間 r が専用のブロックか (地図を当てずにそのまま描く)。基準の絵の区間は全部の色違いで描く (0) か、
         /// 透ける専用のブロックの下で一部の色違いだけ描かない (その場合も、基準の絵の番号のビットは必ず立っている)。
