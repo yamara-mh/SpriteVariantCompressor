@@ -45,17 +45,37 @@ namespace SpriteVariantCompressor.Editor
         {
             if (s.useShift.HasValue) return s;
             var r = s.Clone();
-            bool can = paths.Count > 1 && !s.HasBase;
-            r.useShift = can && (s.AsksShift || s.EffectiveMethod == SVCColorMethod.Auto && Judge(paths, s).shift);
+            if (s.HasBase)
+            {
+                // 追加の色違いは、ベースと同じ持ち方
+                r.useShift = BaseIsShift(s.baseSetGuid);
+                return r;
+            }
+
+            r.useShift = paths.Count > 1 && (s.AsksShift || s.EffectiveMethod == SVCColorMethod.Auto && Judge(paths, s).shift);
             if (r.useShift.Value && !s.AsksShift)
             {
                 bool Locked(string f) => s.lockedFields != null && s.lockedFields.Contains(f) || s.keepFields != null && s.keepFields.Contains(f);
                 (r.askedMagnify, r.askedOptimize) = (s.magnifyComplexAreas, s.OptimizeValues);
                 if (!Locked(nameof(s.magnifyComplexAreas))) r.magnifyComplexAreas = false;
-                r.TurnOffOptimize(Locked);
+                if (!Locked(nameof(s.optimizeEnabled))) r.TurnOffOptimize(Locked);
             }
 
             return r;
+        }
+
+        /// <summary>追加の色違いのベース (をたどった一番元) が、カラーシフトのセットか。</summary>
+        internal static bool BaseIsShift(string guid)
+        {
+            for (int depth = 0; depth < 8; depth++)
+            {
+                var d = SvcSetFile.ReadCached(AssetDatabase.GUIDToAssetPath(guid));
+                if (d == null) return false;
+                if (!d.IsAddOn) return d.IsShared;
+                guid = d.baseSetGuid;
+            }
+
+            return false;
         }
 
         /// <summary>Resolve で変えた項目を、利用者が決めた値に戻したもの (.svcset に保存する設定)。</summary>

@@ -477,6 +477,13 @@ namespace SpriteVariantCompressor.Editor
 
         // ------------------------------------------------------------------ パレット
 
+        /// <summary>size 以上で、パレットの圧縮のブロックで無駄が出ない (倍数の) 一番小さいパレットの大きさ (作れるのは 128 まで)。</summary>
+        public static int FitPalette(int size, SVCPaletteFormat format)
+        {
+            int b = Math.Max(1, (int)format);
+            return Math.Min((size + b - 1) / b, 128 / b) * b;
+        }
+
         /// <summary>パレットの圧縮の選択肢 (無圧縮 → 粗くなる順)。</summary>
         public static readonly SVCPaletteFormat[] PaletteFormats =
         {

@@ -13,6 +13,7 @@ rdoDeltaE	RDO (LZ4 向け) (ΔE)
 uniformBlockDeltaE	単色とみなす色の差 (ΔE)
 downscale	縮小率
 downscaleMethod	縮小のしかた
+optimizeEnabled	最適加工を使う
 optimizeSmoothDeltaE	似た色をならす (ΔE)
 cropToContent	透明な外側を切り取る
 useSkinning	Skinning Editor のデータを使う

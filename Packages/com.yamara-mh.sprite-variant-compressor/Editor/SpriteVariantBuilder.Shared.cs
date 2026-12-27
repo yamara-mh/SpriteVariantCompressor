@@ -21,7 +21,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>色変化の地図の読み書きと計算 (ビルドと描き戻しで共通)。</summary>
         internal static class SharedMap
         {
-            /// <summary>色違い k の地図が、縦に並べた地図の何段目か。地図は RGB = ずれ、A = 倍率 (3 色共通) で、基準以外の絵の数だけ並ぶ。</summary>
+            /// <summary>色違い k の地図が、縦に並べた地図の何段目か (追加の色違いは SvcSetData.MapRow)。地図は RGB = ずれ、A = 倍率 (3 色共通) で、基準以外の絵の数だけ並ぶ。</summary>
             public static int Row(int variant, int baseVariant) => variant > baseVariant ? variant - 1 : variant;
 
             /// <summary>
@@ -67,11 +67,11 @@ namespace SpriteVariantCompressor.Editor
             /// <summary>描いた絵 (色違い k) のうち、基準の絵を読んだ画素に地図を当てる。pos = 画素ごとの、作業用の画像の連続座標 (x が負 = 地図を当てない所)。</summary>
             public static void ApplyTo(SvcSetData d, int k, Color32[] px, float[] pos, int W)
             {
-                if (k == d.sharedBase) return;
+                if (!d.IsAddOn && k == d.sharedBase) return;
                 var png = d.mapPng ?? (string.IsNullOrEmpty(d.mapPngBase64) ? null : Convert.FromBase64String(d.mapPngBase64));
                 if (png == null) return;
                 var map = TextureUtil.DecodePng(png, out int mw, out _);
-                int row = Row(k, d.sharedBase), white = d.mapWhite ? d.mapNodesY * (d.VariantCount - 1) * mw : 0, bw = d.report.indexRect.width, bh = d.report.indexRect.height;
+                int row = d.MapRow(k), white = d.mapWhite ? d.mapNodesY * d.MapCount * mw : 0, bw = d.report.indexRect.width, bh = d.report.indexRect.height;
                 Parallel.For(0, px.Length / W, y =>
                 {
                     for (int i = y * W; i < (y + 1) * W; i++)
@@ -90,11 +90,13 @@ namespace SpriteVariantCompressor.Editor
         const int SharedBlockTexels = 24;    // 専用のブロックの一辺の目安 (のりしろ込みのテクセル)
         internal const int SharedMaxVariants = 20; // 頂点に入る色違いのビットの数
 
-        /// <summary>このビルドでカラーシフトを使うか (色違いが 1 枚だけなら使わない)。s は ColorMethod.Resolve を済ませたもの。</summary>
-        internal static bool UsesShared(SpriteVariantBuildSettings s, int variants) => variants > 1 && (s.useShift ?? s.AsksShift);
+        /// <summary>このビルドでカラーシフトを使うか (色違いが 1 枚だけなら使わない。追加の色違いは 1 枚でも、ベースがカラーシフトなら使う)。s は ColorMethod.Resolve を済ませたもの。</summary>
+        internal static bool UsesShared(SpriteVariantBuildSettings s, int variants) =>
+            s.HasBase ? s.useShift ?? ColorMethod.BaseIsShift(s.baseSetGuid) : variants > 1 && (s.useShift ?? s.AsksShift);
 
         internal static SvcSetData BuildShared(IList<Texture2D> sources, IList<string> sourcePaths, SpriteVariantBuildSettings settings, IList<string> variantNames, out string logText)
         {
+            if (settings.HasBase) return BuildSharedAddOn(sources, sourcePaths, settings, variantNames, out logText);
             var log = new System.Text.StringBuilder();
             var sw = System.Diagnostics.Stopwatch.StartNew();
             double last = 0;
@@ -107,7 +109,6 @@ namespace SpriteVariantCompressor.Editor
             // ---------------------------------------------------------- 読み込みと確認
             Progress(SVCLoc.T("元画像を読み込み中", "Reading sources"), 0.01f);
             int K = sources.Count, W = 0, H = 0;
-            if (settings.HasBase) throw new InvalidOperationException(SVCLoc.T("「カラーシフト」は追加の色違いでは使えません", "\"Color Shift\" cannot be used for add-on sets"));
             if (!string.IsNullOrEmpty(settings.subAssetPattern)) throw new InvalidOperationException(SVCLoc.T("「カラーシフト」は複数の Sprite を入れるセットでは使えません", "\"Color Shift\" cannot be used with sub-assets"));
             if (K > SharedMaxVariants) throw new InvalidOperationException(SVCLoc.T($"「カラーシフト」は {SharedMaxVariants} 枚までです", $"\"Color Shift\" supports up to {SharedMaxVariants} images"));
             var src = new Color32[K][];
@@ -124,25 +125,7 @@ namespace SpriteVariantCompressor.Editor
             // ---------------------------------------------------------- 縮小 (「縮小率」)。以後 W・H・src は縮小した絵、fullW・fullH・full は元の大きさの絵
             var full = src;
             int fullW = W, fullH = H;
-            float ds = Mathf.Clamp(settings.downscale, 0.1f, 1f);
-            if (ds < 0.999f)
-            {
-                Downscaler.easu = settings.filterMode == SVCFilter.Easu;
-                Downscaler.shape = true;
-                var pm = full.Select(Downscaler.Premul).ToArray();
-                float[][] weight = null;
-                if (EdgeSmooth.Enabled && Downscaler.easu && settings.downscaleMethod != SVCDownscale.Nearest)
-                {
-                    weight = new float[K][];
-                    for (int k = 0; k < K; k++) pm[k] = EdgeSmooth.Apply(pm[k], fullW, fullH, out _, out weight[k], keep: Retouch.Keep(fullW, fullH, settings.retouch, k));
-                }
-
-                src = Downscaler.Apply(pm, weight, fullW, fullH, ds, settings.downscaleMethod, out W, out H);
-                if (!alpha)
-                    foreach (var p in src)
-                        for (int i = 0; i < p.Length; i++) p[i].a = 255;
-            }
-            else ds = 1f;
+            src = ShrinkForShift(full, fullW, fullH, settings, settings.retouch, alpha, out float ds, out W, out H);
 
             int N = W * H, f = SVCFormats.Block(settings.indexBlock), quality = settings.compressionQuality;
             // 地図は縦に並べるので、枚数が多くてもテクスチャの高さが 4096 に収まる間隔にする (Plan の limit)

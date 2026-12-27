@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Reflection;
 using UnityEditor;
 using UnityEngine;
@@ -120,6 +121,19 @@ namespace SpriteVariantCompressor.Editor
         public GUIContent Content => SVCLoc.DetailedHints
             ? SVCLoc.IsJapanese ? _cJa ??= new GUIContent(_ja, _tipJa) : _cEn ??= new GUIContent(_en, _tipEn)
             : SVCLoc.IsJapanese ? _sJa ??= new GUIContent(_ja, Short(_tipJa, true)) : _sEn ??= new GUIContent(_en, Short(_tipEn, false));
+
+        /// <summary>尋ねる窓に出す説明: 最初の一文と、メリット・デメリット (「詳しいヒント」の切り替えによらない)。</summary>
+        internal string Brief
+        {
+            get
+            {
+                string tip = SVCLoc.IsJapanese ? _tipJa : _tipEn;
+                if (string.IsNullOrEmpty(tip)) return "";
+                var marks = tip.Split('\n').Where(l => l.StartsWith("◎", StringComparison.Ordinal) || l.StartsWith("△", StringComparison.Ordinal) ||
+                    l.StartsWith("Pros: ", StringComparison.Ordinal) || l.StartsWith("Cons: ", StringComparison.Ordinal));
+                return string.Join("\n", new[] { Short(tip, SVCLoc.IsJapanese) }.Concat(marks));
+            }
+        }
 
         /// <summary>短いヒント: 説明の最初の一文 (メリット・デメリット・注記は除く)。</summary>
         static string Short(string tip, bool ja)

@@ -17,8 +17,8 @@ PKG = os.path.join(ROOT, 'Packages', 'com.yamara-mh.sprite-variant-compressor')
 DEFAULTS = {
     'autoTune': 'オフ', 'autoTuneMinutes': '5.0 分', 'autoTuneTrials': '3 回 (1〜40)', 'autoTuneMinDb': '−1 dB (−10〜+10)', 'autoTuneGoalDb': '0 dB (−10〜+10)', 'autoTuneTradeoff': '1 (0〜4。0 = 使わない)', 'originalFidelity': '100 (0〜100)',
     'indexBlock': 'ASTC 8x8', 'noVariants': 'オフ (色違いが 1 つのときだけ効く)',
-    'gridSize': '32 × 32 (8〜64。設定画面では、パレットの圧縮で無駄の出ない大きさから選ぶ)', 'paletteFormat': 'ASTC 4x4', 'rdoDeltaE': 'ΔE 1 (0〜10)', 'uniformBlockDeltaE': 'ΔE 1 (0〜5)',
-    'downscale': '1 (0.1〜1)', 'downscaleMethod': '復元に合わせて強調', 'optimizeSmoothDeltaE': 'ΔE 4 (0〜12。0 = しない)', 'optimizeFlatDeltaE': 'ΔE 0.5 (0〜3。0 = しない)', 'optimizeMirrorDeltaE': 'ΔE 2 (0〜6。0 = しない)',
+    'gridSize': '32 × 32 (8〜72。設定画面では、パレットの圧縮で無駄の出ない大きさから選ぶ)', 'paletteFormat': 'ASTC 4x4', 'rdoDeltaE': 'ΔE 1 (0〜10)', 'uniformBlockDeltaE': 'ΔE 1 (0〜5)',
+    'downscale': '1 (0.1〜1)', 'downscaleMethod': '復元に合わせて強調', 'optimizeEnabled': 'オン', 'optimizeSmoothDeltaE': 'ΔE 4 (0〜12。0 = しない)', 'optimizeFlatDeltaE': 'ΔE 0.5 (0〜3。0 = しない)', 'optimizeMirrorDeltaE': 'ΔE 2 (0〜6。0 = しない)',
     'optimizeRedrawPixels': '3 画素 (0〜16。0 = しない)', 'optimizeStrayDeltaE': 'ΔE 80 (10〜100。100 = しない)', 'optimizeSpotDeltaE': 'ΔE 8 (1〜10。10 = しない)', 'optimizeSeamDeltaE': 'ΔE 8 (1〜10。10 = しない)', 'cropToContent': 'オフ',
     'useSkinning': 'オフ', 'alignVariants': 'オン', 'diceBlockSize': '16 px', 'reuseBlocks': 'オン', 'shareDeltaE': 'ΔE 3 (0〜30)',
     'mirrorDeltaE': 'ΔE 10 (0〜50)', 'mirrorFlipExceptDiff': 'オフ (オリジナル維持度 50 以下でオン。自動調整では線対称の一致度が維持度を超えたらオン)', 'noiseTolerance': '50 %',
@@ -44,6 +44,7 @@ DEFAULTS = {
 # AI エージェント向けの一覧だけに足す説明 (画面の文には無い、値の意味・古い書き方など)
 AGENT_NOTES = {
     'rdoDeltaE': '0.108 までの `rdoLz4` (0〜100) も読める (`rdoDeltaE` = `rdoLz4` × 0.0258)。新しく書くときは使わない。',
+    'optimizeEnabled': '`false` なら、下の `optimize…` の値を渡しても使わない (値は残る)。7 項目がどれも「しない」の設定は、読み込むと `false` になる (固定・自動調整のときを除く) ので、値を渡して使うときは `true` も一緒に渡す。',
     'optimizeSmoothDeltaE': '0.108 までの `optimizeImage` (0〜100) も読める (7 つの項目へ振り分ける。25 が今の既定とほぼ同じ、0 は全部しない)。新しく書くときは使わない。',
     'noVariants': '色違いが 2 つ以上・追加の色違いで `true` にしても、エラーにならずオフとして作る (設定には `true` のまま残る)。',
     'colorMethod': '値: 0 = 自動判定、1 = カラーパレット、2 = カラーシフト。0.102 までの `sharedBackground: true` は、0 のときだけ 2 と同じ意味で読む (新しく書くときは使わない)。',

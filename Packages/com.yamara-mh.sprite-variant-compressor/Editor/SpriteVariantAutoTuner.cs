@@ -439,6 +439,9 @@ namespace SpriteVariantCompressor.Editor
             c = PlainDrawing.Resolve(ColorMethod.Resolve(c, sources.Select(UnityEditor.AssetDatabase.GetAssetPath).ToList()), sources.Count);
             var s = PlainDrawing.AsAsked(ColorMethod.AsAsked(InitialGuess(f, c)));
             s.autoTune = false;
+            s.NormalizeOptimize();
+            // パレットの大きさは、圧縮のブロックで無駄の出ない大きさにする
+            if (c.keepFields == null || !c.keepFields.Contains(nameof(s.gridSize))) s.gridSize = SVCFormats.FitPalette(s.gridSize, s.paletteFormat);
             message = SVCLoc.T($"画像の特徴 (色 {f.distinctColors:N0} 種、色の豊かさ {f.colorRichness:F2}、グラデーション {f.gradientRatio:P0}、対称 {f.mirrorScore:P0})・最低限 {current.autoTuneMinDb:+0.0;-0.0} dB・目標 {current.autoTuneGoalDb:+0.0;-0.0} dB・維持度 {current.originalFidelity} から値を設定しました。",
                 $"Set values from the image's features ({f.distinctColors:N0} colors, richness {f.colorRichness:F2}, gradients {f.gradientRatio:P0}, symmetry {f.mirrorScore:P0}), minimum {current.autoTuneMinDb:+0.0;-0.0} dB, goal {current.autoTuneGoalDb:+0.0;-0.0} dB and fidelity {current.originalFidelity}.");
             return s;
@@ -854,7 +857,7 @@ namespace SpriteVariantCompressor.Editor
                     {
                         ("share tolerance ↑", true, s => !s.reuseBlocks || s.shareDeltaE >= 9f ? null : With(s, x => x.shareDeltaE = Mathf.Min(9f, s.shareDeltaE + 1.5f))),
                         ("shrink tolerance ↑", true, s => !s.shrinkSimpleAreas || s.shrinkDeltaE >= 6f ? null : With(s, x => x.shrinkDeltaE = Mathf.Min(6f, s.shrinkDeltaE + 1f))),
-                        ("image optimization ↑", true, s => addOn || s.filterMode == SVCFilter.Point || s.OptimizeStrength >= 0.69f ? null : With(s, x => x.ShiftOptimize(0.15f, 0.7f))),
+                        ("image optimization ↑", true, s => addOn || !s.optimizeEnabled || s.filterMode == SVCFilter.Point || s.OptimizeStrength >= 0.69f ? null : With(s, x => x.ShiftOptimize(0.15f, 0.7f))),
                         ("magnify criterion ↑", true, s => !s.magnifyComplexAreas || s.magnifyLambda >= 0.1f ? null : With(s, x => x.magnifyLambda = Mathf.Min(0.1f, Mathf.Round(s.magnifyLambda * 1.6f * 1000f) / 1000f))),
                         ("noise tolerance ↑", true, s => !s.reuseBlocks || s.noiseTolerance >= 0.9f ? null : With(s, x => x.noiseTolerance = Mathf.Min(0.9f, s.noiseTolerance + 0.15f))),
                         ("share tolerance ↓", false, s => !s.reuseBlocks || s.shareDeltaE <= 1f ? null : With(s, x => x.shareDeltaE = Mathf.Max(1f, s.shareDeltaE - 1f))),

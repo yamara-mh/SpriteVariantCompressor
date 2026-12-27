@@ -145,6 +145,7 @@ namespace SpriteVariantCompressor.Editor
             set.variantNames = data.variantNames;
             set.plain = data.plain;
             set.sharedBase = data.sharedBase;
+            set.sharedAddOn = data.IsShared && data.IsAddOn;
             set.mapNodes = new Vector2Int(data.mapNodesX, data.mapNodesY);
             set.mapWhite = data.mapWhite;
             set.sharedAlpha = data.sharedAlpha;

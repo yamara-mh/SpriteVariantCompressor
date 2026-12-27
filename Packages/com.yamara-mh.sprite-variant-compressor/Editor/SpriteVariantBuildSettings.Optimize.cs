@@ -21,13 +21,13 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>しないときの値 (OptimizeFields の順)。</summary>
         static readonly float[] OptimizeOff = { 0, 0, 0, StrayOff, 0, SpotOff, SeamOff };
 
-        internal bool RemovesStray => optimizeStrayDeltaE < StrayOff;
-        internal bool SoftensSpots => optimizeSpotDeltaE < SpotOff;
-        internal bool HarmonizesSeams => optimizeSeamDeltaE < SeamOff;
+        internal bool RemovesStray => optimizeEnabled && optimizeStrayDeltaE < StrayOff;
+        internal bool SoftensSpots => optimizeEnabled && optimizeSpotDeltaE < SpotOff;
+        internal bool HarmonizesSeams => optimizeEnabled && optimizeSeamDeltaE < SeamOff;
         /// <summary>並べ方を決める前の加工をする。</summary>
-        internal bool OptimizesSource => optimizeSmoothDeltaE > 0 || optimizeFlatDeltaE > 0 || optimizeMirrorDeltaE > 0 || RemovesStray;
+        internal bool OptimizesSource => optimizeEnabled && (optimizeSmoothDeltaE > 0 || optimizeFlatDeltaE > 0 || optimizeMirrorDeltaE > 0 || RemovesStray);
         /// <summary>並べ方を決めたあとの描き直しをする。</summary>
-        internal bool OptimizesLayout => optimizeRedrawPixels > 0 || SoftensSpots;
+        internal bool OptimizesLayout => optimizeEnabled && (optimizeRedrawPixels > 0 || SoftensSpots);
         /// <summary>最適加工を 1 つでもする。</summary>
         internal bool Optimizes => OptimizesSource || OptimizesLayout || HarmonizesSeams;
 
@@ -68,6 +68,12 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>最適加工をまとめて決める (strength 0〜1、0 = しない)。</summary>
         internal void SetOptimize(float strength) => OptimizeValues = OptimizeAt(strength);
+
+        /// <summary>7 項目がどれも「しない」なら、有効・無効のチェックもオフにそろえる。自動調整がオンなら、7 項目は試した結果なので、利用者が決めたチェックは変えない。</summary>
+        internal void NormalizeOptimize()
+        {
+            if (!autoTune && !Optimizes && (lockedFields == null || !lockedFields.Contains(nameof(optimizeEnabled)))) optimizeEnabled = false;
+        }
 
         /// <summary>最適加工をしない (locked の項目は変えない)。</summary>
         internal void TurnOffOptimize(Func<string, bool> locked)
@@ -133,8 +139,11 @@ namespace SpriteVariantCompressor.Editor
             if (optimizeImage >= 0)
             {
                 SetOptimize(optimizeImage / 100f);
+                optimizeEnabled = true;
                 optimizeImage = -1;
             }
+
+            NormalizeOptimize();
 
             if (lockedFields != null && lockedFields.Any(IsLegacyField))
             {
