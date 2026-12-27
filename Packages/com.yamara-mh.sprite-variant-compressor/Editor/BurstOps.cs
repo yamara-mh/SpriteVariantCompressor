@@ -26,15 +26,107 @@ namespace SpriteVariantCompressor.Editor
                 System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(t.TypeHandle);
         }
 
-        /// <summary>0〜n−1 の行を並列に計算する。</summary>
+        /// <summary>同時に計算するスレッドの数 (呼び出したスレッドも含む)。</summary>
+        internal static readonly int Workers = Math.Max(1, Environment.ProcessorCount);
+
+        /// <summary>1 つも計算が終わらないまま、この秒数がたったら、ほかのスレッドが止まったとみなす (1 行・1 ブロックは長くても 1 秒ほど)。</summary>
+        internal static int StallSeconds = 60;
+
+        /// <summary>
+        /// 0〜n−1 の行を並列に計算する。Parallel.For を使わないのは、計算中のスレッドがネイティブ側でクラッシュすると永久に待ち続け、
+        /// エディターごと操作できなくなるため。ここでは待つのを打ち切って例外にする。
+        /// </summary>
         internal static void Run<T>(FunctionPointer<Kernel> f, ref T ctx, int n) where T : unmanaged
         {
             fixed (T* p = &ctx)
             {
                 var ip = (IntPtr)p;
                 var call = f.Invoke;
-                Parallel.For(0, n, i => call((void*)ip, i));
+                Run(n, i => call((void*)ip, i));
             }
+        }
+
+        internal static void Run(int n, Action<int> body)
+        {
+            if (n <= 0) return;
+            int step = Math.Max(1, n / (Workers * 16)), next = 0, done = 0;
+            Exception error = null;
+            var finished = new System.Threading.ManualResetEventSlim(false);
+            void Work()
+            {
+                while (true)
+                {
+                    // 番号を取ってから計算する。遅れて始まったスレッドは、残りが無ければ引数に触らずに終わる
+                    int from = System.Threading.Interlocked.Add(ref next, step) - step;
+                    if (from >= n || from < 0) return;
+                    int to = Math.Min(n, from + step);
+                    try
+                    {
+                        for (int i = from; i < to; i++) body(i);
+                    }
+                    catch (Exception e)
+                    {
+                        System.Threading.Interlocked.CompareExchange(ref error, e, null);
+                    }
+
+                    if (System.Threading.Interlocked.Add(ref done, to - from) >= n) finished.Set();
+                }
+            }
+
+            for (int t = Math.Min(Workers, (n + step - 1) / step) - 1; t > 0; t--) Task.Run(Work);
+            Work();
+            // 時刻でなく待った回数で数える (PC のスリープを、止まったと間違えない)
+            for (int seen = -1, waits = 0; !finished.Wait(100);)
+            {
+                int d = System.Threading.Volatile.Read(ref done);
+                waits = d == seen ? waits + 1 : 0;
+                seen = d;
+                if (waits > StallSeconds * 10)
+                    throw new WorkerStalledException(SVCLoc.T(
+                        "計算中のスレッドが応答しなくなったので、ビルドを中止しました。Unity の内部でクラッシュした可能性があります。シーンを保存してから、エディターを再起動してください (詳しくは Editor.log の \"Crash!!!\")。",
+                        "A worker thread stopped responding, so the build was aborted. Something inside Unity may have crashed. Save your scene and restart the editor (see \"Crash!!!\" in Editor.log)."));
+            }
+
+            if (error != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
+        }
+
+        internal sealed class WorkerStalledException : Exception
+        {
+            public WorkerStalledException(string message) : base(message) { }
+        }
+
+        /// <summary>
+        /// 並列の計算で使う作業用のメモリ。スレッドの数だけ最初に 1 回で確保し、使い回す。ブロックごとに大きなメモリを確保しては返すと、
+        /// 遅いうえに、Unity のメモリ管理の中でクラッシュすることがあった (0.113.0 まで)。
+        /// </summary>
+        internal struct Scratch
+        {
+            public byte* mem;
+            public int* busy;
+            public int count;
+            public long size;
+
+            /// <summary>size = 1 スレッドが使うバイト数、n = 計算の数。</summary>
+            public static Scratch Make(long size, int n)
+            {
+                size = (size + 63) / 64 * 64;
+                int count = Math.Max(1, Math.Min(Workers, n)), head = (count * 4 + 63) / 64 * 64;
+                var p = (byte*)Unity.Collections.LowLevel.Unsafe.UnsafeUtility.Malloc(head + size * count, 64, Unity.Collections.Allocator.Persistent);
+                Unity.Collections.LowLevel.Unsafe.UnsafeUtility.MemClear(p, head);
+                return new Scratch { busy = (int*)p, mem = p + head, count = count, size = size };
+            }
+
+            /// <summary>空いている 1 つを借りる (同時に動く数しか無いので、必ず空きがある)。</summary>
+            public byte* Take(out int slot)
+            {
+                for (slot = 0;; slot = (slot + 1) % count)
+                    if (System.Threading.Interlocked.CompareExchange(ref busy[slot], 1, 0) == 0) return mem + slot * size;
+            }
+
+            public void Give(int slot) => System.Threading.Interlocked.Exchange(ref busy[slot], 0);
+
+            /// <summary>計算が全部終わってから呼ぶ。止まったスレッドがあるときは、まだ使っているかもしれないので呼ばない (メモリは返さない)。</summary>
+            public void Free() => Unity.Collections.LowLevel.Unsafe.UnsafeUtility.Free(busy, Unity.Collections.Allocator.Persistent);
         }
 
         // ------------------------------------------------------------------ 使い回す配列
