@@ -252,7 +252,7 @@ namespace SpriteVariantCompressor.Editor
         public string subAssetPattern = "";
         public bool lz4AwareCost = true; // 縮小・共有などの損得を、LZ4 (AssetBundle) で圧縮したあとの大きさで判断する
         public bool noPadding;  // 区間のまわりののりしろ (1px) を使わない。補間しない (Point) 向け。バイリニアでは区間の境目でとなりの色を少し拾う
-        public bool noVariants;        // 単純描画 (パレット不使用。元画像が 1 枚のときだけ): パレットを使わず素直に描く
+        public bool noVariants;        // 単純描画 (パレット不使用。色違いが 1 つのときだけ効く。PlainDrawing): パレットを使わず素直に描く
         // ---- 色違いの持ち方。カラーシフト (朝・昼・夜、季節違いなど。不透明な絵が 2 枚以上のとき) は、パレットの代わりに、基準の 1 枚 + 色の変化の粗い地図 + 絵ごとの専用のブロックで描く
         public SVCColorMethod colorMethod = SVCColorMethod.Auto;
         public bool sharedBackground;      // 0.102 までの設定 (true = カラーシフト)。colorMethod が自動判定のときだけ見る
@@ -262,6 +262,7 @@ namespace SpriteVariantCompressor.Editor
         // ビルド中だけ使う: 自動判定の結果 (ColorMethod.Resolve が決める) と、自動でカラーシフトにしたときに変えた項目の元の値
         [NonSerialized] internal bool? useShift, askedMagnify;
         [NonSerialized] internal int? askedOptimize;
+        [NonSerialized] internal bool askedPlain; // 単純描画がオンだが、使えないのでオフとして作っている (PlainDrawing)
         public int sharedTolerance = 5;    // 目立ち度 (FLIP、%) がこれを超えるブロックは、その絵の専用にする。小さいほどきれいで大きい
         public float sharedMapCell = 14f;   // 色の変化の地図の点の間隔 (画素)
         public int compressionQuality = 100;

@@ -94,7 +94,7 @@ namespace SpriteVariantCompressor.Editor
         const float NaturalLooseness = 2f;
 
         /// <summary>作られるものが変わった版。入力ハッシュに入るので、画面だけの変更では上げない (全部作り直しになるため)。</summary>
-        public const string BuilderVersion = "0.107.1";
+        public const string BuilderVersion = "0.108.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -249,7 +249,7 @@ namespace SpriteVariantCompressor.Editor
         public static Hash128 ComputeInputHash(IList<string> sourcePaths, SpriteVariantBuildSettings settings,
             IList<string> variantNames)
         {
-            settings = ColorMethod.Resolve(settings, sourcePaths);
+            settings = PlainDrawing.AsAsked(ColorMethod.Resolve(settings, sourcePaths));
             var h = new Hash128();
             h.Append(BuilderVersion);
             // useGpu は速さだけの設定なので、切り替えても作り直さない
@@ -377,6 +377,7 @@ namespace SpriteVariantCompressor.Editor
             // ---- 複数の Sprite: 組ごとにサブアセットを 1 枚にまとめて、それを色違い画像として作る
             var baseData = settings.HasBase ? SvcSetFile.ReadHeaderOnly(AssetDatabase.GUIDToAssetPath(settings.baseSetGuid)) : null;
             var parts = SubAssets.Compose(sources, sourcePaths, settings, baseData);
+            parts.inputNames = variantNames;
             try
             {
                 var names = parts.table.groups.Select(g => g.Length > 0 ? g : Path.GetFileNameWithoutExtension(path)).ToArray();
@@ -395,6 +396,7 @@ namespace SpriteVariantCompressor.Editor
             string path = res.path;
             SvcSetData data;
             string log;
+            settings = PlainDrawing.Resolve(settings, sources.Count);
             if (UsesShared(settings, sources.Count))
             {
                 if (options.layoutOnly)
@@ -446,9 +448,9 @@ namespace SpriteVariantCompressor.Editor
                 // 自動調整: 何通りか試して一番良い設定のビルド結果を使う
                 var tune = SpriteVariantAutoTuner.Tune(sources, sourcePaths, settings, variantNames);
                 data = tune.bestData;
-                // 縮小率・拡大記録を自動調整が変えたら、書き出す設定のハッシュにする (元の設定のままだと、次も「作り直しが必要」になる)
-                if (parts == null && (tune.best.downscale != settings.downscale || tune.best.magnifyComplexAreas != settings.magnifyComplexAreas))
-                    inputHash = ComputeInputHash(sourcePaths, tune.best, variantNames);
+                // 縮小率・拡大記録・ダイシングの大きさを自動調整が変えたら、書き出す設定のハッシュにする (元の設定のままだと、次も「作り直しが必要」になる)
+                if (tune.best.downscale != settings.downscale || tune.best.magnifyComplexAreas != settings.magnifyComplexAreas || tune.best.diceBlockSize != settings.diceBlockSize)
+                    inputHash = ComputeInputHash(parts?.sourcePaths ?? sourcePaths, tune.best, parts?.inputNames ?? variantNames);
                 settings = tune.best;
                 data.settings = settings;
                 data.report.autoTune = tune.Summary();
@@ -493,6 +495,7 @@ namespace SpriteVariantCompressor.Editor
         static void WriteResult(Result res, BuildOptions options, SvcSetData data, string log, SpriteVariantBuildSettings settings, Hash128 inputHash, System.Diagnostics.Stopwatch sw)
         {
             string path = res.path;
+            data.settings = PlainDrawing.AsAsked(data.settings);
             data.inputHash = inputHash.ToString();
             data.report.buildSeconds = (float)sw.Elapsed.TotalSeconds;
             data.buildTime = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
@@ -576,7 +579,7 @@ namespace SpriteVariantCompressor.Editor
         {
             BurstOps.Warm();
             string lg = null;
-            settings = ColorMethod.Resolve(settings, sourcePaths);
+            settings = PlainDrawing.Resolve(ColorMethod.Resolve(settings, sourcePaths), sources.Count);
             if (UsesShared(settings, sources.Count))
             {
                 Quality.Metric = settings.qualityMetric;
@@ -584,6 +587,7 @@ namespace SpriteVariantCompressor.Editor
                 logText += MeasureEnlarged(shared, sources, settings);
                 Flip.ClearCache();
                 BurstOps.ClearPool();
+                shared.settings = PlainDrawing.AsAsked(shared.settings);
                 return shared;
             }
 
@@ -591,6 +595,7 @@ namespace SpriteVariantCompressor.Editor
             lg += MeasureEnlarged(data, sources, settings);
             Flip.ClearCache();
             BurstOps.ClearPool();
+            data.settings = PlainDrawing.AsAsked(data.settings);
             logText = lg;
             return data;
         }

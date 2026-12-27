@@ -141,6 +141,7 @@ namespace SpriteVariantCompressor.Editor
             SVCSetPanel.DrawBase(settings);
             _gui.settings = settings;
             _gui.sources = _firstGroup;
+            _gui.groupPattern = _batchPlan != null && _batchPlan.Count > 0 ? _batchPlan[0].subAssetPattern : null;
             _gui.Draw();
             settings = _gui.settings;
             SVCSetPanel.DrawFooter(settings);

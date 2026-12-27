@@ -154,17 +154,20 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>
-        /// 色違いなしで不透明な絵 (背景など) の作り方: 縮小せず、1 枚のまま持つ。容量は RDO で減らす。
+        /// 色違いなしの絵の作り方: 縮小も拡大記録もせず、元の大きさのまま持つ。容量は RDO (と、透明な所があれば詰めること) で減らす。
+        /// 透明な所のある絵 6 枚で、拡大記録ありと比べて配布サイズは 32〜48 % 小さく、画質は目安の −0.5〜+1.1 dB。
         /// 同じ配布サイズなら、縮小して一部を拡大記録するより細部が残る (縦長の背景で 1 dB 前後)。
         /// 縮小が勝るのは実行時のメモリだけなので、メモリを優先するときは縮小率を固定する。
         /// </summary>
-        static void PlainDefaults(SpriteVariantBuildSettings s)
+        static void PlainDefaults(SpriteVariantBuildSettings s, bool opaque)
         {
             s.downscale = 1f;
             // 最適加工は共有・縮小のための加工。1 枚のまま持つなら容量は減らず、画質だけ下がる
             s.optimizeImage = 0;
             // 拡大すると決めた所 (人・AI) があるなら、拡大記録は残す
-            if (s.blockEdits == null || s.blockEdits.Count == 0) s.magnifyComplexAreas = false;
+            if ((s.blockEdits == null || s.blockEdits.Count == 0) && (s.retouch == null || !s.retouch.Any(r => r.tool == "magnify"))) s.magnifyComplexAreas = false;
+            // 透明な所のある絵: 色をそのまま持つので、番号のときほど細かく詰めても得をしない。ブロックが大きいほど、のりしろと四角形が減る
+            if (!opaque && !s.noPadding && s.diceBlockSize == 16) s.diceBlockSize = 32;
         }
 
         /// <summary>カラーシフトのセットの最初の設定: パレットの項目は使わない。拡大記録は、使うと決めてあるときだけ最後に作り直して足す。</summary>
@@ -413,7 +416,7 @@ namespace SpriteVariantCompressor.Editor
             s.mirrorFlipExceptDiff = f != null && f.mirrorScore * 100f > s.originalFidelity;
             // RDO は目標の高さから決めた値とオリジナル維持度の大きい方
             s.rdoLz4 = Math.Max(balRdo, s.FidelityRdo);
-            if (s.noVariants && f.variants == 1 && !s.HasBase && f.opaqueRatio >= OpaquePicture) PlainDefaults(s);
+            if (s.noVariants && f.variants == 1 && !s.HasBase) PlainDefaults(s, f.opaqueRatio >= OpaquePicture);
             if (s.useShift == true) ShiftDefaults(s);
             return SVCPresets.Keep(s, baseSettings);
         }
@@ -427,8 +430,8 @@ namespace SpriteVariantCompressor.Editor
             var f = Analyze(sources, current.retouch);
             var c = current.Clone();
             SVCPresets.Resolve(c);
-            c = ColorMethod.Resolve(c, sources.Select(UnityEditor.AssetDatabase.GetAssetPath).ToList());
-            var s = ColorMethod.AsAsked(InitialGuess(f, c));
+            c = PlainDrawing.Resolve(ColorMethod.Resolve(c, sources.Select(UnityEditor.AssetDatabase.GetAssetPath).ToList()), sources.Count);
+            var s = PlainDrawing.AsAsked(ColorMethod.AsAsked(InitialGuess(f, c)));
             s.autoTune = false;
             message = SVCLoc.T($"画像の特徴 (色 {f.distinctColors:N0} 種、色の豊かさ {f.colorRichness:F2}、グラデーション {f.gradientRatio:P0}、対称 {f.mirrorScore:P0})・最低限 {current.autoTuneMinDb:+0.0;-0.0} dB・目標 {current.autoTuneGoalDb:+0.0;-0.0} dB・維持度 {current.originalFidelity} から値を設定しました。",
                 $"Set values from the image's features ({f.distinctColors:N0} colors, richness {f.colorRichness:F2}, gradients {f.gradientRatio:P0}, symmetry {f.mirrorScore:P0}), minimum {current.autoTuneMinDb:+0.0;-0.0} dB, goal {current.autoTuneGoalDb:+0.0;-0.0} dB and fidelity {current.originalFidelity}.");
@@ -507,7 +510,7 @@ namespace SpriteVariantCompressor.Editor
             IList<string> variantNames)
         {
             var result = new TuneResult();
-            settings = ColorMethod.Resolve(settings, sourcePaths);
+            settings = PlainDrawing.Resolve(ColorMethod.Resolve(settings, sourcePaths), sources.Count);
             bool shift = SpriteVariantBuilder.UsesShared(settings, sources.Count);
             // 試行時間 (秒)。次の 1 回 (これまでの平均の時間) が収まるかぎり試す
             double budgetSec = Math.Max(0.05, settings.autoTuneMinutes) * 60;

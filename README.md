@@ -103,7 +103,7 @@ https://github.com/yamara-mh/SpriteVariantCompressor.git?path=/Packages/com.yama
 3. **ビルドする**: できた `.svcset` を選ぶと、インスペクタに設定が出ます。そのまま **ビルド** を押します。ジャケットなら 15 秒ほどで終わります。
 4. **結果を見る**: インスペクタの「結果」タブに、容量と画質のレポートが出ます。**シーンにプレビューを並べる** を押すと、全部の色違いがシーンに並びます (元画像が Sprite として読み込まれていれば、その上に元画像も並べるので見比べられます)。
 
-色違いの順番は、選んだ画像のパス順です。あとから変えるときは「色違い画像」の一覧で並べ替えて、ビルドし直します。
+色違いの順番は、選んだ画像のパス順です。あとから変えるときは「画像をドロップして追加」の一覧で並べ替えて、ビルドし直します。
 
 > **ビルドするまで設定は保存されません。** 設定を変えたら必ずビルドしてください。「元に戻す」を押すと、保存されている設定に戻ります。
 
@@ -340,7 +340,7 @@ FSR 1 で縮小率が 1 未満なら、階段状の輪郭・点線になった�
 | [まとめて作る](Packages/com.yamara-mh.sprite-variant-compressor/README.md#まとめて作る) | フォルダの中の大量の画像を、名前の規則か、画像を見比べて組に分けて一度に作る |
 | [サブアセット](Packages/com.yamara-mh.sprite-variant-compressor/README.md#1-つのセットに複数の-sprite-を入れる-サブアセット) | 頭・体・髪などの別々の絵を 1 つのセットにまとめ、テクスチャとマテリアルを 1 つにする |
 | [追加の色違い](Packages/com.yamara-mh.sprite-variant-compressor/README.md#追加の色違い-あとから-assetbundle-などで配る) | 配信済みのセットに、パレットだけ (1 色 1 KB) で新しい色を足す |
-| [単純描画](Packages/com.yamara-mh.sprite-variant-compressor/README.md#単純描画-パレット不使用) | 色違いが無い画像を、詰める・共有・縮小で普通の Sprite より小さくする |
+| [単純描画](Packages/com.yamara-mh.sprite-variant-compressor/README.md#単純描画-パレット不使用) | 色違いが無い画像 (1 枚でも、別々の絵を何枚かまとめたセットでも) を、詰める・共有・縮小で普通の Sprite より小さくする |
 | [ダイシング＆カラーシフト](Packages/com.yamara-mh.sprite-variant-compressor/README.md#色違いの持ち方-カラーパレットとカラーシフト) | 背景の朝昼夜・季節違いを、1 枚の絵と「色の変化」で持つ ([下で説明](#ダイシングカラーシフト-背景の朝昼夜など)) |
 | [Skinning Editor のデータ](Packages/com.yamara-mh.sprite-variant-compressor/README.md#skinning-editor-2d-animation-のデータを使う) | 2D Animation のボーン・ウェイトをそのまま使う |
 | [プリセット](Packages/com.yamara-mh.sprite-variant-compressor/README.md#プリセットと項目の固定) | 用途ごとの設定をまとめ、譲れない項目を固定する |
