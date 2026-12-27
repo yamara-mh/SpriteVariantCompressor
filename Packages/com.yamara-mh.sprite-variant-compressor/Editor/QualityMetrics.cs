@@ -12,15 +12,14 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>
         /// SSIM・FLIP (dB): 乗算済み RGBA の 2 枚 (W × H) を、黒と白の背景に合成した RGB で比べる。
-        /// 元画像か比べる画像のどちらかが不透明な画素の範囲で平均する。区画も同じ。
+        /// 元画像か比べる画像のどちらかが不透明な画素の差を足し、元画像の不透明な画素の数で割る。区画も同じ。
         /// </summary>
         static float OtherMetric(float[] o, float[] d, int W, int H, Grid grid, out float[] cells)
         {
-            var mask = new bool[W * H];
-            for (int i = 0; i < W * H; i++) mask[i] = o[i * 4 + 3] > 0 || d[i * 4 + 3] > 0;
             bool flip = UsedMetric == SVCMetric.Flip;
             var map = flip ? Flip.Map(o, d, W, H) : SsimMap(o, d, W, H);
-            float Db(double v) => flip ? FlipToDb(v) : ToDb(v);
+            // 差 (0 = 同じ): FLIP はそのまま、SSIM は 1 − 値
+            float Db(double v) => flip ? FlipToDb(v) : ToDb(1 - v);
             int nc = Grid.N * Grid.N;
             var sum = new double[nc];
             var cnt = new long[nc];
@@ -28,17 +27,20 @@ namespace SpriteVariantCompressor.Editor
             long n = 0;
             for (int i = 0; i < W * H; i++)
             {
-                if (!mask[i]) continue;
-                all += map[i];
-                n++;
+                bool own = o[i * 4 + 3] > 0;
+                if (!own && d[i * 4 + 3] <= 0) continue;
+                double e = flip ? map[i] : 1 - map[i];
+                all += e;
+                if (own) n++;
                 int c = grid.Cell(i % W, i / W);
                 if (c < 0) continue;
-                sum[c] += map[i];
-                cnt[c]++;
+                sum[c] += e;
+                if (own) cnt[c]++;
             }
 
             cells = new float[nc];
-            long min = Math.Max(16, grid.Area / 20);
+            long min = MinCount(grid);
+            n = Divisor(n, all);
             for (int c = 0; c < nc; c++) cells[c] = cnt[c] < min ? float.NaN : Db(sum[c] / cnt[c]);
             if (n == 0) return float.PositiveInfinity;
             return Db(all / n);

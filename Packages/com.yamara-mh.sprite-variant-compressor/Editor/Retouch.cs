@@ -14,7 +14,8 @@ namespace SpriteVariantCompressor.Editor
     {
         /// <summary>
         /// erase = 汚れを消す (まわりの色・線をつないで埋める) / flatten = ディザ・ざらつきを均す / smooth = 階段・点線になった輪郭を、線の向きを自動で求めてならす /
-        /// line = (x, y)〜(x2, y2) の線に沿ってならす / paint = 1 色で塗る / clone = 別の所から写す / keep = 自動の線ならしをしない
+        /// line = (x, y)〜(x2, y2) の線に沿ってならす / paint = 1 色で塗る / clone = 別の所から写す / emphasize = 小さな文字・点を、背景との差を強めてはっきりさせる / keep = 自動の線ならしをしない /
+        /// magnify = 絵は変えず、そこのブロックを拡大記録する (「複雑な箇所を拡大記録」がオンのとき)
         /// </summary>
         public string tool = "erase";
         public float x, y;
@@ -35,6 +36,11 @@ namespace SpriteVariantCompressor.Editor
         public int variant = -1;
         /// <summary>何を直すかのメモ (結果には関わらない)。</summary>
         public string note = "";
+        /// <summary>誰が入れたか (ai = ビルドのときに AI が入れた。AI に頼み直すと入れ替わる)。</summary>
+        public string by = "";
+
+        /// <summary>元画像の色を変える道具か (keep・magnify は記録のしかただけを変える)。</summary>
+        internal bool Paints => tool != "keep" && tool != "magnify";
 
         public SVCRetouch Clone() => (SVCRetouch)MemberwiseClone();
     }
@@ -42,7 +48,7 @@ namespace SpriteVariantCompressor.Editor
     /// <summary>元画像の手直しの計算。</summary>
     internal static class Retouch
     {
-        static readonly string[] Tools = { "erase", "flatten", "smooth", "line", "paint", "clone", "keep" };
+        static readonly string[] Tools = { "erase", "flatten", "smooth", "line", "paint", "clone", "emphasize", "keep", "magnify" };
 
         /// <summary>おかしな指定の説明 (null = 問題なし)。</summary>
         internal static string Check(SVCRetouch r, int W, int H)
@@ -60,7 +66,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>色違い k の画像 (左下から) に当てた、新しい画像。当てるものがなければ px をそのまま返す。</summary>
         internal static Color32[] Apply(Color32[] px, int W, int H, IList<SVCRetouch> items, int k)
         {
-            var use = items?.Where(r => (r.variant < 0 || r.variant == k) && r.tool != "keep" && r.strength > 0 && Check(r, W, H) == null).ToList();
+            var use = items?.Where(r => (r.variant < 0 || r.variant == k) && r.Paints && r.strength > 0 && Check(r, W, H) == null).ToList();
             if (use == null || use.Count == 0) return px;
             // 乗算済み RGBA。上下を画像座標に合わせる
             var f = new Vector4[W * H];
@@ -83,6 +89,7 @@ namespace SpriteVariantCompressor.Editor
                     case "flatten": Flatten(f, W, H, area, r); break;
                     case "smooth": Smooth(f, W, H, area, r); break;
                     case "line": Line(f, W, H, r); break;
+                    case "emphasize": Emphasize(f, W, H, area, r); break;
                     default: Copy(f, W, H, area, r); break;
                 }
             }
@@ -116,6 +123,11 @@ namespace SpriteVariantCompressor.Editor
 
             return m;
         }
+
+        /// <summary>拡大記録するように指定された範囲 (画像座標)。</summary>
+        internal static IEnumerable<RectInt> Magnify(int W, int H, IList<SVCRetouch> items, int k) =>
+            (items ?? Array.Empty<SVCRetouch>()).Where(r => r.tool == "magnify" && (r.variant < 0 || r.variant == k) && Check(r, W, H) == null)
+            .Select(r => new RectInt((int)r.x, (int)r.y, Math.Min(r.w, W - (int)r.x), Math.Min(r.h, H - (int)r.y)));
 
         static float Dist(Vector4 a, Vector4 b) => (a - b).magnitude * 0.57735f;
 
@@ -279,6 +291,37 @@ namespace SpriteVariantCompressor.Editor
                     for (int c = 0; c < 3; c++) o[c] = Mathf.Clamp(o[c], 0, o.w);
                     f[y * W + x] = o;
                 }
+        }
+
+        /// <summary>まわり 11 × 11 の中央の色 (背景) との差を、最大 2 倍に広げる。細い線・点は中央の色に入らないので、背景は変わらない。</summary>
+        static void Emphasize(Vector4[] f, int W, int H, RectInt a, SVCRetouch r)
+        {
+            const int R = 5;
+            var src = (Vector4[])f.Clone();
+            System.Threading.Tasks.Parallel.For(a.yMin, a.yMax, y =>
+            {
+                var n = new float[(2 * R + 1) * (2 * R + 1)];
+                for (int x = a.xMin; x < a.xMax; x++)
+                {
+                    Vector4 mid = default, p = src[y * W + x];
+                    for (int c = 0; c < 4; c++)
+                    {
+                        int m = 0;
+                        for (int v = Math.Max(0, y - R); v <= Math.Min(H - 1, y + R); v++)
+                            for (int u = Math.Max(0, x - R); u <= Math.Min(W - 1, x + R); u++) n[m++] = src[v * W + u][c];
+                        Array.Sort(n, 0, m);
+                        mid[c] = n[m / 2];
+                    }
+
+                    // ざらつき (小さな差) は強めない
+                    float gain = Mathf.Clamp01(r.strength) * Mathf.Clamp01((Dist(p, mid) - 0.02f) / 0.04f);
+                    if (gain <= 0) continue;
+                    var o = p + (p - mid) * gain;
+                    o.w = Mathf.Clamp01(o.w);
+                    for (int c = 0; c < 3; c++) o[c] = Mathf.Clamp(o[c], 0, o.w);
+                    f[y * W + x] = o;
+                }
+            });
         }
 
         static void Copy(Vector4[] f, int W, int H, RectInt a, SVCRetouch r)

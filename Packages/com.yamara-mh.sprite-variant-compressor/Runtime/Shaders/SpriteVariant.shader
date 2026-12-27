@@ -11,6 +11,7 @@ Shader "SpriteVariantCompressor/Sprite"
         [NoScaleOffset] _PaletteTex ("Palette", 2D) = "black" {}
         _IndexParams ("Index Size (w, h)", Vector) = (1, 1, 0, 0)
         _PaletteParams ("Palette Params (G, K, 1/width, 1/height)", Vector) = (32, 1, 0.03125, 0.03125)
+        _MapParams ("Color Map Params (shared backgrounds)", Vector) = (0, 0, 0, 0)
         _Variant ("Variant", Float) = 0
         _Color ("Tint", Color) = (1,1,1,1)
     }
@@ -50,6 +51,7 @@ Shader "SpriteVariantCompressor/Sprite"
                 float3 positionOS : POSITION;
                 half4 color : COLOR;
                 float2 uv : TEXCOORD0;
+                float2 mapUV : TEXCOORD1; // カラーシフトだけ: 色の変化の地図を読む位置
                 UNITY_SKINNED_VERTEX_INPUTS
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
@@ -59,6 +61,7 @@ Shader "SpriteVariantCompressor/Sprite"
                 float4 positionCS : SV_POSITION;
                 half4 color : COLOR;
                 float3 uv : TEXCOORD0;
+                float2 mapUV : TEXCOORD1;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -72,6 +75,7 @@ Shader "SpriteVariantCompressor/Sprite"
                 v.positionOS = UnityFlipSprite(v.positionOS, unity_SpriteProps.xy);
                 o.positionCS = TransformObjectToHClip(v.positionOS);
                 o.uv = float3(v.uv, 0);
+                o.mapUV = v.mapUV;
                 // 色違いごとのブロック: 描かない色違いの四角形は潰す
                 if (!SVC_VariantVisible(o.uv, _Variant + (float)(unity_RendererUserValue & 0xFFFFu))) o.positionCS = float4(0, 0, 0, 0);
                 o.color = v.color * _Color * unity_SpriteColor;
@@ -80,7 +84,7 @@ Shader "SpriteVariantCompressor/Sprite"
 
             half4 frag(Varyings i) : SV_Target
             {
-                half4 c = SVC_Sample(i.uv, _Variant + (float)(unity_RendererUserValue & 0xFFFFu));
+                half4 c = SVC_Sample(i.uv, _Variant + (float)(unity_RendererUserValue & 0xFFFFu), i.mapUV);
                 return SVC_Tint(c, i.color);
             }
             ENDHLSL
@@ -121,6 +125,7 @@ Shader "SpriteVariantCompressor/Sprite"
                 float3 positionOS : POSITION;
                 half4 color : COLOR;
                 float2 uv : TEXCOORD0;
+                float2 mapUV : TEXCOORD1; // カラーシフトだけ: 色の変化の地図を読む位置
                 UNITY_SKINNED_VERTEX_INPUTS
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
@@ -130,6 +135,7 @@ Shader "SpriteVariantCompressor/Sprite"
                 float4 positionCS : SV_POSITION;
                 half4 color : COLOR;
                 float3 uv : TEXCOORD0;
+                float2 mapUV : TEXCOORD1;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -143,6 +149,7 @@ Shader "SpriteVariantCompressor/Sprite"
                 v.positionOS = UnityFlipSprite(v.positionOS, unity_SpriteProps.xy);
                 o.positionCS = TransformObjectToHClip(v.positionOS);
                 o.uv = float3(v.uv, 0);
+                o.mapUV = v.mapUV;
                 // 色違いごとのブロック: 描かない色違いの四角形は潰す
                 if (!SVC_VariantVisible(o.uv, _Variant + (float)(unity_RendererUserValue & 0xFFFFu))) o.positionCS = float4(0, 0, 0, 0);
                 o.color = v.color * _Color * unity_SpriteColor;
@@ -151,7 +158,7 @@ Shader "SpriteVariantCompressor/Sprite"
 
             half4 frag(Varyings i) : SV_Target
             {
-                half4 c = SVC_Sample(i.uv, _Variant + (float)(unity_RendererUserValue & 0xFFFFu));
+                half4 c = SVC_Sample(i.uv, _Variant + (float)(unity_RendererUserValue & 0xFFFFu), i.mapUV);
                 return SVC_Tint(c, i.color);
             }
             ENDHLSL

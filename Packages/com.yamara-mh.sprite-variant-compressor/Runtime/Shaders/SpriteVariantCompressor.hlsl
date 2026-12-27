@@ -10,19 +10,6 @@
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
 
-// 色違いごとのブロック: 頂点の UV の整数部に「この四角形を描く色違い」のビット (u: 0〜9 番、v: 10〜19 番) が入っている (0 = 全部)。
-// u が負なら「FSR 1 を使わずバイリニアで描く四角形」(u = −1 − 元の u)。拡大率によらず四角形ごとに選べる (データは増えない)。
-// uv.xy を元に戻し、uv.z に その印 (1 = バイリニア) を入れる。描かない色違いなら false
-bool SVC_VariantVisible(inout float3 uvb, float variant)
-{
-    uvb.z = uvb.x < -0.5 ? 1 : 0;
-    float2 uv = float2(uvb.z > 0.5 ? -1 - uvb.x : uvb.x, uvb.y);
-    float2 hi = floor(uv * 0.5);
-    uvb.xy = uv - hi * 2;
-    uint mask = (uint)hi.x | ((uint)hi.y << 10);
-    return mask == 0 || ((mask >> (uint)variant) & 1u) != 0;
-}
-
 TEXTURE2D(_MainTex);        // インデックス (整数座標で Load、または Gather。ポイント・クランプ)
 SAMPLER(sampler_MainTex);
 TEXTURE2D(_PaletteTex);     // パレット (バイリニア)
@@ -32,12 +19,31 @@ SAMPLER(sampler_PaletteTex);
 CBUFFER_START(UnityPerMaterial)
     float4 _IndexParams;    // (幅, 高さ, 補間: 0 = バイリニア、1 = ポイント、2 + 倍率 = FSR 1 (EASU。1 画面画素あたりのテクセルが倍率以下の所), フラグ SVC_FLAG_*)
     float4 _PaletteParams;  // (G, K, 1/テクスチャの幅, 1/テクスチャの高さ)。圧縮したパレットは段ごとに広げてある (段の間隔 = 高さ / K)
+    float4 _MapParams;      // カラーシフト (_PaletteParams.x < 0): (地図の点の数 − 1 (x, y), 白さの係数の地図までの高さ (0 = 無い), 地図の 1 枚分の高さ)
     half4 _Color;
     float _Variant;         // バリアント番号 (SpriteRenderer は Renderer Shader User Value、uGUI は UV1 を足す)
 CBUFFER_END
 
+// 色違いごとのブロック: 頂点の UV の整数部に「この四角形を描く色違い」のビット (u: 0〜9 番、v: 10〜19 番) が入っている (0 = 全部)。
+// u が負なら「FSR 1 を使わずバイリニアで描く四角形」(u = −1 − 元の u)。拡大率によらず四角形ごとに選べる (データは増えない)。
+// uv.xy を元に戻し、uv.z に その印 (1 = バイリニア) を入れる。描かない色違いなら false
+bool SVC_VariantVisible(inout float3 uvb, float variant)
+{
+    // カラーシフトの追加の色違い: ベースのセットの Sprite を使うので、基準の絵として描く区間だけを描く
+    if (_PaletteParams.x < -0.5 && _PaletteParams.y < -0.5) variant = -1 - _PaletteParams.y;
+    uvb.z = uvb.x < -0.5 ? 1 : 0;
+    float2 uv = float2(uvb.z > 0.5 ? -1 - uvb.x : uvb.x, uvb.y);
+    float2 hi = floor(uv * 0.5);
+    uvb.xy = uv - hi * 2;
+    uint mask = (uint)hi.x | ((uint)hi.y << 10);
+    return mask == 0 || ((mask >> (uint)(variant + 0.5)) & 1u) != 0;
+}
+
 // _IndexParams.w のフラグ (マテリアルごとの定数なので分岐しても負荷はほぼ増えない)
 #define SVC_FLAG_SNAP     1u  // パレットを読む位置を整数 (マスの中心) に丸める
+
+// PC 向けの BC7 は、不透明な所のアルファが 254 になることがあり、暗い色では後ろの明るい色が透けて見える。これ以上なら不透明とみなす (253.5 / 255)
+#define SVC_OPAQUE 0.9941
 
 inline uint SVC_Flags() { return (uint)_IndexParams.w; }
 
@@ -162,9 +168,35 @@ inline half4 SVC_Bilerp(half4 c00, half4 c10, half4 c01, half4 c11, float2 f)
     return lerp(lerp(c00, c10, f.x), lerp(c01, c11, f.x), f.y);
 }
 
+// カラーシフト (_PaletteParams = (-1 (不透明な絵) か -2 (透明な所のある絵), 基準の絵の番号 (追加の色違いは -1 - 番号), 1 / 地図の幅, 1 / 地図の高さ)): 基準の絵の色を、色の変化の地図でこの絵の色に変える。
+// 地図は RGB = ずれ、A = 倍率で、縦に基準以外の絵が並ぶ。色 = 色 + ずれ + 倍率 × (色 − 0.5)。
+// 白さの係数の地図があれば、色 + ずれ + 倍率 × (色 − 1) + 係数 × (R・G・B の最小 − 1) (白い柄を残して地の色相だけを変える絵)。
+// mapUV = 絵の中の位置 (0〜1。頂点の UV1)。アトラスの中の位置とは別なので、ブロックの共有・縮小記録・拡大記録と一緒に使える。専用のブロックは負で、そのまま描く。
+// ビルド側の同じ計算: Editor/SpriteVariantBuilder.Shared.cs の SharedMap
+inline half3 SVC_SharedColor(half3 c, float2 mapUV, float variant)
+{
+    float base = _PaletteParams.y;
+    // 追加の色違い: 基準の絵はベースのセットにあるので、どの色違いにも地図を当てる
+    bool addOn = base < -0.5;
+    if (mapUV.x < -0.5 || !addOn && abs(variant - base) < 0.5) return c;
+    float row = !addOn && variant > base ? variant - 1 : variant;
+    float2 pos = saturate(mapUV) * _MapParams.xy + 0.5 + float2(0, row * _MapParams.w);
+    float4 m = SAMPLE_TEXTURE2D_LOD(_PaletteTex, sampler_PaletteTex, pos * _PaletteParams.zw, 0) * (255.0 / 127.0) - 128.0 / 127.0;
+    bool white = _MapParams.z > 0.5;
+    float3 o = c + m.rgb + 2.0 * m.a * (c - (white ? 1.0 : 0.5));
+    UNITY_BRANCH
+    if (white)
+    {
+        float3 u = SAMPLE_TEXTURE2D_LOD(_PaletteTex, sampler_PaletteTex, (pos + float2(0, _MapParams.z)) * _PaletteParams.zw, 0).rgb * (255.0 / 127.0) - 128.0 / 127.0;
+        o += 2.0 * u * (min(c.r, min(c.g, c.b)) - 1.0);
+    }
+
+    return (half3)saturate(o);
+}
+
 // 4 テクセルそれぞれをパレットで色に変換してから補間する (座標を補間すると無関係な色が混ざるため)。
 // 戻り値は乗算済みアルファ。プロジェクトがリニア色空間ならリニアに変換済み。
-inline half4 SVC_Sample(float3 uvb, float variant)
+inline half4 SVC_Sample(float3 uvb, float variant, float2 mapUV)
 {
     float2 uv = uvb.xy;
     uint flags = SVC_Flags();
@@ -194,8 +226,14 @@ inline half4 SVC_Sample(float3 uvb, float variant)
     }
     else if (_PaletteParams.x < 0.5)
     {
-        c = SVC_Bilerp(SVC_Texel(i0, variant), SVC_Texel(i0 + int2(1, 0), variant),
-                      SVC_Texel(i0 + int2(0, 1), variant), SVC_Texel(i0 + int2(1, 1), variant), f);
+        // パレットを使わないセットは、GPU のバイリニアで 1 回読めば足りる。4 テクセルとも不透明 (混ぜた不透明度が 1) か、
+        // どれも透明 (0) なら、乗算済みにしてから混ぜるのと同じ色になる。半透明が混じる輪郭だけ、1 テクセルずつ読んで混ぜる
+        c = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_LinearClamp, uv, 0);
+        if (c.a >= SVC_OPAQUE) c.a = 1;
+        UNITY_BRANCH
+        if (c.a < 1 && c.a > 0)
+            c = SVC_Bilerp(SVC_Texel(i0, variant), SVC_Texel(i0 + int2(1, 0), variant),
+                          SVC_Texel(i0 + int2(0, 1), variant), SVC_Texel(i0 + int2(1, 1), variant), f);
     }
     else
     {
@@ -232,6 +270,18 @@ inline half4 SVC_Sample(float3 uvb, float variant)
             c = SVC_Bilerp(SVC_Lookup2(rr.w, aa.w, variant), SVC_Lookup2(rr.z, aa.z, variant),
                           SVC_Lookup2(rr.x, aa.x, variant), SVC_Lookup2(rr.y, aa.y, variant), f);
         }
+    }
+
+    // ほぼ不透明なら不透明に戻す (c は乗算済みなので、色も同じ倍率で戻す)
+    if (c.a >= SVC_OPAQUE) c = half4(c.rgb / c.a, 1);
+
+    // カラーシフト。地図は乗算前の色に当てる
+    UNITY_BRANCH
+    if (_PaletteParams.x < -0.5)
+    {
+        // 不透明な絵 (-1) では、アルファは必ず 1 にする
+        half a = _PaletteParams.x < -1.5 ? c.a : 1;
+        c = half4(SVC_SharedColor(c.rgb / max(c.a, 1.0 / 255.0), mapUV, variant) * a, a);
     }
 
     c.a = saturate(c.a);

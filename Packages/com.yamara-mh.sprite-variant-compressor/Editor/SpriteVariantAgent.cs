@@ -49,6 +49,7 @@ namespace SpriteVariantCompressor.Editor
             public int indexBytes, paletteBytes;
             public float[] psnr;
             public float[] baselinePsnr;
+            public float[] psnrEnlarged, baselinePsnrEnlarged;
             public float[] cellsBelowBaseline;
             public float uniformQuads;
             public string settingsJson;
@@ -81,6 +82,8 @@ namespace SpriteVariantCompressor.Editor
                 paletteBytes = (int)r.paletteBytes,
                 psnr = r.psnr,
                 baselinePsnr = r.baselinePsnr,
+                psnrEnlarged = r.psnrEnlarged,
+                baselinePsnrEnlarged = r.baselinePsnrEnlarged,
                 cellsBelowBaseline = r.cellsBelowBaseline,
                 uniformQuads = r.uniformQuads,
                 settingsJson = d.settings != null ? JsonUtility.ToJson(d.settings) : null,
@@ -108,13 +111,13 @@ namespace SpriteVariantCompressor.Editor
                 var b = new BlockInfo
                 {
                     index = i,
-                    x = rects[o], y = rects[o + 1], w = w, h = h,
+                    x = d.VisibleRect(i).x, y = d.VisibleRect(i).y, w = d.VisibleRect(i).width, h = d.VisibleRect(i).height,
                     texScaleX = tw / (float)w, texScaleY = th / (float)h,
                     orientation = shared ? t & 7 : 0,
                     regionShare = (t & SpriteVariantBuilder.DiceLayout.RegionFlag) != 0,
                 };
                 b.kind = shared ? "shared" : tw * th < w * h ? "shrunk" : tw * th > w * h ? "magnified" : "atlas";
-                var img = WorkToImage(d, b.x, b.y + h - 1);
+                var img = WorkToImage(d, b.x, b.y + b.h - 1);
                 b.imgX = img.x;
                 b.imgY = img.y;
                 int mask = d.diceMasks != null && i < d.diceMasks.Length ? d.diceMasks[i] : 0;
@@ -211,7 +214,7 @@ namespace SpriteVariantCompressor.Editor
             public string[] files;
         }
 
-        static Color32[] ReadSource(string path, out int w, out int h)
+        internal static Color32[] ReadSource(string path, out int w, out int h)
         {
             w = h = 0;
             if (SubAssets.IsComposite(path)) return SubAssets.ReadComposite(path, out w, out h);
@@ -282,10 +285,15 @@ namespace SpriteVariantCompressor.Editor
 
             var ir = d.report.indexRect;
             var (ox, oy) = AlignOffset(d, k);
+            // 縮小率が 1 未満なら、作業座標 (縮小後) は元画像より小さい
+            float mx = sw / (float)Math.Max(1, d.report.sourceWidth), my = sh / (float)Math.Max(1, d.report.sourceHeight);
             // 作業座標の矩形 → 画素 (下から) の枠
             void Frame(int x, int y, int w, int h, Color32 c, int inset)
             {
-                int x0 = x + ir.x - ox + inset, y0 = y + ir.y - oy + inset, x1 = x0 + w - 1 - 2 * inset, y1 = y0 + h - 1 - 2 * inset;
+                int x0 = Mathf.RoundToInt((x + ir.x - ox) * mx), y0 = Mathf.RoundToInt((y + ir.y - oy) * my);
+                int x1 = Mathf.RoundToInt((x + w + ir.x - ox) * mx) - 1 - inset, y1 = Mathf.RoundToInt((y + h + ir.y - oy) * my) - 1 - inset;
+                x0 += inset;
+                y0 += inset;
                 for (int xx = x0; xx <= x1; xx++)
                 {
                     Put(xx, y0, c);
@@ -312,8 +320,10 @@ namespace SpriteVariantCompressor.Editor
                 for (int y = 0; y < sh; y++)
                     for (int x = 0; x < sw; x++)
                     {
-                        int wx = x - ir.x + ox, wy = y - ir.y + oy;
-                        if (Mod(wx - d.report.gridOffsetX, B) == 0 || Mod(wy - d.report.gridOffsetY, B) == 0)
+                        // 1 つ前の画素と別のブロックなら、境目
+                        int Cell(float v, int off, int g) => Mathf.FloorToInt((Mathf.Floor(v + 1e-3f) - off - g) / B);
+                        if (Cell(x / mx, ir.x - ox, d.report.gridOffsetX) != Cell((x - 1) / mx, ir.x - ox, d.report.gridOffsetX) ||
+                            Cell(y / my, ir.y - oy, d.report.gridOffsetY) != Cell((y - 1) / my, ir.y - oy, d.report.gridOffsetY))
                         {
                             var c = o[y * sw + x];
                             o[y * sw + x] = new Color32((byte)((c.r + grid.r) / 2), (byte)((c.g + grid.g) / 2), (byte)((c.b + grid.b) / 2), 255);

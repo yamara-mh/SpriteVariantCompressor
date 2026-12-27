@@ -9,11 +9,12 @@ indexBlock	インデックスの圧縮
 noVariants	単純描画 (パレット不使用)
 gridSize	パレットの大きさ
 paletteFormat	パレットの圧縮
-rdoLz4	RDO (LZ4 向け)
+rdoDeltaE	RDO (LZ4 向け) (ΔE)
 uniformBlockDeltaE	単色とみなす色の差 (ΔE)
 downscale	縮小率
 downscaleMethod	縮小のしかた
-optimizeImage	画像の最適加工度
+optimizeEnabled	最適加工を行う
+optimizeSmoothDeltaE	似た色をならす (ΔE)
 cropToContent	透明な外側を切り取る
 useSkinning	Skinning Editor のデータを使う
 alignVariants	位置ズレを確認・補正

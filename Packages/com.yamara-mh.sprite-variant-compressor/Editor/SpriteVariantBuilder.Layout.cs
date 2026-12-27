@@ -100,6 +100,10 @@ namespace SpriteVariantCompressor.Editor
                 return;
             }
 
+            // 内訳の時間 (秒): 境目の見積もり・下ごしらえ・候補を実際に並べる
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            double tRank = 0, tPrep = 0, tMake = 0;
+            int nMade = 0;
             var pm = DiceLayout.Premultiplied(work, w, h);
             var any = DiceLayout.Occupancy(work, w, h);
             // 同じ画像なら、前に作ったときの下ごしらえと判定を使い回す
@@ -127,6 +131,7 @@ namespace SpriteVariantCompressor.Editor
                             offs.Add((r.gx, r.gy, mir));
                 }
 
+                double t0 = clock.Elapsed.TotalSeconds;
                 if (pinned)
                 {
                     // 2 回目: 1 回目と同じ境目 (描き戻した誤差はその境目のブロックごとに測った)
@@ -145,11 +150,13 @@ namespace SpriteVariantCompressor.Editor
                     AddTop(DiceLayout.RankOffsets(pm, any, w, h, b, fb, bpp, settings.reuseBlocks, settings.ReuseTolRms, -1, -1, settings.GridSearchQ, shrink), false);
                     if (settings.GridSearchQ > 0 && !offs.Any(o => o.gx == 0 && o.gy == 0 && !o.mir)) offs.Add((0, 0, false));
                 }
+                tRank += clock.Elapsed.TotalSeconds - t0;
                 DiceLayout bestHere = null;
                 double bestHereCost = double.MaxValue;
                 bool bestHereMir = false, bestHereStrict = false;
                 var p = new DiceLayout.Params
                 {
+                    mirrorAreaH = settings.mirrorAreaH,
                     requestedBlock = b, formatBlock = fb, bitsPerPixel = bpp, share = settings.reuseBlocks, tolerance = settings.ReuseTolRms,
                     noiseTolerance = settings.noiseTolerance, shiftShare = settings.shiftShare, mirrorDiffTolerance = settings.mirrorDeltaE, shareDeltaE = settings.shareDeltaE, shareByLines = settings.shareByLines, shareClumpTolerance = settings.shareClumpTolerance, shareLooseness = settings.shareLooseness, shrinkDeltaE = settings.shrinkDeltaE, point = settings.filterMode == SVCFilter.Point, sameSpotTolerance = settings.sameSpotDeltaE,
                     // 拡大は描き戻した誤差で選んだブロックだけ (1 回目は拡大なし、2 回目は誤差で選んだブロック)
@@ -173,6 +180,7 @@ namespace SpriteVariantCompressor.Editor
                 DiceLayout pinnedPlain = null;
                 bool withPlain = shrink && pinned && trials.Count == 1 && DiceLayout.ShareDiag == null;
                 // 並べ方によらない下ごしらえは、並列に作り始める前に済ませる (中で並列に計算する。候補どうしで待ち合わせると 1 スレッドになる)
+                t0 = clock.Elapsed.TotalSeconds;
                 if (settings.reuseBlocks && (trials.Count > 1 || withPlain))
                 {
                     var q = p.Clone();
@@ -180,6 +188,10 @@ namespace SpriteVariantCompressor.Editor
                     q.shrinkTolerance = shrink ? 0f : -1f;
                     DiceLayout.Create(work, w, h, q);
                 }
+
+                tPrep += clock.Elapsed.TotalSeconds - t0;
+                t0 = clock.Elapsed.TotalSeconds;
+                nMade += trials.Count;
 
                 void MakeTrial(int i)
                 {
@@ -202,6 +214,7 @@ namespace SpriteVariantCompressor.Editor
                     for (int i = 0; i < trials.Count; i++) MakeTrial(i);
                 else
                     System.Threading.Tasks.Parallel.For(0, trials.Count + (withPlain ? 1 : 0), MakeTrial);
+                tMake += clock.Elapsed.TotalSeconds - t0;
                 for (int ti = 0; ti < trials.Count; ti++)
                 {
                     var (gx, gy, mir, strict, _) = trials[ti];
@@ -279,6 +292,7 @@ namespace SpriteVariantCompressor.Editor
             }
 
             log.AppendLine($"  layout: {(dice != null ? $"diced {dice.block}px grid {dice.gridX},{dice.gridY}, {dice.Count} quads ({dice.Reused} shared, {dice.Shrunk} shrunk, {dice.Magnified} magnified, {dice.MagnifiedShared} magnified shared, {dice.ShiftedShared} shifted, {dice.RegionShared} region, {dice.ShrunkShared} shrunk shared, {dice.VariantBlockCount} variant blocks) -> {dice.atlasWidth}x{dice.atlasHeight} fill {dice.PackFill:P0}" : "not packed")} (cost {string.Join(", ", notes)})");
+            log.AppendLine($"  layout time: rank {tRank:F2}s, prepare {tPrep:F2}s, make {nMade} layouts {tMake:F2}s");
             if (mfb != null && mfb.pass1)
             {
                 // 1 回目の並べ方を覚える (2 回目は同じ境目で、描き戻した誤差から選び直す)
@@ -291,6 +305,30 @@ namespace SpriteVariantCompressor.Editor
                     mfb.mirrorStrict = usedStrict;
                     mfb.rects1 = (int[])dice.rects.Clone();
                 }
+            }
+
+            // 色違いなし: 詰めた結果、拡大した所が無く、1 枚のまま持つより得にならないなら、詰めない。
+            // 不透明な絵を詰めても、のりしろの分だけ大きくなり、境目が増えるだけになる (1 枚のままなら元画像をそのまま圧縮したのと同じ大きさ)
+            if (settings.noVariants && work.Length == 1 && dice != null && dice.Magnified == 0 && !(mfb != null && mfb.pass1) && (settings.blockEdits == null || settings.blockEdits.Count == 0))
+            {
+                var m = DiceLayout.MeshRects(work, w, h);
+                double c = Cost(SVCFormats.Bytes(fmt, w, h), m.Length / DiceLayout.Stride, Area(m));
+                double packed = Cost(SVCFormats.Bytes(fmt, dice.atlasWidth, dice.atlasHeight), dice.Count, Area(dice.rects));
+                if (c <= packed)
+                {
+                    log.AppendLine($"  layout: not packed (cost {c:F0}, packed {packed:F0})");
+                    dice = null;
+                    meshRects = m;
+                    gridNote = null;
+                }
+            }
+
+            if (pinned)
+            {
+                mfb.rects2 = dice != null ? (int[])dice.rects.Clone() : null;
+                mfb.work2 = work.Select(c => (Color32[])c.Clone()).ToArray();
+                mfb.w2 = w;
+                mfb.h2 = h;
             }
 
             // 2 回目の最初の並べ方は同じ画像から作るので、1 回目の最初の下ごしらえだけ残す

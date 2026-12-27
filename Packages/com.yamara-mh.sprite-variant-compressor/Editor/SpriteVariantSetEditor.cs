@@ -39,7 +39,9 @@ namespace SpriteVariantCompressor.Editor
             if (data.IsBuilt)
             {
                 EditorGUILayout.Space(2);
-                int tab = GUILayout.Toolbar(Tab, new[] { SVCTexts.InspectorTabs.Text, SVCTexts.InspectorResult.Text }, GUILayout.Height(22));
+                int tab = SVCTabs.Draw(Tab, 30,
+                    new SVCTabs.Item("✎ " + SVCTexts.InspectorTabs.Text, null, SVCLoc.T("設定を変えて作り直す", "Change settings and rebuild"), SVCTabs.Settings),
+                    new SVCTabs.Item("▦ " + SVCTexts.InspectorResult.Text, null, SVCLoc.T("できたものの容量・画質・区画のマップを見る", "Size, quality and the area map of the result"), SVCTabs.Result));
                 if (tab != Tab)
                 {
                     Tab = tab;
@@ -57,9 +59,10 @@ namespace SpriteVariantCompressor.Editor
             var set = AssetDatabase.LoadAssetAtPath<SpriteVariantSet>(path);
             using (new EditorGUILayout.HorizontalScope())
             {
+                var tall = GUILayout.Height(EditorGUIUtility.singleLineHeight * 2); // よく使うので、押しやすいように倍の高さ
                 using (new EditorGUI.DisabledScope(set == null))
-                    if (GUILayout.Button(SVCTexts.Preview)) SVCInspectorGUI.CreatePreview(set);
-                if (set != null && set.uiMaterial != null && GUILayout.Button(SVCTexts.PreviewUi)) SVCInspectorGUI.CreateUiPreview(set);
+                    if (GUILayout.Button(SVCTexts.Preview, tall)) SVCInspectorGUI.CreatePreview(set);
+                if (set != null && set.uiMaterial != null && GUILayout.Button(SVCTexts.PreviewUi, tall)) SVCInspectorGUI.CreateUiPreview(set);
             }
 
             if (!data.IsAddOn) DrawEditImage(path, data);
@@ -247,7 +250,17 @@ namespace SpriteVariantCompressor.Editor
         public static void DrawAreaMap(SvcSetData data) => DrawBelowCells(data);
 
         /// <summary>なめらかな所の境目の線の割合と、上限を超えたときの直し方。</summary>
-        static void DrawBands(SpriteVariantReport r)
+        static void DrawEnlarged(SpriteVariantReport r)
+        {
+            if (r.psnrEnlarged == null || r.psnrEnlarged.Length == 0) return;
+            bool hasBase = r.baselinePsnrEnlarged != null && r.baselinePsnrEnlarged.Length == r.psnrEnlarged.Length;
+            EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("2 倍表示の画質", "Quality at 2x"),
+                    SVCLoc.T("2 倍に拡大して表示したときの画質 (色違いごと)。元画像 (手直しがあれば当てたもの) を waifu2x で 2 倍にした絵を正しいものとして比べます。かっこの中は目安との差",
+                        "Quality when shown at 2x (per variant), compared with the original (with retouches applied) enlarged 2x by waifu2x. In parentheses: difference from the reference")),
+                new GUIContent(string.Join(" / ", r.psnrEnlarged.Select((v, k) => $"{v:F2} dB" + (hasBase ? $" ({v - r.baselinePsnrEnlarged[k]:+0.00;-0.00})" : "")))));
+        }
+
+        static void DrawBands(SvcSetData data, SpriteVariantReport r)
         {
             if (r.bandRatio == null || r.bandRatio.Length == 0) return;
             float worst = Mathf.Max(r.bandRatio);
@@ -257,9 +270,20 @@ namespace SpriteVariantCompressor.Editor
                         "Share of smooth pixels of the original where only the result has a step above ΔE 3 (per variant)")),
                 new GUIContent(string.Join(" / ", r.bandRatio.Select(v => $"{v * 100:0.00} %")) + SVCLoc.T($"  (上限の目安 {limit * 100:0.0} %)", $"  (suggested limit {limit * 100:0.0} %)")));
             if (worst > limit)
-                EditorGUILayout.HelpBox(SVCLoc.T(
-                    "なめらかなグラデーションに境目の線が出ています。「自動調整」をオンにすると、線が減るように設定を直します。手で直すなら、「パレットの圧縮」を細かく・「パレットの位置を丸める」をオフ・「最適加工度」を下げる・「パレットの大きさ」を上げる、の順に試してください。",
-                    "Smooth gradients show visible lines. Auto-tune adjusts the settings to reduce them. By hand, try in this order: finer palette compression, palette snapping off, less image optimization, a larger palette."), MessageType.Warning);
+                // 共有と色違いなしにはパレットがないので、効く設定だけを勧める
+                EditorGUILayout.HelpBox(
+                    data.IsShared && data.IsAddOn ? SVCLoc.T(
+                        "なめらかなグラデーションに境目の線が出ています。「色の変化の地図の間隔」を小さくするか、この画像をベースのセットに加えて作り直してください。",
+                        "Smooth gradients show visible lines. Lower the color map spacing, or add this image to the base set and rebuild it.")
+                    : data.IsShared ? SVCLoc.T(
+                        "なめらかなグラデーションに境目の線が出ています。「カラーシフトの許容誤差」を下げる・「単純な箇所を縮小記録」をオフ、の順に試してください (どちらも容量は増えます)。",
+                        "Smooth gradients show visible lines. Try in this order: a lower color shift tolerance, shrinking simple areas off (both make the data larger).")
+                    : data.plain ? SVCLoc.T(
+                        "なめらかなグラデーションに境目の線が出ています。「単純な箇所を縮小記録」をオフ・「RDO (LZ4 向け)」を下げる、の順に試してください (どちらも容量は増えます)。",
+                        "Smooth gradients show visible lines. Try in this order: shrinking simple areas off, a lower RDO (both make the data larger).")
+                    : SVCLoc.T(
+                        "なめらかなグラデーションに境目の線が出ています。「自動調整」をオンにすると、線が減るように設定を直します。手で直すなら、「パレットの圧縮」を細かく・「パレットの位置を丸める」をオフ・「画像の最適加工」を弱める・「パレットの大きさ」を上げる、の順に試してください。",
+                        "Smooth gradients show visible lines. Auto-tune adjusts the settings to reduce them. By hand, try in this order: finer palette compression, palette snapping off, less image optimization, a larger palette."), MessageType.Warning);
         }
 
         static void DrawBelowCells(SvcSetData data)
@@ -390,7 +414,7 @@ namespace SpriteVariantCompressor.Editor
                     if (ev.type != EventType.Repaint) continue;
                     // カーソルが画像の上にある間は描き直し続ける (線をカーソルに追従させる)
                     if (rect.Contains(ev.mousePosition)) win?.Repaint();
-                    var raw = k < data.sourcePaths.Length ? RawSource(data.sourcePaths[k]) : null;
+                    var raw = RetouchView.Source(data, k); // 手直しがあれば当てたもの (画質の計測と同じ手本)
                     var tex = _mapView == 1 && rendered != null && k < rendered.Length ? rendered[k]
                         : _mapView == 2 && rendered != null && k < rendered.Length ? DiffTexture(raw, rendered[k])
                         : raw;
@@ -404,7 +428,7 @@ namespace SpriteVariantCompressor.Editor
                     {
                         1 => SVCLoc.T(" (描画結果)", " (rendered)"),
                         2 => SVCLoc.T(" (元画像との差 ×4)", " (difference ×4)"),
-                        _ => renderable ? SVCLoc.T(" (元画像)", " (original)") : "",
+                        _ => renderable ? data.settings?.retouch != null && data.settings.retouch.Count > 0 ? SVCLoc.T(" (手直し後の元画像)", " (retouched original)") : SVCLoc.T(" (元画像)", " (original)") : "",
                     };
                     GUI.Label(new Rect(rect.x, line.y + th, tw0, 16), (k < data.variantNames.Length ? data.variantNames[k] : $"#{k}") + viewName, EditorStyles.miniLabel);
                     float px = rect.width / sw, py = rect.height / sh;
@@ -434,7 +458,7 @@ namespace SpriteVariantCompressor.Editor
                             }
 
                             if ((kind[i] & bit) == 0 || !Visible(i)) continue;
-                            var g = ToGui(rects[i * S], rects[i * S + 1], rects[i * S + 2], rects[i * S + 3]);
+                            var g = ToGui(data.VisibleRect(i).x, data.VisibleRect(i).y, data.VisibleRect(i).width, data.VisibleRect(i).height);
                             Frame(g, MapColors[c], c >= 2 ? 1 : 0);
                             if (c == 3 && g.Contains(ev.mousePosition)) hover = i;
                         }
@@ -443,8 +467,8 @@ namespace SpriteVariantCompressor.Editor
                     // 色違い特有のブロック (この色違いだけが描く)
                     if (MapShow[5] && data.diceMasks != null)
                         for (int i = 0; i < R && i < data.diceMasks.Length; i++)
-                            if (data.diceMasks[i] == mask)
-                                Frame(ToGui(rects[i * S], rects[i * S + 1], rects[i * S + 2], rects[i * S + 3]), MapColors[5], 1);
+                            if (data.diceMasks[i] == mask && (!data.IsShared || data.IsOwnBlock(i)))
+                                Frame(ToGui(data.VisibleRect(i).x, data.VisibleRect(i).y, data.VisibleRect(i).width, data.VisibleRect(i).height), MapColors[5], 1);
 
                     if (cells && MapShow[4])
                         for (int c = 0; c < N * N; c++)
@@ -475,7 +499,7 @@ namespace SpriteVariantCompressor.Editor
                     // 共有の対応に線を引く
                     if (hover != -1)
                     {
-                        Vector2 Center(int i) => ToGui(rects[i * S], rects[i * S + 1], rects[i * S + 2], rects[i * S + 3]).center;
+                        Vector2 Center(int i) => ToGui(data.VisibleRect(i).x, data.VisibleRect(i).y, data.VisibleRect(i).width, data.VisibleRect(i).height).center;
                         Vector2 SrcCenter(int i) => ToGui(srcArea[i].x, srcArea[i].y, srcArea[i].width, srcArea[i].height).center;
                         Handles.BeginGUI();
                         if (hover >= 0)
@@ -503,6 +527,8 @@ namespace SpriteVariantCompressor.Editor
             if (!data.isPreview && !renderable)
                 EditorGUILayout.LabelField(SVCLoc.T("このセットは描画結果・差を作れません (追加の色違いのセットはベースのセットで見てください)。",
                     "Rendered and difference views aren't available for this set (for add-on variant sets, view the base set)."), EditorStyles.wordWrappedMiniLabel);
+
+            RetouchView.Draw(data, _mapSmooth, () => RenderedTextures(data, 2));
 
             void Frame(Rect g, Color col, int inset)
             {
@@ -535,7 +561,7 @@ namespace SpriteVariantCompressor.Editor
 
         internal static Texture2D RawSource(string path)
         {
-            if (string.IsNullOrEmpty(path)) return null;
+            if (string.IsNullOrEmpty(path) || path == SpriteVariantBuilder.SharedCanvasPath) return null;
             try
             {
                 var t = SubAssets.WriteTime(path);
@@ -713,7 +739,10 @@ namespace SpriteVariantCompressor.Editor
                             new GUIContent($"{r.variantBlocks}  ({Pct(r.variantBlockAreaRatio)})"));
                 }
 
-                if (data.plain)
+                if (data.IsShared)
+                    EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("色の変化の地図", "Color map"), SVCLoc.T("基準の絵の色を、ほかの絵の色に変えるための粗い地図 (1 枚あたりの点の数 × 基準以外の枚数)", "Coarse map that turns the base image's colors into the other images' (nodes per image × images other than the base)")),
+                        new GUIContent($"{data.mapNodesX} x {data.mapNodesY} × {data.MapCount}{(data.mapWhite ? " × 2" : "")}  RGBA32  {r.paletteBytes:N0} B"));
+                else if (data.plain)
                     EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), SVCLoc.T("なし (色をそのまま記録)", "none (colors stored as is)"));
                 else
                     EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), $"{data.gridSize} x {data.gridSize * data.PaletteRows}  {SVCFormats.Label(data.paletteFormat)}  {r.paletteBytes:N0} B");
@@ -846,7 +875,8 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
-                DrawBands(r);
+                DrawEnlarged(r);
+                DrawBands(data, r);
                 DrawBelowCells(data);
                 if (r.metric != 0)
                     EditorGUILayout.HelpBox(SVCLoc.T(
@@ -916,6 +946,26 @@ namespace SpriteVariantCompressor.Editor
                 r.RuntimeTotal, r.BaselineRuntimeTotal / K);
         }
 
+        /// <summary>色違いなしのセットを等倍で描くとき、FSR 1 (EASU) を使う面積の割合 (シェーダーと同じ条件)。</summary>
+        static float PlainEasuShare(SvcSetData data)
+        {
+            if (data.settings == null || data.settings.filterMode != SVCFilter.Easu) return 0;
+            float ds = data.report.downscale > 0 ? data.report.downscale : 1f, limit = data.EasuScale + 0.001f;
+            var q = data.QuadRects;
+            const int S = SpriteVariantBuilder.DiceLayout.Stride;
+            double all = 0, easu = 0;
+            for (int i = 0; i < q.Length / S; i++)
+            {
+                int w = q[i * S + 2], h = q[i * S + 3], t = q[i * S + 6];
+                double a = (double)data.VisibleRect(i).width * data.VisibleRect(i).height;
+                all += a;
+                float scale = ds * Mathf.Max(SpriteVariantBuilder.DiceLayout.TexW(t, w) / (float)w, SpriteVariantBuilder.DiceLayout.TexH(t, h) / (float)h);
+                if (scale <= limit && !data.IsBilinear(i)) easu += a;
+            }
+
+            return all > 0 ? (float)(easu / all) : 0;
+        }
+
         public static void DrawCostEstimate(SvcSetData data)
         {
             var r = data.report;
@@ -942,11 +992,23 @@ namespace SpriteVariantCompressor.Editor
                 reads = 2 + 1 + 3 * (1 - u);
             }
 
+            // 色違いなし: 不透明な所は GPU のバイリニア 1 回 + 輪郭の半透明だけ 4 回。縮小率が 1 未満の FSR 1 は、等倍でも拡大して描くことになり 12 回
+            float easu = 0;
+            if (taps == 4 && data.plain)
+            {
+                easu = PlainEasuShare(data);
+                reads = easu * 12 + (1 - easu) * (1 + 4 * Mathf.Clamp01(r.translucentRatio));
+                // カラーシフト: 基準以外の絵は、地図をもう 1 回読む。平均で出す
+                if (data.IsShared) reads += (data.mapWhite ? 2f : 1f) * data.MapCount / data.VariantCount;
+            }
+
             Row("1 画素の読み込み", "Reads per pixel",
                 "1 画素を描くのに読むテクスチャの回数 (等倍で描くとき。標準はバイリニア 1 回。GPU が 4 画素をまとめて読む)。こちらはインデックスを色にしてから混ぜます。バイリニアでは、インデックスを Gather で 2 回 (X と Y を 4 画素ぶん) 読み、4 画素が同じ値の所 (ベタ塗り) はパレットを 1 回、違う所は 4 回読みます (Gather が使えない GPU ではインデックスも 4 回)。ポイントはそれぞれ 1 回。縮小表示・拡大表示では減ることがあります。" +
-                (r.uniformQuads >= 0 ? $" 4 画素が同じ値の所: {r.uniformQuads * 100:0} %。" : ""),
+                (r.uniformQuads >= 0 ? $" 4 画素が同じ値の所: {r.uniformQuads * 100:0} %。" : "") +
+                (data.plain ? $"\n\n色違いなしのセットは、バイリニアなら標準と同じ 1 回です (半透明の輪郭だけ 4 回多く読みます)。FSR 1 で描く所は 12 回: 縮小率が 1 未満だと、等倍でも引き伸ばして描くので使われます (面積の {easu * 100:0} %)。" : ""),
                 "Texture reads to draw one pixel (at 1:1; standard: one bilinear sample, the GPU reads the 4 pixels at once). Here indices are turned into colors before blending. With Bilinear the index is read with 2 gathers (X and Y of 4 pixels), and the palette once where all 4 pixels match (flat areas) or 4 times otherwise (4 index reads on GPUs without gather). Point: 1 each. Fewer when minified or magnified." +
-                (r.uniformQuads >= 0 ? $" Matching 4 pixels: {r.uniformQuads * 100:0} %." : ""),
+                (r.uniformQuads >= 0 ? $" Matching 4 pixels: {r.uniformQuads * 100:0} %." : "") +
+                (data.plain ? $"\n\nSets without variants need one read with Bilinear, like the standard (4 more only on translucent edges). FSR 1 reads 12 texels; with a downscale below 1 it is used even at 1:1, since the image is stretched ({easu * 100:0} % of the area)." : ""),
                 $"×{reads:0.#}");
 
             // 描く画素数: 標準は元画像の Sprite を Unity の Tight メッシュで描いたときの画素数 (1 枚の平均)

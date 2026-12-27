@@ -39,6 +39,9 @@ namespace SpriteVariantCompressor.Editor
         // 画像の最適加工をしたとき: 加工後の画像との画質 (dB。圧縮でどれだけ再現できたか) と、加工後の画像との色の差が大きい画素の割合 (色違いごと。無ければ空)
         public float[] psnrProcessed = Array.Empty<float>();
         public float[] spotRatioProcessed = Array.Empty<float>();
+        // 2 倍に拡大して表示したときの画質 (dB): 元画像 (手直しがあれば当てたもの) を waifu2x で 2 倍にした絵と比べる。目安も同じ (色違いごと。測っていなければ空)
+        public float[] psnrEnlarged = Array.Empty<float>();
+        public float[] baselinePsnrEnlarged = Array.Empty<float>();
         // インデックスの内訳: 描く四角形の数、縮小・共有・色違いごとのブロックの面積の割合 (共通の区間の面積に対して)
         public int indexQuads;
         public float shrunkAreaRatio, reusedAreaRatio, variantBlockAreaRatio, magnifiedAreaRatio;
@@ -70,6 +73,9 @@ namespace SpriteVariantCompressor.Editor
         // 配布時 (端末に置かれる LZ4 圧縮の大きさの目安) と実行時のメモリ。目安 (元画像をそれぞれ Sprite にしたもの) と比べる
         public long distTextureBytes;          // 画像を圧縮した大きさ
         public long distOtherBytes;            // 画像以外を圧縮した大きさ (推定)
+        public float rdoUsed;                  // 「配布時の容量の目標」に合わせて決めた RDO の度合い (0 = 目標を使っていない)
+        public bool sizeTargetMissed;          // 目標に届かなかった
+        public float translucentRatio;         // 描く画素のうち、半透明の画素の割合 (輪郭など。色違いなしで、ここだけ 4 テクセルを読んで混ぜる)
         public int rdoBlocks;                  // RDO で置き換えた ASTC のブロックの数
         public long lz4BeforeRdo, lz4AfterRdo; // インデックス (ASTC) を LZ4 で圧縮した大きさの目安 (単色ブロック・RDO の前・後)
         public long runtimeOtherBytes;         // 実行時のメモリ: 画像以外 (推定)
@@ -155,6 +161,24 @@ namespace SpriteVariantCompressor.Editor
         public bool HasBones => boneData != null && boneData.Length >= 13;
         // ---- 単純描画 (パレット不使用)。インデックスに色をそのまま入れる
         public bool plain;
+        // ---- カラーシフト (plain = true)。基準の絵がインデックスの左下に丸ごと入り、その上に専用のブロックが並ぶ。
+        // ほかの絵は、基準の絵の色に色の変化の地図 (RGB = ずれ、A = 倍率。縦に基準以外の絵) を当てて描く
+        public int sharedBase;             // 基準の絵の番号
+        public int mapNodesX, mapNodesY;   // 地図の点の数 (0 = 共有していない)
+        public int mapWidth, mapHeight;    // 地図のテクスチャの大きさ
+        public bool mapWhite;              // 白さの係数の地図 (RGB) が、全部の絵の 1 枚目の地図の上に同じ並びで続く
+        public bool sharedAlpha;           // 透明な所のある絵 (false = 全部不透明。描くときアルファを必ず 1 にする)
+        public bool IsShared => mapNodesX > 0;
+        /// <summary>色の変化の地図の枚数: 基準以外の絵の数。追加の色違いは、基準の絵がベースのセットにあるので、全部の色違いの分。</summary>
+        internal int MapCount => IsAddOn ? VariantCount : VariantCount - 1;
+        /// <summary>色違い k の地図が、縦に並べた地図の何段目か。</summary>
+        internal int MapRow(int k) => IsAddOn ? k : SpriteVariantBuilder.SharedMap.Row(k, sharedBase);
+        /// <summary>
+        /// カラーシフト: 区間 r が専用のブロックか (地図を当てずにそのまま描く)。基準の絵の区間は全部の色違いで描く (0) か、
+        /// 透ける専用のブロックの下で一部の色違いだけ描かない (その場合も、基準の絵の番号のビットは必ず立っている)。
+        /// </summary>
+        internal bool IsOwnBlock(int r) => IsShared && diceMasks != null && r >= 0 && r < diceMasks.Length && IsOwnMask(diceMasks[r]);
+        internal bool IsOwnMask(int mask) => mask != 0 && (mask >> sharedBase & 1) == 0;
         [NonSerialized] public bool isPreview; // ビルド前の予測 (並べ方だけ)
         // 画像の最適加工をしたとき、加工後の元画像 (区画のマップで見比べる用。色違いごと)。人が見るためだけのものなので .svcset には書かず、
         // このコンピューターの Library にだけ置く (SVCProcessedCache。無ければ区画のマップから作り直せる)
@@ -166,6 +190,18 @@ namespace SpriteVariantCompressor.Editor
         public int[] diceRects;
         public int[] diceMasks;    // 区間ごとの描く色違い (ビット。0 = 全部)。null なら全部。色違いごとのブロックを作ったときだけ
         public int[] diceBilinear; // 区間ごとの、FSR 1 のセットでもバイリニアで描く印 (1)。null・空なら全部同じ (倍率だけで決まる)
+        // カラーシフトだけ: 区間ごとの、実際に描く範囲 (x0, y0, w, h。作業用の画像の画素)。基準の絵と専用のブロックを 1 枚に並べて詰めたあと、
+        // 区間を元の位置へ戻すので、区間がとなりのブロックにまたがっていれば切り取って描く。null・空なら区間の全部を描く
+        public int[] diceClips;
+        /// <summary>四角形 r の描く範囲 (作業用の画像の画素)。</summary>
+        public RectInt VisibleRect(int r)
+        {
+            var q = diceClips != null && diceClips.Length >= (r + 1) * 4 && IsDiced ? diceClips : null;
+            if (q != null) return new RectInt(q[r * 4], q[r * 4 + 1], q[r * 4 + 2], q[r * 4 + 3]);
+            q = QuadRects;
+            int o = r * SpriteVariantBuilder.DiceLayout.Stride;
+            return new RectInt(q[o], q[o + 1], q[o + 2], q[o + 3]);
+        }
         /// <summary>区間 r をバイリニアで描く印があるか。</summary>
         public bool IsBilinear(int r) => diceBilinear != null && r >= 0 && r < diceBilinear.Length && diceBilinear[r] != 0;
         /// <summary>頂点に入れる印: 描く色違い (ビット 0〜19) とバイリニアで描く印。</summary>
@@ -214,6 +250,7 @@ namespace SpriteVariantCompressor.Editor
         [NonSerialized] public byte[] indexPng;       // インデックス (RGBA。圧縮前)
         [NonSerialized] public byte[] indexAstc;      // indexBlock で圧縮済みの生データ (ビルドで品質を測ったものと同じ)
         [NonSerialized] public byte[] palettePng;     // パレット (RGBA。圧縮するなら、圧縮して展開した色。幅 G・高さ G × 段数)
+        [NonSerialized] public byte[] mapPng;         // 色の変化の地図 (RGBA。圧縮しないで使う)
         [NonSerialized] public byte[] paletteAstc;    // paletteFormat で圧縮済みの生データ (段ごとにブロックの倍数へ広げた配置)。無圧縮なら null
 
 
@@ -222,6 +259,7 @@ namespace SpriteVariantCompressor.Editor
         public string indexAstcBase64;
         public string palettePngBase64;
         public string paletteAstcBase64;
+        public string mapPngBase64;
 
         /// <summary>
         /// インデックスの PNG を詰めて書いた (R = パレットの X、A = Y、G・B = 0。展開すると G・B を R と同じにする)。
@@ -311,6 +349,7 @@ namespace SpriteVariantCompressor.Editor
             data.indexAstcBase64 = B64(data.indexAstc);
             data.palettePngBase64 = B64(data.palettePng);
             data.paletteAstcBase64 = B64(data.paletteAstc);
+            data.mapPngBase64 = B64(data.mapPng);
             // 加工後の元画像は人が見るためだけのものなので、.svcset には書かずに Library に置く (.svcset を小さく・読み込みを速く)
             if (data.processedPng != null) SVCProcessedCache.Save(data.inputHash, data.processedPng);
             try
@@ -321,7 +360,7 @@ namespace SpriteVariantCompressor.Editor
             finally
             {
                 data.indexPngBase64 = data.indexAstcBase64 = null;
-                data.palettePngBase64 = data.paletteAstcBase64 = null;
+                data.palettePngBase64 = data.paletteAstcBase64 = data.mapPngBase64 = null;
                 if (data.indexPng == null && keepPng != null && !data.indexPacked) data.indexPng = keepPng; // 呼び出し元の手元のデータは元のまま
             }
         }
@@ -335,9 +374,10 @@ namespace SpriteVariantCompressor.Editor
             data.indexAstc = Bytes(data.indexAstcBase64);
             data.palettePng = Bytes(data.palettePngBase64);
             data.paletteAstc = Bytes(data.paletteAstcBase64);
+            data.mapPng = Bytes(data.mapPngBase64);
             data.processedPng = SVCProcessedCache.Load(data.inputHash);
             data.indexPngBase64 = data.indexAstcBase64 = null;
-            data.palettePngBase64 = data.paletteAstcBase64 = null;
+            data.palettePngBase64 = data.paletteAstcBase64 = data.mapPngBase64 = null;
             return data;
         }
 
@@ -349,7 +389,11 @@ namespace SpriteVariantCompressor.Editor
             if (h == null || h.formatVersion != SvcSetData.FormatVersion)
                 throw new InvalidDataException(SVCLoc.T($"対応していない .svcset の版です ({h?.formatVersion})。作り直してください: ",
                     $"Unsupported .svcset version ({h?.formatVersion}). Rebuild it: ") + path);
-            return JsonUtility.FromJson<SvcSetData>(json);
+            var data = JsonUtility.FromJson<SvcSetData>(json);
+            // 0.102 までに作ったセット: 作ったときの持ち方のままにする (自動判定にして、作り直しで描き方が変わらないように)
+            if (data.settings != null && data.IsBuilt && json.IndexOf("\"colorMethod\":", StringComparison.Ordinal) < 0)
+                data.settings.colorMethod = data.settings.sharedBackground ? SVCColorMethod.Shift : SVCColorMethod.Palette;
+            return data;
         }
 
         /// <summary>入力ハッシュだけを読む (ファイルが無い・壊れていれば false)。</summary>

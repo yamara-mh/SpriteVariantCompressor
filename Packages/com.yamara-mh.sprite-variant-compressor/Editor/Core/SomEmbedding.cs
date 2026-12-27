@@ -33,14 +33,25 @@ namespace SpriteVariantCompressor.Editor.Core
         // Training (batch SOM)
         // ------------------------------------------------------------------
 
+        /// <summary>
+        /// 色の差の大きい画素ほど重く学習する強さ (指数。0 = しない)。面積だけで学習すると、広い所のほとんど見分けられない色の違いに
+        /// マスが使われ、細い輪郭・小さな絵の色が近くの多い色に引っ張られて薄くなる。
+        /// </summary>
+        internal static float FocusPower = 2f;
+        /// <summary>この色の差 (ΔE) までは見分けにくいので、重くしない。重くする上限は、この何倍の差までか。</summary>
+        internal static float FocusDeltaE = 3f, FocusCap = 8f;
+        /// <summary>重くし始める時期 (学習全体に対する割合。初めは大まかな並びを決めるだけなので、差に意味がない) と、前の回の差を残す割合。</summary>
+        const float FocusStart = 0.3f, FocusKeep = 0.7f;
+
         /// <param name="train">学習ベクトル (count * D)</param>
+        /// <param name="focus">先頭からこの数までの学習ベクトルを、色の差に合わせて重くする (乗算済み RGBA のときだけ。0 = しない)。</param>
         public static SomEmbedding Train(float[] train, int count, int d, int g, int iterations, float finalSigma,
-            Action<float> progress = null, float[] weights = null, int groups = 1, bool useGpu = false)
+            Action<float> progress = null, float[] weights = null, int groups = 1, bool useGpu = false, int focus = 0)
         {
             GpuBmu gpu = useGpu ? GpuBmu.TryCreate(train, count, d, weights, groups) : null;
             try
             {
-                return TrainCore(train, count, d, g, iterations, finalSigma, progress, weights, groups, ref gpu);
+                return TrainCore(train, count, d, g, iterations, finalSigma, progress, weights, groups, focus, ref gpu);
             }
             finally
             {
@@ -49,7 +60,7 @@ namespace SpriteVariantCompressor.Editor.Core
         }
 
         static SomEmbedding TrainCore(float[] train, int count, int d, int g, int iterations, float finalSigma,
-            Action<float> progress, float[] weights, int groups, ref GpuBmu gpu)
+            Action<float> progress, float[] weights, int groups, int focus, ref GpuBmu gpu)
         {
             var som = new SomEmbedding(g, d) { Groups = Math.Max(1, groups) };
             som.InitPca(train, count);
@@ -63,6 +74,7 @@ namespace SpriteVariantCompressor.Editor.Core
             var tmpNum = new double[nodes * d];
             var tmpDen = new double[nodes * gc];
             var kernel = new double[2 * g - 1];
+            var focused = focus > 0 && FocusPower > 0 && gs == 4 ? new Focus(train, count, focus, weights, gc) : null;
 
             for (int it = 0; it < iterations; it++)
             {
@@ -85,11 +97,13 @@ namespace SpriteVariantCompressor.Editor.Core
 
                 if (gpu == null) som.FindBmuCpu(train, count, bmu, weights);
 
+                // マスを探すときの重みは変えない (画素ごとに同じ倍率なので、どのマスが近いかは変わらない)
+                var learn = focused != null && it >= FocusStart * iterations ? focused.Update(som.Nodes, nodes, bmu) : weights;
                 if (gs == 4)
                 {
                     double inv2s2 = 1.0 / (2 * sigma * sigma);
                     for (int i = -(g - 1); i <= g - 1; i++) kernel[i + g - 1] = Math.Exp(-i * i * inv2s2);
-                    UpdateBurst(som, train, count, weights, bmu, num, den, tmpNum, tmpDen, kernel);
+                    UpdateBurst(som, train, count, learn, bmu, num, den, tmpNum, tmpDen, kernel);
                     progress?.Invoke((it + 1) / (float)iterations);
                     continue;
                 }
@@ -129,6 +143,75 @@ namespace SpriteVariantCompressor.Editor.Core
             }
 
             return som;
+        }
+
+        /// <summary>今のマスの色との差 (ΔE) が大きい画素を重くした、学習の重みを作る。</summary>
+        sealed class Focus
+        {
+            readonly int _n, _k;
+            readonly float[] _base, _weights, _lab, _error;
+            float[] _nodeLab;
+            bool _started;
+
+            public Focus(float[] train, int count, int n, float[] weights, int k)
+            {
+                (_n, _k, _base) = (Math.Min(n, count), k, weights);
+                _weights = new float[count * k];
+                for (int i = 0; i < _weights.Length; i++) _weights[i] = weights == null ? 1f : weights[i];
+                _lab = new float[_n * k * 3];
+                _error = new float[_n];
+                Labs(train, _n * k, _lab);
+            }
+
+            static void Labs(float[] rgba, int n, float[] lab) => Parallel.For(0, (n + 1023) / 1024, c =>
+            {
+                for (int i = c * 1024; i < Math.Min(n, c * 1024 + 1024); i++) Lab(rgba, i * 4, lab, i * 3);
+            });
+
+            static float Linear(float v)
+            {
+                v = Clamp(v, 0, 1);
+                return v <= 0.04045f ? v / 12.92f : (float)Math.Pow((v + 0.055f) / 1.055f, 2.4);
+            }
+
+            static float F(float t) => t > 0.008856f ? (float)Math.Pow(t, 1.0 / 3) : 7.787f * t + 16f / 116f;
+
+            static void Lab(float[] c, int i, float[] o, int j)
+            {
+                float r = Linear(c[i]), g = Linear(c[i + 1]), b = Linear(c[i + 2]);
+                float x = F((0.4124f * r + 0.3576f * g + 0.1805f * b) / 0.9505f), y = F(0.2126f * r + 0.7152f * g + 0.0722f * b), z = F((0.0193f * r + 0.1192f * g + 0.9505f * b) / 1.089f);
+                (o[j], o[j + 1], o[j + 2]) = (116f * y - 16f, 500f * (x - y), 200f * (y - z));
+            }
+
+            public float[] Update(float[] nodes, int nodeCount, int[] bmu)
+            {
+                _nodeLab ??= new float[nodeCount * _k * 3];
+                Labs(nodes, nodeCount * _k, _nodeLab);
+                bool first = !_started;
+                _started = true;
+                Parallel.For(0, (_n + 1023) / 1024, c =>
+                {
+                    for (int i = c * 1024; i < Math.Min(_n, c * 1024 + 1024); i++)
+                    {
+                        float sum = 0, wsum = 0;
+                        for (int k = 0; k < _k; k++)
+                        {
+                            float w = _base == null ? 1f : _base[i * _k + k];
+                            if (w <= 0) continue;
+                            int a = (i * _k + k) * 3, b = (bmu[i] * _k + k) * 3;
+                            float dl = _lab[a] - _nodeLab[b], da = _lab[a + 1] - _nodeLab[b + 1], db = _lab[a + 2] - _nodeLab[b + 2];
+                            sum += w * (float)Math.Sqrt(dl * dl + da * da + db * db);
+                            wsum += w;
+                        }
+
+                        float e = wsum > 0 ? sum / wsum : 0;
+                        _error[i] = first ? e : _error[i] * FocusKeep + e * (1 - FocusKeep);
+                        float m = (float)Math.Pow(Clamp(_error[i] / FocusDeltaE, 1, FocusCap), FocusPower);
+                        for (int k = 0; k < _k; k++) _weights[i * _k + k] = m * (_base == null ? 1f : _base[i * _k + k]);
+                    }
+                });
+                return _weights;
+            }
         }
 
         static unsafe void UpdateBurst(SomEmbedding som, float[] train, int count, float[] weights, int[] bmu, double[] num, double[] den, double[] tmpNum, double[] tmpDen, double[] kernel)

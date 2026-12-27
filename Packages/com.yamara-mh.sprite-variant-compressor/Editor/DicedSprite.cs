@@ -57,7 +57,9 @@ namespace SpriteVariantCompressor.Editor
             ForEachQuad(d, (x0, y0, x1, y1, r) => quads.Add((x0, y0, x1, y1, r)), part);
             // 下の行から順に、行の中は左から (ラスタ順)。となりの頂点どうしで同じ座標の値が近くに並び、
             // AssetBundle の LZ4 圧縮で頂点のデータが縮みやすくなる (見た目・描く負荷は変わらない)
-            quads.Sort((a, b) => a.y0 != b.y0 ? a.y0.CompareTo(b.y0) : a.x0 != b.x0 ? a.x0.CompareTo(b.x0) : a.r.CompareTo(b.r));
+            // カラーシフトでは、専用のブロックを基準の絵に重ねて描くので、基準の絵のあとに置く
+            bool Own(int r) => d.IsOwnBlock(r);
+            quads.Sort((a, b) => Own(a.r) != Own(b.r) ? (Own(a.r) ? 1 : -1) : a.y0 != b.y0 ? a.y0.CompareTo(b.y0) : a.x0 != b.x0 ? a.x0.CompareTo(b.x0) : a.r.CompareTo(b.r));
             var rects = d.QuadRects;
             var pos = new List<Vector2>();
             var atlas = new List<Vector2>();
@@ -114,8 +116,8 @@ namespace SpriteVariantCompressor.Editor
             int n = rects.Length / S;
             for (int i = 0; i < n; i++)
             {
-                int rx = rects[i * S], ry = rects[i * S + 1];
-                float x0 = rx, y0 = ry, x1 = rx + rects[i * S + 2], y1 = ry + rects[i * S + 3];
+                var v = d.VisibleRect(i);
+                float x0 = v.xMin, y0 = v.yMin, x1 = v.xMax, y1 = v.yMax;
                 if (x1 <= x0 || y1 <= y0) continue;
                 if (!d.HasParts)
                 {
@@ -172,6 +174,9 @@ namespace SpriteVariantCompressor.Editor
                 // FSR 1 のセットで、バイリニアで描く四角形は u を負にする (頂点のデータは増えない。シェーダーが −1 − u で戻す)
                 return new Vector2(m != vm ? -1 - u : u, p.y / ah + 2 * (vm >> 10));
             }).ToList();
+            // カラーシフト: 色の変化の地図を読む位置 (絵の中の位置、0〜1)。専用のブロックは負 (地図を当てない)
+            var mapUv = d.IsShared ? g.pos.Select((p, i) => d.IsOwnMask(i < g.masks.Count ? g.masks[i] & ~SpriteVariantBuilder.DiceLayout.BilinearBit : 0)
+                ? new Vector2(-1, -1) : new Vector2(p.x / ww, p.y / wh)).ToArray() : null;
             var idx = g.idx.Select(i => (ushort)i).ToList();
             var weights = g.weights;
 
@@ -189,6 +194,9 @@ namespace SpriteVariantCompressor.Editor
                 sprite.SetVertexAttribute(VertexAttribute.Position, p);
             using (var t = new NativeArray<Vector2>(uv.ToArray(), Allocator.Temp))
                 sprite.SetVertexAttribute(VertexAttribute.TexCoord0, t);
+            if (mapUv != null && mapUv.Length == pos.Count)
+                using (var t = new NativeArray<Vector2>(mapUv, Allocator.Temp))
+                    sprite.SetVertexAttribute(VertexAttribute.TexCoord1, t);
             using (var ix = new NativeArray<ushort>(idx.ToArray(), Allocator.Temp))
                 sprite.SetIndices(ix);
 

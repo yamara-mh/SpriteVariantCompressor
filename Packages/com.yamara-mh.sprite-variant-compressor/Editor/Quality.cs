@@ -5,8 +5,9 @@ using UnityEngine;
 namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
-    /// 画質評価。乗算済みアルファで黒・灰・白の背景に合成した結果の PSNR (3 背景の平均) を、
-    /// 元画像か再構成画像のどちらかが不透明な画素の範囲で計算する。
+    /// 画質評価。乗算済みアルファで黒・灰・白の背景に合成した結果の PSNR (3 背景の平均) を計算する。
+    /// 誤差は、元画像か再構成画像のどちらかが不透明な画素の分を足し、元画像の不透明な画素の数で割る (SSIM・FLIP・区画・目立つ点も同じ)。
+    /// 描いた画素の数で割ると、輪郭の外にごく薄いごみが出るほど平均が薄まり、画質が良く見えてしまう。
     /// </summary>
     public static partial class Quality
     {
@@ -47,6 +48,18 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>区画の PSNR の上限 (ベタ塗りなど、ほぼ誤差の無い区画どうしの差が極端にならないように)。</summary>
         const float MaxCellPsnr = 60f;
 
+        /// <summary>
+        /// 区画を測るのに要る、元画像の不透明な画素の数 (区画の 5 %)。これより少ない区画は測らない: わずかな画素で割ると値が大きくぶれる。
+        /// そこに出たごみは、全体の値と目立つ点の割合に入る。元画像だけで決まるので、このセットと目安でいつも同じ区画を測る。
+        /// </summary>
+        static long MinCount(Grid grid) => Math.Max(16, grid.Area / 20);
+
+        /// <summary>
+        /// 誤差の合計を割る数: 元画像の不透明な画素の数 opaque。元画像が全部透明なのに何か描かれた (error &gt; 0) ときは 1
+        /// (ごみだけの絵を「誤差なし」にしない)。0 = 比べる画素が無い。
+        /// </summary>
+        static long Divisor(long opaque, double error) => opaque > 0 ? opaque : error > 0 ? 1 : 0;
+
         /// <summary>区画ごとの誤差の集計。</summary>
         sealed class Cells
         {
@@ -68,11 +81,11 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            /// <summary>区画ごとの PSNR (画素が少なすぎる区画は NaN)。</summary>
+            /// <summary>区画ごとの PSNR (元画像の不透明な画素が少なすぎる区画は NaN)。</summary>
             public float[] Result()
             {
                 var r = new float[_count.Length];
-                long min = Math.Max(16, _grid.Area / 20);
+                long min = MinCount(_grid);
                 for (int c = 0; c < r.Length; c++)
                     r[c] = _count[c] < min ? float.NaN : Math.Min(MaxCellPsnr, ToPsnr(new[] { _acc[c * 3], _acc[c * 3 + 1], _acc[c * 3 + 2] }, _count[c]));
                 return r;
@@ -123,8 +136,9 @@ namespace SpriteVariantCompressor.Editor
                 cs.AddRow(y, rows, o + 5);
             }
 
+            count = Divisor(count, acc[0] + acc[1] + acc[2]);
             cells = cs.Result();
-            spots = count > 0 ? spot / (float)count : 0;
+            spots = count > 0 ? Math.Min(1f, spot / (float)count) : 0;
             bands = count > 0 ? BandRatio(oP, dP, W, H) : 0;
             float res = count > 0 && UsedMetric != SVCMetric.Psnr ? OtherMetric(oP, dP, W, H, grid, out cells) : ToPsnr(acc, count);
             BurstOps.Return(oP, dP);
@@ -174,6 +188,42 @@ namespace SpriteVariantCompressor.Editor
         public static float PsnrReconstruction(Color32[] original, int W, int H, ReconSource src, int variant, Grid grid, out float[] cells, out float spots, out float bands)
         {
             return Compare(original, null, BurstOps.Recon(src, src.Pos(variant), W, variant), W, grid, out cells, out spots, out bands);
+        }
+
+        /// <summary>
+        /// 作り方の候補どうしを比べるための画質 (dB)。全体の値は PsnrReconstruction と同じ
+        /// (元画像の不透明な画素の数で割る)。区画・目立つ点・境目の線は測らないので速い。
+        /// </summary>
+        internal static double Score(Color32[] original, int W, ReconSource src, int variant)
+        {
+            int n = original.Length;
+            var px = BurstOps.Recon(src, src.Pos(variant), W, variant);
+            float[] oP = BurstOps.Rent(n * 4), dP = BurstOps.Rent(n * 4);
+            var rows = BurstOps.Diff(original, null, px, oP, dP, W, 0, W, out int len);
+            long opaque = 0;
+            foreach (var c in original) if (c.a > 0) opaque++;
+            double res;
+            if (UsedMetric == SVCMetric.Psnr)
+            {
+                var acc = new double[3];
+                for (int o = 0; o < rows.Length; o += len)
+                    for (int i = 0; i < 3; i++) acc[i] += rows[o + i];
+                res = ToPsnr(acc, opaque);
+            }
+            else
+            {
+                bool flip = UsedMetric == SVCMetric.Flip;
+                var map = flip ? Flip.Map(oP, dP, W, n / W) : SsimMap(oP, dP, W, n / W);
+                double sum = 0;
+                for (int i = 0; i < n; i++)
+                    if (oP[i * 4 + 3] > 0 || dP[i * 4 + 3] > 0) sum += flip ? map[i] : 1 - map[i];
+                sum /= Math.Max(1, opaque);
+                res = flip ? FlipToDb(sum) : ToDb(1 - sum);
+            }
+
+            BurstOps.Return(oP, dP);
+            BurstOps.Return(px);
+            return res;
         }
 
         /// <summary>

@@ -474,19 +474,31 @@ namespace SpriteVariantCompressor.Editor
             return res;
         }
 
-        /// <summary>なめらかなブロックで、平均の色のずれ (RMS、0〜255) をこの倍だけ誤差に足す。画素ごとの差が小さくても、ブロックごとの色のずれは四角く見えるため。</summary>
+        /// <summary>なめらかなブロックで、平均の色のずれ (ΔE) をこの倍だけ誤差に足す。画素ごとの差が小さくても、ブロックごとの色のずれは四角く見えるため。</summary>
         internal static float RdoFlatMean = 1f;
-        /// <summary>なめらかとみなすブロック: 元の色のばらつき (RMS、0〜255) がこれ以下 (2 倍で 0 になるように弱める)。</summary>
-        internal static float RdoFlatSpread = 4f;
+        /// <summary>なめらかとみなすブロック: 元の色のばらつき (ΔE の二乗平均平方根) がこれ以下 (2 倍で 0 になるように弱める)。</summary>
+        internal static float RdoFlatSpread = 1.8f;
 
-        static unsafe byte[] RdoAstc(byte[] raw, Color32[] dec, Color32[] target, float[] imp, int w, int h, int bs, float maxIncrease, out int replaced)
+        /// <summary>
+        /// 色の RDO: 置き換えで増える誤差 (ブロックの中の ΔE の二乗平均平方根) が maxDeltaE 以下の、前にあるブロックに置き換える。
+        /// 誤差は (L*, a*, b*) × 不透明度 と 不透明度 × 100 の差 (不透明なら ΔE そのもの) で測る。透明な画素の RGB は見えず、圧縮でも保たれない (元画像が白でも黒になる) ので、
+        /// そのまま比べると、見えない色が合うだけのブロックが選ばれて、輪郭の色と形が崩れる。
+        /// </summary>
+        static unsafe byte[] RdoAstc(byte[] raw, Color32[] dec, Color32[] target, float[] imp, int w, int h, int bs, float maxDeltaE, out int replaced, byte[] hold = null)
         {
             replaced = 0;
             int bx = (w + bs - 1) / bs, by = (h + bs - 1) / bs, nb = bx * by, T = bs * bs;
             if (raw.Length != nb * 16) return raw;
             var outRaw = (byte[])raw.Clone();
             // ブロックごとに並べる (端のはみ出すブロックは、コピー元・先に使わない)
-            Color32[] block = new Color32[nb * T], want = new Color32[nb * T];
+            Unity.Mathematics.float4[] block = BurstOps.Rent4(nb * T), want = BurstOps.Rent4(nb * T);
+            float[] labDec = BurstOps.Lab(dec), labTarget = BurstOps.Lab(target);
+            static Unity.Mathematics.float4 Color(float[] lab, Color32[] px, int q)
+            {
+                float a = px[q].a / 255f;
+                return new Unity.Mathematics.float4(lab[q * 3] * a, lab[q * 3 + 1] * a, lab[q * 3 + 2] * a, a * DiceLayout.AlphaDE);
+            }
+
             var im = imp != null ? new float[nb * T] : null;
             var ok = new byte[nb];
             System.Threading.Tasks.Parallel.For(0, nb, b =>
@@ -496,25 +508,32 @@ namespace SpriteVariantCompressor.Editor
                 ok[b] = 1;
                 for (int y = 0; y < bs; y++)
                 {
-                    Array.Copy(dec, (y0 + y) * w + x0, block, b * T + y * bs, bs);
-                    Array.Copy(target, (y0 + y) * w + x0, want, b * T + y * bs, bs);
+                    for (int x = 0, q = (y0 + y) * w + x0, o = b * T + y * bs; x < bs; x++, q++, o++)
+                    {
+                        block[o] = Color(labDec, dec, q);
+                        want[o] = Color(labTarget, target, q);
+                    }
+
                     if (im != null) Array.Copy(imp, (y0 + y) * w + x0, im, b * T + y * bs, bs);
                 }
             });
             // 候補: LZ4 の窓の中の、前の別の内容のブロック (同じ内容は一番新しいものだけ)
             int[] id = AstcIndexEncoder.ContentIds(raw), last = Enumerable.Repeat(-1, nb).ToArray(), pick = new int[nb];
-            fixed (Color32* pb = block, pt = want)
+            fixed (Unity.Mathematics.float4* pb = block, pt = want)
             fixed (float* pi = im)
-            fixed (byte* po = ok)
+            fixed (byte* po = ok, ph = hold)
             fixed (int* pid = id, pl = last, pk = pick)
             {
                 var ctx = new AstcBurst.ColorRdoCtx
                 {
-                    block = pb, target = pt, imp = pi, ok = po, id = pid, last = pl, pick = pk, nb = nb, T = T, window = AstcIndexEncoder.RdoWindow,
-                    maxIncrease = maxIncrease, flatMean = RdoFlatMean, flatSpread = RdoFlatSpread,
+                    block = pb, target = pt, imp = pi, ok = po, hold = ph, id = pid, last = pl, pick = pk, nb = nb, T = T, window = AstcIndexEncoder.RdoWindow,
+                    maxDeltaE = maxDeltaE, flatMean = RdoFlatMean, flatSpread = RdoFlatSpread,
                 };
                 AstcBurst.ColorRdoF.Invoke(&ctx, 0);
             }
+
+            BurstOps.Return(block);
+            BurstOps.Return(want);
 
             for (int b = 0; b < nb; b++)
             {
@@ -527,11 +546,11 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>
-        /// 画像の最適加工 (strength 0〜1): 全部の色違いをまとめて (同じ所を同じように) 加工するので、パレットの番号の対応は崩れない。
-        /// 1. 輪郭を残すぼかし (バイリニア・フィルター): となりの画素との色の差 (全色違い・乗算済み RGBA の最大) が小さいものだけを
+        /// 画像の最適加工 (smooth・mirror は ΔE、0 = しない): 全部の色違いをまとめて (同じ所を同じように) 加工するので、パレットの番号の対応は崩れない。
+        /// 1. 輪郭を残すぼかし (バイリニア・フィルター): となりの画素との色の差 (ΔE。全色違いの最大) が小さいものだけを
         ///    混ぜる。ノイズ・ディザの細かい揺れが消え、輪郭は残る。強いほど回数と混ぜる色の差の幅が増える
         /// 2. ほぼ平らな所をそろえる: まわり 8 画素がすべて近い色なら、その平均にする (色の数が減り、圧縮・共有・縮小記録しやすい)
-        /// 3. 線対称をそろえる (共有するとき): 対称線が見つかれば、対称な位置の画素の色の差 (全色違い・乗算済みの最大) が小さいものを
+        /// 3. 線対称をそろえる (共有するとき): 対称線が見つかれば、対称な位置の画素の色の差 (ΔE。全色違いの最大) が mirror 以下のものを
         ///    両方とも平均の色にする (ブロックの共有の判定に通りやすくなる。片方の色違いだけ違う所 (バッジなど) は差が大きいので変えない)
         /// 不透明度は変えない (輪郭の形を保つ)。
         /// </summary>
@@ -728,19 +747,16 @@ namespace SpriteVariantCompressor.Editor
         /// - 3 色の混合点: 3 つの面が接する所で、3 色を混ぜた色になった画素 (となりのどの 2 色の間にも乗らない)
         /// - 1 ドットの珍しい色: まわりのどれとも違い、画像全体でもほとんど無い色の画素
         /// を、まわりの (浮いていない) 画素のうち一番近い色で塗る。となりのどれかに近い画素・2 色の境目のなじみ (2 色の間に乗る色) は残す。
-        /// 下限 (ΔE) は加工度 100 で 13、1 で 100 (StrayDeltaE。加工度が高いほど多く消す)。全部の色違いで浮いている画素は、全部の色違いで同じ位置の色で
+        /// T = 浮いた画素とみなす色の差の下限 (ΔE。小さいほど多く消す)。全部の色違いで浮いている画素は、全部の色違いで同じ位置の色で
         /// 塗る (インデックスの対応を崩さない)。一部の色違いだけで浮いている画素は、その色違いだけ絵が違う所 (似ているとなりの並びが
         /// 色違いで違う。バッジなど) なら、その色違いだけ塗る。
         /// まわり 3 × 3 が全部不透明な画素だけ。戻り値 = 塗った画素の数。
         /// </summary>
-        /// <summary>最適加工度 (0〜1) → 浮いた画素とみなす色の差の下限 (ΔE)。100 % で 13、1 % で 100 (間は比例)。</summary>
-        internal static float StrayDeltaE(float strength) => Mathf.Clamp(100f - 87f * (strength - 0.01f) / 0.99f, 13f, 100f);
-
-        internal static int RemoveStrayPixels(Color32[][] src, int w, int h, float strength, out int mix3, out int rare)
+        internal static int RemoveStrayPixels(Color32[][] src, int w, int h, float T, out int mix3, out int rare)
         {
             mix3 = rare = 0;
-            if (strength <= 0 || w < 3 || h < 3) return 0;
-            float T = StrayDeltaE(strength), T2 = T * T, seg = T * 0.5f, seg2 = seg * seg;
+            if (T <= 0 || w < 3 || h < 3) return 0;
+            float T2 = T * T, seg = T * 0.5f, seg2 = seg * seg;
             int K = src.Length, n = w * h;
             var lab = new float[K][];
             var opaque = new bool[n];
@@ -963,16 +979,15 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>
         /// わずかなノイズを均す (画像の最適加工): 描くときに 4 画素のインデックスが同じになり、パレットを 1 回だけ読む所を増やすため、
-        /// 見分けにくい色の揺れ (加工度 100 で ΔE 2 未満、25 で 0.5 未満。加工度に比例) を消す。
+        /// 見分けにくい色の揺れ (ΔE が thr 未満) を消す。
         /// 判定は「3 × 3 の平面のあてはめ」: まわり 3 × 3 の色 (L*a*b*) に傾いた平面を最小二乗であてはめ、
         /// - 中心の画素の平面からのずれが下限未満 (=見分けにくい揺れ。意図した点はずれが大きいので残る)
         /// - 3 × 3 のどの画素も平面からのずれが下限の 2 倍以下 (輪郭・線・模様の近くではない)
         /// を全部の色違いで満たす画素を、平面の中心の値 (= 3 × 3 の平均。なめらかなグラデーションは平面に乗るので変わらない) にする。
         /// 2 回くり返す。不透明でない画素・不透明度は変えない。戻り値 = 変えた画素の数 (のべ)。
         /// </summary>
-        internal static int SmoothFlatNoise(Color32[][] src, int w, int h, float strength)
+        internal static int SmoothFlatNoise(Color32[][] src, int w, int h, float thr)
         {
-            float thr = 2f * strength;
             if (thr <= 0) return 0;
             int K = src.Length, n = w * h, changed = 0;
             for (int pass = 0; pass < 2; pass++)
@@ -1258,12 +1273,9 @@ namespace SpriteVariantCompressor.Editor
             return LastGentleShare >= GentleShare ? keep : null;
         }
 
-        static Color32[][] OptimizeImages(Color32[][] src, int w, int h, float strength, bool symmetrize)
+        static Color32[][] OptimizeImages(Color32[][] src, int w, int h, float smooth, float mirror)
         {
             int K = src.Length, n = w * h;
-            var keep = GentleGradients(src, w, h);
-            float sigma = 0.015f + 0.1f * strength;
-            int iters = 1 + Mathf.RoundToInt(2 * strength);
             var f = new float[K][];
             for (int k = 0; k < K; k++)
             {
@@ -1279,31 +1291,36 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            // 画素 × 色違いに並べて、くり返しならす
-            var v = BurstOps.Rent4(n * K);
-            for (int k = 0; k < K; k++)
-                for (int i = 0; i < n; i++) v[i * K + k] = new Unity.Mathematics.float4(f[k][i * 4], f[k][i * 4 + 1], f[k][i * 4 + 2], f[k][i * 4 + 3]);
-            for (int it = 0; it < iters + 1; it++)
+            // 画素 × 色違いに並べて、くり返しならす (ΔE 4 で 1 + 1 回、6.5 で 2 + 1 回、11.5 で 3 + 1 回)
+            if (smooth > 0)
             {
-                var next = BurstOps.Bilateral(v, keep, w, h, K, sigma, it == iters);
+                var keep = GentleGradients(src, w, h);
+                int iters = 1 + Mathf.RoundToInt(2 * Mathf.Clamp01((smooth - 1.5f) / 10f));
+                var v = BurstOps.Rent4(n * K);
+                for (int k = 0; k < K; k++)
+                    for (int i = 0; i < n; i++) v[i * K + k] = new Unity.Mathematics.float4(f[k][i * 4], f[k][i * 4 + 1], f[k][i * 4 + 2], f[k][i * 4 + 3]);
+                for (int it = 0; it < iters + 1; it++)
+                {
+                    var next = BurstOps.Bilateral(v, keep, w, h, K, smooth, it == iters, DiceLayout.LinLut);
+                    BurstOps.Return(v);
+                    v = next;
+                }
+    
+                for (int k = 0; k < K; k++)
+                    for (int i = 0; i < n; i++)
+                        for (int c = 0; c < 4; c++) f[k][i * 4 + c] = v[i * K + k][c];
                 BurstOps.Return(v);
-                v = next;
             }
 
-            for (int k = 0; k < K; k++)
-                for (int i = 0; i < n; i++)
-                    for (int c = 0; c < 4; c++) f[k][i * 4 + c] = v[i * K + k][c];
-            BurstOps.Return(v);
-
-            if (symmetrize)
+            if (mirror > 0)
             {
-                float symTol = 0.01f + 0.04f * strength;
                 var axes = MirrorDetector.DetectBoth(src, w, h);
                 foreach (bool vert in new[] { true, false })
                 {
                     var m = vert ? axes.v : axes.h;
-                    if (m.score < MinMirrorScore) continue;
+                    if (!UsesMirror(m.score, (vert ? axes.h : axes.v).score)) continue;
                     int S = m.sum; // 画素 i の相手 = S − i
+                    var lab = f.Select(x => BurstOps.LabPremul(x, DiceLayout.LinLut, true)).ToArray();
                     int len = vert ? w : h, other = vert ? h : w;
                     for (int i = 0; 2 * i < S; i++)
                     {
@@ -1314,8 +1331,12 @@ namespace SpriteVariantCompressor.Editor
                             int p1 = vert ? o * w + i : i * w + o, p2 = vert ? o * w + j : j * w + o;
                             bool near = true;
                             for (int k = 0; k < K && near; k++)
-                                for (int c = 0; c < 4 && near; c++)
-                                    near = Math.Abs(f[k][p1 * 4 + c] - f[k][p2 * 4 + c]) <= (c == 3 ? 1.5f / 255f : symTol);
+                            {
+                                var l = lab[k];
+                                float d0 = l[p1 * 4] - l[p2 * 4], d1 = l[p1 * 4 + 1] - l[p2 * 4 + 1], d2 = l[p1 * 4 + 2] - l[p2 * 4 + 2];
+                                near = Math.Abs(f[k][p1 * 4 + 3] - f[k][p2 * 4 + 3]) <= 1.5f / 255f && d0 * d0 + d1 * d1 + d2 * d2 <= mirror * mirror;
+                            }
+
                             if (!near) continue;
                             for (int k = 0; k < K; k++)
                             {
@@ -1331,6 +1352,8 @@ namespace SpriteVariantCompressor.Editor
                             }
                         }
                     }
+
+                    BurstOps.Return(lab);
                 }
             }
 

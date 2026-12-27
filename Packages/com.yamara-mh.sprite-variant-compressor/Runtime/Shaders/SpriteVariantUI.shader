@@ -9,6 +9,7 @@ Shader "SpriteVariantCompressor/UI"
         [NoScaleOffset] _PaletteTex ("Palette", 2D) = "black" {}
         _IndexParams ("Index Size (w, h)", Vector) = (1, 1, 0, 0)
         _PaletteParams ("Palette Params (G, K, 1/width, 1/height)", Vector) = (32, 1, 0.03125, 0.03125)
+        _MapParams ("Color Map Params (shared backgrounds)", Vector) = (0, 0, 0, 0)
         _Variant ("Base Variant", Float) = 0
         _Color ("Tint", Color) = (1,1,1,1)
 
@@ -69,7 +70,7 @@ Shader "SpriteVariantCompressor/UI"
                 float4 positionOS : POSITION;
                 half4 color : COLOR;
                 float2 uv : TEXCOORD0;
-                float4 uv1 : TEXCOORD1; // x = バリアント番号
+                float4 uv1 : TEXCOORD1; // x = バリアント番号、yz = 色の変化の地図を読む位置 (カラーシフトだけ)
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -80,6 +81,7 @@ Shader "SpriteVariantCompressor/UI"
                 float3 uv : TEXCOORD0;
                 float4 positionOS : TEXCOORD1;
                 nointerpolation float variant : TEXCOORD2;
+                float2 mapUV : TEXCOORD3;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -91,6 +93,7 @@ Shader "SpriteVariantCompressor/UI"
                 o.positionOS = v.positionOS;
                 o.positionCS = TransformObjectToHClip(v.positionOS.xyz);
                 o.uv = float3(v.uv, 0);
+                o.mapUV = v.uv1.yz;
                 o.color = v.color * _Color;
                 o.variant = _Variant + floor(v.uv1.x + 0.5);
                 // 色違いごとのブロック: 描かない色違いの四角形は潰す
@@ -100,7 +103,7 @@ Shader "SpriteVariantCompressor/UI"
 
             half4 frag(Varyings i) : SV_Target
             {
-                half4 c = SVC_Sample(i.uv, i.variant);
+                half4 c = SVC_Sample(i.uv, i.variant, i.mapUV);
                 c = SVC_Tint(c, i.color);
 
                 #ifdef UNITY_UI_CLIP_RECT
@@ -164,7 +167,7 @@ Shader "SpriteVariantCompressor/UI"
                 float4 positionOS : POSITION;
                 half4 color : COLOR;
                 float2 uv : TEXCOORD0;
-                float4 uv1 : TEXCOORD1; // x = バリアント番号
+                float4 uv1 : TEXCOORD1; // x = バリアント番号、yz = 色の変化の地図を読む位置 (カラーシフトだけ)
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -175,6 +178,7 @@ Shader "SpriteVariantCompressor/UI"
                 float3 uv : TEXCOORD0;
                 float4 positionOS : TEXCOORD1;
                 nointerpolation float variant : TEXCOORD2;
+                float2 mapUV : TEXCOORD3;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -186,6 +190,7 @@ Shader "SpriteVariantCompressor/UI"
                 o.positionOS = v.positionOS;
                 o.positionCS = TransformObjectToHClip(v.positionOS.xyz);
                 o.uv = float3(v.uv, 0);
+                o.mapUV = v.uv1.yz;
                 o.color = v.color * _Color;
                 o.variant = _Variant + floor(v.uv1.x + 0.5);
                 // 色違いごとのブロック: 描かない色違いの四角形は潰す
@@ -195,7 +200,7 @@ Shader "SpriteVariantCompressor/UI"
 
             half4 frag(Varyings i) : SV_Target
             {
-                half4 c = SVC_Sample(i.uv, i.variant);
+                half4 c = SVC_Sample(i.uv, i.variant, i.mapUV);
                 c = SVC_Tint(c, i.color);
 
                 #ifdef UNITY_UI_CLIP_RECT

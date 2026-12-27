@@ -63,6 +63,8 @@ namespace SpriteVariantCompressor.Editor
             /// </summary>
             public int[] masks;
             public int variantCount;
+            /// <summary>区間ごとの描く範囲 (x0, y0, w, h)。null = 区間の全部 (SvcSetData.diceClips)。</summary>
+            public int[] clips;
             public const int MaxVariantBlocks = 20; // UV の整数部に色違いのビットを入れる (u・v に 10 ビットずつ)
             public bool HasMasks => masks != null;
             /// <summary>色違いごとのブロックの数。</summary>
@@ -492,6 +494,8 @@ namespace SpriteVariantCompressor.Editor
                 /// 反転したもの (左右・上下・180°) を最初に共有の候補にする (4 つの象限で同じブロックを使える)。
                 /// </summary>
                 public int mirrorX = -1, mirrorY = -1;
+                /// <summary>左右・上下の「線対称の許容度」での共有を、この高さより下だけにする (0 = 全部)。似た画像の共有で、上に並べた専用のブロックを、たまたま反対側にある別の場所の絵と共有しないように。</summary>
+                public int mirrorAreaH;
                 /// <summary>
                 /// 対称線があるとき、最初の象限 (対称線の手前) のブロックどうしは共有しない。最初の象限がそのままアトラスに入るので、
                 /// ほかの象限は象限ごと反転した続きの共有 (帯ごとに 1 つの四角形) になる。
@@ -2041,7 +2045,7 @@ namespace SpriteVariantCompressor.Editor
 
                         foreach (var sp in spans)
                         {
-                            if (sp.h != B) continue;
+                            if (sp.h != B || (p.mirrorAreaH > 0 && sp.y0 + sp.h > p.mirrorAreaH)) continue;
                             foreach (int bx in BlockXs(sp.x0, sp.w, B, gx, p.mirrorX))
                             {
                                 int px = bx, py = sp.y0;
@@ -3179,6 +3183,21 @@ namespace SpriteVariantCompressor.Editor
                 if (p.magnifyPick != null || p.AnyEdit(SVCEditKind.Magnify, true))
                 {
                     double mf = Math.Max(1.01, p.magnifyFactor);
+                    // もう i 段上: のりしろ込みで、圧縮のブロック i 個分だけ大きいセルを使い切る倍率
+                    double Finer(int i) => i == 0 ? mf : (CellSize(Texels(B, mf, fb), fb) + i * fb - Pad) / (double)B;
+                    // 段 (magnifyPick の bit 4 から上) が i 以上の画素が半分以上ある、一番大きい i
+                    int StepAt(int x, int y, int cw, int ch)
+                    {
+                        var (a0, b0, a1, b1) = Clip(x, y, cw, ch);
+                        var c = new int[64];
+                        for (int yy = b0; yy < b1; yy++)
+                            for (int xx = a0; xx < a1; xx++) c[p.magnifyPick[yy * w + xx] >> 2]++;
+                        int sum = 0, i = c.Length - 1;
+                        for (; i > 0; i--)
+                            if (2 * (sum += c[i]) >= (a1 - a0) * (b1 - b0)) break;
+                        return i;
+                    }
+
                     bool measured = p.magnifyPick != null;
                     // 描き戻した誤差で選んだ向き (範囲の画素の半分以上に印があれば)
                     bool Picked(int x, int y, int cw, int ch, int bit)
@@ -3235,8 +3254,9 @@ namespace SpriteVariantCompressor.Editor
                             double dx, dy;
                             if (measured)
                             {
-                                dx = !lk && Picked(x, pc.y0, cwid, pc.h, 1) ? mf : 1;
-                                dy = !lk && Picked(x, pc.y0, cwid, pc.h, 2) ? mf : 1;
+                                double up = lk ? mf : Finer(StepAt(x, pc.y0, cwid, pc.h));
+                                dx = !lk && Picked(x, pc.y0, cwid, pc.h, 1) ? up : 1;
+                                dy = !lk && Picked(x, pc.y0, cwid, pc.h, 2) ? up : 1;
                             }
                             else dx = dy = 1;
 
@@ -3741,7 +3761,7 @@ namespace SpriteVariantCompressor.Editor
                 {
                     block = data.diceBlock, atlasWidth = data.indexWidth, atlasHeight = data.indexHeight,
                     workWidth = data.report.indexRect.width, workHeight = data.report.indexRect.height, rects = data.diceRects,
-                    masks = data.diceMasks, variantCount = data.VariantCount,
+                    masks = data.diceMasks, variantCount = data.VariantCount, clips = data.diceClips != null && data.diceClips.Length > 0 ? data.diceClips : null,
                     bilinear = data.diceBilinear != null && data.diceBilinear.Length > 0 ? data.diceBilinear : null,
                 };
                 d.Reused = Enumerable.Range(0, d.Count).Count(r => (d.rects[r * Stride + 6] & ReuseFlag) != 0);
@@ -3786,6 +3806,12 @@ namespace SpriteVariantCompressor.Editor
                     for (int y = 0; y < h; y++)
                         for (int x = 0; x < w; x++)
                         {
+                            if (clips != null)
+                            {
+                                int c = r * 4, wx = x0 + x - clips[c], wy = y0 + y - clips[c + 1];
+                                if (wx < 0 || wy < 0 || wx >= clips[c + 2] || wy >= clips[c + 3]) continue;
+                            }
+
                             // 画素の中心が入るテクセル
                             int px0 = x, py0 = y;
                             if (t != 0) Xf(t, w, h, x, y, out px0, out py0);
@@ -3814,15 +3840,18 @@ namespace SpriteVariantCompressor.Editor
             {
                 int i = y * workWidth + x;
                 return _altRect != null && variant >= 0 && variant < _altRect.Length && _altRect[variant] != null && _altRect[variant][i] >= 0
-                    ? _altRect[variant][i] : _rectOf[i];
+                    ? _altRect[variant][i] : Hidden(i, variant) ? -1 : _rectOf[i];
             }
+
+            /// <summary>カラーシフトで、透ける専用のブロックの下になる基準の絵を、この色違いでは描かない所か (描く範囲 clips があるのはカラーシフトだけ)。</summary>
+            bool Hidden(int i, int variant) => clips != null && variant >= 0 && _rectOf[i] >= 0 && !InMask(MaskOf(_rectOf[i]), variant);
 
             /// <summary>作業用の画像の画素 → アトラスの画素 (-1 = 描かない)。variant を指定すると、その色違い専用のブロックがあればそちら。</summary>
             public int WorkToAtlas(int x, int y, int variant = 0)
             {
                 int i = y * workWidth + x;
                 if (_altMap != null && variant >= 0 && variant < _altMap.Length && _altMap[variant] != null && _altMap[variant][i] >= 0) return _altMap[variant][i];
-                return _map[i];
+                return Hidden(i, variant) ? -1 : _map[i];
             }
 
             /// <summary>作業用の画像の画素の中心が、色違い variant ではアトラスのどこ (連続座標) に来るか。描かないなら false。</summary>
@@ -3994,6 +4023,15 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 return res;
+            }
+
+            /// <summary>色違い k の、作業用の画像の画素の記録のしかた: 0 = どの区間にも入らない、1 = 等倍以上、2 = 縮小 (縦か横)。</summary>
+            internal int RecordKind(int x, int y, int k)
+            {
+                int r = RectOf(x, y, k);
+                if (r < 0) return 0;
+                int o = r * Stride, t = rects[o + 6];
+                return TexW(t, rects[o + 2]) < rects[o + 2] || TexH(t, rects[o + 3]) < rects[o + 3] ? 2 : 1;
             }
 
             public Color32[][] ToAtlas(Color32[][] work, int w, int h, float seamBlend = 0, float seamDeltaE = 3f)
@@ -4808,7 +4846,7 @@ namespace SpriteVariantCompressor.Editor
                 Bv = 200 * (fy - fz);
             }
 
-            static readonly float[] LinLut = BuildLinLut();
+            internal static readonly float[] LinLut = BuildLinLut();
 
             static float[] BuildLinLut()
             {
@@ -5057,12 +5095,12 @@ namespace SpriteVariantCompressor.Editor
             /// 色違いは全部同じ画素を描き直す (インデックスの対応を崩さない)。色違いごとに絵が違う所 (バッジなど) と、不透明でない画素があるブロックは変えない。
             /// 戻り値 = 描き直したブロックの数。
             /// </summary>
-            internal static int TouchUp(Color32[][] src, int w, int h, DiceLayout lay, int mirrorX, int mirrorY, float strength, float shrinkMaxStep /* ΔE */, float tol,
+            internal static int TouchUp(Color32[][] src, int w, int h, DiceLayout lay, int mirrorX, int mirrorY, int redrawPixels, float spotDeltaE, float shrinkMaxStep /* ΔE */, float tol,
                 int fb, bool[][] variantDiff, out int shrinkFixed, out int shareFixed, out int spotFixed)
             {
                 shrinkFixed = shareFixed = spotFixed = 0;
                 int K = src.Length, B = lay.block, n = w * h;
-                if (B <= 0 || strength <= 0) return 0;
+                if (B <= 0) return 0;
                 var pm = new float[K][];
                 for (int k = 0; k < K; k++)
                 {
@@ -5155,7 +5193,7 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
-                int maxPx = Math.Max(1, (int)Math.Round(AreaRef * 0.04f * strength)); // 面積の割合は 16 x 16 基準
+                int maxPx = redrawPixels;
                 int minTex = Texels(B, ShrinkDensities[0], fb);
                 int gx0 = ((lay.gridX % B) + B) % B, gy0 = ((lay.gridY % B) + B) % B;
 
@@ -5242,7 +5280,7 @@ namespace SpriteVariantCompressor.Editor
                     return !okFix ? null : outl.Select(q => ((q / PS - pad + y0) * w + q % PS - pad + x0, Enumerable.Range(0, K).Select(k => new[] { work[k][q * 4], work[k][q * 4 + 1], work[k][q * 4 + 2] }).ToArray())).ToList();
                 }
 
-                if (shrinkMaxStep > 0 && minTex < B)
+                if (maxPx > 0 && shrinkMaxStep > 0 && minTex < B)
                 {
                     var at = new List<(int x, int y)>();
                     for (int y0 = gy0 - B; y0 < h; y0 += B)
@@ -5268,7 +5306,7 @@ namespace SpriteVariantCompressor.Editor
                 foreach (bool vert in new[] { true, false })
                 {
                     int S = vert ? mirrorX : mirrorY;
-                    if (S < 0) continue;
+                    if (S < 0 || maxPx <= 0) continue;
                     for (int y0 = gy0 - B; y0 < h; y0 += B)
                         for (int x0 = gx0 - B; x0 < w; x0 += B)
                         {
@@ -5291,9 +5329,9 @@ namespace SpriteVariantCompressor.Editor
                                 }
 
                             double rms = Math.Sqrt(se / (B * B));
-                            // 数画素だけ違う、または全体がわずかに違う (許容誤差の 1 + 1.5 × 加工度 倍まで)
+                            // 数画素だけ違う、または全体がわずかに違う (許容誤差の、描き直す画素の数 3 で 1.4 倍、10 で 2.5 倍まで)
                             bool few = bad.Count > 0 && bad.Count <= maxPx && rms <= tol;
-                            bool drift = bad.Count == 0 && rms > tol * 0.5 && rms <= tol * (1 + 1.5 * strength);
+                            bool drift = bad.Count == 0 && rms > tol * 0.5 && rms <= tol * (1 + 1.5 * Math.Min(1, maxPx / 10.24));
                             ShareDiag?.AppendLine($"    touchcand {x0},{y0} bad {bad.Count} rms {rms * 100:F2} few {few} drift {drift}");
                             if (!few && !drift) continue;
                             var list = new List<(int q, float[][] col)>();
@@ -5314,9 +5352,9 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 // ---- 3. 共有したブロックの点: 共有元にだけある小さな違い (影のはみ出しなど) は、共有先では元に無い点になる。
-                // 違いが加工度に応じた ΔE (100 で 1、1 で 10) 以上で、そのブロックのふつうの違い (中央値) の 2 倍以上の画素は、
+                // 違いが spotDeltaE 以上で、そのブロックのふつうの違い (中央値) の 2 倍以上の画素は、
                 // 共有元・共有先の両方を中間の色にして、どちらでも目立たなくする
-                spotFixed = SoftenShareSpots(pm, w, h, lay, strength, changed, variantDiff);
+                if (spotDeltaE < SpriteVariantBuildSettings.SpotOff) spotFixed = SoftenShareSpots(pm, w, h, lay, spotDeltaE, changed, variantDiff);
 
                 for (int k = 0; k < K; k++)
                     for (int i = 0; i < n; i++)
@@ -5330,9 +5368,6 @@ namespace SpriteVariantCompressor.Editor
 
                 return shrinkFixed + shareFixed + (spotFixed > 0 ? 1 : 0);
             }
-
-            /// <summary>最適加工度 (0〜1) → 描き直す色の差の下限 (ΔE)。100 % で 1、1 % で 10。</summary>
-            internal static float TouchDeltaE(float strength) => Mathf.Clamp(10f - 9f * (strength - 0.01f) / 0.99f, 1f, 10f);
 
             /// <summary>乗算済みの 2 画素 (色違いごと) の ΔE の最大 (どちらかが透明なら 0)。</summary>
             static float DeltaEMax(float[][] pm, int q1, int q2)
@@ -5355,10 +5390,9 @@ namespace SpriteVariantCompressor.Editor
             /// 下限以上で、その区間のふつうの違い (中央値) の 2 倍以上のものは、共有元・共有先の両方を中間の色にする。
             /// 大きさを変えた区間・不透明でない画素・色違いごとに絵が違う所は変えない。戻り値 = 変えた画素の数。
             /// </summary>
-            static int SoftenShareSpots(float[][] pm, int w, int h, DiceLayout lay, float strength, bool[] changed, bool[][] variantDiff)
+            static int SoftenShareSpots(float[][] pm, int w, int h, DiceLayout lay, float thr, bool[] changed, bool[][] variantDiff)
             {
                 int K = pm.Length, fixedPx = 0;
-                float thr = TouchDeltaE(strength);
                 for (int r = 0; r < lay.Count; r++)
                 {
                     int o = r * Stride, t = lay.rects[o + 6];
@@ -5407,17 +5441,16 @@ namespace SpriteVariantCompressor.Editor
 
             /// <summary>
             /// 共有先の境目をなじませる (画像の最適加工): 共有したブロックは共有元の絵で描かれるので、となりのブロックとの境で色がずれることがある。
-            /// 境で、共有したブロックの描かれる色ととなりの画素の差が下限 (加工度に応じた ΔE。100 % で 1、1 % で 10) 以上で、となりの画素が
+            /// 境で、共有したブロックの描かれる色ととなりの画素の差が thr (ΔE) 以上で、となりの画素が
             /// 共有したブロックの元の色と同じ面 (ΔE 10 以内) なら、「描かれる色 − 元の色」をとなりへ足す (境でそのまま、8 画素先で 0)。
             /// ずれは境のまわり 5 × 5 の共有の画素の中央値 (共有元にだけある点などは広げない)。
             /// 広げるのは同じ面 (となりの画素の色から ΔE 10 以内) の、共有しない区間の不透明な画素だけ (線・ほかの共有・色違いごとのブロックは
             /// 変えない。縮小・拡大した区間は、なめらかな変化なので変えてよい: アトラスに入れるときにテクセルを解き直す)。戻り値 = 変えた画素の数。
             /// </summary>
-            public int HarmonizeShareSeams(Color32[][] work, int w, int h, float strength)
+            public int HarmonizeShareSeams(Color32[][] work, int w, int h, float thr)
             {
                 const int D = 8;
                 int K = work.Length, n = w * h;
-                float thr = TouchDeltaE(strength);
                 var pm = new float[K][];
                 for (int k = 0; k < K; k++)
                 {

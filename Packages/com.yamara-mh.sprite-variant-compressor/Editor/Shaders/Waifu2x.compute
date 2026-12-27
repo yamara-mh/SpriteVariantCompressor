@@ -1,0 +1,67 @@
+// waifu2x (upconv_7) の計算。CPU 版 (Upscaler.cs) と同じ計算を、いくつかの区画をまとめて行う。
+// Conv  : 3×3 の畳み込みと、負の側を 0.1 倍にする活性化。1 スレッド = 1 画素の出力 8 チャンネル (メモリを読む量が速さを決めるので、まとめて読む)。
+// Deconv: 2 倍にする 4×4 の逆畳み込み。1 スレッド = 1 画素。
+// ビルド時 (エディタ) 専用。ゲームには含まれない。
+#pragma kernel Conv
+#pragma kernel Deconv
+
+StructuredBuffer<float4> _In;      // [区画][縦][横][チャンネル / 4]
+StructuredBuffer<uint4> _Weights;  // Conv。[出力 / 8](バイアス 2 つ, [位置][入力])。重みは半精度で、下位 16 ビットが出力の前半 4 つ、上位が後半
+StructuredBuffer<float4> _Last;    // Deconv。バイアス, [出力 3][位置 16][入力 / 4]
+RWStructuredBuffer<float4> _Out;
+
+uint _N;         // 入力の一辺
+uint _Ci, _Co;   // チャンネル数 / 4 (入力) と / 8 (出力)
+uint _InOffset;  // _In の先頭
+uint _OutOffset; // _Out の先頭
+uint _WOffset;   // _Weights の先頭
+uint _D;         // Deconv の出力の一辺
+
+[numthreads(8, 8, 1)]
+void Conv(uint3 id : SV_DispatchThreadID)
+{
+    uint nd = _N - 2;
+    if (id.x >= nd || id.y >= nd) return;
+    uint job = id.z / _Co, o = id.z % _Co;
+    uint w = _WOffset + o * (2 + 36 * _Ci);
+    float4 s0 = asfloat(_Weights[w]), s1 = asfloat(_Weights[w + 1]);
+    w += 2;
+    uint first = _InOffset + job * _N * _N * _Ci;
+    for (uint k = 0; k < 9; k++)
+    {
+        uint p = first + ((id.y + k / 3) * _N + id.x + k % 3) * _Ci;
+        for (uint c = 0; c < _Ci; c++, w += 4)
+        {
+            float4 v = _In[p + c];
+            uint4 a = _Weights[w], b = _Weights[w + 1], d = _Weights[w + 2], e = _Weights[w + 3];
+            s0 += v.x * f16tof32(a) + v.y * f16tof32(b) + v.z * f16tof32(d) + v.w * f16tof32(e);
+            s1 += v.x * f16tof32(a >> 16) + v.y * f16tof32(b >> 16) + v.z * f16tof32(d >> 16) + v.w * f16tof32(e >> 16);
+        }
+    }
+
+    uint to = _OutOffset + (((job * nd + id.y) * nd + id.x) * _Co + o) * 2;
+    _Out[to] = max(s0, s0 * 0.1);
+    _Out[to + 1] = max(s1, s1 * 0.1);
+}
+
+[numthreads(8, 8, 1)]
+void Deconv(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _D || id.y >= _D) return;
+    float3 s = _Last[0].xyz;
+    const uint w = 1;
+    for (uint j = 0; j < 2; j++)
+        for (uint i = 0; i < 2; i++)
+        {
+            uint x = (id.x + 1) / 2 + i, y = (id.y + 1) / 2 + j; // 出力の画素にかかる入力の画素 (横縦 2 つずつ)
+            uint k = (id.y + 3 - 2 * y) * 4 + id.x + 3 - 2 * x;
+            uint p = _InOffset + ((id.z * _N + y) * _N + x) * _Ci;
+            for (uint c = 0; c < _Ci; c++)
+            {
+                float4 v = _In[p + c];
+                s += float3(dot(v, _Last[w + k * _Ci + c]), dot(v, _Last[w + (16 + k) * _Ci + c]), dot(v, _Last[w + (32 + k) * _Ci + c]));
+            }
+        }
+
+    _Out[_OutOffset + (id.z * _D + id.y) * _D + id.x] = float4(s, 0);
+}

@@ -1,4 +1,7 @@
+using Unity.Collections;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.U2D;
 using UnityEngine.UI;
 
 namespace SpriteVariantCompressor
@@ -119,11 +122,16 @@ namespace SpriteVariantCompressor
         {
             if (!IsActive()) return;
             int k = variantSet != null ? variantSet.ClampVariant(variant) : 0;
+            // カラーシフト: 色の変化の地図を読む位置 (Sprite の UV1) も渡す。Image は Sprite の頂点を同じ順に並べる
+            NativeSlice<Vector2> map = default;
+            var sprite = variantSet != null && variantSet.IsShared && _image != null ? _image.sprite : null;
+            if (sprite != null && sprite.HasVertexAttribute(VertexAttribute.TexCoord1)) map = sprite.GetVertexAttribute<Vector2>(VertexAttribute.TexCoord1);
+            bool hasMap = map.Length > 0 && map.Length == vh.currentVertCount;
             var vert = new UIVertex();
             for (int i = 0; i < vh.currentVertCount; i++)
             {
                 vh.PopulateUIVertex(ref vert, i);
-                vert.uv1 = new Vector4(k, 0, 0, 0);
+                vert.uv1 = hasMap ? new Vector4(k, map[i].x, map[i].y, 0) : new Vector4(k, 0, 0, 0);
                 vh.SetUIVertex(vert, i);
             }
         }

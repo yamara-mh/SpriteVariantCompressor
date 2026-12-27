@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
@@ -5,72 +6,111 @@ using UnityEngine;
 namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
-    /// 自動調整の「おすすめの品質向上項目」「おすすめの容量削減項目」: 画像の特徴・今の設定・前のビルドの結果 (あれば) から、
-    /// 変えると良さそうな項目を挙げる。品質向上は容量を増やさないものを、容量削減は品質に影響しないものを先に並べる。
+    /// 「画質を上げる」「容量を減らす」: 画像の特徴・今の設定・前のビルドの結果 (あれば) から、変えると良さそうな項目と値を挙げる。
+    /// 画質を上げる方は容量を増やさないものを、容量を減らす方は画質に影響しないものを先に並べる。画面 (SVCSettingsGUI.Guide) が 1 つずつ尋ねて設定する。
     /// </summary>
     internal static class SVCRecommend
     {
         internal struct Item
         {
-            public string text;
-            public bool free; // 品質向上: 容量が増えない / 容量削減: 品質に影響しない
+            public string field;  // SpriteVariantBuildSettings の項目名
+            public object value;  // 勧める値
+            public string reason; // 勧める理由
+            public bool free;     // 画質を上げる: 容量が増えない / 容量を減らす: 画質に影響しない
         }
 
-        static Item I(bool free, string ja, string en) => new Item { free = free, text = SVCLoc.T(ja, en) };
+        static Item I(bool free, string field, object value, string ja, string en) => new Item { free = free, field = field, value = value, reason = SVCLoc.T(ja, en) };
 
-        public static List<Item> Quality(SpriteVariantBuildSettings s, SpriteVariantAutoTuner.Features f, SpriteVariantReport r)
+        static float Round(float v, float step) => (float)Math.Round(Math.Round(v / step) * step, 3);
+
+        /// <summary>インデックスの圧縮のブロックを 1 段細かく (step = −1)・粗く (+1) したもの。無ければ null。</summary>
+        internal static SVCFormat? Step(SVCFormat f, int step)
+        {
+            var sizes = new[] { 4, 5, 6, 8, 10, 12 };
+            int i = Array.IndexOf(sizes, SVCFormats.Block(f)) + step;
+            return i >= 0 && i < sizes.Length ? SVCFormats.With(sizes[i], SVCFormats.IsHdr(f)) : (SVCFormat?)null;
+        }
+
+        public static List<Item> Quality(SpriteVariantBuildSettings s, SpriteVariantAutoTuner.Features f, SpriteVariantReport r, bool shift)
         {
             var list = new List<Item>();
+            if (shift && s.HasBase)
+            {
+                // カラーシフトの追加の色違い: 作るのは地図だけなので、効くのは地図の間隔だけ
+                if (s.sharedMapCell > 8f) list.Add(I(false, nameof(s.sharedMapCell), 8f, "場所ごとの色の変化を、より細かく表せます。", "Expresses color changes across the image in finer steps."));
+                return list;
+            }
+
             float margin = Margin(r);
             bool point = s.filterMode == SVCFilter.Point;
             // 容量を増やさないもの (時間だけ)
-            if (!s.alignVariants && (f?.variants ?? 2) >= 2) list.Add(I(true, "「元画像の下ごしらえ」の詳しい設定で「位置ズレを確認・補正」をオン (ずれた色違いが崩れなくなる)", "Turn on \"Check and fix misalignment\" (advanced): misaligned variants stop breaking"));
-            if (s.compressionQuality < 100) list.Add(I(true, $"「ASTC 圧縮の丁寧さ」を 100 に (今 {s.compressionQuality}。時間だけ延びる)", $"Raise \"ASTC compression effort\" to 100 (now {s.compressionQuality}; only takes longer)"));
-            if (s.gridSearch < 30 && s.diceBlockSize >= 0) list.Add(I(true, $"「ブロックの境目探索品質」を 30 ほどに (今 {s.gridSearch}。時間だけ延びる)", $"Raise \"Block grid search\" to about 30 (now {s.gridSearch}; only takes longer)"));
-            if (s.paletteRefinePasses < 2) list.Add(I(true, "「パレットの学習」で「パレットとインデックスの見直し回数」を 2 回に (時間だけ延びる)", "Set palette refine passes to 2 (advanced; only takes longer)"));
-            if (point && !s.noPadding) list.Add(I(true, "ポイントなら「のりしろを用いない」をオン (画質は同じで、小さくなる)", "With Point, turn on \"No padding\" (same quality, smaller)"));
-            if (!point && s.noPadding) list.Add(I(true, "補間するなら「のりしろを用いない」をオフ (区間の境目の細い筋が消える)", "With filtering, turn off \"No padding\" (removes thin lines at area borders)"));
+            if (!shift && !s.alignVariants && (f?.variants ?? 2) >= 2) list.Add(I(true, nameof(s.alignVariants), true, "位置のずれた色違いが崩れなくなります。", "Misaligned variants stop breaking."));
+            if (s.compressionQuality < 100) list.Add(I(true, nameof(s.compressionQuality), 100, "ビルドの時間だけ延びます。", "Only the build takes longer."));
+            if (s.gridSearch < 30 && s.diceBlockSize >= 0) list.Add(I(true, nameof(s.gridSearch), 30, "ビルドの時間だけ延びます。", "Only the build takes longer."));
+            if (!shift && !s.noVariants && s.paletteRefinePasses < 2) list.Add(I(true, nameof(s.paletteRefinePasses), 2, "ほとんどの画像で色が元に近づきます。ビルドの時間だけ延びます。", "Colors get closer to the original for most images; only the build takes longer."));
+            if (point && !s.noPadding) list.Add(I(true, nameof(s.noPadding), true, "ポイント (補間なし) では、のりしろが要りません。", "Padding isn't needed with Point."));
+            if (!point && s.noPadding) list.Add(I(true, nameof(s.noPadding), false, "補間して描くので、区間の境目に出る細い筋が消えます。", "With filtering, this removes thin lines at area borders."));
             // 容量が増えるもの
-            if (s.downscale < 1f) list.Add(I(false, $"「縮小率」を上げる (今 {s.downscale:0.##})", $"Raise \"Downscale\" (now {s.downscale:0.##})"));
-            if (!s.magnifyComplexAreas) list.Add(I(false, "「複雑な箇所を拡大記録」をオン (細かい所を高い解像度で)", "Turn on magnify recording (fine detail at higher resolution)"));
-            else if (s.magnifyComplexAreas && s.magnifyLambda > 0.016f) list.Add(I(false, $"「拡大記録の基準」を下げる (今 {s.magnifyLambda:0.###} → {Mathf.Max(0.01f, s.magnifyLambda * 0.6f):0.###})", $"Lower \"Magnify criterion\" (now {s.magnifyLambda:0.###} -> {Mathf.Max(0.01f, s.magnifyLambda * 0.6f):0.###})"));
-            if (s.rdoLz4 > 0) list.Add(I(false, $"「RDO (LZ4 向け)」を下げる (今 {s.rdoLz4})", $"Lower \"RDO (for LZ4)\" (now {s.rdoLz4})"));
-            if (s.optimizeImage > 30) list.Add(I(false, $"「画像の最適加工度」を下げる (今 {s.optimizeImage}。細かな質感が残る)", $"Lower \"Image optimization\" (now {s.optimizeImage}; keeps fine texture)"));
-            if (s.shareDeltaE > 3f && s.reuseBlocks) list.Add(I(false, $"「共有の許容色変化量」を下げる (今 {s.shareDeltaE:0.#})", $"Lower the share tolerance (now {s.shareDeltaE:0.#})"));
-            if (s.shrinkSimpleAreas && s.shrinkDeltaE > SpriteVariantBuildSettings.DefaultShrinkDeltaE(s.filterMode))
-                list.Add(I(false, $"「縮小記録の許容色変化量」を下げる (今 {s.shrinkDeltaE:0.#})", $"Lower the shrink tolerance (now {s.shrinkDeltaE:0.#})"));
-            if (s.originalFidelity < 100 && s.reuseBlocks) list.Add(I(false, $"「オリジナル維持度」を上げる (今 {s.originalFidelity}。共有の判定が厳しく、RDO も減る)", $"Raise \"Original fidelity\" (now {s.originalFidelity}; stricter sharing, less RDO)"));
-            if (f != null && f.colorRichness > 0.5f && s.gridSize < 48) list.Add(I(false, $"「パレットの大きさ」を大きく (今 {s.gridSize}。色が豊かな画像)", $"Use a larger palette (now {s.gridSize}; color-rich image)"));
-            if (!float.IsNaN(margin) && margin < 0) list.Add(I(false, $"インデックスの圧縮のブロックを細かく (目安より {-margin:0.0} dB 低い)", $"Use a finer index block ({-margin:0.0} dB below the reference)"));
+            if (s.autoTune && s.autoTuneMinDb < 3f) list.Add(I(false, nameof(s.autoTuneMinDb), Round(s.autoTuneMinDb + 0.5f, 0.1f), "自動調整が、より画質の高い設定を選ぶようになります。", "Auto-tune will choose higher-quality settings."));
+            if (s.downscale < 1f) list.Add(I(false, nameof(s.downscale), s.downscale < 0.75f ? 0.75f : 1f, "縮小で失われる細部が減ります。", "Less detail is lost to downscaling."));
+            // カラーシフト: 拡大記録・最適加工・パレットは効かない。専用のブロックを増やすのが一番効く
+            if (shift && !s.HasBase && s.sharedTolerance > 2) list.Add(I(false, nameof(s.sharedTolerance), Mathf.Max(2, s.sharedTolerance - 2), "地図で表しきれない所が、より多く専用のブロックになります。", "More places the map can't express get their own blocks."));
+            if (shift) { }
+            else if (!s.magnifyComplexAreas) list.Add(I(false, nameof(s.magnifyComplexAreas), true, "細かい所を高い解像度で記録します。", "Stores fine detail at a higher resolution."));
+            else if (s.magnifyLambda > 0.016f) list.Add(I(false, nameof(s.magnifyLambda), Mathf.Max(0.01f, Round(s.magnifyLambda * 0.6f, 0.001f)), "拡大して記録する所が増え、細かい所が残ります。", "More places are magnified, keeping fine detail."));
+            // オリジナル維持度は RDO も決めるので、RDO より先に尋ねる
+            if (s.originalFidelity < 100 && s.reuseBlocks) list.Add(I(false, nameof(s.originalFidelity), Mathf.Min(100, s.originalFidelity + 25), "共有の判定が厳しくなり、RDO も弱くなります。", "Sharing gets stricter and RDO weaker."));
+            if (!shift && !s.noVariants && f != null && f.colorRichness > 0.5f && s.gridSize < 48) list.Add(I(false, nameof(s.gridSize), SVCFormats.FitPalette(48, s.paletteFormat), "色が豊かな画像なので、マスが足りていない可能性があります。", "The image is rich in color, so the palette may have too few cells."));
+            if (!float.IsNaN(margin) && margin < 0 && Step(s.indexBlock, -1) is SVCFormat fine) list.Add(I(false, nameof(s.indexBlock), fine, $"前のビルドは、目安の画質より {-margin:0.0} dB 低くなっています。", $"The last build was {-margin:0.0} dB below the reference."));
+            if (s.rdoDeltaE > 0) list.Add(I(false, nameof(s.rdoDeltaE), s.rdoDeltaE <= 0.1f ? 0f : Round(s.rdoDeltaE / 2, 0.05f), "配布サイズを減らすための、わずかな崩れが減ります。", "Reduces the slight damage done to cut the distribution size."));
+            if (!shift && s.optimizeEnabled && s.optimizeSmoothDeltaE > 4.5f) list.Add(I(false, nameof(s.optimizeSmoothDeltaE), Mathf.Max(4f, Round(s.optimizeSmoothDeltaE - 1.5f, 0.1f)), "細かな質感が残ります。", "Keeps fine texture."));
+            if (s.shareDeltaE > 3f && s.reuseBlocks) list.Add(I(false, nameof(s.shareDeltaE), Mathf.Max(3f, Round(s.shareDeltaE - 1f, 0.1f)), "似ているだけのブロックが共有されにくくなります。", "Blocks that are merely similar are shared less."));
+            float shrink = SpriteVariantBuildSettings.DefaultShrinkDeltaE(s.filterMode);
+            if (s.shrinkSimpleAreas && s.shrinkDeltaE > shrink) list.Add(I(false, nameof(s.shrinkDeltaE), shrink, "縮小して記録する所が減ります。", "Fewer places are stored shrunk."));
             return Sort(list);
         }
 
-        public static List<Item> Size(SpriteVariantBuildSettings s, SpriteVariantAutoTuner.Features f, SpriteVariantReport r)
+        public static List<Item> Size(SpriteVariantBuildSettings s, SpriteVariantAutoTuner.Features f, SpriteVariantReport r, bool shift)
         {
             var list = new List<Item>();
+            if (shift && s.HasBase)
+            {
+                if (s.sharedMapCell < 28f) list.Add(I(false, nameof(s.sharedMapCell), s.sharedMapCell < 14f ? 14f : 28f, "地図が小さくなります。", "Makes the map smaller."));
+                return list;
+            }
+
             float margin = Margin(r);
             bool point = s.filterMode == SVCFilter.Point;
-            // 品質に影響しないもの
-            if (point && !s.noPadding) list.Add(I(true, "「のりしろを用いない」をオン (ポイントなら見た目は同じ。目安 5〜10 % 小さく)", "Turn on \"No padding\" (same look with Point; roughly 5-10 % smaller)"));
-            if (!s.lz4AwareCost) list.Add(I(true, "プロジェクト共通の「ビルドの丁寧さ」の詳しい設定で「LZ4 で圧縮したあとの大きさで損得を判断」をオン", "Turn on \"Judge costs after LZ4\" (advanced)"));
-            if (!s.cropToContent) list.Add(I(true, "「透明な外側を切り取る」をオン (まわりの透明な所を入れない)", "Turn on cropping (drops the transparent margin)"));
-            if (s.diceBlockSize < 0) list.Add(I(true, "「インデックスを詰める (ダイシング)」を「自動」に (透明な所・同じ所を詰める)", "Set dicing to Auto (packs out transparent and repeated areas)"));
-            if (!s.reuseBlocks && s.diceBlockSize >= 0) list.Add(I(true, "「類似ブロックを共有する」をオン (同じ絵のブロックを 1 つに)", "Turn on block sharing (identical blocks stored once)"));
-            if (s.gridSearch < 30 && s.diceBlockSize >= 0) list.Add(I(true, $"「ブロックの境目探索品質」を上げる (今 {s.gridSearch}。時間だけ延びる)", $"Raise \"Block grid search\" (now {s.gridSearch}; only takes longer)"));
-            // 品質が少し下がるもの (目安より余裕があるほど先に)
-            if (!float.IsNaN(margin) && margin >= 1.5f) list.Add(I(false, $"インデックスの圧縮のブロックを 1 段粗く (目安より {margin:0.0} dB 余裕がある)", $"Use a coarser index block ({margin:0.0} dB above the reference)"));
-            if (s.rdoLz4 < 50) list.Add(I(false, $"「RDO (LZ4 向け)」を上げる (今 {s.rdoLz4} → {Mathf.Min(100, s.rdoLz4 + 25)})", $"Raise \"RDO (for LZ4)\" (now {s.rdoLz4} -> {Mathf.Min(100, s.rdoLz4 + 25)})"));
-            if (s.magnifyComplexAreas && s.magnifyLambda < 0.05f) list.Add(I(false, $"「拡大記録の基準」を上げる (今 {s.magnifyLambda:0.###} → {s.magnifyLambda * 1.6f:0.###})", $"Raise \"Magnify criterion\" (now {s.magnifyLambda:0.###} -> {s.magnifyLambda * 1.6f:0.###})"));
-            if (!point && s.optimizeImage < 40) list.Add(I(false, $"「画像の最適加工度」を上げる (今 {s.optimizeImage}。ノイズ・ディザが均されて共有・縮小が増える)", $"Raise \"Image optimization\" (now {s.optimizeImage}; smooths noise so more is shared and shrunk)"));
-            if (s.reuseBlocks && s.originalFidelity > 50) list.Add(I(false, $"「オリジナル維持度」を下げる (今 {s.originalFidelity}。共有が増え、RDO も使う)", $"Lower \"Original fidelity\" (now {s.originalFidelity}; more sharing, uses RDO)"));
-            if (s.reuseBlocks && s.shareDeltaE < 4f) list.Add(I(false, $"「共有の許容色変化量」を上げる (今 {s.shareDeltaE:0.#})", $"Raise the share tolerance (now {s.shareDeltaE:0.#})"));
-            if (f != null && f.colorRichness < 0.3f && s.gridSize > 16) list.Add(I(false, $"「パレットの大きさ」を小さく (今 {s.gridSize}。色の少ない画像)", $"Use a smaller palette (now {s.gridSize}; few colors)"));
-            if (s.downscale >= 1f && f != null && f.gradientRatio >= 0.3f)
-                list.Add(I(false, "「縮小率」を 0.75 ほどに (グラデーションの多い画像は縮小しても目立ちにくい。拡大記録で細かい所は元の解像度に戻せる)", "Set \"Downscale\" to about 0.75 (gradient-heavy images hide it; magnify restores detail)"));
+            // 画質に影響しないもの
+            if (point && !s.noPadding) list.Add(I(true, nameof(s.noPadding), true, "ポイント (補間なし) では、のりしろが要りません。目安 5〜10 % 小さくなります。", "Padding isn't needed with Point. Roughly 5-10 % smaller."));
+            if (!s.lz4AwareCost) list.Add(I(true, nameof(s.lz4AwareCost), true, "配布時の圧縮まで見て、小さくなる方を選びます。", "Picks what ends up smaller after distribution compression."));
+            if (!shift && !s.cropToContent) list.Add(I(true, nameof(s.cropToContent), true, "まわりの透明な所を記録しません。", "The transparent margin is not stored."));
+            if (s.diceBlockSize < 0) list.Add(I(true, nameof(s.diceBlockSize), 0, "透明な所を除いて詰めます。", "Packs the image without its transparent areas."));
+            if (!s.reuseBlocks && s.diceBlockSize >= 0) list.Add(I(true, nameof(s.reuseBlocks), true, "同じ絵のブロックを 1 つにまとめます。", "Identical blocks are stored once."));
+            if (s.gridSearch < 30 && s.diceBlockSize >= 0) list.Add(I(true, nameof(s.gridSearch), 30, "ビルドの時間だけ延びます。", "Only the build takes longer."));
+            if (!s.noVariants && !s.HasBase && f != null && f.variants == 1) list.Add(I(true, nameof(s.noVariants), true, "色違いを作る予定がなければ、パレットの分だけ小さく、色も元画像に近くなります。あとから色違いを足すなら、スキップしてください。", "If no color variants are planned, this drops the palette and brings colors closer to the original. Skip it if you will add variants later."));
+            // 画質が少し下がるもの (目安より余裕があるほど先に)
+            if (s.autoTune && s.autoTuneMinDb > -3f) list.Add(I(false, nameof(s.autoTuneMinDb), Round(s.autoTuneMinDb - 0.5f, 0.1f), "自動調整が、より小さい設定を選ぶようになります。", "Auto-tune will choose smaller settings."));
+            if (!float.IsNaN(margin) && margin >= 1.5f && Step(s.indexBlock, 1) is SVCFormat coarse) list.Add(I(false, nameof(s.indexBlock), coarse, $"前のビルドは、目安の画質より {margin:0.0} dB 高く、余裕があります。", $"The last build was {margin:0.0} dB above the reference, so there is room."));
+            // オリジナル維持度は RDO も決めるので、RDO より先に尋ねる
+            if (s.reuseBlocks && s.originalFidelity > 50) list.Add(I(false, nameof(s.originalFidelity), Mathf.Max(50, s.originalFidelity - 25), "共有が増え、RDO も強くなります。", "More is shared and RDO gets stronger."));
+            if (s.rdoDeltaE < 2f && !(s.noVariants && s.sizeTarget > 0)) list.Add(I(false, nameof(s.rdoDeltaE), Mathf.Min(2f, Round(s.rdoDeltaE + 0.5f, 0.05f)), "配布時の圧縮で縮みやすくなります。", "Compresses better for distribution."));
+            if (shift && !s.HasBase && s.sharedTolerance < 12) list.Add(I(false, nameof(s.sharedTolerance), Mathf.Min(12, s.sharedTolerance + 3), "専用のブロックが減ります。", "Fewer own blocks are needed."));
+            if (!shift && s.magnifyComplexAreas && s.magnifyLambda < 0.05f) list.Add(I(false, nameof(s.magnifyLambda), Round(s.magnifyLambda * 1.6f, 0.001f), "拡大して記録する所が減ります。", "Fewer places are magnified."));
+            if (!shift && !point && !s.noVariants)
+            {
+                if (!s.optimizeEnabled) list.Add(I(false, nameof(s.optimizeEnabled), true, "ノイズや小さな揺れが均され、共有・縮小できる所が増えます。", "Noise and small wobble are evened out, so more is shared and shrunk."));
+                else if (s.optimizeSmoothDeltaE < 5.5f) list.Add(I(false, nameof(s.optimizeSmoothDeltaE), Round(s.optimizeSmoothDeltaE + 1f, 0.1f), "ノイズやディザが均され、共有・縮小できる所が増えます。", "Noise and dithering are evened out, so more is shared and shrunk."));
+            }
+            if (s.reuseBlocks && s.shareDeltaE < 4f) list.Add(I(false, nameof(s.shareDeltaE), Round(s.shareDeltaE + 1f, 0.1f), "共有できるブロックが増えます。", "More blocks are shared."));
+            if (!shift && !s.noVariants && f != null && f.colorRichness < 0.3f && s.gridSize > SVCFormats.FitPalette(16, s.paletteFormat))
+                list.Add(I(false, nameof(s.gridSize), SVCFormats.FitPalette(16, s.paletteFormat), "色の少ない画像なので、マスが余っている可能性があります。", "The image has few colors, so the palette may have spare cells."));
+            if (s.downscale >= 1f && !s.noVariants && f != null && f.gradientRatio >= 0.3f)
+                list.Add(I(false, nameof(s.downscale), 0.75f, "グラデーションの多い画像なので、縮小しても目立ちにくくなっています。", "The image is mostly gradients, which hide downscaling well."));
             return Sort(list);
         }
 
-        static List<Item> Sort(List<Item> list) => list.OrderBy(x => x.free ? 0 : 1).Take(6).ToList();
+        static List<Item> Sort(List<Item> list) => list.OrderBy(x => x.free ? 0 : 1).ToList();
 
         /// <summary>前のビルドで、一番悪い色違いが目安より何 dB 良かったか (測っていなければ NaN)。</summary>
         static float Margin(SpriteVariantReport r)

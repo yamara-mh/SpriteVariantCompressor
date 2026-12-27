@@ -8,11 +8,12 @@ using DL = SpriteVariantCompressor.Editor.SpriteVariantBuilder.DiceLayout;
 namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
-    /// 拡大記録の「描き戻した誤差で選ぶ」: 2 回作る。
+    /// 拡大記録の「描き戻した誤差で選ぶ」: 2 回以上作る。
     /// <list type="number">
     /// <item>拡大なしで作り、シェーダーと同じ計算で描き戻して、ブロックごとの元画像との誤差を測る。</item>
     /// <item>同じブロックの境目で作り直す。誤差の減りの見積もり ÷ 増える容量が基準 (magnifyLambda) 以上のブロックを拡大し
     /// (縦横・横だけ・縦だけ)、描き戻すと縮小の許容誤差を超えた縮小の所は通常の記録にする。</item>
+    /// <item>それも描き戻し、まだ崩れている所があれば直して作り直す (Repair。多くて RepairPasses 回)。崩れが一番少ないものを使う。</item>
     /// </list>
     /// </summary>
     internal static class MeasuredRefine
@@ -29,6 +30,8 @@ namespace SpriteVariantCompressor.Editor
             /// <summary>2 回目の指定 (画素ごと): 拡大の向き (bit 1 = 横、bit 2 = 縦) と、縮小しない所。</summary>
             public byte[] mag;
             public bool[] noShrink;
+            /// <summary>手直しの magnify で拡大するように指定された範囲 (作業用の画像の画素。左下が原点)。</summary>
+            public Rect[] asked;
             /// <summary>縮小したとき: 画素ごとの、縮小で失われた細かさ (拡大記録は元の解像度から作るので、これも取り戻せる)。</summary>
             public float[] detailLoss;
             /// <summary>FSR 1 で描くとき: 画素ごとの、縮小の前に線に沿ってならして変わった量 (階段・点線になった線がある所)。</summary>
@@ -51,6 +54,12 @@ namespace SpriteVariantCompressor.Editor
             public readonly Dictionary<ulong, SpriteVariantBuilder.DiceLayout.ShareCache> shareCaches = new Dictionary<ulong, SpriteVariantBuilder.DiceLayout.ShareCache>();
             /// <summary>1 回目の段階ごとの時間 (ログ用) と、1 回目のあとの描き戻し・指定作りの時間。</summary>
             public string pass1Times;
+            /// <summary>2 回目の最後の並べ方と、そのときの作業用の画像 (Repair で、まだ崩れている所を探す)。</summary>
+            public int[] rects2;
+            public Color32[][] work2;
+            public int w2, h2;
+            /// <summary>Repair の結果 (ログ用。3 回目以降を作っていれば入る)。</summary>
+            public string repairLog;
             public double betweenSeconds;
         }
 
@@ -77,7 +86,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>FSR 1 で描くとき、ならして変わった量 (色違い 1 つあたりの RGB の差の 2 乗の和) がこれを超える画素が、ブロックのこの割合以上なら拡大しない。</summary>
         internal static double SmoothedPixel = 0.002, SmoothedShare = 0.1;
 
-        /// <summary>この設定で 2 回作るか。</summary>
+        /// <summary>この設定で 2 回以上作るか。</summary>
         internal static bool Enabled(SpriteVariantBuildSettings s) =>
             s.magnifyComplexAreas && s.AllowsScaledAreas && s.diceBlockSize >= 0 &&
             s.meshType != SVCMeshType.FullRect && !s.HasBase;
@@ -85,7 +94,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>拡大で減る誤差の割合の見積もり (倍率 m。2 倍で 7 割)。</summary>
         static double MagnifyReduce(double m) => 0.7 * (1 - 1 / (m * m)) / 0.75;
 
-        /// <summary>拡大記録を使う設定なら 2 回作る。そうでなければ 1 回。</summary>
+        /// <summary>拡大記録を使う設定なら 2 回以上作る。そうでなければ 1 回。</summary>
         internal static SvcSetData Build(SpriteVariantBuildSettings settings, Func<SvcSetData> build)
         {
             if (!Enabled(settings) || s_current != null) return build();
@@ -99,7 +108,19 @@ namespace SpriteVariantCompressor.Editor
                 fb.rendered = RenderWork(d0);
                 fb.betweenSeconds = sw.Elapsed.TotalSeconds;
                 fb.pass1 = false;
-                return build();
+                var d1 = build();
+                if (d1 == null || !d1.IsDiced || d1.VariantCount != 1 || settings.noRepair || !FixDamage(settings)) return d1;
+                // 直しては描き戻して確かめる。作り直すと圧縮のブロックの切れ目がずれ、無事だった所が崩れることもあるので、崩れの一番少ないものを使う
+                var best = d1;
+                double bestLeft = double.MaxValue;
+                for (int i = 0; ; i++)
+                {
+                    bool more = Repair(RenderWork(d1), settings, fb, i < RepairPasses, out double left);
+                    if (left < bestLeft) (best, bestLeft) = (d1, left);
+                    if (!more) return best;
+                    d1 = build();
+                    if (d1 == null || !d1.IsDiced) return best;
+                }
             }
             finally
             {
@@ -143,6 +164,34 @@ namespace SpriteVariantCompressor.Editor
             return dr * dr + dg * dg + db * db + da * da;
         }
 
+        /// <summary>
+        /// 拡大の得を数えるとき、まわりと同じ向きの色のずれ (3 × 3 の平均) を、画素ごとの誤差に加えて重く数える倍率 (0 = しない)。
+        /// 細い輪郭の色が薄くなるのは、向きがばらばらの圧縮の粒より目に付くが、画素ごとの誤差では区別できない。
+        /// 拡大する量は少し増える (測った組で、インデックスが 4〜7 %)。
+        /// </summary>
+        internal static float FadeWeight = 2f;
+
+        /// <summary>画素 (x, y) のまわり 3 × 3 の、色のずれ (乗算済み RGBA) の平均の 2 乗。</summary>
+        static double Faded(Color32[] a, Color32[] b, int w, int h, int x, int y)
+        {
+            float dr = 0, dg = 0, db = 0, da = 0;
+            int n = 0;
+            for (int yy = Math.Max(0, y - 1); yy <= Math.Min(h - 1, y + 1); yy++)
+                for (int xx = Math.Max(0, x - 1); xx <= Math.Min(w - 1, x + 1); xx++)
+                {
+                    var p = a[yy * w + xx];
+                    var q = b[yy * w + xx];
+                    float pa = p.a / 255f, qa = q.a / 255f;
+                    dr += p.r / 255f * pa - q.r / 255f * qa;
+                    dg += p.g / 255f * pa - q.g / 255f * qa;
+                    db += p.b / 255f * pa - q.b / 255f * qa;
+                    da += pa - qa;
+                    n++;
+                }
+
+            return ((double)dr * dr + dg * dg + db * db + da * da) / (n * n);
+        }
+
         /// <summary>この設定で、ASTC の圧縮で崩れた所を拡大するか (色違いなし・見直しが 1 回以上)。</summary>
         static bool FixDamage(SpriteVariantBuildSettings s) => s.noVariants && s.paletteRefinePasses >= 1;
 
@@ -153,7 +202,7 @@ namespace SpriteVariantCompressor.Editor
         /// 画素ごとの、圧縮で崩れた度合い (ΔE): 描き戻した絵との色の差を、向き (明るい・暗い、色み) を残したまま少しぼかした大きさ。
         /// 1 画素ごとのざらつきは打ち消し合って小さくなり、線の欠け・輪郭のまわりのにじみ・ブロックの形の色むらが残る。
         /// </summary>
-        static float[] DamageMap(Color32[][] work, Color32[][] rend, int w, int h)
+        static float[] DamageMap(Color32[][] work, Color32[][] rend, int w, int h, float blur = 0.8f, bool quiet = true)
         {
             int n = w * h;
             var res = new float[n];
@@ -165,14 +214,144 @@ namespace SpriteVariantCompressor.Editor
                 {
                     var d = new float[n];
                     for (int q = 0; q < n; q++) d[q] = a[q * 4 + c] * a[q * 4 + 3] - b[q * 4 + c] * b[q * 4 + 3];
-                    EdgeSmooth.Smooth(ref d, w, h, 0.8f);
+                    EdgeSmooth.Smooth(ref d, w, h, blur);
                     for (int q = 0; q < n; q++) sq[q] += d[q] * d[q];
                 }
 
-                for (int q = 0; q < n; q++) res[q] = Math.Max(res[q], Mathf.Sqrt(sq[q]));
+                // 静かな所の薄い線の途切れは、色の差は小さくても目に付く。模様や輪郭の多い所の同じ差は、まぎれて見えにくい
+                var spread = new float[n];
+                for (int c = 0; c < 3; c++)
+                {
+                    float[] m = new float[n], m2 = new float[n];
+                    for (int q = 0; q < n; q++)
+                    {
+                        m[q] = a[q * 4 + c] * a[q * 4 + 3];
+                        m2[q] = m[q] * m[q];
+                    }
+
+                    EdgeSmooth.Smooth(ref m, w, h, 3f);
+                    EdgeSmooth.Smooth(ref m2, w, h, 3f);
+                    for (int q = 0; q < n; q++) spread[q] += Math.Max(0, m2[q] - m[q] * m[q]);
+                }
+
+                for (int q = 0; q < n; q++) res[q] = Math.Max(res[q], Mathf.Sqrt(sq[q]) * (quiet ? Mathf.Clamp(QuietSpread / (Mathf.Sqrt(spread[q]) + QuietSpread / 4), 1, QuietMax) : 1));
             }
 
             return res;
+        }
+
+        /// <summary>3 回目以降で直す崩れ (ΔE。DamageMap の大きい方から RepairShare 分の 1 の画素の平均): 拡大記録を強める所と、縮小をやめる所 (縮小の方は、ディザの粒を数えないように広くぼかして測る)。</summary>
+        internal static float RepairDeltaE = 6f, RepairShrinkDeltaE = 0.6f;
+        internal static int RepairShare = 16;
+
+        /// <summary>magnify で指定された範囲にかかるブロックか (かすめただけのブロックは数えない)。</summary>
+        static bool Asked(Feedback f, int x0, int y0, int x1, int y1)
+        {
+            if (f.asked == null) return false;
+            foreach (var r in f.asked)
+            {
+                float ow = Math.Min(x1, r.xMax) - Math.Max(x0, r.xMin), oh = Math.Min(y1, r.yMax) - Math.Max(y0, r.yMin);
+                if (ow > 0 && oh > 0 && ow * oh >= 0.1f * Math.Min(r.width * r.height, (x1 - x0) * (y1 - y0))) return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>magnify で指定されたブロックは、作り直すかどうかの線引きをこの倍にする (少しの崩れでも直す)。</summary>
+        const float AskedCut = 0.6f;
+
+        /// <summary>直して作り直す回数の上限。</summary>
+        internal static int RepairPasses = 2;
+
+        /// <summary>拡大したブロックの倍率を上げる段の数。1 段で、のりしろ込みの大きさが圧縮のブロック 1 つ分増える。</summary>
+        internal static int RepairSteps = 2;
+
+        /// <summary>まわりが静かな所の崩れを重く数える: まわりの色のばらつき (ΔE) が QuietSpread 以下なら 1 倍より大きくし、最大 QuietMax 倍。</summary>
+        internal static float QuietMax = 2f, QuietSpread = 10f;
+
+        /// <summary>3 回目以降で増やしてよいインデックスの容量 (2 回目に対する割合)。崩れの大きい所から、この分まで直す。</summary>
+        internal static double RepairBudget = 0.12;
+
+        /// <summary>
+        /// 2 回目を描き戻して、まだ圧縮で崩れている所を直す指定を足す: 拡大していないブロックは拡大し、拡大したブロックはもう一段上の倍率にし、
+        /// 縮小した区間は縮小をやめる。直す所が無ければ false。
+        /// </summary>
+        static bool Repair(Color32[][] rend, SpriteVariantBuildSettings s, Feedback f, bool plan, out double excess)
+        {
+            excess = 0;
+            int w = f.w2, h = f.h2, n = w * h, B = f.block, K = f.work2?.Length ?? 0;
+            if (f.rects2 == null || K == 0 || f.mag == null || f.mag.Length != n || rend.Length != K) return false;
+            for (int k = 0; k < K; k++)
+                if (rend[k] == null || rend[k].Length != n || f.work2[k].Length != n)
+                    return false;
+            var damage = DamageMap(f.work2, rend, w, h);
+            var wide = DamageMap(f.work2, rend, w, h, 2f, false);
+            float cut = RepairDeltaE * Mathf.Sqrt(s.magnifyLambda / 0.02f), cutSmall = RepairShrinkDeltaE * Mathf.Max(0.25f, s.shrinkDeltaE / 2f);
+            int more = 0, stronger = 0, unshrunk = 0, left = 0, finest = 0;
+            // 記録に使うテクセル数の増え方 (のりしろは数えない) で、直す所を選ぶ
+            int cell = Math.Max(1, SVCFormats.Block(s.indexBlock));
+            double mf = s.MagnifyFactorFor(B), used = 0, budget = 0;
+            ClumpLevel damageLevel = new ClumpLevel(damage, w, h, B, RepairShare), wideLevel = new ClumpLevel(wide, w, h, B, RepairShare);
+            double Step(int i) => i == 0 ? mf : ((Math.Ceiling((B * mf + s.Padding) / cell) + i) * cell - s.Padding) / B;
+            var found = new List<(float level, int x0, int y0, int x1, int y1, bool small, byte mag, double cost)>();
+            for (int i = 0; i < f.rects2.Length / DL.Stride; i++)
+            {
+                int o = i * DL.Stride;
+                int x0 = f.rects2[o], y0 = f.rects2[o + 1], rw = f.rects2[o + 2], rh = f.rects2[o + 3], t = f.rects2[o + 6];
+                if ((t & DL.ReuseFlag) != 0) continue;
+                int tw = DL.TexW(t, rw), th = DL.TexH(t, rh);
+                bool small = tw <= rw && th <= rh && (tw < rw || th < rh);
+                budget += (double)tw * th * RepairBudget;
+                // 縮小した区間もブロックごとに見る (長い区間の一部だけ崩れているなら、そこだけ通常の記録に戻す)
+                for (int by = y0; by < y0 + rh; by += B)
+                    for (int bx = x0; bx < x0 + rw; bx += B)
+                    {
+                        int a0 = Math.Max(0, bx), b0 = Math.Max(0, by), a1 = Math.Min(w, Math.Min(bx + B, x0 + rw)), b1 = Math.Min(h, Math.Min(by + B, y0 + rh));
+                        if (a1 <= a0 || b1 <= b0) continue;
+                        float level = (small ? wideLevel : damageLevel).Block(a0, b0, a1, b1) / (small ? cutSmall : cut);
+                        if (Asked(f, a0, b0, a1, b1)) level /= AskedCut;
+                        if (level < 1) continue;
+                        excess += (level - 1) * (a1 - a0) * (b1 - b0);
+                        byte m = f.mag[b0 * w + a0];
+                        if (!small && m >> 2 >= RepairSteps) // もう一番細かい
+                        {
+                            finest++;
+                            continue;
+                        }
+
+                        double scale = small ? 1 - (double)tw * th / (rw * rh) : m == 0 ? mf * mf - 1 : Step(m + 4 >> 2) * Step(m + 4 >> 2) - Step(m >> 2) * Step(m >> 2);
+                        found.Add((level, a0, b0, a1, b1, small, m, (a1 - a0) * (b1 - b0) * scale));
+                    }
+            }
+
+            if (!plan)
+            {
+                f.repairLog += $"\n  repair: last: excess {excess:0} ({finest} blocks at the finest step)";
+                return false;
+            }
+
+            foreach (var c in found.OrderByDescending(c => c.level))
+            {
+                if (used + c.cost > budget)
+                {
+                    left++;
+                    continue;
+                }
+
+                used += c.cost;
+                if (c.small) unshrunk++;
+                else if (c.mag == 0) more++;
+                else stronger++;
+                for (int y = c.y0; y < c.y1; y++)
+                    for (int x = c.x0; x < c.x1; x++)
+                        if (c.small) f.noShrink[y * w + x] = true;
+                        else f.mag[y * w + x] = (byte)(c.mag == 0 ? 3 : (c.mag | 3) + 4);
+            }
+
+            f.repairLog = (f.repairLog != null ? f.repairLog + "\n" : "") + $"  repair: still damaged (excess {excess:0}, {finest} blocks at the finest step): magnify {more} more blocks, {stronger} blocks one step finer, {unshrunk} blocks not shrunk{(left > 0 ? $", {left} blocks left (size budget)" : "")}";
+            f.work2 = null;
+            f.rects2 = null;
+            return more + stronger + unshrunk > 0;
         }
 
         /// <summary>
@@ -250,7 +429,7 @@ namespace SpriteVariantCompressor.Editor
             }
 
             // ---- 拡大: 1 回目の境目のブロックごとに、そのまま記録した画素の誤差 × 減る割合 (得) と、増えるインデックスの容量 (損)
-            int jagged = 0, patterned = 0, repaired = 0, magX = 0, magY = 0, magXY = 0, splitDests = 0, totalShares = 0, maxIn = 0;
+            int askedCount = 0, jagged = 0, patterned = 0, repaired = 0, magX = 0, magY = 0, magXY = 0, splitDests = 0, totalShares = 0, maxIn = 0;
             if (s.magnifyComplexAreas)
             {
                 int B = f.block;
@@ -299,8 +478,13 @@ namespace SpriteVariantCompressor.Editor
                 var ok = new bool[nx * ny];
                 var fine = new bool[nx * ny]; // 繊細な模様のブロック (基準に関係なく拡大する)
                 var damaged = new bool[nx * ny]; // 圧縮で崩れたブロック (同じく)
-                var damage = FixDamage(s) ? DamageMap(work, rend, w, h) : null;
+                var damage = FixDamage(s) ? DamageMap(work, rend, w, h, quiet: false) : null;
                 float damageMin = DamageDeltaE * Mathf.Sqrt(s.magnifyLambda / 0.02f);
+                var patternLevel = s.magnifyPattern > 0 ? new ClumpLevel(f.pattern, w, h, B, 3) : null;
+                var damageLevel = damage != null ? new ClumpLevel(damage, w, h, B, 8) : null;
+                // 色違いなしは、崩れた所 (damaged) を別に選んでいるので、色が薄くなった所を重くしない
+                float fade = s.noVariants ? 0 : FadeWeight;
+                var gain = new float[n]; // 画素ごとの、拡大で取り戻せる誤差 (そのまま記録した画素だけ)
                 int Cell(int x, int y) => (y - sy) / B * nx + (x - sx) / B;
                 for (int cy = 0; cy < ny; cy++)
                     for (int cx = 0; cx < nx; cx++)
@@ -308,7 +492,7 @@ namespace SpriteVariantCompressor.Editor
                         int bx = sx + cx * B, by = sy + cy * B;
                         int x0 = Math.Max(0, bx), y0 = Math.Max(0, by), x1 = Math.Min(w, bx + B), y1 = Math.Min(h, by + B);
                         if (x1 <= x0 || y1 <= y0) continue;
-                        double e = 0, ex = 0, ey = 0, dl = 0;
+                        double ex = 0, ey = 0;
                         int normal = 0, other = 0, jag = 0;
                         for (int y = y0; y < y1; y++)
                             for (int x = x0; x < x1; x++)
@@ -323,22 +507,25 @@ namespace SpriteVariantCompressor.Editor
 
                                 normal++;
                                 if (f.smoothed != null && f.smoothed[q] > SmoothedPixel * K) jag++;
-                                if (recover > 0) dl += Math.Max(0, f.detailLoss[q] - lossFloor);
+                                double e = recover > 0 ? Math.Max(0, f.detailLoss[q] - lossFloor) * recover / Math.Max(1e-6, rho) : 0;
                                 for (int k = 0; k < K; k++)
                                 {
                                     var a = work[k][q];
                                     e += Err2(a, rend[k][q]);
+                                    if (fade > 0) e += fade * Faded(work[k], rend[k], w, h, x, y);
                                     if (x + 1 < x1) ex += Err2(a, work[k][q + 1]);
                                     if (y + 1 < y1) ey += Err2(a, work[k][q + w]);
                                 }
+
+                                gain[q] = (float)e;
                             }
 
                         int c = cy * nx + cx;
                         // そのまま記録したブロックだけ (縮小・共有の所は拡大しない)
                         ok[c] = normal > 0 && other * 4 <= normal;
-                        fine[c] = ok[c] && s.magnifyPattern > 0 && FinePattern.Block(f.pattern, w, x0, y0, x1, y1) >= patternMin;
+                        fine[c] = ok[c] && s.magnifyPattern > 0 && patternLevel.Block(x0, y0, x1, y1) >= patternMin;
                         if (ok[c] && damage != null)
-                            damaged[c] = FinePattern.Block(damage, w, x0, y0, x1, y1, 8) >= damageMin; // 崩れの大きい方から 8 分の 1 の画素の平均
+                            damaged[c] = damageLevel.Block(x0, y0, x1, y1) >= damageMin; // 崩れの大きい方から 8 分の 1 の画素の平均
 
                         // 階段・点線になった線がある所は、FSR 1 なら細かく持つほど段が強まって線が濃くなる。縮小したまま EASU に任せる
                         if (ok[c] && !fine[c] && !damaged[c] && jag > 0 && jag >= SmoothedShare * normal)
@@ -347,9 +534,16 @@ namespace SpriteVariantCompressor.Editor
                             jagged++;
                         }
 
-                        err[c] = e + dl * recover / Math.Max(1e-6, rho);
                         gx[c] = ex;
                         gy[c] = ey;
+                    }
+
+                var gainLevel = new ClumpLevel(gain, w, h, B, 0);
+                for (int cy = 0; cy < ny; cy++)
+                    for (int cx = 0; cx < nx; cx++)
+                    {
+                        int x0 = Math.Max(0, sx + cx * B), y0 = Math.Max(0, sy + cy * B), x1 = Math.Min(w, sx + cx * B + B), y1 = Math.Min(h, sy + cy * B + B);
+                        if (x1 > x0 && y1 > y0 && ok[cy * nx + cx]) err[cy * nx + cx] = gainLevel.Block(x0, y0, x1, y1);
                     }
 
                 // 共有されているブロック: 拡大すると、そこを指す共有先は拡大した区間を別の四角形で指すことになり、
@@ -442,7 +636,16 @@ namespace SpriteVariantCompressor.Editor
                         int bx = sx + cx * B, by = sy + cy * B;
                         int x0 = Math.Max(0, bx), y0 = Math.Max(0, by), x1 = Math.Min(w, bx + B), y1 = Math.Min(h, by + B);
                         byte pick = 0;
-                        if (fine[c] || damaged[c])
+                        bool asked = x1 > x0 && y1 > y0 && Asked(f, x0, y0, x1, y1);
+                        if (asked)
+                        {
+                            // 見て選ばれた所: 縮小はやめ、自動で選ぶ倍率より 1 段細かくする
+                            pick = 7;
+                            askedCount++;
+                            for (int y = y0; y < y1; y++)
+                                for (int x = x0; x < x1; x++) f.noShrink[y * w + x] = true;
+                        }
+                        else if (fine[c] || damaged[c])
                         {
                             pick = 3;
                             if (fine[c]) patterned++;
@@ -469,7 +672,7 @@ namespace SpriteVariantCompressor.Editor
                         left = pick;
                         if (pick == 0) continue;
                         splitDests += sharedIn[c];
-                        if (pick == 3) magXY++;
+                        if (pick >= 3) magXY++;
                         else if (pick == 1) magX++;
                         else magY++;
                         for (int y = y0; y < y1; y++)
@@ -479,7 +682,7 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            log?.AppendLine($"  layout: measured refine (block {f.block}, grid {f.gridX},{f.gridY}): magnify {magXY} both + {magX} x + {magY} y blocks (×{s.MagnifyFactorFor(f.block):0.###}, λ {s.magnifyLambda:0.###}), {(f.smoothed != null ? $"jagged lines kept small {jagged} blocks, " : "")}{(patterned > 0 ? $"fine patterns {patterned} blocks, " : "")}{(repaired > 0 ? $"compression damage {repaired} blocks, " : "")}shrink fallback {fallback}/{shrunk}, shares split {splitDests} of {totalShares} (max into one block {maxIn})");
+            log?.AppendLine($"  layout: measured refine (block {f.block}, grid {f.gridX},{f.gridY}): magnify {magXY} both + {magX} x + {magY} y blocks (×{s.MagnifyFactorFor(f.block):0.###}, λ {s.magnifyLambda:0.###}), {(f.smoothed != null ? $"jagged lines kept small {jagged} blocks, " : "")}{(patterned > 0 ? $"fine patterns {patterned} blocks, " : "")}{(askedCount > 0 ? $"asked by retouch {askedCount} blocks, " : "")}{(repaired > 0 ? $"compression damage {repaired} blocks, " : "")}shrink fallback {fallback}/{shrunk}, shares split {splitDests} of {totalShares} (max into one block {maxIn})");
         }
     }
 }

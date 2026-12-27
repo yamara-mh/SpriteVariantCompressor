@@ -16,16 +16,17 @@ PKG = os.path.join(ROOT, 'Packages', 'com.yamara-mh.sprite-variant-compressor')
 # 既定値の書き方 (設定の既定値と同じ。表示用)
 DEFAULTS = {
     'autoTune': 'オフ', 'autoTuneMinutes': '5.0 分', 'autoTuneTrials': '3 回 (1〜40)', 'autoTuneMinDb': '−1 dB (−10〜+10)', 'autoTuneGoalDb': '0 dB (−10〜+10)', 'autoTuneTradeoff': '1 (0〜4。0 = 使わない)', 'originalFidelity': '100 (0〜100)',
-    'indexBlock': 'ASTC 8x8', 'noVariants': 'オフ (元画像が 1 枚のときだけ出る)',
-    'gridSize': '32 (8〜64)', 'paletteFormat': 'ASTC 4x4', 'rdoLz4': '0 (0〜100)', 'uniformBlockDeltaE': 'ΔE 1 (0〜5)',
-    'downscale': '1 (0.1〜1)', 'downscaleMethod': '復元に合わせて強調', 'optimizeImage': '25 (0〜100)', 'cropToContent': 'オフ',
+    'indexBlock': 'ASTC 8x8', 'noVariants': 'オフ (色違いが 1 つのときだけ効く)',
+    'gridSize': '32 × 32 (8〜72。設定画面では、パレットの圧縮で無駄の出ない大きさから選ぶ)', 'paletteFormat': 'ASTC 4x4', 'rdoDeltaE': 'ΔE 1 (0〜10)', 'uniformBlockDeltaE': 'ΔE 1 (0〜5)',
+    'downscale': '1 (0.1〜1)', 'downscaleMethod': '復元に合わせて強調', 'optimizeEnabled': 'オン', 'optimizeSmoothDeltaE': 'ΔE 4 (0〜12。0 = しない)', 'optimizeFlatDeltaE': 'ΔE 0.5 (0〜3。0 = しない)', 'optimizeMirrorDeltaE': 'ΔE 2 (0〜6。0 = しない)',
+    'optimizeRedrawPixels': '3 画素 (0〜16。0 = しない)', 'optimizeStrayDeltaE': 'ΔE 80 (10〜100。100 = しない)', 'optimizeSpotDeltaE': 'ΔE 8 (1〜10。10 = しない)', 'optimizeSeamDeltaE': 'ΔE 8 (1〜10。10 = しない)', 'cropToContent': 'オフ',
     'useSkinning': 'オフ', 'alignVariants': 'オン', 'diceBlockSize': '16 px', 'reuseBlocks': 'オン', 'shareDeltaE': 'ΔE 3 (0〜30)',
     'mirrorDeltaE': 'ΔE 10 (0〜50)', 'mirrorFlipExceptDiff': 'オフ (オリジナル維持度 50 以下でオン。自動調整では線対称の一致度が維持度を超えたらオン)', 'noiseTolerance': '50 %',
     'shareByLines': 'オフ (オリジナル維持度 100 未満でオン)',
     'shareClumpTolerance': '0 (0〜1。オリジナル維持度で決まる)', 'shareLooseness': '0 (0〜1。オリジナル維持度で決まる)',
     'mirrorBlendWidth': '4 px (0〜16)', 'shiftShare': 'オン',
     'shrinkSimpleAreas': 'オン', 'shrinkDeltaE': 'ΔE 2 (0〜25。ポイントでは ΔE 1)', 'magnifyComplexAreas': 'オン',
-    'magnifyLambda': '0.02 (0.01〜0.2)', 'magnifyPattern': '50 (0〜100。0 = しない)', 'upscaleHint': '30 (0〜100。0 = 使わない)', 'magnifyMode': 'ブロック基準',
+    'magnifyLambda': '0.02 (0.01〜0.2)', 'magnifyPattern': '50 (0〜100。0 = しない)', 'upscaleHint': '50 (0〜100。0 = 使わない。ポイントでは出ない)', 'magnifyMode': 'ブロック基準',
     'seamBlend': '100 %', 'sameSpotDeltaE': 'ΔE 5 (0〜30)', 'differenceThreshold': '0.3 (0.02〜0.9)', 'differenceMinPixels': '8 px (1〜256)',
     'differenceDilate': '2 px (0〜8)', 'paletteRefinePasses': '1 回 (0〜3)', 'somContrastWeight': '32 (0〜64)',
     'somBlendSamples': '0.5 (0〜1)', 'somFinalSigma': '0.6 (0.3〜4)', 'somIterations': '50 回 (10〜100)', 'somSamples': '40,000',
@@ -34,7 +35,21 @@ DEFAULTS = {
     'pixelsPerUnit': 'オフ (先頭の元画像と同じ)', 'pivot': '元画像と同じ', 'meshType': 'Tight', 'generatePhysicsShape': 'オフ',
     'generateUiMaterial': 'オフ', 'variantMaterials': 'オフ', 'baselineBlock': 'ASTC 8x8', 'qualityMetric': 'FLIP',
     'measureQuality': 'オン', 'measureBaseline': 'オン', 'compressionQuality': '100 (0〜100)', 'gridSearch': '10 (0〜100)',
-    'precision': '100 (0〜100)', 'lz4AwareCost': 'オン',
+    'precision': '100 (0〜100)', 'lz4AwareCost': 'オン', 'seedTries': '3 (1〜8)',
+    'colorMethod': '自動判定 (色違いが 2 つ以上のときだけ出る)', 'sharedTolerance': '5 (1〜40)',
+    'sharedMapCell': '14 px (設定画面では 6 / 8 / 10 / 14 / 20 / 28 から選ぶ。枚数が多いときは、地図の高さが 4096 に収まるように自動で広げる)',
+    'sizeTarget': '0 = 決めない (0〜100。単純描画のときだけ出る)',
+}
+
+# AI エージェント向けの一覧だけに足す説明 (画面の文には無い、値の意味・古い書き方など)
+AGENT_NOTES = {
+    'rdoDeltaE': '0.108 までの `rdoLz4` (0〜100) も読める (`rdoDeltaE` = `rdoLz4` × 0.0258)。新しく書くときは使わない。',
+    'optimizeEnabled': '`false` なら、下の `optimize…` の値を渡しても使わない (値は残る)。7 項目がどれも「しない」の設定は、読み込むと `false` になる (固定・自動調整のときを除く) ので、値を渡して使うときは `true` も一緒に渡す。',
+    'optimizeSmoothDeltaE': '0.108 までの `optimizeImage` (0〜100) も読める (7 つの項目へ振り分ける。25 が今の既定とほぼ同じ、0 は全部しない)。新しく書くときは使わない。',
+    'noVariants': '色違いが 2 つ以上・追加の色違いで `true` にしても、エラーにならずオフとして作る (設定には `true` のまま残る)。',
+    'colorMethod': '値: 0 = 自動判定、1 = カラーパレット、2 = カラーシフト。0.102 までの `sharedBackground: true` は、0 のときだけ 2 と同じ意味で読む (新しく書くときは使わない)。',
+    'sharedTolerance': '自動調整は、既定で得が小さいときは 12 くらいまで上げる。',
+    'seedTries': '自動調整の速い試行では 1 つだけ使い、選んだ設定で作り直すときに試す。',
 }
 
 # 区画のマップ (枠の付いた図) も見せる項目と、その画像・説明
@@ -55,7 +70,7 @@ def load():
     start = gui.index('// ================================================================ 画像ごと')
     end = gui.index('\n        }', gui.index('P(SVCTexts.Lz4AwareCost'))
     groups = []
-    for m in re.finditer(r'G\("(\w+)", (\w+), "([^"]+)"|P\(SVCTexts\.(\w+), [^,]+, "([^"]+)",(.*?)\);\s*$|// =+ (\S+)',
+    for m in re.finditer(r'G\("(\w+)", (\w+), "([^"]+)"|P\(SVCTexts\.(\w+), [^,]+, "([^"]+)",(.*?)\)(?:\.\w+ = \w+)?;\s*$|// =+ (\S+)',
                          gui[start:end], re.M | re.S):
         if m.group(7):
             groups.append(('tab', m.group(7)))
@@ -85,9 +100,9 @@ def slug(h):
 
 # 分けて書くファイル: (ファイル名, 題, 入れるまとまり)
 FILES = [
-    ('settings-basic.md', '基本の設定', ['おまかせ', '圧縮とパレット', '元画像の下ごしらえ']),
+    ('settings-basic.md', '基本の設定', ['おまかせ', '圧縮とパレット', '画像の前処理', '画像の最適加工']),
     ('settings-sharing.md', '詰め方と共有', ['詰め方と共有']),
-    ('settings-detail.md', '場所ごとの細かさ・色違い・パレットの学習', ['場所ごとの細かさ', '色違いごとに形が違う部分', 'パレットの学習 (ふだんは触らなくてよい)']),
+    ('settings-detail.md', '区画ごとの解像度・色違い・パレットの学習', ['区画ごとの解像度', '色違いごとに形が違う部分', 'パレットの学習 (ふだんは触らなくてよい)']),
     ('settings-project.md', 'プロジェクト共通の設定', ['描き方', 'Sprite', 'いっしょに作るマテリアル', '画質の目安と測り方', 'ビルドの丁寧さ']),
 ]
 # README に載せる代表的な項目
@@ -189,8 +204,13 @@ def reference(groups):
                     lines.append('- 良い点: ' + para(merit).replace('\n\n', ' '))
                 if demerit:
                     lines.append('- 注意点: ' + para(demerit).replace('\n\n', ' '))
-                if merit or demerit:
+                if field in AGENT_NOTES:
+                    lines.append('- 補足: ' + AGENT_NOTES[field])
+                if merit or demerit or field in AGENT_NOTES:
                     lines.append('')
+    missing = [f for g in groups.values() for _, f, *_ in g if f not in DEFAULTS]
+    if missing:
+        sys.exit('DEFAULTS に既定値の無い項目があります: ' + ', '.join(missing))
     open(os.path.join(PKG, 'Documentation~', 'SettingsReference.md'), 'w', encoding='utf-8', newline='\n').write('\n'.join(lines))
 
 
