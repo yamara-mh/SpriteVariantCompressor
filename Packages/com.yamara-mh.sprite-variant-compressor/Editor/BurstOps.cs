@@ -222,6 +222,7 @@ namespace SpriteVariantCompressor.Editor
             public Color32* px;
             public float* f, dst, lut;
             public int n;
+            public bool embed;
         }
 
         const int Chunk = 4096;
@@ -254,13 +255,13 @@ namespace SpriteVariantCompressor.Editor
             return d;
         }
 
-        /// <summary>乗算済み RGBA の絵 → (L, a, b, 不透明度) (透明な画素は L = a = b = 0)。lut = 0〜1 を 4096 に分けた sRGB → 線形の表。</summary>
-        internal static float[] LabPremul(float[] f, float[] lut)
+        /// <summary>乗算済み RGBA の絵 → (L, a, b, 不透明度) (透明な画素は L = a = b = 0)。embed なら、差の長さがそのまま ΔE になるように (L, a, b) × 不透明度、不透明度 × 100。lut = 0〜1 を 4096 に分けた sRGB → 線形の表。</summary>
+        internal static float[] LabPremul(float[] f, float[] lut, bool embed = false)
         {
             var d = Rent(f.Length);
             fixed (float* p = f, o = d, l = lut)
             {
-                var c = new LabCtx { f = p, dst = o, lut = l, n = f.Length / 4 };
+                var c = new LabCtx { f = p, dst = o, lut = l, n = f.Length / 4, embed = embed };
                 Run(LabPremulF, ref c, (c.n + Chunk - 1) / Chunk);
             }
 
@@ -309,14 +310,14 @@ namespace SpriteVariantCompressor.Editor
                 float4 p = ((float4*)c.f)[i];
                 float3 v = 0;
                 if (p.w > 1e-4f) v = ToLab(new float3(Lin(c.lut, p.x / p.w), Lin(c.lut, p.y / p.w), Lin(c.lut, p.z / p.w)));
-                ((float4*)c.dst)[i] = new float4(v, p.w);
+                ((float4*)c.dst)[i] = c.embed ? new float4(v * p.w, p.w * 100f) : new float4(v, p.w);
             }
         }
 
         // ------------------------------------------------------------------ 画像の最適加工: 似た色どうしの平均 (OptimizeImages)
         struct BilateralCtx
         {
-            public float4* f, g; // 画素 × 色違い
+            public float4* f, g, lab; // 画素 × 色違い (lab = 差の長さが ΔE になる値)
             public bool* keep;
             public int w, h, K;
             public float sigma;
@@ -325,18 +326,23 @@ namespace SpriteVariantCompressor.Editor
 
         static readonly FunctionPointer<Kernel> BilateralF = Compile(BilateralRow);
 
-        /// <summary>f = 画素 × 色違いの乗算済み RGBA。keep (null 可) の画素は変えない。flatten = 近い画素の単純な平均 (まわり全部が近いときだけ)。</summary>
-        internal static float4[] Bilateral(float4[] f, bool[] keep, int w, int h, int K, float sigma, bool flatten)
+        /// <summary>f = 画素 × 色違いの乗算済み RGBA。sigma = 混ぜる色の差 (ΔE)。keep (null 可) の画素は変えない。flatten = 近い画素の単純な平均 (まわり全部が近いときだけ)。</summary>
+        internal static float4[] Bilateral(float4[] f, bool[] keep, int w, int h, int K, float sigma, bool flatten, float[] lut)
         {
             var g = Rent4(f.Length);
             Array.Copy(f, g, f.Length);
-            fixed (float4* pf = f, pg = g)
+            var lab = Rent4(f.Length);
+            fixed (float4* pf = f, pg = g, pl = lab)
+            fixed (float* lt = lut)
             fixed (bool* pk = keep)
             {
-                var c = new BilateralCtx { f = pf, g = pg, keep = pk, w = w, h = h, K = K, sigma = sigma, flatten = flatten };
+                var lc = new LabCtx { f = (float*)pf, dst = (float*)pl, lut = lt, n = w * h * K, embed = true };
+                Run(LabPremulF, ref lc, (lc.n + Chunk - 1) / Chunk);
+                var c = new BilateralCtx { f = pf, g = pg, lab = pl, keep = pk, w = w, h = h, K = K, sigma = sigma, flatten = flatten };
                 Run(BilateralF, ref c, h);
             }
 
+            Return(lab);
             return g;
         }
 
@@ -363,10 +369,9 @@ namespace SpriteVariantCompressor.Editor
                         int qx = x + dx, qy = y + dy;
                         if (qx < 0 || qy < 0 || qx >= w || qy >= h) continue;
                         int q = qy * w + qx;
-                        float4* fq = c.f + q * K;
-                        float4 dm = 0;
-                        for (int k = 0; k < K; k++) dm = math.max(dm, math.abs(fp[k] - fq[k]));
-                        float d = math.cmax(dm), v = 1;
+                        float d2 = 0;
+                        for (int k = 0; k < K; k++) d2 = math.max(d2, math.lengthsq(c.lab[p * K + k] - c.lab[q * K + k]));
+                        float d = math.sqrt(d2), v = 1;
                         if (c.flatten)
                         {
                             if (d > sigma * 0.5f) allNear = false;

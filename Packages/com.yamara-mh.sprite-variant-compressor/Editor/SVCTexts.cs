@@ -131,7 +131,7 @@
             "Higher picks better-looking results even when they are bigger.");
 
         public static readonly LocText AutoTuneMinDb = S("最低限の画質 (dB)", "Minimum quality (dB)",
-            "すべての色違いが、目安の画質 (元画像をそのまま「目安の画質」の形式 (既定 ASTC 8x8) にした場合) をこの値以上上回ることを最低限とします (−10〜+10 dB。既定 −1 = 目安より 1 dB 低いまで)。満たした試行の中から「画質と容量の交換比」で選びます (0 なら「目標の画質」も満たした中で一番小さいもの)。最初の設定 (画像の最適加工度・RDO (LZ4 向け)・拡大記録の基準) も、最低限と目標の高い方で決まります (低いほど加工・RDO は強く、基準は大きく)。",
+            "すべての色違いが、目安の画質 (元画像をそのまま「目安の画質」の形式 (既定 ASTC 8x8) にした場合) をこの値以上上回ることを最低限とします (−10〜+10 dB。既定 −1 = 目安より 1 dB 低いまで)。満たした試行の中から「画質と容量の交換比」で選びます (0 なら「目標の画質」も満たした中で一番小さいもの)。最初の設定 (画像の最適加工・RDO (LZ4 向け)・拡大記録の基準) も、最低限と目標の高い方で決まります (低いほど加工・RDO は強く、基準は大きく)。",
             "どの色違いも、決めた画質より下回らないようにできます。下げると容量を削れます。",
             "上げるほどインデックスが細かくなりやすく、容量が増えます。",
             "Every variant must beat the reference quality (the source compressed as-is in the reference format, ASTC 8x8 by default) by at least this much (−10 to +10 dB; default −1 = up to 1 dB below the reference). Among the trials that meet it, one is picked by \"Quality-size exchange\" (at 0, the smallest that also meets the goal). The initial settings (image optimization, RDO for LZ4, magnify criterion) also follow the higher of the minimum and the goal (lower: stronger optimization and RDO, a higher criterion).",
@@ -155,10 +155,10 @@
             "Larger numbers make noise at color edges, banding in gradients and blur more likely. HDR is slightly coarser for normal images (Unity's encoder).");
 
         public static readonly LocText GridSize = S("パレットの大きさ", "Palette size",
-            "色違いごとに作る「色見本 (パレット)」の 1 辺のマス数です (8〜64)。無圧縮なら 1 色違いあたり 16 x 16 で 1 KB、32 x 32 で 4 KB、64 x 64 で 16 KB です。\nパレットを ASTC で圧縮するときは、圧縮のブロックの大きさの倍数にすると無駄がありません。倍数でないと、ブロックの倍数に切り上げた大きさの分の容量を使い、余ったマスは使われません (例: 6x6 で 32 → 36 x 36 分の容量)。",
+            "色違いごとに作る「色見本 (パレット)」の 1 辺のマス数です。今の「パレットの圧縮」で無駄の出ない大きさから選びます。無圧縮なら 1 色違いあたり 16 x 16 で 1 KB、32 x 32 で 4 KB、64 x 64 で 16 KB です。\nパレットを ASTC で圧縮するときは、圧縮のブロックの大きさの倍数にすると無駄がありません。倍数でないと、ブロックの倍数に切り上げた大きさの分の容量を使い、余ったマスは使われません (例: 6x6 で 32 → 36 x 36 分の容量)。",
             "マスが多いほど、細かい色の違いやたくさんの色を正確に表せます。",
             "マスが多いほどデータが増え、マップの座標が細かくなるぶん圧縮のずれの影響も受けやすくなります。色の少ない画像では無駄になります。",
-            "Number of cells along one side of each variant's color sample sheet (palette), 8–64. Uncompressed, it is 1 KB per variant at 16 x 16, 4 KB at 32 x 32, 16 KB at 64 x 64.\nWhen the palette is ASTC-compressed, a multiple of the compression block size wastes nothing. Otherwise the size is rounded up to a block multiple and the extra cells are unused (e.g. 32 with 6x6 costs 36 x 36).",
+            "Number of cells along one side of each variant's color sample sheet (palette). Choose from the sizes that waste nothing with the current palette compression. Uncompressed, it is 1 KB per variant at 16 x 16, 4 KB at 32 x 32, 16 KB at 64 x 64.\nWhen the palette is ASTC-compressed, a multiple of the compression block size wastes nothing. Otherwise the size is rounded up to a block multiple and the extra cells are unused (e.g. 32 with 6x6 costs 36 x 36).",
             "More cells represent fine color differences and many colors more accurately.",
             "More cells use more data and make the map more sensitive to compression errors. Wasted on images with few colors.");
 
@@ -316,8 +316,8 @@
             "Small hand-drawn differences on the later side (not big enough to form a blob) are lost; it looks the same as the other side.");
 
         public static readonly LocText MirrorBlendWidth = new LocText("塊のまわりのなじませ幅 (px)", "Blend width (px)",
-            "なじませる幅 (0〜16 px)。画像の最適加工度が 0 のとき、共有したブロックとのつなぎ目では、描かれる色と元の色のずれを、となりの共有しないブロックへこの幅でなじませます (色の近い画素どうしの間だけを伝わせて、線・色の境目を越えずに面に沿って。最適加工度が 1 以上なら、つなぎ目は最適加工でなじませます)。「線対称は共有を前提とする」では、反対側と違う塊から、この幅をかけて元の絵から反転した絵へ移ります。0 なら、なじませずに塊の境で切り替えます。",
-            "Blend width (0–16 px). When Image optimization is 0, at seams with shared blocks, the offset between drawn and original colors is blended into the neighboring unshared blocks over this width (only between similar-colored pixels, so it follows surfaces without crossing lines or color edges; with Image optimization above 0, seams are blended by the optimization instead). With \"Assume mirror sharing\", the picture moves from the original to the mirrored one over this width around differing blobs. 0 switches at the blob edge without blending.");
+            "なじませる幅 (0〜16 px)。「つなぎ目をなじませる基準」が「しない」のとき、共有したブロックとのつなぎ目では、描かれる色と元の色のずれを、となりの共有しないブロックへこの幅でなじませます (色の近い画素どうしの間だけを伝わせて、線・色の境目を越えずに面に沿って。なじませるときは、つなぎ目は最適加工でなじませます)。「線対称は共有を前提とする」では、反対側と違う塊から、この幅をかけて元の絵から反転した絵へ移ります。0 なら、なじませずに塊の境で切り替えます。",
+            "Blend width (0–16 px). When \"Blend seams above\" is off, at seams with shared blocks, the offset between drawn and original colors is blended into the neighboring unshared blocks over this width (only between similar-colored pixels, so it follows surfaces without crossing lines or color edges; otherwise, seams are blended by the optimization instead). With \"Assume mirror sharing\", the picture moves from the original to the mirrored one over this width around differing blobs. 0 switches at the blob edge without blending.");
 
         public static readonly LocText SameSpotTolerance = S("同一箇所の許容誤差 (ΔE)", "Same-spot tolerance (ΔE)",
             "色違いの同じ箇所を、共通のブロックで描くか、その色違い専用のブロックにするかの基準です (目立ち度の ΔE、0〜30。既定 5)。その色違いの絵と、ほかの色違いから予測した色の差の目立ち度が、どの画素でもこれ以下なら共通のブロックを使います。1 画素でも超えれば専用のブロックにします。\n目立ち度は、見た目の色の差 (ΔE) で、輪郭・模様の所の差は割り引きます。",
@@ -329,10 +329,10 @@
 
 
         public static readonly LocText ShareNatural = S("オリジナル維持度", "Original fidelity",
-            "元の見た目を保つか、多少違ってもきれいなら許すかを決めます (0〜100。既定 100)。動かすと、「詰め方と共有」の詳しい設定 (線の途切れ・まとまった差で判定、まとまった差の許容度、ずれ・陰影の緩さ、線対称は共有を前提とする) をまとめて設定します。\n100 … つなぎ目も中身も元画像に近いブロックだけを共有します。\n下げるほど … 陰影や色味のわずかな違い・細かなノイズは無視し、まとまった差のあるブロックと、つなぎ目で線や輪郭が途切れるブロックだけは共有しません。50 以下なら「線対称は共有を前提とする」もオンにします。99 未満なら RDO (LZ4 向け) も少しずつ使います ((100 − 維持度) / 2。50 で 25)。",
+            "元の見た目を保つか、多少違ってもきれいなら許すかを決めます (0〜100。既定 100)。動かすと、「詰め方と共有」の詳しい設定 (線の途切れ・まとまった差で判定、まとまった差の許容度、ずれ・陰影の緩さ、線対称は共有を前提とする) をまとめて設定します。\n100 … つなぎ目も中身も元画像に近いブロックだけを共有します。\n下げるほど … 陰影や色味のわずかな違い・細かなノイズは無視し、まとまった差のあるブロックと、つなぎ目で線や輪郭が途切れるブロックだけは共有しません。50 以下なら「線対称は共有を前提とする」もオンにします。下げた分だけ RDO (LZ4 向け) も強めます (100 で ΔE 1、50 で 1.5、0 で 2)。",
             "下げるほど共有されるブロックが増え、容量が減ります。",
             "下げるほど、陰影・色味の細かな違いなど、元画像の細部の一部が失われます (元画像との差は大きくなります)。",
-            "Whether to keep the original's look, or accept a slightly different result if it looks clean (0–100, default 100). Moving it sets the advanced sharing checks together (judge by broken lines and clumps, clump tolerance, shift/shading looseness, assume mirror sharing).\n100 … only blocks whose seams and contents are close to the original are shared.\nLower … slight shading/tint differences and fine noise are ignored; only blocks with a clump of differences or where lines/outlines would break at the seam are not shared. At 50 or less, \"Assume mirror sharing\" is turned on too. Below 99, RDO (for LZ4) is used a little too ((100 − fidelity) / 2; 25 at 50).",
+            "Whether to keep the original's look, or accept a slightly different result if it looks clean (0–100, default 100). Moving it sets the advanced sharing checks together (judge by broken lines and clumps, clump tolerance, shift/shading looseness, assume mirror sharing).\n100 … only blocks whose seams and contents are close to the original are shared.\nLower … slight shading/tint differences and fine noise are ignored; only blocks with a clump of differences or where lines/outlines would break at the seam are not shared. At 50 or less, \"Assume mirror sharing\" is turned on too. RDO (for LZ4) also gets stronger as it goes down (ΔE 1 at 100, 1.5 at 50, 2 at 0).",
             "Lower shares more blocks, so the data shrinks.",
             "Lower loses more details of the original (slight shading/tint differences; the difference from the original grows).");
 
@@ -418,13 +418,65 @@
             "Higher gives better quality at the same size.",
             "Higher builds take longer. Lower it to around 50 only when building many sets for testing.");
 
-        public static readonly LocText OptimizeImage = S("画像の最適加工度", "Image optimization",
-            "ビルドの最初に元画像を少しだけ描き直して、圧縮・共有・縮小記録をしやすくします (0〜100。既定 25)。全部の色違いをまとめて加工し、不透明度は変えません。\n・見分けにくい色の揺れ・ノイズ・ディザを均し、平らな所を同じ色にそろえます (グラデーションと意図した点は残します)\n・線対称の絵では、対になる画素のわずかな違いをそろえます\n・数画素だけ外れて縮小・共有できないブロックを描き直します\n・共有したブロックの、共有元にだけある点や、となりとの境目のずれをなじませます\n品質レポートの画質は加工前の元画像と比べます。区画のマップで画像をクリックすると、元画像・描画結果・差を見比べられます。",
+        public static readonly LocText OptimizeSmooth = S("似た色をならす (ΔE)", "Smooth similar colors (ΔE)",
+            "ビルドの最初に、見分けにくい色の揺れ・ノイズ・ディザを均します。となりの画素との色の差がこの値くらいまでを「同じ色の揺れ」とみなします (ΔE 0〜12。既定 4。0 = しない)。線や模様など、差がこれより大きい所は残します。全部の色違いをまとめて加工し、不透明度は変えません。",
             "ノイズやディザが消えて圧縮のノイズが減り、ブロックの共有・縮小記録もされやすくなります。",
-            "元の画像と少し違う見た目になります (細かい質感・意図したディザも均されます)。上げすぎるとのっぺりします。絵の大半 (6 割以上) がなだらかなグラデーション (背景画など) なら、その所の細かな揺れは均しません (ディザの役をしていて、均すとパレットの色の段が境目の線になるため)。",
-            "Slightly redraws the source images at the start of the build so they compress, share and shrink more easily (0–100, default 25). All variants are processed together, and opacity is unchanged.\n- Evens out barely visible color wobble, noise and dithering, and sets flat areas to one color (gradients and intended dots are kept)\n- In symmetric pictures, evens out slight differences between mirrored pixels\n- Redraws blocks that miss shrinking or sharing by only a few pixels\n- Blends dots that exist only in the source of a shared block, and offsets at its borders\nThe quality report compares with the unprocessed originals. Click an image in the area map to compare original, rendered and difference.",
+            "細かい質感や意図したディザも均されます。上げすぎるとのっぺりします。絵の大半 (6 割以上) がなだらかなグラデーションなら、その所の細かな揺れは均しません (ディザの役をしていて、均すと色の段が見えるため)。",
+            "At the start of the build, evens out barely visible color wobble, noise and dithering. Neighboring pixels whose color differs by up to about this much count as the same color wobbling (ΔE 0–12, default 4, 0 = off). Lines and patterns that differ more are kept. All variants are processed together, and opacity is unchanged.",
             "Removes noise and dithering, reducing compression noise and making block sharing and shrinking more likely.",
-            "The look differs slightly from the original (fine texture and intended dithering are smoothed too). Too high looks flat. When most of the picture (60% or more) is gentle gradients (such as backgrounds), their fine variation is kept (it acts as dithering; smoothing it turns palette steps into visible lines).");
+            "Fine texture and intended dithering are smoothed too; too high looks flat. When most of the picture (60% or more) is gentle gradients, their fine variation is kept (it acts as dithering; smoothing it makes color steps visible).");
+
+        public static readonly LocText OptimizeFlat = S("平らな所を 1 色にそろえる (ΔE)", "Unify flat areas (ΔE)",
+            "塗りつぶしの所に残ったわずかな揺れを、まわりの平均の色にそろえます。色の揺れがこの値以下の所を「平ら」とみなします (ΔE 0〜3。既定 0.5。0 = しない)。",
+            "塗りつぶしの所がきれいに 1 色になり、小さく記録できます。",
+            "上げすぎると、ごく薄いグラデーションが段になって見えることがあります。",
+            "Replaces the faint wobble left in filled areas with the local average color. Areas whose colors vary by at most this much count as flat (ΔE 0–3, default 0.5, 0 = off).",
+            "Filled areas become truly one color and are stored small.",
+            "Too high can turn very faint gradients into visible steps.");
+
+        public static readonly LocText OptimizeMirror = S("線対称の差をそろえる (ΔE)", "Even out mirrored pixels (ΔE)",
+            "線対称の絵で、左右 (上下) で対になる画素の色の差がこの値以下なら、間の色にそろえます (ΔE 0〜6。既定 2。0 = しない)。線対称でない絵では何もしません。",
+            "反対側のブロックを共有しやすくなり、容量が減ります。",
+            "上げるほど、左右のわずかな陰影の違いが失われます。",
+            "In symmetric pictures, a pair of mirrored pixels whose colors differ by at most this much is set to the color in between (ΔE 0–6, default 2, 0 = off). Does nothing to pictures that are not symmetric.",
+            "Blocks are shared with the other side more easily, so the data shrinks.",
+            "Higher loses slight shading differences between the sides.");
+
+        public static readonly LocText OptimizeRedraw = S("外れた画素の描き直し (画素)", "Redraw outlying pixels (px)",
+            "ほんの数画素だけ合わないせいで縮小・共有できないブロックで、その画素を描き直して、縮小・共有できるようにします。16 x 16 のブロックあたり、描き直してよい画素の数です (0〜16。既定 3。0 = しない)。",
+            "縮小・共有できるブロックが増え、容量が減ります。",
+            "上げるほど、小さな点や線の端が消えやすくなります。",
+            "When a block cannot be shrunk or shared only because a few pixels do not fit, redraws those pixels so that it can. This is how many pixels may be redrawn per 16 x 16 block (0–16, default 3, 0 = off).",
+            "More blocks are shrunk and shared, so the data shrinks.",
+            "Higher makes small dots and line ends disappear more easily.");
+
+        public static readonly LocText OptimizeStray = S("はぐれた画素を消す基準 (ΔE)", "Remove stray pixels above (ΔE)",
+            "まわりのどの色とも違う、1 画素だけのはぐれた点を、まわりの色にします。まわりとの差がこの値以上の点が対象です (ΔE 10〜100。既定 80。100 = しない)。下げるほど、目立たない点まで消します。",
+            "ごみのような点が消え、圧縮で周りがにじむのも防げます。",
+            "下げすぎると、瞳のハイライトや星など、意図した 1 画素の点も消えます。",
+            "Replaces lone single pixels unlike any color around them with the surrounding color. Applies to dots that differ from their surroundings by at least this much (ΔE 10–100, default 80, 100 = off). Lower removes less noticeable dots too.",
+            "Removes speck-like dots, and keeps compression from smearing around them.",
+            "Too low also removes intended one-pixel dots, such as eye highlights and stars.");
+
+        public static readonly LocText OptimizeSpot = S("共有で現れる点を薄める基準 (ΔE)", "Soften dots from sharing above (ΔE)",
+            "共有したブロックで、共有元にだけある点や小さな模様が、別の場所にも現れるのを薄めます。本来の色との差がこの値以上の点が対象です (ΔE 1〜10。既定 8。10 = しない)。下げるほど、小さな差まで薄めます。",
+            "共有のせいで、無いはずの点が見えるのを防ぎます。",
+            "下げるほど、共有元の側の小さな点や模様も薄くなります。",
+            "Softens dots and small patterns that exist only in the source of a shared block but show up elsewhere. Applies to dots that differ from the proper color by at least this much (ΔE 1–10, default 8, 10 = off). Lower softens smaller differences too.",
+            "Keeps dots that should not be there from appearing because of sharing.",
+            "Lower also fades small dots and patterns in the source itself.");
+
+        public static readonly LocText OptimizeSeam = S("つなぎ目をなじませる基準 (ΔE)", "Blend seams above (ΔE)",
+            "共有したブロックと、となりのブロックとの境目の色のずれをなじませます。ずれがこの値以上の境目が対象です (ΔE 1〜10。既定 8。10 = しない)。下げるほど、小さなずれまでなじませます。",
+            "ブロックの形の境目が見えにくくなります。",
+            "下げるほど、境目のまわりの色が元の絵から少しずつ変わり、圧縮で縮みにくくなることがあります。",
+            "Blends color offsets at the borders between shared blocks and their neighbors. Applies to borders whose offset is at least this much (ΔE 1–10, default 8, 10 = off). Lower blends smaller offsets too.",
+            "Block-shaped borders become harder to see.",
+            "Lower shifts more colors around the borders away from the original, which may compress slightly worse.");
+
+        public static readonly LocText SuggestOptimize = new LocText("この項目だけ画像の特徴から設定", "Set only these from image features",
+            "最適加工の値だけを、画像の特徴・最低限と目標の画質 (目安の画質との差)・オリジナル維持度から決めます。固定した項目は変えません。",
+            "Sets only the optimization values, from the image's features, the minimum and goal quality (relative to the reference) and original fidelity. Locked items are not changed.");
 
         public static readonly LocText Lz4AwareCost = S("LZ4 で圧縮したあとの大きさで損得を判断", "Judge costs after LZ4",
             "縮小・共有・区間の分け方などの損得を、AssetBundle の LZ4 で圧縮したあとの大きさで判断します。Sprite の頂点・三角形のデータは LZ4 でよく縮み (約 55 %)、インデックスの ASTC はあまり縮まない (約 85 %) ので、四角形 1 つの重みを約 0.65 倍にします。",
@@ -466,21 +518,21 @@
             "Index ASTC blocks (e.g. 8 × 8 pixels) whose colors, drawn in every variant, are all within this ΔE of one pixel in the block become single-color blocks (default 1; 0 = off). Single-color blocks of the same color have identical bytes, so LZ4 shrinks them.",
             "Higher makes more blocks single-color and the LZ4-compressed size smaller.",
             "Too high can make smooth gradients look banded.");
-        public static readonly LocText RdoLz4 = S("RDO (LZ4 向け)", "RDO (for LZ4)",
-            "レート歪み最適化の度合いです (0〜100)。インデックスの ASTC のブロックを、少し前の同じようなブロックと同じバイト列に置き換えて、LZ4 (AssetBundle の圧縮) で縮みやすくします。パレットで色にしたあとの誤差で比べ、増え方が度合いに応じた幅以内のときだけ置き換えます。0 でも、誤差がほとんど増えない置き換えはします (「パレットの位置を丸める」がオンのとき)。モバイル向け (ASTC) のデータだけに効きます。",
+        public static readonly LocText RdoLz4 = S("RDO (LZ4 向け) (ΔE)", "RDO (for LZ4) (ΔE)",
+            "配布サイズを減らすために、増えてよい色の誤差です (ΔE 0〜10。既定 1)。ASTC のブロックを、少し前の似たブロックと同じバイト列に置き換えて、LZ4 (AssetBundle の圧縮) で縮みやすくします。実際に描かれる色で比べ、置き換えで増えるブロック内の誤差 (二乗平均) がこの値以内のときだけ置き換えます。ΔE 1 は、並べて見比べてやっと分かるくらいの差です。0 でも、誤差がほとんど増えない置き換えはします (「パレットの位置を丸める」がオンのとき)。モバイル向け (ASTC) のデータだけに効きます。",
             "配布サイズ (LZ4 で圧縮したアセットバンドル) が小さくなります。",
-            "わずかに画質が下がります。実行時のメモリは変わりません。PC 向け (BC7) には効きません。",
-            "Rate-distortion optimization strength (0–100). ASTC blocks of the index are replaced by the exact bytes of a similar recent block so LZ4 (AssetBundle compression) shrinks them better. Blocks are compared by the final color error after the palette, and replaced only if it grows by at most a margin set by this. Even at 0, replacements that barely change the error are made (when palette positions are snapped). Only affects the mobile (ASTC) data.",
+            "上げるほど画質が下がります。2 を超えると、なめらかな所でブロックの形が見えやすくなります。実行時のメモリは変わりません。PC 向け (BC7) には効きません。",
+            "How much color error may be added to shrink the download (ΔE 0–10, default 1). ASTC blocks are replaced by the exact bytes of a similar recent block so LZ4 (AssetBundle compression) shrinks them better. The colors actually drawn are compared, and a block is replaced only if the error it adds (root mean square within the block) is at most this. ΔE 1 is barely noticeable side by side. Even at 0, replacements that barely change the error are made (when palette positions are snapped). Only affects the mobile (ASTC) data.",
             "Smaller download size (LZ4-compressed AssetBundles).",
-            "Slightly lower quality. Runtime memory is unchanged. No effect on PC (BC7).");
+            "Higher lowers quality; above 2, block shapes start to show in smooth areas. Runtime memory is unchanged. No effect on PC (BC7).");
 
         public static readonly LocText SizeTarget = S("配布時の容量の目標 (%)", "Distribution size target (%)",
             "色違いなしのセットの、配布時 (LZ4 圧縮後) の容量比の目標です (0 = 決めない)。品質レポートの「配布時」がこの値に収まるまで、「RDO (LZ4 向け)」を自動で強めます。収まる中で一番弱い度合いを使います。",
             "解像度を下げずに、狙った大きさにできます。背景のような不透明な絵では、縮小率 1・拡大記録オフ・縮小記録オフと組み合わせると、縮小するより細部が残ります。",
-            "小さくなるのは配布サイズだけで、実行時のメモリは変わりません (メモリも減らすなら縮小率を下げてください)。崩れが目立つ手前 (RDO 24) で止めるので、低すぎる値には届かないことがあります。",
+            "小さくなるのは配布サイズだけで、実行時のメモリは変わりません (メモリも減らすなら縮小率を下げてください)。崩れが目立つ手前 (RDO ΔE 2) で止めるので、低すぎる値には届かないことがあります。",
             "Target size ratio after LZ4 for sets without variants (0 = none). \"RDO (for LZ4)\" is strengthened automatically until the distribution size in the report fits; the weakest strength that fits is used.",
             "Hits the size you want without lowering the resolution. For opaque images such as backgrounds, use it with downscale 1, magnify off and shrink off: more detail survives than with downscaling.",
-            "Only the download size shrinks; runtime memory is unchanged (lower the downscale for that). It stops at RDO 24, before damage shows, so very low targets may be missed.");
+            "Only the download size shrinks; runtime memory is unchanged (lower the downscale for that). It stops at RDO ΔE 2, before damage shows, so very low targets may be missed.");
 
         public static readonly LocText BatchSection = new LocText("まとめて作る", "Batch build",
             "フォルダの中の画像を、名前 (正規表現) か、画像を見比べて「一緒に作る組」に分け、組ごとに .svcset を作ります。",

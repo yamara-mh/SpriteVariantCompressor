@@ -582,7 +582,7 @@ namespace SpriteVariantCompressor.Editor
             public float* tabs, inc;
             public int* pick;
             public int w, bs, from, count, window;
-            public float cap;
+            public float* cap;     // [ブロック] = 増えてよい誤差 (2 乗和)
         }
 
         internal static readonly FunctionPointer<BurstOps.Kernel> IndexRdoF = BurstOps.Compile(IndexRdo), IndexRdoSerialF = BurstOps.Compile(IndexRdoSerial);
@@ -605,7 +605,7 @@ namespace SpriteVariantCompressor.Editor
             if (c.ok[b] == 0) return;
             float* tab = c.tabs + (long)i * T * GG;
             for (int t = 0; t < T; t++) Table(ref c.cells, (y0 + t / bs) * c.w + x0 + t % bs, tab + t * GG);
-            float e0 = Sum(tab, c.cell + b * T, T, GG, float.MaxValue), best = e0 + c.cap;
+            float e0 = Sum(tab, c.cell + b * T, T, GG, float.MaxValue), best = e0 + c.cap[b];
             Scan(ref c, tab, b, c.from - 1, math.max(0, b - c.window), T, GG, ref best, ref c.pick[i]);
             c.inc[i] = best - e0;
         }
@@ -639,7 +639,7 @@ namespace SpriteVariantCompressor.Editor
                 else
                 {
                     float* tab = c.tabs + (long)i * T * GG;
-                    float e0 = Sum(tab, c.cell + b * T, T, GG, float.MaxValue), best = c.pick[i] >= 0 ? e0 + c.inc[i] : e0 + c.cap;
+                    float e0 = Sum(tab, c.cell + b * T, T, GG, float.MaxValue), best = c.pick[i] >= 0 ? e0 + c.inc[i] : e0 + c.cap[b];
                     Scan(ref c, tab, b, b - 1, c.from, T, GG, ref best, ref c.pick[i]);
                     c.inc[i] = best - e0;
                     if (c.pick[i] >= 0)
@@ -1051,32 +1051,32 @@ namespace SpriteVariantCompressor.Editor
         // ================================================================== 色の RDO (前のブロックのくり返し)
         internal struct ColorRdoCtx
         {
-            public Color32* block, target; // [ブロック * T + 画素]
+            public float4* block, target;  // [ブロック * T + 画素] (L*, a*, b*) × 不透明度、不透明度 × 100
             public float* imp;             // 同じ並び (null 可)
             public byte* ok, hold;         // hold = 置き換えないブロック (null 可。写す元にはなる)
             public int* id, last, pick;
             public int nb, T, window;
-            public float maxIncrease, flatMean, flatSpread;
+            public float maxDeltaE, flatMean, flatSpread;
         }
 
         internal static readonly FunctionPointer<BurstOps.Kernel> ColorRdoF = BurstOps.Compile(ColorRdo);
 
-        static float4 Mean(Color32* p, int T)
+        static float4 Mean(float4* p, int T)
         {
-            int4 s = 0;
-            for (int t = 0; t < T; t++) s += new int4(p[t].r, p[t].g, p[t].b, p[t].a);
-            return (float4)s / T;
+            float4 s = 0;
+            for (int t = 0; t < T; t++) s += p[t];
+            return s / T;
         }
 
         /// <summary>重み付きの誤差の 2 乗和。stop を超えたら途中でやめる。</summary>
-        static float Err(Color32* a, Color32* t, float* imp, int T, float stop)
+        static float Err(float4* a, float4* t, float* imp, int T, float stop)
         {
             float e = 0;
             for (int i = 0; i < T && e <= stop; i += 8)
                 for (int j = i; j < math.min(T, i + 8); j++)
                 {
-                    int r = a[j].r - t[j].r, g = a[j].g - t[j].g, b = a[j].b - t[j].b, l = a[j].a - t[j].a;
-                    e += (r * r + g * g + b * b + l * l) * (imp != null ? imp[j] : 1f);
+                    float4 d = a[j] - t[j];
+                    e += math.dot(d, d) * (imp != null ? imp[j] : 1f);
                 }
 
             return e;
@@ -1100,12 +1100,11 @@ namespace SpriteVariantCompressor.Editor
                 float4 v = 0;
                 for (int t = 0; t < T; t++)
                 {
-                    var p = c.target[b * T + t];
-                    float4 d = new float4(p.r, p.g, p.b, p.a) - tm[b];
+                    float4 d = c.target[b * T + t] - tm[b];
                     v += d * d;
                 }
 
-                flat[b] = c.flatMean * math.saturate(2 - math.sqrt(math.csum(v) / (T * 4)) / c.flatSpread);
+                flat[b] = c.flatMean * math.saturate(2 - math.sqrt(math.csum(v) / T) / c.flatSpread);
             }
 
             for (int b = 0; b < nb; b++)
@@ -1115,9 +1114,11 @@ namespace SpriteVariantCompressor.Editor
                 int l = c.last[c.id[b]];
                 if ((l < 0 || l < b - c.window) && (c.hold == null || c.hold[b] == 0))
                 {
-                    Color32* t = c.target + b * T;
+                    float4* t = c.target + b * T;
                     float* imp = c.imp != null ? c.imp + b * T : null;
-                    float bestE = math.sqrt(Err(c.block + b * T, t, imp, T, float.MaxValue) / (T * 4)) + flat[b] * math.length(tm[b] - dm[b]) * 0.5f + c.maxIncrease;
+                    // 増えてよい誤差は 2 乗で足す (元の誤差と、置き換えで増える誤差は別々に起きるため)
+                    float e0 = math.sqrt(Err(c.block + b * T, t, imp, T, float.MaxValue) / T) + flat[b] * math.length(tm[b] - dm[b]);
+                    float bestE = math.sqrt(e0 * e0 + c.maxDeltaE * c.maxDeltaE);
                     int best = -1;
                     for (int ri = nr - 1; ri >= 0; ri--)
                     {
@@ -1125,9 +1126,9 @@ namespace SpriteVariantCompressor.Editor
                         if (j < b - c.window) break;
                         if (c.last[c.id[j]] != j) continue;
                         // 誤差 (RMS) は平均の差より小さくならないので、候補を素早く外せる
-                        float gap = math.length(tm[b] - dm[j]) * 0.5f;
+                        float gap = math.length(tm[b] - dm[j]);
                         if (gap * (1 + flat[b]) > bestE) continue;
-                        float lim = bestE - flat[b] * gap, e = math.sqrt(Err(c.block + j * T, t, imp, T, lim * lim * (T * 4) * 1.0001f) / (T * 4)) + flat[b] * gap;
+                        float lim = bestE - flat[b] * gap, e = math.sqrt(Err(c.block + j * T, t, imp, T, lim * lim * T * 1.0001f) / T) + flat[b] * gap;
                         if (e <= bestE)
                         {
                             bestE = e;
@@ -1137,7 +1138,7 @@ namespace SpriteVariantCompressor.Editor
 
                     if (best >= 0)
                     {
-                        UnsafeUtility.MemCpy(c.block + b * T, c.block + best * T, T * 4);
+                        UnsafeUtility.MemCpy(c.block + b * T, c.block + best * T, T * 16L);
                         dm[b] = dm[best];
                         c.id[b] = c.id[best];
                         c.pick[b] = best;

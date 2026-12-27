@@ -139,7 +139,7 @@ namespace SpriteVariantCompressor.Editor
     /// JsonUtility でそのまま保存・復元できる (外部ツールから JSON で渡してもよい)。
     /// </summary>
     [Serializable]
-    public sealed class SpriteVariantBuildSettings
+    public sealed partial class SpriteVariantBuildSettings
     {
         // ---- 追加の色違い: ベースのセット (.svcset) の GUID。空なら通常のセット (自分のインデックスを作る)
         public string baseSetGuid = "";
@@ -235,16 +235,22 @@ namespace SpriteVariantCompressor.Editor
         public int upscaleHint = 50;
         // 解像度が違うブロックの境目で、解像度が高い側をなめらかにぼかしてなじませる度合い (0〜1。ぼかす幅 = 度合い × ブロックの大きさ)
         public float seamBlend = 1f;
-        // 画像の最適加工度 (0〜100): ASTC・ブロックの共有で扱いやすいよう、ノイズ・ディザを均し、ほぼ同じ色をそろえる (最初に行う)
-        public int optimizeImage = 25;
-        // 最適加工の描き直し (最適加工度が 1 以上のとき。強さは最適加工度で決まる)。ASTC が得意な形に描き直す (元画像との差は増える)。
-        // 同梱のジャケット・手元の衣装の画像では、容量・画質とも効果がはっきりしなかったので既定はどれもオフ
-        // RDO (レート歪み最適化) の度合い (0〜100): わずかに画質を犠牲にして、インデックスの ASTC のブロック列を LZ4 で縮みやすくする
-        public int rdoLz4 = 0;
+        // ---- 画像の最適加工: ASTC・ブロックの共有で扱いやすいように、元画像を少しだけ描き直す (最初に行う)。処理ごとに強さを決める。
+        // 色の差はどれも ΔE (CIE76)。0.108 までの「最適加工度」から読み替えた値は SetOptimize (SpriteVariantBuildSettings.Optimize.cs)
+        public float optimizeSmoothDeltaE = 4f;  // 似た色をならす: となりの画素との差がこのくらいまでなら混ぜる (0 = しない)
+        public float optimizeFlatDeltaE = 0.5f;  // 平らな所のノイズを消す: 平面からのずれがこれ未満の画素を平面に合わせ、平らな所を 1 色にする (0 = しない)
+        public float optimizeMirrorDeltaE = 2f;  // 左右 (上下) の色をそろえる: 対称な位置の画素との差がこれ以下なら、両方を平均の色にする (0 = しない)
+        public float optimizeStrayDeltaE = 80f;  // 浮いた点を消す: まわりのどの色ともこれより離れた 1 画素の点を、まわりの色で塗る (100 = しない)
+        public int optimizeRedrawPixels = 3;     // 縮小・共有のための描き直し: 外れているのが 16 × 16 画素あたりこの数までのブロックを描き直して通す (0 = しない)
+        public float optimizeSpotDeltaE = 8f;    // 共有でできる点を薄める: 共有元と共有先の差がこれ以上の点を、中間の色にする (10 = しない)
+        public float optimizeSeamDeltaE = 8f;    // 共有の境目をなじませる: 境目の色のずれがこれ以上なら、となりへ広げてなじませる (10 = しない)
+        // RDO (レート歪み最適化。ΔE 0〜10): インデックスの ASTC のブロックを、前にある似たブロックと同じバイト列に置き換えて LZ4 で縮みやすくする。
+        // 置き換えで増える誤差 (ブロックの中の ΔE の二乗平均平方根) がこれ以下のときだけ置き換える
+        public float rdoDeltaE = 1f;
         // 配布時の容量の目標 (目安に対する %。0 = 決めない): 色違いなしのセットで、配布時 (LZ4 圧縮後) の大きさがこれに収まるまで、RDO を強めて作る。
-        // RDO は rdoLz4 より弱くはせず、SizeTargetMaxRdo で止める (それより強いと、四角い崩れが目立つ)
+        // RDO は rdoDeltaE より弱くはせず、SizeTargetMaxRdo で止める (それより強いと、四角い崩れが目立つ)
         public int sizeTarget = 0;
-        internal const float SizeTargetMaxRdo = 24f;
+        internal const float SizeTargetMaxRdo = 2f;
         // 単色とみなす色の差 (ΔE、0 = しない): インデックスの ASTC のブロックのうち、全色違いで描いた色がブロックの中のある画素の色から
         // どれもこの差以内なら、そのブロックを単色 (void-extent) にする。同じ色の単色ブロックはバイト列も同じなので LZ4 で縮む
         public float uniformBlockDeltaE = 1f;
@@ -261,7 +267,7 @@ namespace SpriteVariantCompressor.Editor
         internal bool AsksShift => EffectiveMethod == SVCColorMethod.Shift;
         // ビルド中だけ使う: 自動判定の結果 (ColorMethod.Resolve が決める) と、自動でカラーシフトにしたときに変えた項目の元の値
         [NonSerialized] internal bool? useShift, askedMagnify;
-        [NonSerialized] internal int? askedOptimize;
+        [NonSerialized] internal float[] askedOptimize;
         [NonSerialized] internal bool askedPlain; // 単純描画がオンだが、使えないのでオフとして作っている (PlainDrawing)
         public int sharedTolerance = 5;    // 目立ち度 (FLIP、%) がこれを超えるブロックは、その絵の専用にする。小さいほどきれいで大きい
         public float sharedMapCell = 14f;   // 色の変化の地図の点の間隔 (画素)
@@ -384,12 +390,13 @@ namespace SpriteVariantCompressor.Editor
             shareClumpTolerance = t;
             shareLooseness = t;
             mirrorFlipExceptDiff = t >= 0.5f;
-            // 多少違ってもよいなら、RDO (LZ4 向け) も少しずつ使う (維持度 99 未満から。50 で 25、0 で 50)
-            rdoLz4 = FidelityRdo;
+            // 多少違ってもよいなら、RDO (LZ4 向け) も強める (100 で既定の ΔE 1、50 で 1.5、0 で 2)
+            rdoDeltaE = DefaultRdo + FidelityRdo;
         }
 
-        /// <summary>オリジナル維持度から決まる RDO の度合い (維持度 99 以上で 0、それ未満は (100 − 維持度) / 2)。</summary>
-        public int FidelityRdo => originalFidelity < 99 ? Mathf.RoundToInt((100 - Mathf.Clamp(originalFidelity, 0, 100)) * 0.5f) : 0;
+        internal const float DefaultRdo = 1f;
+        /// <summary>オリジナル維持度を下げた分だけ RDO に足す ΔE (維持度 100 で 0、0 で 1)。</summary>
+        public float FidelityRdo => (100 - Mathf.Clamp(originalFidelity, 0, 100)) / 100f;
         public float smoothness = 1e-4f;
         public int smoothIterations = 30;
         public int paletteRefinePasses = 1;

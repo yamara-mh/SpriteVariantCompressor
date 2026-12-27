@@ -94,7 +94,7 @@ namespace SpriteVariantCompressor.Editor
         const float NaturalLooseness = 2f;
 
         /// <summary>作られるものが変わった版。入力ハッシュに入るので、画面だけの変更では上げない (全部作り直しになるため)。</summary>
-        public const string BuilderVersion = "0.108.0";
+        public const string BuilderVersion = "0.109.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -104,6 +104,10 @@ namespace SpriteVariantCompressor.Editor
         /// ベタ塗りや余白が多いだけの向き (左右対称のズボンの上下など) に境目を合わせると、境目を選べる余地が減って、かえって容量が増える。
         /// </summary>
         internal static float SecondMirrorRatio = 0.75f;
+
+        /// <summary>パレットのセットの RDO で、1 画素あたりに増えてよい ΔE の 2 乗 (全部の色違いの和)。0 でも、見分けられない ΔE 0.3 までは許す。</summary>
+        static float RdoLimit(float deltaE, int variants) => Mathf.Pow(Mathf.Max(RdoFloor, deltaE), 2) * variants;
+        internal const float RdoFloor = 0.3f;
 
         /// <summary>縦・横の対称線の候補のうち、この向きを対称とみなすか。</summary>
         static bool UsesMirror(float score, float otherScore) => score >= MinMirrorScore && score >= otherScore * SecondMirrorRatio;
@@ -889,29 +893,34 @@ namespace SpriteVariantCompressor.Editor
                 var preOptimize = src;
                 // 最適加工は、拡大を描き戻した誤差で選ぶときの 2 回目では 1 回目の結果を使う (同じ設定・同じ画像なので同じになる)
                 var fbOpt = MeasuredRefine.Current;
-                if (settings.optimizeImage > 0 && bi == null && fbOpt != null && !fbOpt.pass1 && fbOpt.optimized != null &&
+                if (settings.OptimizesSource && bi == null && fbOpt != null && !fbOpt.pass1 && fbOpt.optimized != null &&
                     fbOpt.optimized.Length == src.Length && fbOpt.optimized.Select(a => a.Length).SequenceEqual(src.Select(a => a.Length)))
                 {
                     src = fbOpt.optimized.Select(a => (Color32[])a.Clone()).ToArray();
                     log.Append(fbOpt.optimizedLog);
                     Lap("optimize images (reused)");
                 }
-                else if (settings.optimizeImage > 0 && bi == null)
+                else if (settings.OptimizesSource && bi == null)
                 {
                     int logAt = log.Length;
                     Progress(SVCLoc.T("画像を最適加工中", "Optimizing images"), 0.02f);
-                    src = OptimizeImages(src, cwW, chW, Mathf.Clamp(settings.optimizeImage, 0, 100) / 100f, settings.reuseBlocks && settings.meshType != SVCMeshType.FullRect);
-                    float so = Mathf.Clamp(settings.optimizeImage, 0, 100) / 100f;
+                    float mirrorDE = settings.reuseBlocks && settings.meshType != SVCMeshType.FullRect ? settings.optimizeMirrorDeltaE : 0f;
+                    if (settings.optimizeSmoothDeltaE > 0 || mirrorDE > 0) src = OptimizeImages(src, cwW, chW, settings.optimizeSmoothDeltaE, mirrorDE);
+                    if (settings.optimizeSmoothDeltaE > 0 && LastGentleShare >= GentleShare)
+                        log.AppendLine(SVCLoc.T($"  最適加工: なだらかなグラデーションが多い ({LastGentleShare:P0}) ので、その所の細かな揺れ (ディザの役) は均さなかった",
+                            $"  optimization: mostly gentle gradients ({LastGentleShare:P0}), so their fine variation (acting as dither) was kept"));
+                    if (settings.RemovesStray)
                     {
-                        RemoveStrayPixels(src, cwW, chW, so, out int strayMix, out int strayRare);
+                        RemoveStrayPixels(src, cwW, chW, settings.optimizeStrayDeltaE, out int strayMix, out int strayRare);
                         log.AppendLine(SVCLoc.T($"  最適加工: 3 色の混合点 {strayMix}・珍しい色の点 {strayRare} 画素を、まわりの色で塗った", $"  optimization: filled {strayMix} three-color mix points and {strayRare} rare-color dots with surrounding colors"));
                     }
 
-                    if (LastGentleShare >= GentleShare)
-                        log.AppendLine(SVCLoc.T($"  最適加工: なだらかなグラデーションが多い ({LastGentleShare:P0}) ので、その所の細かな揺れ (ディザの役) は均さなかった",
-                            $"  optimization: mostly gentle gradients ({LastGentleShare:P0}), so their fine variation (acting as dither) was kept"));
-                    int flatPx = SmoothFlatNoise(src, cwW, chW, so);
-                    log.AppendLine(SVCLoc.T($"  最適加工: わずかなノイズを均した画素 {flatPx}", $"  optimization: smoothed faint noise in {flatPx} pixels"));
+                    if (settings.optimizeFlatDeltaE > 0)
+                    {
+                        int flatPx = SmoothFlatNoise(src, cwW, chW, settings.optimizeFlatDeltaE);
+                        log.AppendLine(SVCLoc.T($"  最適加工: わずかなノイズを均した画素 {flatPx}", $"  optimization: smoothed faint noise in {flatPx} pixels"));
+                    }
+
                     if (fbOpt != null && fbOpt.pass1)
                     {
                         fbOpt.optimized = src.Select(a => (Color32[])a.Clone()).ToArray();
@@ -1028,10 +1037,10 @@ namespace SpriteVariantCompressor.Editor
                     ChooseLayout(src, cwW, chW, settings, log, out dice, out meshRects, fixX, fixY, variantDiff, variantResidual, out gridNote);
                     Lap("block layout");
                     // 画像の最適加工 (仕上げ): ぎりぎり縮小記録・共有できなかったブロックを描き直して、並べ方を決め直す
-                    if (settings.optimizeImage > 0 && bi == null && dice != null)
+                    if (settings.OptimizesLayout && bi == null && dice != null)
                     {
                         Progress(SVCLoc.T("並べ方に合わせて仕上げています", "Touching up for the layout"), 0.045f);
-                        int fixedN = DiceLayout.TouchUp(src, cwW, chW, dice, fixX, fixY, Mathf.Clamp(settings.optimizeImage, 0, 100) / 100f,
+                        int fixedN = DiceLayout.TouchUp(src, cwW, chW, dice, fixX, fixY, settings.optimizeRedrawPixels, settings.optimizeSpotDeltaE,
                             settings.shrinkSimpleAreas ? settings.shrinkDeltaE : -1f, settings.reuseBlocks ? settings.ReuseTolRms : 0f,
                             SVCFormats.Block(settings.indexBlock), variantDiff, out int fixShrink, out int fixShare, out int fixSpot);
                         log.AppendLine(SVCLoc.T($"  layout: 最適加工の仕上げ (縮小記録 {fixShrink}・共有 {fixShare} ブロックを描き直し、共有の点 {fixSpot} 画素を中間色に)", $"  layout: optimization touch-up (redrew {fixShrink} blocks for shrinking, {fixShare} for sharing, softened {fixSpot} shared spot pixels)"));
@@ -1069,7 +1078,7 @@ namespace SpriteVariantCompressor.Editor
                 Color32[][] processedFull = null;
                 Color32[][] ProcessedFull()
                 {
-                    if (bi != null || settings.optimizeImage <= 0 || ds < 0.999f) return null;
+                    if (bi != null || !settings.Optimizes || ds < 0.999f) return null;
                     var res = new Color32[K0][];
                     for (int k = 0; k < K0; k++)
                     {
@@ -1094,10 +1103,10 @@ namespace SpriteVariantCompressor.Editor
                 var wOrigY = new int[canvasW * canvasH];
                 if (dice != null)
                 {
-                    if (settings.optimizeImage > 0 && bi == null && dice.Reused > 0)
+                    if (settings.HarmonizesSeams && bi == null && dice.Reused > 0)
                     {
                         // 画像の最適加工: 共有先の境目を、同じ面のとなりの画素へなじませる
-                        int seamPx = dice.HarmonizeShareSeams(src, cwW, chW, Mathf.Clamp(settings.optimizeImage, 0, 100) / 100f);
+                        int seamPx = dice.HarmonizeShareSeams(src, cwW, chW, settings.optimizeSeamDeltaE);
                         log.AppendLine(SVCLoc.T($"  layout: 最適加工 (共有先の境目 {seamPx} 画素をなじませた)", $"  layout: optimization (blended {seamPx} pixels at shared-block seams)"));
                     }
                     else if (settings.mirrorBlendWidth > 0 && dice.Reused > 0)
@@ -2107,7 +2116,7 @@ namespace SpriteVariantCompressor.Editor
                         // 色違いなし: 配布時の容量の目標から、画像以外と目安の大きさを引いた、インデックスに使ってよい大きさ
                         long sizeGoal = plain && settings.sizeTarget > 0 && !judgeOnly
                             ? IndexSizeGoal(settings, srcHi[0], Whi, Hhi, dice?.Count ?? meshRects?.Length / DiceLayout.Stride ?? 1) : 0;
-                        if (settings.rdoLz4 > 0 || byColor || sizeGoal > 0)
+                        if (settings.rdoDeltaE > 0 || byColor || sizeGoal > 0)
                         {
                             // LZ4 で実際に縮んだときだけ使う
                             var dec2 = (Color32[])decodedF.Clone();
@@ -2115,17 +2124,17 @@ namespace SpriteVariantCompressor.Editor
                             string grow = "";
                             if (byColor)
                             {
-                                // 色にしたあとの誤差で選ぶ。度合い 0 でも、誤差がほとんど増えない置き換えはする
-                                float limit = Mathf.Max(0.00003f, 0.002f * Mathf.Pow(settings.rdoLz4 / 100f, 2)) * KR;
-                                r2 = AstcIndexEncoder.Rdo(raw0, dec2, cw, ch, SVCFormats.Block(ifmt), new AstcIndexEncoder.CellTable(paletteF, G, KR, XI, gw, piece), limit, out rdoReplaced, out double inc);
-                                grow = $", error +{inc:F2}";
+                                // 色にしたあとの誤差で選ぶ。0 でも、誤差がほとんど増えない置き換えはする
+                                float limit = RdoLimit(settings.rdoDeltaE, KR);
+                                r2 = AstcIndexEncoder.Rdo(raw0, dec2, cw, ch, SVCFormats.Block(ifmt), new AstcIndexEncoder.CellTable(paletteF, G, KR, XI, gw, piece).InLab(), limit, out rdoReplaced, out double inc);
+                                grow = $", ΔE² +{inc:F0}";
                             }
                             else
                             {
                                 // 縮小記録した所は、小さなずれも大きな四角に引き伸ばされるので置き換えない
                                 var hold = uniformScale?.Select(v => (byte)(v < 1 ? 1 : 0)).ToArray();
-                                byte[] Try(float strength, Color32[] dec, out int n) => RdoAstc(raw0, dec, indexF, plainImp, cw, ch, SVCFormats.Block(ifmt), strength / 100f * 0.03f * 255f, out n, hold);
-                                float strength = settings.rdoLz4;
+                                byte[] Try(float strength, Color32[] dec, out int n) => RdoAstc(raw0, dec, indexF, plainImp, cw, ch, SVCFormats.Block(ifmt), strength, out n, hold);
+                                float strength = settings.rdoDeltaE;
                                 if (sizeGoal > 0)
                                 {
                                     // 目標に収まる一番弱い RDO を探す (強いほど小さくなる)
@@ -2145,7 +2154,7 @@ namespace SpriteVariantCompressor.Editor
                                     }
 
                                     rdoUsed = strength;
-                                    grow = $", strength {strength:0.#} for the size target {settings.sizeTarget} %{(rdoMissed ? " (missed)" : "")}";
+                                    grow = $", ΔE {strength:0.##} for the size target {settings.sizeTarget} %{(rdoMissed ? " (missed)" : "")}";
                                 }
 
                                 r2 = Try(strength, dec2, out rdoReplaced);
@@ -2344,9 +2353,9 @@ namespace SpriteVariantCompressor.Editor
                         // 選び直したブロックは、RDO で前のブロックと同じバイト列にした所も変わる。RDO をかけ直す
                         if (lz4After > 0)
                         {
-                            float limit = Mathf.Max(0.00003f, 0.002f * Mathf.Pow(settings.rdoLz4 / 100f, 2)) * KR;
+                            float limit = RdoLimit(settings.rdoDeltaE, KR);
                             var dec2 = (Color32[])dec1.Clone();
-                            var r2 = AstcIndexEncoder.Rdo(r1, dec2, cw, ch, SVCFormats.Block(ifmt), cells, limit, out int rep2, out _);
+                            var r2 = AstcIndexEncoder.Rdo(r1, dec2, cw, ch, SVCFormats.Block(ifmt), cells.InLab(), limit, out int rep2, out _);
                             long l1 = TextureUtil.Lz4Size(r1), l2 = TextureUtil.Lz4Size(r2);
                             if (rep2 > 0 && l2 < l1)
                             {

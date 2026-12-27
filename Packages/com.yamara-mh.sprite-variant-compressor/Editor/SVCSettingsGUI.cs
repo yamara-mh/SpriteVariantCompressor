@@ -162,7 +162,7 @@ namespace SpriteVariantCompressor.Editor
                     {
                         // カラーシフトでは、拡大記録・最適加工は容量や時間のわりに画質が上がらないので、選んだときに外す (あとから使ってもよい)
                         if (!settings.lockedFields.Contains("magnifyComplexAreas")) settings.magnifyComplexAreas = false;
-                        if (!settings.lockedFields.Contains("optimizeImage")) settings.optimizeImage = 0;
+                        settings.TurnOffOptimize(settings.lockedFields.Contains);
                     }
 
                     settings.colorMethod = now;
@@ -171,20 +171,20 @@ namespace SpriteVariantCompressor.Editor
                 visible: () => (isPreset || Variants != 1) && !settings.HasBase, after: DrawMethodNote);
             P(SVCTexts.SharedTolerance, Kind.Tradeoff, "sharedTolerance", l => settings.sharedTolerance = EditorGUILayout.IntSlider(l, settings.sharedTolerance, 1, 40), auto: true,
                 visible: () => ShiftPossible);
-            P(SVCTexts.SharedMapCell, Kind.Tradeoff, "sharedMapCell", l => settings.sharedMapCell = EditorGUILayout.Slider(l, settings.sharedMapCell, 4f, 32f),
+            P(SVCTexts.SharedMapCell, Kind.Tradeoff, "sharedMapCell", DrawMapCell,
                 detail: true, visible: () => ShiftPossible);
-            P(SVCTexts.GridSize, Kind.Tradeoff, "gridSize", l => settings.gridSize = EditorGUILayout.IntSlider(l, settings.gridSize, 8, 64),
+            P(SVCTexts.GridSize, Kind.Tradeoff, "gridSize", l => settings.gridSize = GridSizePopup(l),
                 auto: true, byBase: true, visible: () => !PlainActive && !SharedActive, after: DrawGridSizeNote);
             P(SVCTexts.PaletteFormat, Kind.Tradeoff, "paletteFormat",
                 l => settings.paletteFormat = (SVCPaletteFormat)EditorGUILayout.IntPopup(l, (int)settings.paletteFormat, PaletteFormatLabels, PaletteFormatValues),
                 auto: true, visible: () => !PlainActive && !SharedActive);
-            P(SVCTexts.RdoLz4, Kind.Tradeoff, "rdoLz4", l => settings.rdoLz4 = EditorGUILayout.IntSlider(l, settings.rdoLz4, 0, 100), auto: true);
+            P(SVCTexts.RdoLz4, Kind.Tradeoff, "rdoDeltaE", l => settings.rdoDeltaE = DeltaESlider(l, settings.rdoDeltaE, 10f, 0.05f), auto: true);
             P(SVCTexts.SizeTarget, Kind.Tradeoff, "sizeTarget", l => settings.sizeTarget = EditorGUILayout.IntSlider(l, settings.sizeTarget, 0, 100), visible: () => PlainActive);
             P(SVCTexts.UniformBlockDeltaE, Kind.Tradeoff, "uniformBlockDeltaE", l => settings.uniformBlockDeltaE = DeltaESlider(l, settings.uniformBlockDeltaE, 5f),
                 detail: true, byBase: true);
 
             G("source", ImageTab, "元画像の下ごしらえ", "Source preparation", summary: () =>
-                (settings.downscale < 1f ? SVCLoc.T($"{settings.downscale:0.##} 倍に縮小・", $"×{settings.downscale:0.##}, ") : "") + SVCLoc.T($"最適加工 {settings.optimizeImage}", $"optimize {settings.optimizeImage}"));
+                (settings.downscale < 1f ? SVCLoc.T($"{settings.downscale:0.##} 倍に縮小", $"×{settings.downscale:0.##}") : SVCLoc.T("縮小しない", "full size")));
             P(SVCTexts.Downscale, Kind.Tradeoff, "downscale", l => settings.downscale = Round(EditorGUILayout.Slider(l, settings.downscale, 0.1f, 1f), 0.01f), byBase: true,
                 after: DownscaleInfo);
             P(SVCTexts.DownscaleMethod, Kind.PerImage, "downscaleMethod", l => settings.downscaleMethod = (SVCDownscale)EditorGUILayout.IntPopup(l, (int)settings.downscaleMethod,
@@ -195,11 +195,24 @@ namespace SpriteVariantCompressor.Editor
                 },
                 new[] { (int)SVCDownscale.Fit, (int)SVCDownscale.Area, (int)SVCDownscale.Lanczos, (int)SVCDownscale.Nearest }),
                 auto: true, byBase: true, visible: () => settings.downscale < 1f);
-            P(SVCTexts.OptimizeImage, Kind.Tradeoff, "optimizeImage", l => settings.optimizeImage = EditorGUILayout.IntSlider(l, settings.optimizeImage, 0, 100), auto: true, byBase: true);
             P(SVCTexts.Crop, Kind.PerImage, "cropToContent", l => settings.cropToContent = EditorGUILayout.Toggle(l, settings.cropToContent), byBase: true, visible: () => !SharedActive);
             P(SVCTexts.UseSkinning, null, "useSkinning", l => settings.useSkinning = EditorGUILayout.Toggle(l, settings.useSkinning),
                 visible: () => !settings.HasBase && string.IsNullOrEmpty(settings.subAssetPattern) && !SharedActive);
             P(SVCTexts.AlignVariants, Kind.Quality, "alignVariants", l => settings.alignVariants = EditorGUILayout.Toggle(l, settings.alignVariants), detail: true, byBase: true, visible: () => !SharedActive);
+
+            G("optimize", ImageTab, "画像の最適加工", "Image optimization", summary: () =>
+                !settings.Optimizes ? SVCLoc.T("しない", "off") : settings.optimizeSmoothDeltaE > 0 ? SVCLoc.T($"ならす ΔE {settings.optimizeSmoothDeltaE:0.#}", $"smooth ΔE {settings.optimizeSmoothDeltaE:0.#}") : SVCLoc.T("一部だけ", "partly"),
+                foot: DrawOptimizeButtons);
+            P(SVCTexts.OptimizeSmooth, Kind.Tradeoff, "optimizeSmoothDeltaE", l => settings.optimizeSmoothDeltaE = DeltaESlider(l, settings.optimizeSmoothDeltaE, 12f), auto: true, byBase: true);
+            P(SVCTexts.OptimizeFlat, Kind.Tradeoff, "optimizeFlatDeltaE", l => settings.optimizeFlatDeltaE = DeltaESlider(l, settings.optimizeFlatDeltaE, 3f, 0.05f), auto: true, byBase: true);
+            P(SVCTexts.OptimizeMirror, Kind.Tradeoff, "optimizeMirrorDeltaE", l => settings.optimizeMirrorDeltaE = DeltaESlider(l, settings.optimizeMirrorDeltaE, 6f), auto: true, byBase: true, visible: Sharing);
+            P(SVCTexts.OptimizeRedraw, Kind.Tradeoff, "optimizeRedrawPixels", l => settings.optimizeRedrawPixels = EditorGUILayout.IntSlider(l, settings.optimizeRedrawPixels, 0, 16), auto: true, byBase: true, visible: Packed);
+            P(SVCTexts.OptimizeStray, Kind.Tradeoff, "optimizeStrayDeltaE", l => settings.optimizeStrayDeltaE = Mathf.Round(EditorGUILayout.Slider(l, settings.optimizeStrayDeltaE, 10f, SpriteVariantBuildSettings.StrayOff)), auto: true, byBase: true,
+                after: () => OffAtRight(SVCLoc.T("← 多く消す", "← Remove more")));
+            P(SVCTexts.OptimizeSpot, Kind.Tradeoff, "optimizeSpotDeltaE", l => settings.optimizeSpotDeltaE = Round(EditorGUILayout.Slider(l, settings.optimizeSpotDeltaE, 1f, SpriteVariantBuildSettings.SpotOff), 0.1f), auto: true, byBase: true, visible: Sharing,
+                after: () => OffAtRight(SVCLoc.T("← 小さな差も薄める", "← Soften small ones too")));
+            P(SVCTexts.OptimizeSeam, Kind.Tradeoff, "optimizeSeamDeltaE", l => settings.optimizeSeamDeltaE = Round(EditorGUILayout.Slider(l, settings.optimizeSeamDeltaE, 1f, SpriteVariantBuildSettings.SeamOff), 0.1f), auto: true, byBase: true, visible: Sharing,
+                after: () => OffAtRight(SVCLoc.T("← 小さなずれもなじませる", "← Blend small shifts too")));
 
             G("share", ImageTab, "詰め方と共有", "Packing and sharing", summary: () =>
                 !Packed() ? SVCLoc.T("詰めない", "no packing")
@@ -828,6 +841,65 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
+        /// <summary>右端が「しない」のスライダーの両端の説明。</summary>
+        static void OffAtRight(string left) => Ends(left, SVCLoc.T("しない →", "Off →"));
+
+        /// <summary>最適加工のまとまりの最後: 全部を画像の特徴から決める・しない。</summary>
+        void DrawOptimizeButtons()
+        {
+            if (settings.autoTune || settings.HasBase) return;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.FlexibleSpace();
+                if (!isPreset && sources.Count > 0)
+                    using (new EditorGUI.DisabledScope(sources.Any(x => x == null)))
+                        if (GUILayout.Button(SVCTexts.SuggestOptimize, EditorStyles.miniButton)) SuggestSettings(SpriteVariantBuildSettings.OptimizeFields);
+                using (new EditorGUI.DisabledScope(!settings.Optimizes))
+                    if (GUILayout.Button(SVCLoc.T("すべてしない", "Turn all off"), EditorStyles.miniButton))
+                    {
+                        record?.Invoke();
+                        settings.TurnOffOptimize(f => settings.lockedFields.Contains(f) || _preset != null && _preset.settings.lockedFields.Contains(f));
+                        GUI.FocusControl(null);
+                        GUI.changed = true;
+                    }
+            }
+        }
+
+        /// <summary>数を一覧から選ぶ。一覧に無い値 (古い設定・自動調整・外部ツール) は、そのまま一覧に足して見せる。</summary>
+        static float SizePopup(GUIContent label, float value, IEnumerable<float> choices, Func<float, string> text)
+        {
+            var list = choices.ToList();
+            if (!list.Any(c => Mathf.Approximately(c, value))) list.Add(value);
+            list.Sort();
+            int i = EditorGUILayout.Popup(label, list.FindIndex(c => Mathf.Approximately(c, value)), list.Select(c => new GUIContent(text(c))).ToArray());
+            return i >= 0 ? list[i] : value;
+        }
+
+        /// <summary>パレットの大きさの候補: 圧縮のブロックで無駄が出ない (倍数の) 大きさ。</summary>
+        internal static IEnumerable<int> GridSizeChoices(SVCPaletteFormat format)
+        {
+            int b = Math.Max(1, (int)format);
+            return new[] { 8, 16, 24, 32, 48, 64 }.Select(g => Mathf.Max(1, Mathf.RoundToInt(g / (float)b)) * b).Select(g => g > 64 ? g - b : g < 8 ? g + b : g).Distinct();
+        }
+
+        int GridSizePopup(GUIContent label)
+        {
+            var good = GridSizeChoices(settings.paletteFormat).ToList();
+            int std = good.OrderBy(g => Math.Abs(g - 32)).First();
+            return Mathf.RoundToInt(SizePopup(label, settings.gridSize, good.Select(g => (float)g), v =>
+            {
+                int g = Mathf.RoundToInt(v);
+                string note = !good.Contains(g) ? SVCLoc.T(" (圧縮のブロックに合わない)", " (doesn't fit the block)")
+                    : g == good[0] ? SVCLoc.T(" (ごく少ない色)", " (very few colors)")
+                    : g == std ? SVCLoc.T(" (標準)", " (standard)")
+                    : g == good[good.Count - 1] ? SVCLoc.T(" (色がとても多い)", " (a great many colors)") : "";
+                return $"{g} x {g}{note}".Replace("x", "×");
+            }));
+        }
+
+        void DrawMapCell(GUIContent label) => settings.sharedMapCell = SizePopup(label, settings.sharedMapCell, new[] { 6f, 8f, 10f, 14f, 20f, 28f },
+            v => $"{v:0.##} px" + (Mathf.Approximately(v, 14f) ? SVCLoc.T(" (標準)", " (standard)") : ""));
+
         /// <summary>パレットの大きさがパレットの圧縮のブロックの倍数でなければ、知らせと、一番近い倍数にするボタン。</summary>
         void DrawGridSizeNote()
         {
@@ -961,7 +1033,7 @@ namespace SpriteVariantCompressor.Editor
             if (settings.EffectiveMethod == SVCColorMethod.Shift)
             {
                 // 自分で選んだときは、選んだときに外している (あとからオンにした分は使う)
-                if (!settings.magnifyComplexAreas && settings.optimizeImage == 0)
+                if (!settings.magnifyComplexAreas && !settings.Optimizes)
                     EditorGUILayout.LabelField(" ", SVCLoc.T("拡大記録と最適加工は、この持ち方では画質がほとんど上がらず、容量や時間が増えるだけなので、オフにしてあります。",
                         "Magnify and image optimization are turned off: they barely raise quality here and only add size or time."), EditorStyles.wordWrappedMiniLabel);
                 return;
@@ -1027,12 +1099,23 @@ namespace SpriteVariantCompressor.Editor
         /// 「画像の特徴から値を設定」: 自動調整の考え方で値を決めて設定に入れる (ビルドはしない)。
         /// 同じ元画像で作った結果があれば、その結果 (目安との差) から値を調整する。
         /// </summary>
-        void SuggestSettings()
+        /// <param name="only">この項目だけを変える (null なら全部)。</param>
+        void SuggestSettings(IEnumerable<string> only = null)
         {
             try
             {
                 string message = null;
                 var s = SubAssets.WithEffective(sources, settings, x => SpriteVariantAutoTuner.Suggest(x, settings, out message));
+                if (only != null)
+                {
+                    record?.Invoke();
+                    SVCPresets.CopyFields(s, settings, only);
+                    GUI.FocusControl(null);
+                    GUI.changed = true;
+                    Repaint();
+                    return;
+                }
+
                 settings = s;
                 _recommend = message;
                 _recommendColor = null;
@@ -1043,7 +1126,7 @@ namespace SpriteVariantCompressor.Editor
                 Debug.LogException(e);
             }
 
-            GUIUtility.ExitGUI();
+            if (only == null) GUIUtility.ExitGUI();
         }
 
         /// <summary>
@@ -1204,7 +1287,7 @@ namespace SpriteVariantCompressor.Editor
             EditorGUILayout.LabelField(" ", SVCLoc.T($"× {f:0.###}: ブロック {B} px → {Mathf.RoundToInt(B * f)} テクセル{size}", $"× {f:0.###}: block {B} px → {Mathf.RoundToInt(B * f)} texels{size}"), EditorStyles.miniLabel);
         }
 
-        static float DeltaESlider(GUIContent label, float value, float max) => Mathf.Round(EditorGUILayout.Slider(label, value, 0f, max) * 10f) / 10f;
+        static float DeltaESlider(GUIContent label, float value, float max, float step = 0.1f) => Round(EditorGUILayout.Slider(label, value, 0f, max), step);
 
         static float PercentSlider(GUIContent label, float value, float max = 10f)
         {

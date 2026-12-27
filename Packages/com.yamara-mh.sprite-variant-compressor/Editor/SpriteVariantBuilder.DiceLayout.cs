@@ -4846,7 +4846,7 @@ namespace SpriteVariantCompressor.Editor
                 Bv = 200 * (fy - fz);
             }
 
-            static readonly float[] LinLut = BuildLinLut();
+            internal static readonly float[] LinLut = BuildLinLut();
 
             static float[] BuildLinLut()
             {
@@ -5095,12 +5095,12 @@ namespace SpriteVariantCompressor.Editor
             /// 色違いは全部同じ画素を描き直す (インデックスの対応を崩さない)。色違いごとに絵が違う所 (バッジなど) と、不透明でない画素があるブロックは変えない。
             /// 戻り値 = 描き直したブロックの数。
             /// </summary>
-            internal static int TouchUp(Color32[][] src, int w, int h, DiceLayout lay, int mirrorX, int mirrorY, float strength, float shrinkMaxStep /* ΔE */, float tol,
+            internal static int TouchUp(Color32[][] src, int w, int h, DiceLayout lay, int mirrorX, int mirrorY, int redrawPixels, float spotDeltaE, float shrinkMaxStep /* ΔE */, float tol,
                 int fb, bool[][] variantDiff, out int shrinkFixed, out int shareFixed, out int spotFixed)
             {
                 shrinkFixed = shareFixed = spotFixed = 0;
                 int K = src.Length, B = lay.block, n = w * h;
-                if (B <= 0 || strength <= 0) return 0;
+                if (B <= 0) return 0;
                 var pm = new float[K][];
                 for (int k = 0; k < K; k++)
                 {
@@ -5193,7 +5193,7 @@ namespace SpriteVariantCompressor.Editor
                     }
                 }
 
-                int maxPx = Math.Max(1, (int)Math.Round(AreaRef * 0.04f * strength)); // 面積の割合は 16 x 16 基準
+                int maxPx = redrawPixels;
                 int minTex = Texels(B, ShrinkDensities[0], fb);
                 int gx0 = ((lay.gridX % B) + B) % B, gy0 = ((lay.gridY % B) + B) % B;
 
@@ -5280,7 +5280,7 @@ namespace SpriteVariantCompressor.Editor
                     return !okFix ? null : outl.Select(q => ((q / PS - pad + y0) * w + q % PS - pad + x0, Enumerable.Range(0, K).Select(k => new[] { work[k][q * 4], work[k][q * 4 + 1], work[k][q * 4 + 2] }).ToArray())).ToList();
                 }
 
-                if (shrinkMaxStep > 0 && minTex < B)
+                if (maxPx > 0 && shrinkMaxStep > 0 && minTex < B)
                 {
                     var at = new List<(int x, int y)>();
                     for (int y0 = gy0 - B; y0 < h; y0 += B)
@@ -5306,7 +5306,7 @@ namespace SpriteVariantCompressor.Editor
                 foreach (bool vert in new[] { true, false })
                 {
                     int S = vert ? mirrorX : mirrorY;
-                    if (S < 0) continue;
+                    if (S < 0 || maxPx <= 0) continue;
                     for (int y0 = gy0 - B; y0 < h; y0 += B)
                         for (int x0 = gx0 - B; x0 < w; x0 += B)
                         {
@@ -5329,9 +5329,9 @@ namespace SpriteVariantCompressor.Editor
                                 }
 
                             double rms = Math.Sqrt(se / (B * B));
-                            // 数画素だけ違う、または全体がわずかに違う (許容誤差の 1 + 1.5 × 加工度 倍まで)
+                            // 数画素だけ違う、または全体がわずかに違う (許容誤差の、描き直す画素の数 3 で 1.4 倍、10 で 2.5 倍まで)
                             bool few = bad.Count > 0 && bad.Count <= maxPx && rms <= tol;
-                            bool drift = bad.Count == 0 && rms > tol * 0.5 && rms <= tol * (1 + 1.5 * strength);
+                            bool drift = bad.Count == 0 && rms > tol * 0.5 && rms <= tol * (1 + 1.5 * Math.Min(1, maxPx / 10.24));
                             ShareDiag?.AppendLine($"    touchcand {x0},{y0} bad {bad.Count} rms {rms * 100:F2} few {few} drift {drift}");
                             if (!few && !drift) continue;
                             var list = new List<(int q, float[][] col)>();
@@ -5352,9 +5352,9 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 // ---- 3. 共有したブロックの点: 共有元にだけある小さな違い (影のはみ出しなど) は、共有先では元に無い点になる。
-                // 違いが加工度に応じた ΔE (100 で 1、1 で 10) 以上で、そのブロックのふつうの違い (中央値) の 2 倍以上の画素は、
+                // 違いが spotDeltaE 以上で、そのブロックのふつうの違い (中央値) の 2 倍以上の画素は、
                 // 共有元・共有先の両方を中間の色にして、どちらでも目立たなくする
-                spotFixed = SoftenShareSpots(pm, w, h, lay, strength, changed, variantDiff);
+                if (spotDeltaE < SpriteVariantBuildSettings.SpotOff) spotFixed = SoftenShareSpots(pm, w, h, lay, spotDeltaE, changed, variantDiff);
 
                 for (int k = 0; k < K; k++)
                     for (int i = 0; i < n; i++)
@@ -5368,9 +5368,6 @@ namespace SpriteVariantCompressor.Editor
 
                 return shrinkFixed + shareFixed + (spotFixed > 0 ? 1 : 0);
             }
-
-            /// <summary>最適加工度 (0〜1) → 描き直す色の差の下限 (ΔE)。100 % で 1、1 % で 10。</summary>
-            internal static float TouchDeltaE(float strength) => Mathf.Clamp(10f - 9f * (strength - 0.01f) / 0.99f, 1f, 10f);
 
             /// <summary>乗算済みの 2 画素 (色違いごと) の ΔE の最大 (どちらかが透明なら 0)。</summary>
             static float DeltaEMax(float[][] pm, int q1, int q2)
@@ -5393,10 +5390,9 @@ namespace SpriteVariantCompressor.Editor
             /// 下限以上で、その区間のふつうの違い (中央値) の 2 倍以上のものは、共有元・共有先の両方を中間の色にする。
             /// 大きさを変えた区間・不透明でない画素・色違いごとに絵が違う所は変えない。戻り値 = 変えた画素の数。
             /// </summary>
-            static int SoftenShareSpots(float[][] pm, int w, int h, DiceLayout lay, float strength, bool[] changed, bool[][] variantDiff)
+            static int SoftenShareSpots(float[][] pm, int w, int h, DiceLayout lay, float thr, bool[] changed, bool[][] variantDiff)
             {
                 int K = pm.Length, fixedPx = 0;
-                float thr = TouchDeltaE(strength);
                 for (int r = 0; r < lay.Count; r++)
                 {
                     int o = r * Stride, t = lay.rects[o + 6];
@@ -5445,17 +5441,16 @@ namespace SpriteVariantCompressor.Editor
 
             /// <summary>
             /// 共有先の境目をなじませる (画像の最適加工): 共有したブロックは共有元の絵で描かれるので、となりのブロックとの境で色がずれることがある。
-            /// 境で、共有したブロックの描かれる色ととなりの画素の差が下限 (加工度に応じた ΔE。100 % で 1、1 % で 10) 以上で、となりの画素が
+            /// 境で、共有したブロックの描かれる色ととなりの画素の差が thr (ΔE) 以上で、となりの画素が
             /// 共有したブロックの元の色と同じ面 (ΔE 10 以内) なら、「描かれる色 − 元の色」をとなりへ足す (境でそのまま、8 画素先で 0)。
             /// ずれは境のまわり 5 × 5 の共有の画素の中央値 (共有元にだけある点などは広げない)。
             /// 広げるのは同じ面 (となりの画素の色から ΔE 10 以内) の、共有しない区間の不透明な画素だけ (線・ほかの共有・色違いごとのブロックは
             /// 変えない。縮小・拡大した区間は、なめらかな変化なので変えてよい: アトラスに入れるときにテクセルを解き直す)。戻り値 = 変えた画素の数。
             /// </summary>
-            public int HarmonizeShareSeams(Color32[][] work, int w, int h, float strength)
+            public int HarmonizeShareSeams(Color32[][] work, int w, int h, float thr)
             {
                 const int D = 8;
                 int K = work.Length, n = w * h;
-                float thr = TouchDeltaE(strength);
                 var pm = new float[K][];
                 for (int k = 0; k < K; k++)
                 {

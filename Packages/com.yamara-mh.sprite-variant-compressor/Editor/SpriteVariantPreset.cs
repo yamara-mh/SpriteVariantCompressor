@@ -42,7 +42,8 @@ namespace SpriteVariantCompressor.Editor
     public static class SVCPresets
     {
         static readonly Dictionary<string, FieldInfo> Fields =
-            typeof(SpriteVariantBuildSettings).GetFields(BindingFlags.Instance | BindingFlags.Public).ToDictionary(f => f.Name);
+            typeof(SpriteVariantBuildSettings).GetFields(BindingFlags.Instance | BindingFlags.Public)
+                .Where(f => !SpriteVariantBuildSettings.IsLegacyField(f.Name)).ToDictionary(f => f.Name);
 
         /// <summary>プリセットに入れない (セットごとに違う) 項目。</summary>
         static readonly HashSet<string> PerSet = new HashSet<string>
