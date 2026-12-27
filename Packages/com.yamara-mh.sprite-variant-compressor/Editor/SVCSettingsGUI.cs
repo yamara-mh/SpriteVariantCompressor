@@ -165,7 +165,11 @@ namespace SpriteVariantCompressor.Editor
             P(SVCTexts.SharedMapCell, Kind.Tradeoff, "sharedMapCell", DrawMapCell,
                 detail: true, visible: () => ShiftPossible);
             P(SVCTexts.GridSize, Kind.Tradeoff, "gridSize", l => settings.gridSize = GridSizePopup(l),
-                auto: true, byBase: true, visible: () => !PlainActive && !SharedActive, after: DrawGridSizeNote);
+                auto: true, byBase: true, visible: () => !PlainActive && !SharedActive, after: () =>
+                {
+                    DrawGridSizeNote();
+                    DrawIndexForPaletteNote();
+                });
             P(SVCTexts.PaletteFormat, Kind.Tradeoff, "paletteFormat",
                 l =>
                 {
@@ -956,6 +960,29 @@ namespace SpriteVariantCompressor.Editor
                 {
                     record?.Invoke();
                     settings.gridSize = near;
+                    GUI.FocusControl(null);
+                    GUI.changed = true;
+                }
+            }
+        }
+
+        /// <summary>パレットが大きいのにインデックスの圧縮が粗ければ、おすすめの圧縮の知らせと、それにするボタン。</summary>
+        void DrawIndexForPaletteNote()
+        {
+            if (settings.autoTune || settings.HasBase) return;
+            int g = settings.gridSize, now = SVCFormats.Block(settings.indexBlock), to = SVCFormats.IndexBlockForPalette(g);
+            if (to == 0 || now <= to) return;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.HelpBox(SVCLoc.T(
+                    $"パレットの大きさ {g} に対して、インデックスの圧縮 (ASTC {now}x{now}) が粗めです。圧縮の誤差でとなりのマスの色にずれるため、一部の色や境目が崩れやすく、パレットを大きくした効果もほとんど出ません。" +
+                    $"インデックスの圧縮は ASTC {to}x{to}{(to > 4 ? " 以下" : "")}がおすすめです (インデックスは約 {now * now / (float)(to * to):0.#} 倍になります)。容量を増やしたくなければ、パレットを 32 以下にしても画質はあまり下がりません。",
+                    $"The index compression (ASTC {now}x{now}) is coarse for palette size {g}. Compression errors shift pixels to neighboring cells, so some colors and edges may break and the larger palette brings little. " +
+                    $"ASTC {to}x{to}{(to > 4 ? " or finer" : "")} is recommended for the index (about {now * now / (float)(to * to):0.#}x the index size). To keep the size down, a palette of 32 or less costs little quality."), MessageType.Info);
+                if (GUILayout.Button(SVCLoc.T($"{to}x{to} にする", $"Use {to}x{to}"), GUILayout.Width(80), GUILayout.Height(38)))
+                {
+                    record?.Invoke();
+                    settings.indexBlock = SVCFormats.With(to, (int)settings.indexBlock >= 100);
                     GUI.FocusControl(null);
                     GUI.changed = true;
                 }
