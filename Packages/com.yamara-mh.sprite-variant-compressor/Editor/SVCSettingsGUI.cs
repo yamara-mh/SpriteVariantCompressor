@@ -153,12 +153,12 @@ namespace SpriteVariantCompressor.Editor
                     {
                         new GUIContent(SVCLoc.T("自動判定", "Auto")),
                         new GUIContent(SVCLoc.T("カラーパレット（色数の少ないイラスト向き）", "Color Palette (illustrations with fewer colors)")),
-                        new GUIContent(SVCLoc.T("カラーシフト（写真・背景画向き、不透明のみ）", "Color Shift (photos and painted backgrounds, opaque only)")),
+                        new GUIContent(SVCLoc.T("カラーシフト（写真・背景画向き）", "Color Shift (photos and painted backgrounds)")),
                     });
                     if (now == old) return;
                     if (now == SVCColorMethod.Shift)
                     {
-                        // 不透明な絵では、拡大記録・最適加工は容量や時間のわりに画質が上がらないので、選んだときに外す (あとから使ってもよい)
+                        // カラーシフトでは、拡大記録・最適加工は容量や時間のわりに画質が上がらないので、選んだときに外す (あとから使ってもよい)
                         if (!settings.lockedFields.Contains("magnifyComplexAreas")) settings.magnifyComplexAreas = false;
                         if (!settings.lockedFields.Contains("optimizeImage")) settings.optimizeImage = 0;
                     }

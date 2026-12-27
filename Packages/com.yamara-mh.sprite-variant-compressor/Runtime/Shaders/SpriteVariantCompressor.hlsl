@@ -166,7 +166,7 @@ inline half4 SVC_Bilerp(half4 c00, half4 c10, half4 c01, half4 c11, float2 f)
     return lerp(lerp(c00, c10, f.x), lerp(c01, c11, f.x), f.y);
 }
 
-// カラーシフト (_PaletteParams = (-1, 基準の絵の番号, 1 / 地図の幅, 1 / 地図の高さ)): 基準の絵の色を、色の変化の地図でこの絵の色に変える。
+// カラーシフト (_PaletteParams = (-1 (不透明な絵) か -2 (透明な所のある絵), 基準の絵の番号, 1 / 地図の幅, 1 / 地図の高さ)): 基準の絵の色を、色の変化の地図でこの絵の色に変える。
 // 地図は RGB = ずれ、A = 倍率で、縦に基準以外の絵が並ぶ。色 = 色 + ずれ + 倍率 × (色 − 0.5)。
 // 白さの係数の地図があれば、色 + ずれ + 倍率 × (色 − 1) + 係数 × (R・G・B の最小 − 1) (白い柄を残して地の色相だけを変える絵)。
 // mapUV = 絵の中の位置 (0〜1。頂点の UV1)。アトラスの中の位置とは別なので、ブロックの共有・縮小記録・拡大記録と一緒に使える。専用のブロックは負で、そのまま描く。
@@ -271,13 +271,13 @@ inline half4 SVC_Sample(float3 uvb, float variant, float2 mapUV)
     // ほぼ不透明なら不透明に戻す (c は乗算済みなので、色も同じ倍率で戻す)
     if (c.a >= SVC_OPAQUE) c = half4(c.rgb / c.a, 1);
 
-    // カラーシフト (不透明な絵だけ)
+    // カラーシフト。地図は乗算前の色に当てる
     UNITY_BRANCH
     if (_PaletteParams.x < -0.5)
     {
-        // 不透明な絵なので、アルファは必ず 1 にする
-        c.rgb = SVC_SharedColor(c.rgb / max(c.a, 1.0 / 255.0), mapUV, variant);
-        c.a = 1;
+        // 不透明な絵 (-1) では、アルファは必ず 1 にする
+        half a = _PaletteParams.x < -1.5 ? c.a : 1;
+        c = half4(SVC_SharedColor(c.rgb / max(c.a, 1.0 / 255.0), mapUV, variant) * a, a);
     }
 
     c.a = saturate(c.a);

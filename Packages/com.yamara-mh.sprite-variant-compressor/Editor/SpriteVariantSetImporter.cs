@@ -147,6 +147,7 @@ namespace SpriteVariantCompressor.Editor
             set.sharedBase = data.sharedBase;
             set.mapNodes = new Vector2Int(data.mapNodesX, data.mapNodesY);
             set.mapWhite = data.mapWhite;
+            set.sharedAlpha = data.sharedAlpha;
             set.filter = data.settings == null ? 1 : data.settings.filterMode == SVCFilter.Point ? 0 : data.settings.filterMode == SVCFilter.Easu ? 2 : 1;
             set.easuMaxScale = data.EasuScale;
             set.flags = data.settings == null ? 0 : data.settings.ShaderFlags;

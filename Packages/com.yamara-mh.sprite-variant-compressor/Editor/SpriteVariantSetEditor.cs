@@ -464,7 +464,7 @@ namespace SpriteVariantCompressor.Editor
                     // 色違い特有のブロック (この色違いだけが描く)
                     if (MapShow[5] && data.diceMasks != null)
                         for (int i = 0; i < R && i < data.diceMasks.Length; i++)
-                            if (data.diceMasks[i] == mask)
+                            if (data.diceMasks[i] == mask && (!data.IsShared || data.IsOwnBlock(i)))
                                 Frame(ToGui(data.VisibleRect(i).x, data.VisibleRect(i).y, data.VisibleRect(i).width, data.VisibleRect(i).height), MapColors[5], 1);
 
                     if (cells && MapShow[4])

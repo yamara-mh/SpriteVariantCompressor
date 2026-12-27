@@ -13,6 +13,7 @@ namespace SpriteVariantCompressor.Editor
     /// 地図で表せない所 (小さな文字・細い線など) だけ、その絵の専用のブロックを足し、境目が見えないように縁の色をまわりへ合わせる。
     /// 基準の絵と専用のブロックは 1 枚に並べて、色違いなしのセットと同じやり方で作る (縮小率・ブロックの共有・縮小記録・拡大記録・RDO が使える)。
     /// 地図は絵の中の位置で読むので、アトラスの中でブロックがどう並んでいてもよい。
+    /// 透明な所のある絵では、不透明度は基準の絵のものを使う。基準と違う所は専用のブロックになり、そこが透けるなら、下になる基準の絵をその色違いでは描かない。
     /// 描く側の計算は SpriteVariantCompressor.hlsl の SVC_SharedColor。
     /// </summary>
     public static partial class SpriteVariantBuilder
@@ -110,14 +111,14 @@ namespace SpriteVariantCompressor.Editor
             if (!string.IsNullOrEmpty(settings.subAssetPattern)) throw new InvalidOperationException(SVCLoc.T("「カラーシフト」は複数の Sprite を入れるセットでは使えません", "\"Color Shift\" cannot be used with sub-assets"));
             if (K > SharedMaxVariants) throw new InvalidOperationException(SVCLoc.T($"「カラーシフト」は {SharedMaxVariants} 枚までです", $"\"Color Shift\" supports up to {SharedMaxVariants} images"));
             var src = new Color32[K][];
+            bool alpha = false; // 透明な所のある絵がある
             for (int k = 0; k < K; k++)
             {
                 src[k] = TextureUtil.ReadSourcePixels(sources[k], out int w, out int h);
                 if (k == 0) (W, H) = (w, h);
                 else if (w != W || h != H) throw new InvalidOperationException(SVCLoc.T($"画像サイズが違います: {sources[k].name} は {w}x{h} (1 枚目は {W}x{H})", $"Image size differs: {sources[k].name} is {w}x{h} (first is {W}x{H})"));
                 src[k] = Retouch.Apply(src[k], W, H, settings.retouch, k);
-                if (src[k].Any(c => c.a < 255))
-                    throw new InvalidOperationException(SVCLoc.T($"「カラーシフト」は不透明な画像だけで使えます: {sources[k].name} に透明な所があります", $"\"Color Shift\" needs opaque images: {sources[k].name} has transparent pixels"));
+                alpha |= src[k].Any(c => c.a < 255);
             }
 
             // ---------------------------------------------------------- 縮小 (「縮小率」)。以後 W・H・src は縮小した絵、fullW・fullH・full は元の大きさの絵
@@ -137,8 +138,9 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 src = Downscaler.Apply(pm, weight, fullW, fullH, ds, settings.downscaleMethod, out W, out H);
-                foreach (var p in src)
-                    for (int i = 0; i < p.Length; i++) p[i].a = 255;
+                if (!alpha)
+                    foreach (var p in src)
+                        for (int i = 0; i < p.Length; i++) p[i].a = 255;
             }
             else ds = 1f;
 
@@ -149,11 +151,12 @@ namespace SpriteVariantCompressor.Editor
             int gut = settings.filterMode == SVCFilter.Easu ? 2 : 1;
             int B = Math.Max(16, (SharedBlockTexels + f - 1) / f * f) - 2 * gut;
             var rgb = src.Select(ToRgb).ToArray();
+            var al = src.Select(p => alpha ? ToAlpha(p) : null).ToArray(); // 不透明度 (不透明な絵だけなら null)
             Lap("read");
 
             // ---------------------------------------------------------- 計画: 基準の絵・地図・専用のブロックを決める。地図は 2 通り (1 枚 / 白さの係数を足した 2 枚) 試して、小さくなる方を使う
             int bh = (H + f - 1) / f * f, gx = (W + B - 1) / B, gy = (H + B - 1) / B;
-            var truth = rgb.Select(ToRgba).ToArray();
+            var truth = rgb.Select((p, k) => ToRgba(p, al[k])).ToArray();
             // ブロックごとの許容誤差: その絵をそのまま圧縮しても出る誤差 × ノイズ許容度の 2 倍までは、専用のブロックにしても良くならないので見逃す
             // (レースのような細かい柄は、圧縮だけで許容誤差を超える)
             float noise = 2f * Mathf.Clamp01(settings.noiseTolerance);
@@ -165,7 +168,8 @@ namespace SpriteVariantCompressor.Editor
                 int aw = (W + f - 1) / f * f;
                 var dec = SVCFormats.CompressIndex(PadEdge(src[k], W, H, aw, bh), aw, bh, settings.indexBlock, Math.Min(quality, 50), out string cerr, out _);
                 if (dec == null) throw new InvalidOperationException(settings.indexBlock + ": " + cerr);
-                var self = BlockScore(Flip.Map(truth[k], ToRgba(ToRgb(aw == W ? dec : CropCorner(dec, aw, W, H))), W, H), W, H, B, gx, gy);
+                if (aw != W) dec = CropCorner(dec, aw, W, H);
+                var self = BlockScore(Flip.Map(truth[k], ToRgba(ToRgb(dec), alpha ? ToAlpha(dec) : null), W, H), W, H, B, gx, gy);
                 for (int i = 0; i < self.Length; i++) allow[k][i] = Math.Max(tol, self[i] * noise);
             }
 
@@ -179,16 +183,23 @@ namespace SpriteVariantCompressor.Editor
                 // 基準の絵: 小さくした絵で、ほかの絵を一番よく表せるもの
                 Progress(SVCLoc.T("基準の絵を選んでいます", "Choosing the base image"), from);
                 int q = K > 6 ? 4 : 2, hw = Math.Max(8, W / q), hh = Math.Max(8, H / q);
-                var tiny = rgb.Select(x => Shrink(x, W, H, hw, hh)).ToArray();
-                var one = Enumerable.Repeat(1f, hw * hh).ToArray();
+                var tinyA = new float[K][];
+                var tiny = rgb.Select((x, k) => Shrink(x, al[k], W, H, hw, hh, out tinyA[k])).ToArray();
+                var none = new bool[hw * hh];
                 var err = new double[K];
                 Parallel.For(0, K * K, i =>
                 {
                     int b = i / K, t = i % K;
                     if (b == t) return;
-                    var g = Predict(FitMap(tiny[b], tiny[t], one, hw, hh, p.cell / q, white, out int nx0, out int ny0), nx0, ny0, tiny[b], hw, hh);
+                    var g = Predict(FitMap(tiny[b], tiny[t], FitWeight(none, tinyA[b], tinyA[t]), hw, hh, p.cell / q, white, out int nx0, out int ny0), nx0, ny0, tiny[b], hw, hh);
                     double e = 0;
-                    for (int j = 0; j < g.Length; j++) e += Math.Abs(g[j] - tiny[t][j]);
+                    if (alpha)
+                    {
+                        // 乗算済みの色と、不透明度の差
+                        for (int j = 0; j < g.Length; j++) e += Math.Abs(g[j] * tinyA[b][j / 3] - tiny[t][j] * tinyA[t][j / 3]) + Math.Abs(tinyA[b][j / 3] - tinyA[t][j / 3]);
+                    }
+                    else
+                        for (int j = 0; j < g.Length; j++) e += Math.Abs(g[j] - tiny[t][j]);
                     lock (err) err[b] += e / g.Length;
                 });
                 for (int k = 1; k < K; k++) if (err[k] < err[p.baseK]) p.baseK = k;
@@ -205,12 +216,12 @@ namespace SpriteVariantCompressor.Editor
                     {
                         Progress(SVCLoc.T($"色の変化の地図を作成中 ({variantNames[k]})", $"Fitting the color map ({variantNames[k]})"), Mathf.Lerp(from, to, (k + round / (float)SharedRounds) / K));
                         var m = MaskOf(sel, gx, B, W, H);
-                        p.maps[k] = FitMap(A0, T, m.Select(v => v ? 0f : 1f).ToArray(), W, H, p.cell, white, out p.nx, out p.ny);
+                        p.maps[k] = FitMap(A0, T, FitWeight(m, al[p.baseK], al[k]), W, H, p.cell, white, out p.nx, out p.ny);
                         if (round == SharedRounds - 1) break;
                         var P = Predict(p.maps[k], p.nx, p.ny, A0, W, H);
                         // 1・2 回目は地図だけで描いた絵の差から選び直し、そのあとは縁を合わせた絵で足りない所を足す
-                        if (round >= 2) P = Membrane(P, T, m, W, H);
-                        var score = BlockScore(Flip.Map(truth[k], ToRgba(P), W, H), W, H, B, gx, gy);
+                        if (round >= 2) P = Membrane(P, T, m, W, H, al[p.baseK], al[k]);
+                        var score = BlockScore(Flip.Map(truth[k], ToRgba(P, round >= 2 ? Choose(m, al[k], al[p.baseK]) : al[p.baseK]), W, H), W, H, B, gx, gy);
                         for (int i = 0; i < sel.Length; i++) sel[i] = score[i] > allow[k][i] || round >= 2 && sel[i];
                     }
 
@@ -297,7 +308,7 @@ namespace SpriteVariantCompressor.Editor
             for (int k = 0; k < K; k++)
             {
                 if (k == baseK || !own[k].Any(v => v)) continue;
-                var R = Membrane(Predict(maps[k], nx, ny, A, W, H), rgb[k], MaskOf(own[k], gx, B, W, H), W, H);
+                var R = Membrane(Predict(maps[k], nx, ny, A, W, H), rgb[k], MaskOf(own[k], gx, B, W, H), W, H, al[baseK], al[k]);
                 fix[k] = new float[R.Length];
                 for (int i = 0; i < R.Length; i++) fix[k][i] = R[i] - rgb[k][i];
                 for (int j = 0; j < slots.Count; j++)
@@ -309,7 +320,7 @@ namespace SpriteVariantCompressor.Editor
                         {
                             int o = (Mathf.Clamp(s.y + y - gut, 0, H - 1) * W + Mathf.Clamp(s.x + x - gut, 0, W - 1)) * 3, q = (s.sy + y) * W + s.sx + x;
                             slotAt[q] = j + 1;
-                            small[q] = new Color32((byte)(R[o] * 255 + 0.5f), (byte)(R[o + 1] * 255 + 0.5f), (byte)(R[o + 2] * 255 + 0.5f), 255);
+                            small[q] = new Color32((byte)(R[o] * 255 + 0.5f), (byte)(R[o + 1] * 255 + 0.5f), (byte)(R[o + 2] * 255 + 0.5f), alpha ? src[k][o / 3].a : (byte)255);
                         }
                 }
             }
@@ -335,8 +346,10 @@ namespace SpriteVariantCompressor.Editor
                         if (j < 0) continue;
                         var s = slots[j];
                         float tx = Mathf.Clamp(s.x - gut + wx - s.sx, 0.5f, W - 0.5f), ty = Mathf.Clamp(s.y - gut + wy - s.sy, 0.5f, H - 0.5f);
-                        var c = Bilinear(full[s.k], fullW, fullH, tx / W * fullW - 0.5f, ty / H * fullH - 0.5f) + Bilinear(fix[s.k], W, H, tx - 0.5f, ty - 0.5f) * 255f;
-                        canvas[y * fullW + x] = new Color32((byte)(Mathf.Clamp(c.x, 0, 255) + 0.5f), (byte)(Mathf.Clamp(c.y, 0, 255) + 0.5f), (byte)(Mathf.Clamp(c.z, 0, 255) + 0.5f), 255);
+                        float at = 255;
+                        var c = (alpha ? BilinearAlpha(full[s.k], fullW, fullH, tx / W * fullW - 0.5f, ty / H * fullH - 0.5f, out at)
+                            : Bilinear(full[s.k], fullW, fullH, tx / W * fullW - 0.5f, ty / H * fullH - 0.5f)) + Bilinear(fix[s.k], W, H, tx - 0.5f, ty - 0.5f) * 255f;
+                        canvas[y * fullW + x] = new Color32((byte)(Mathf.Clamp(c.x, 0, 255) + 0.5f), (byte)(Mathf.Clamp(c.y, 0, 255) + 0.5f), (byte)(Mathf.Clamp(c.z, 0, 255) + 0.5f), (byte)(at + 0.5f));
                     }
                 });
             }
@@ -382,12 +395,14 @@ namespace SpriteVariantCompressor.Editor
             // ---------------------------------------------------------- 実際に描かれる基準の絵で地図を解き直し、1 枚に並べる。圧縮はしない (ASTC にすると、粗い点の誤差が広い面のむらになって FLIP が 1.3〜2 dB 下がる)
             var drawn = SVCRender.RenderVariant(packed, 0, 1, out int dw, out int dh, workScale: true);
             if (drawn == null || dw < W || dh < H) throw new InvalidOperationException("could not draw the base image");
+            var drawnA = alpha ? new float[N] : null;
             for (int y = 0; y < H; y++)
                 for (int x = 0; x < W; x++)
                 {
                     var c = drawn[y * dw + x];
                     int o = (y * W + x) * 3;
                     (A[o], A[o + 1], A[o + 2]) = (c.r / 255f, c.g / 255f, c.b / 255f);
+                    if (alpha) drawnA[o / 3] = c.a / 255f;
                 }
 
             int mw = nx, mh = ny * (K - 1) * layers;
@@ -395,7 +410,7 @@ namespace SpriteVariantCompressor.Editor
             for (int k = 0; k < K; k++)
             {
                 if (k == baseK) continue;
-                var m = FitMap(A, rgb[k], MaskOf(own[k], gx, B, W, H).Select(v => v ? 0f : 1f).ToArray(), W, H, cell, plan.white, out _, out _);
+                var m = FitMap(A, rgb[k], FitWeight(MaskOf(own[k], gx, B, W, H), drawnA, al[k]), W, H, cell, plan.white, out _, out _);
                 for (int l = 0; l < layers; l++) Array.Copy(m, l * nx * ny, map, (l * (K - 1) + SharedMap.Row(k, baseK)) * nx * ny, nx * ny);
             }
 
@@ -409,7 +424,7 @@ namespace SpriteVariantCompressor.Editor
             const int S7 = DiceLayout.Stride;
             var qr = packed.QuadRects;
             var ir = packed.report.indexRect;
-            double drawnArea = 0, shrunk = 0, magnified = 0, reused = 0;
+            double drawnArea = 0, pixels = 0, shrunk = 0, magnified = 0, reused = 0;
             void Place(RectInt area, int dx, int dy, int mask)
             {
                 for (int r = 0; r < qr.Length / S7; r++)
@@ -423,13 +438,14 @@ namespace SpriteVariantCompressor.Editor
                     bilinear.Add(packed.IsBilinear(r) ? 1 : 0);
                     double a = (double)(cx1 - cx0) * (cy1 - cy0), ar = DiceLayout.AreaRatio(qr, r);
                     drawnArea += a;
+                    pixels += mask == 0 ? a : a * Enumerable.Range(0, K).Count(k => (mask >> k & 1) != 0) / K;
                     if (ar < 1) shrunk += a;
                     if (ar > 1) magnified += a;
                     if ((qr[o + 6] & DiceLayout.ReuseFlag) != 0) reused += a;
                 }
             }
 
-            Place(new RectInt(0, 0, W, H), 0, 0, 0);
+            foreach (var (area, mask) in BaseAreas(own, src, baseK, alpha, B, gx, gy, W, H)) Place(area, 0, 0, mask);
             foreach (var s in slots) Place(new RectInt(s.sx + gut, s.sy + gut, s.w, s.h), s.x - s.sx - gut, s.y - s.sy - gut, 1 << s.k);
 
             // ---------------------------------------------------------- 書き出す内容
@@ -444,7 +460,7 @@ namespace SpriteVariantCompressor.Editor
                 paletteBytes = mw * mh * 4,
                 baselineFormat = settings.baselineBlock.ToString(), baselineBytesTotal = K * SVCFormats.Bytes(settings.baselineBlock, fullW, fullH),
                 mirror = pr.mirror, gridOffsetX = pr.gridOffsetX, gridOffsetY = pr.gridOffsetY, alignment = "", metric = (int)settings.qualityMetric,
-                indexQuads = masks.Count, variantBlocks = masks.Count(m => m != 0),
+                indexQuads = masks.Count, variantBlocks = masks.Count(m => m != 0 && (m >> baseK & 1) == 0),
                 variantBlockAreaRatio = (float)(runs.Sum(r => (double)r.w * r.h) / N),
                 shrunkAreaRatio = (float)(shrunk / drawnArea), magnifiedAreaRatio = (float)(magnified / drawnArea), reusedAreaRatio = (float)(reused / drawnArea),
                 rdoBlocks = pr.rdoBlocks, lz4BeforeRdo = pr.lz4BeforeRdo, lz4AfterRdo = pr.lz4AfterRdo,
@@ -465,13 +481,18 @@ namespace SpriteVariantCompressor.Editor
                 diceBlock = packed.diceBlock > 0 ? packed.diceBlock : B, diceRects = rects.ToArray(), diceMasks = masks.ToArray(), diceClips = clips.ToArray(),
                 diceBilinear = packed.diceBilinear != null && packed.diceBilinear.Length > 0 ? bilinear.ToArray() : null,
                 indexPng = packed.indexPng, indexAstc = packed.indexAstc,
-                sharedBase = baseK, mapWhite = plan.white, mapNodesX = nx, mapNodesY = ny, mapWidth = mw, mapHeight = mh,
+                sharedBase = baseK, sharedAlpha = alpha, mapWhite = plan.white, mapNodesX = nx, mapNodesY = ny, mapWidth = mw, mapHeight = mh,
                 mapPng = TextureUtil.EncodePng(map, mw, mh),
             };
             if (settings.generatePhysicsShape)
             {
                 var shape = GetSourcePhysicsShape(sources[0], W, H);
                 if (shape != null && shape.Count > 0) SetPhysicsShape(data, shape, "source");
+                else if (alpha && TextureUtil.GenerateOutline(UnionAlpha(src, new RectInt(0, 0, W, H), W), W, H) is List<Vector2[]> outline)
+                {
+                    var half = new Vector2(W * 0.5f, H * 0.5f);
+                    SetPhysicsShape(data, outline.Select(poly => poly.Select(v => v + half).ToArray()).ToList(), "alpha");
+                }
             }
 
             // ---------------------------------------------------------- 画質 (シェーダーと同じ計算で描いて元画像と比べる)
@@ -482,6 +503,15 @@ namespace SpriteVariantCompressor.Editor
             report.drawPixels = N + runs.Sum(r => (long)r.w * r.h) / Math.Max(1, K); // 専用のブロックは基準の絵に重ねて描く (1 枚の平均)
             report.opaquePixels = N;
             report.baselineDrawPixels = N;
+            if (alpha)
+            {
+                report.drawPixels = (long)pixels;
+                report.opaquePixels = Enumerable.Range(0, N).Count(i => src.Any(p => p[i].a > 0));
+                report.translucentRatio = (float)(src[baseK].Count(c => c.a > 0 && c.a < 255) / Math.Max(1, pixels));
+                var mesh = sources.Select(SpriteMeshPixels).Where(a => a > 0).ToArray();
+                report.baselineDrawPixels = (long)(mesh.Length > 0 ? mesh.Average() * N / ((double)fullW * fullH) : report.opaquePixels * 1.15);
+            }
+
             report.distTextureBytes = pr.distTextureBytes + TextureUtil.Lz4HcSize(map.SelectMany(c => new[] { c.r, c.g, c.b, c.a }).ToArray());
             EstimateOtherBytes(data);
             log.AppendLine($"Total: {sw.Elapsed.TotalSeconds:F2}s");
@@ -515,6 +545,14 @@ namespace SpriteVariantCompressor.Editor
             for (int c = 0; c < 3; c++)
                 v[c] = Mathf.Lerp(Mathf.Lerp(at(y0 * W + x0, c), at(y0 * W + x1, c), fx), Mathf.Lerp(at(y1 * W + x0, c), at(y1 * W + x1, c), fx), fy);
             return v;
+        }
+
+        /// <summary>透明な所のある絵: 色は乗算済みにして混ぜて戻す。a = 不透明度 (0〜255)。</summary>
+        static Vector3 BilinearAlpha(Color32[] p, int W, int H, float x, float y, out float a)
+        {
+            float t = Bilinear((i, c) => p[i].a, W, H, x, y).x;
+            a = t;
+            return t <= 0 ? Vector3.zero : Bilinear((i, c) => (c == 0 ? p[i].r : c == 1 ? p[i].g : p[i].b) * (float)p[i].a, W, H, x, y) / t;
         }
 
         /// <summary>画像の左下の w × h。</summary>
@@ -582,35 +620,112 @@ namespace SpriteVariantCompressor.Editor
             return o;
         }
 
-        static float[] ToRgba(float[] rgb)
+        internal static float[] ToAlpha(Color32[] px)
         {
-            int n = rgb.Length / 3;
-            var o = new float[n * 4];
-            for (int i = 0; i < n; i++) (o[i * 4], o[i * 4 + 1], o[i * 4 + 2], o[i * 4 + 3]) = (rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2], 1f);
+            var o = new float[px.Length];
+            for (int i = 0; i < px.Length; i++) o[i] = px[i].a / 255f;
             return o;
         }
 
-        internal static float[] Shrink(float[] p, int W, int H, int w, int h)
+        /// <summary>画素ごとに、M なら a、そうでなければ b (不透明な絵だけなら null のまま)。</summary>
+        static float[] Choose(bool[] M, float[] a, float[] b) => a == null ? null : M.Select((v, i) => v ? a[i] : b[i]).ToArray();
+
+        /// <summary>地図を解くときの画素の重み: 専用のブロックの中は 0、ほかは 2 枚の不透明度の小さい方 (null = 不透明)。</summary>
+        internal static float[] FitWeight(bool[] skip, float[] a, float[] b)
+        {
+            var w = new float[skip.Length];
+            for (int i = 0; i < w.Length; i++) w[i] = skip[i] ? 0f : a == null ? 1f : Math.Min(a[i], b[i]);
+            return w;
+        }
+
+        /// <summary>
+        /// 基準の絵を描く範囲と、描く色違い (0 = 全部)。専用のブロックは基準の絵に重ねて描くので、透ける所のある専用のブロックの下は、
+        /// その色違いでは描かない。同じ色違いで描くブロックは、横・縦につなげて 1 つの範囲にする。
+        /// </summary>
+        static List<(RectInt area, int mask)> BaseAreas(bool[][] own, Color32[][] src, int baseK, bool alpha, int B, int gx, int gy, int W, int H)
+        {
+            int K = src.Length, all = (1 << K) - 1;
+            var res = new List<(RectInt area, int mask)>();
+            if (!alpha)
+            {
+                res.Add((new RectInt(0, 0, W, H), 0));
+                return res;
+            }
+
+            var masks = new int[gx * gy];
+            Parallel.For(0, gx * gy, b =>
+            {
+                int x0 = b % gx * B, y0 = b / gx * B, x1 = Math.Min(W, x0 + B), y1 = Math.Min(H, y0 + B), hide = 0;
+                for (int k = 0; k < K; k++)
+                {
+                    if (k == baseK || !own[k][b]) continue;
+                    bool clear = false;
+                    for (int y = y0; y < y1 && !clear; y++)
+                        for (int x = x0; x < x1 && !clear; x++) clear = src[k][y * W + x].a < 255;
+                    if (clear) hide |= 1 << k;
+                }
+
+                masks[b] = hide == 0 ? 0 : all & ~hide;
+            });
+            for (int by = 0; by < gy; by++)
+                for (int bx = 0, e; bx < gx; bx = e)
+                {
+                    int mask = masks[by * gx + bx];
+                    for (e = bx + 1; e < gx && masks[by * gx + e] == mask;) e++;
+                    int x = bx * B, w = Math.Min(W, e * B) - x, y = by * B, h = Math.Min(H, y + B) - y;
+                    int up = res.FindIndex(r => r.mask == mask && r.area.x == x && r.area.width == w && r.area.yMax == y);
+                    if (up >= 0) res[up] = (new RectInt(x, res[up].area.y, w, res[up].area.height + h), mask);
+                    else res.Add((new RectInt(x, y, w, h), mask));
+                }
+
+            return res;
+        }
+
+        /// <summary>乗算済みの RGBA にする (a = 不透明度。null = 不透明)。</summary>
+        static float[] ToRgba(float[] rgb, float[] a)
+        {
+            int n = rgb.Length / 3;
+            var o = new float[n * 4];
+            for (int i = 0; i < n; i++)
+            {
+                float v = a == null ? 1f : a[i];
+                (o[i * 4], o[i * 4 + 1], o[i * 4 + 2], o[i * 4 + 3]) = (rgb[i * 3] * v, rgb[i * 3 + 1] * v, rgb[i * 3 + 2] * v, v);
+            }
+
+            return o;
+        }
+
+        /// <summary>色を平均で小さくする。a (不透明度) があれば、その重みで色を平均し、不透明度も小さくする (oa)。</summary>
+        internal static float[] Shrink(float[] p, float[] a, int W, int H, int w, int h, out float[] oa)
         {
             var o = new float[w * h * 3];
+            var small = oa = a == null ? null : new float[w * h];
             Parallel.For(0, h, y =>
             {
                 int y0 = y * H / h, y1 = Math.Max(y0 + 1, (y + 1) * H / h);
                 for (int x = 0; x < w; x++)
                 {
                     int x0 = x * W / w, x1 = Math.Max(x0 + 1, (x + 1) * W / w);
-                    float r = 0, g = 0, b = 0;
+                    float r = 0, g = 0, b = 0, s = 0;
                     for (int yy = y0; yy < y1; yy++)
                         for (int xx = x0; xx < x1; xx++)
                         {
                             int i = (yy * W + xx) * 3;
-                            r += p[i];
-                            g += p[i + 1];
-                            b += p[i + 2];
+                            float v = a == null ? 1f : a[i / 3];
+                            r += p[i] * v;
+                            g += p[i + 1] * v;
+                            b += p[i + 2] * v;
+                            s += v;
                         }
 
                     float n = 1f / ((y1 - y0) * (x1 - x0));
                     int q = (y * w + x) * 3;
+                    if (small != null)
+                    {
+                        small[q / 3] = s * n;
+                        n = s > 0 ? 1f / s : 0f;
+                    }
+
                     (o[q], o[q + 1], o[q + 2]) = (r * n, g * n, b * n);
                 }
             });
@@ -919,12 +1034,20 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>
         /// 専用のブロック (M) の中を元画像 T にし、縁の色が外側 (地図で描いた絵 P) へなめらかにつながるように補正する。
         /// 補正は、縁のすぐ外での差 P − T を内側へ広げたもの (∇²u = u / L²) で、縁から L 画素ほどで消える。細かい絵柄は変わらない。
+        /// aP・aT = 不透明度 (null = 不透明)。透明な所の色は意味が無いので、補正を伝えるのに使わない。
         /// </summary>
-        static float[] Membrane(float[] P, float[] T, bool[] M, int W, int H)
+        static float[] Membrane(float[] P, float[] T, bool[] M, int W, int H, float[] aP, float[] aT)
         {
+            bool[] use = aP == null ? null : M.Select((v, i) => v ? aT[i] > 0 : aP[i] >= 0.5f && aT[i] >= 0.5f).ToArray();
             var R = (float[])P.Clone();
             var list = new[] { new List<int>(), new List<int>() }; // 市松の 2 組 (同じ組の画素は並列に更新できる)
-            for (int i = 0; i < M.Length; i++) if (M[i]) list[(i % W + i / W) & 1].Add(i);
+            for (int i = 0; i < M.Length; i++)
+                if (M[i])
+                {
+                    if (use == null || use[i]) list[(i % W + i / W) & 1].Add(i);
+                    else for (int c = 0; c < 3; c++) R[i * 3 + c] = T[i * 3 + c];
+                }
+
             if (list[0].Count + list[1].Count == 0) return R;
             // 外側は P − T のまま動かさず、内側だけを解く
             var u = new float[P.Length];
@@ -939,14 +1062,16 @@ namespace SpriteVariantCompressor.Editor
                         for (int j = range.Item1; j < range.Item2 && j < part.Count; j++)
                         {
                             int i = part[j], x = i % W, y = i / W, o = i * 3;
-                            float n = (x > 0 ? 1 : 0) + (x < W - 1 ? 1 : 0) + (y > 0 ? 1 : 0) + (y < H - 1 ? 1 : 0), inv = 1f / (n + K0);
+                            bool l = x > 0 && (use == null || use[i - 1]), r = x < W - 1 && (use == null || use[i + 1]);
+                            bool d = y > 0 && (use == null || use[i - W]), t = y < H - 1 && (use == null || use[i + W]);
+                            float n = (l ? 1 : 0) + (r ? 1 : 0) + (d ? 1 : 0) + (t ? 1 : 0), inv = 1f / (n + K0);
                             for (int c = 0; c < 3; c++)
                             {
                                 float s = 0;
-                                if (x > 0) s += u[o - 3 + c];
-                                if (x < W - 1) s += u[o + 3 + c];
-                                if (y > 0) s += u[o - W * 3 + c];
-                                if (y < H - 1) s += u[o + W * 3 + c];
+                                if (l) s += u[o - 3 + c];
+                                if (r) s += u[o + 3 + c];
+                                if (d) s += u[o - W * 3 + c];
+                                if (t) s += u[o + W * 3 + c];
                                 u[o + c] += Over * (s * inv - u[o + c]);
                             }
                         }

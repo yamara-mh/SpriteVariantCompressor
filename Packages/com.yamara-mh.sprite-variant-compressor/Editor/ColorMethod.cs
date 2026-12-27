@@ -23,7 +23,7 @@ namespace SpriteVariantCompressor.Editor
         const float PaletteLimit = 0.7f;
         // 小さくした絵で、色の変化の地図で表せないブロックの割合の上限。これより多いとカラーシフトでも小さくならない
         const float OwnLimit = 0.35f;
-        const int JudgeWidth = 320, JudgeHeight = 700, Colors = 256;
+        const int JudgeWidth = 320, JudgeHeight = 700, Colors = 256, MinSolid = 1024;
 
         [Serializable]
         internal sealed class Verdict
@@ -35,11 +35,11 @@ namespace SpriteVariantCompressor.Editor
 
         static readonly Dictionary<string, Verdict> Cache = new Dictionary<string, Verdict>();
         static readonly HashSet<string> Waiting = new HashSet<string>();
-        const string SessionPrefix = "SpriteVariantCompressor.ColorMethod.";
+        const string SessionPrefix = "SpriteVariantCompressor.ColorMethod2.";
 
         /// <summary>
         /// 自動判定を済ませた設定を返す (s は変えない)。自動でカラーシフトになったときは、固定していなければ拡大記録・最適加工を使わない
-        /// (不透明な絵では、時間と容量のわりに画質が上がらない)。元の値は AsAsked で戻せる。
+        /// (時間と容量のわりに画質が上がらない)。元の値は AsAsked で戻せる。
         /// </summary>
         internal static SpriteVariantBuildSettings Resolve(SpriteVariantBuildSettings s, IList<string> paths)
         {
@@ -135,6 +135,7 @@ namespace SpriteVariantCompressor.Editor
         {
             int K = paths.Count, W = 0, H = 0, w = 0, h = 0;
             var rgb = new float[K][];
+            var al = new float[K][];
             for (int k = 0; k < K; k++)
             {
                 var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(paths[k]) ?? throw new ArgumentException(SVCLoc.T("画像が見つかりません: ", "Image not found: ") + paths[k]);
@@ -147,17 +148,18 @@ namespace SpriteVariantCompressor.Editor
                 }
                 else if (pw != W || ph != H) return new Verdict { ja = "大きさの違う画像があるため", en = "the images differ in size" };
 
-                foreach (var c in px)
-                    if (c.a < 255) return new Verdict { ja = "透明な所があるため", en = "the images have transparent pixels" };
-                rgb[k] = SpriteVariantBuilder.Shrink(SpriteVariantBuilder.ToRgb(px), W, H, w, h);
+                rgb[k] = SpriteVariantBuilder.Shrink(SpriteVariantBuilder.ToRgb(px), SpriteVariantBuilder.ToAlpha(px), W, H, w, h, out al[k]);
             }
 
             if (w < 32 || h < 32) return new Verdict { ja = "小さい画像のため", en = "the images are small" };
             var lab = rgb.Select(p => BurstOps.Lab(ToBytes(p))).ToArray();
-            float pal = PaletteError(lab, w * h);
+            // 色数は、どの絵でも半分以上不透明な画素で調べる
+            var solid = Enumerable.Range(0, w * h).Where(i => al.All(a => a[i] >= 0.5f)).ToArray();
+            if (solid.Length < MinSolid) return new Verdict { ja = "透明でない所が少ないため", en = "too little of the images is opaque" };
+            float pal = PaletteError(lab, solid);
             if (pal <= PaletteLimit)
                 return new Verdict { ja = $"パレットの色数で足りるため (色の差の目安 ΔE {pal:0.0})", en = $"the palette has enough colors (estimated ΔE {pal:0.0})" };
-            float own = OwnShare(rgb, lab, w, h);
+            float own = OwnShare(rgb, lab, al, w, h);
             return own <= OwnLimit
                 ? new Verdict { shift = true, ja = $"色が多くパレットでは足りず (ΔE {pal:0.0})、絵の違いは色の変化で表せるため", en = $"too many colors for a palette (ΔE {pal:0.0}), and the images differ mostly by color changes" }
                 : new Verdict { ja = $"絵どうしの違いが大きく ({own:P0})、カラーシフトでも小さくならないため", en = $"the images differ too much ({own:P0}) for color shift to save size" };
@@ -172,14 +174,14 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>全部の色違いの色を並べた組を 256 個にまとめたときの、色の差の平均 (ΔE)。パレットで描いたときの誤差の目安。</summary>
-        static float PaletteError(float[][] lab, int n)
+        static float PaletteError(float[][] lab, int[] pixels)
         {
-            int K = lab.Length, D = K * 3, M = Math.Min(n, 6000);
+            int n = pixels.Length, K = lab.Length, D = K * 3, M = Math.Min(n, 6000);
             var rnd = new System.Random(1);
             var x = new float[M * D];
             for (int i = 0; i < M; i++)
             {
-                int p = M == n ? i : rnd.Next(n);
+                int p = pixels[M == n ? i : rnd.Next(n)];
                 for (int k = 0; k < K; k++) Array.Copy(lab[k], p * 3, x, i * D + k * 3, 3);
             }
 
@@ -258,8 +260,8 @@ namespace SpriteVariantCompressor.Editor
             return (float)(e / M / K);
         }
 
-        /// <summary>1 枚目に色の変化の地図を当てて、ほかの絵を表せないブロック (ΔE の RMS が 3 を超える) の割合の平均。</summary>
-        static float OwnShare(float[][] rgb, float[][] lab, int w, int h)
+        /// <summary>1 枚目に色の変化の地図を当てて、ほかの絵を表せないブロック (ΔE の RMS が 3 を超える) の割合の平均。色の差は不透明度の分だけ、不透明度の差は × 100 で数え、どちらも透明なブロックは除く。</summary>
+        static float OwnShare(float[][] rgb, float[][] lab, float[][] al, int w, int h)
         {
             const int B = 10;
             int gx = (w + B - 1) / B, gy = (h + B - 1) / B;
@@ -267,10 +269,12 @@ namespace SpriteVariantCompressor.Editor
             for (int k = 1; k < rgb.Length; k++)
             {
                 var own = new bool[gx * gy];
+                int used = 0;
                 for (int round = 0; round < 2; round++)
                 {
-                    var weight = new float[w * h];
-                    for (int i = 0; i < weight.Length; i++) weight[i] = own[i / w / B * gx + i % w / B] ? 0f : 1f;
+                    var skip = new bool[w * h];
+                    for (int i = 0; i < skip.Length; i++) skip[i] = own[i / w / B * gx + i % w / B];
+                    var weight = SpriteVariantBuilder.FitWeight(skip, al[0], al[k]);
                     var map = SpriteVariantBuilder.FitMap(rgb[0], rgb[k], weight, w, h, B, true, out int nx, out int ny);
                     var p = BurstOps.Lab(ToBytes(SpriteVariantBuilder.Predict(map, nx, ny, rgb[0], w, h)));
                     var sum = new double[gx * gy];
@@ -278,14 +282,18 @@ namespace SpriteVariantCompressor.Editor
                     for (int i = 0; i < w * h; i++)
                     {
                         int b = i / w / B * gx + i % w / B;
+                        float a0 = al[0][i], a1 = al[k][i], mean = (a0 + a1) * 0.5f, da = (a0 - a1) * 100f;
+                        if (mean <= 0) continue;
                         cnt[b]++;
-                        for (int c = i * 3; c < i * 3 + 3; c++) sum[b] += (p[c] - lab[k][c]) * (double)(p[c] - lab[k][c]);
+                        sum[b] += da * da;
+                        for (int c = i * 3; c < i * 3 + 3; c++) sum[b] += (p[c] - lab[k][c]) * (double)(p[c] - lab[k][c]) * mean * mean;
                     }
 
-                    for (int b = 0; b < own.Length; b++) own[b] = Math.Sqrt(sum[b] / cnt[b]) > 3;
+                    for (int b = 0; b < own.Length; b++) own[b] = cnt[b] > 0 && Math.Sqrt(sum[b] / cnt[b]) > 3;
+                    used = cnt.Count(c => c > 0);
                 }
 
-                all += own.Count(o => o) / (double)own.Length;
+                all += own.Count(o => o) / (double)Math.Max(1, used);
             }
 
             return (float)(all / (rgb.Length - 1));

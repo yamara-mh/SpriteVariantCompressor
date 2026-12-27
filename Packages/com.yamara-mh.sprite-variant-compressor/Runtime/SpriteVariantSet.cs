@@ -41,6 +41,8 @@ namespace SpriteVariantCompressor
         public Vector2Int mapNodes;
         /// <summary>白さの係数の地図も持つ (白い柄を残して地の色相だけを変える絵。読み込みが 1 回増える)。</summary>
         public bool mapWhite;
+        /// <summary>カラーシフトの絵に透明な所がある。</summary>
+        public bool sharedAlpha;
         /// <summary>カラーシフトを使っている。</summary>
         public bool IsShared => mapNodes.x > 1 && palette != null;
         /// <summary>インデックスをダイシングしている (sprite はブロックごとの四角形でアトラスを指す)。uGUI では Use Sprite Mesh が必要。</summary>
@@ -94,8 +96,8 @@ namespace SpriteVariantCompressor
         {
             get
             {
-                // カラーシフト: x = -1、(基準の絵の番号, 1 / 地図の幅, 1 / 地図の高さ)
-                if (IsShared) return new Vector4(-1f, sharedBase, 1f / palette.width, 1f / palette.height);
+                // カラーシフト: x = -1 (不透明な絵) か -2 (透明な所のある絵)、(基準の絵の番号, 1 / 地図の幅, 1 / 地図の高さ)
+                if (IsShared) return new Vector4(sharedAlpha ? -2f : -1f, sharedBase, 1f / palette.width, 1f / palette.height);
                 if (plain) return Vector4.zero; // x = 0: パレットを使わない
                 float g = Mathf.Max(2, gridSize);
                 float k = Mathf.Max(1, VariantCount);
