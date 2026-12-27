@@ -75,7 +75,7 @@ namespace SpriteVariantCompressor.Editor
                     {
                         int rr = dice.RectOf(wx, wy, k);
                         if (rr < 0) continue;
-                        if (mapPos != null && dice.MaskOf(rr) == 0) (mapPos[i], mapPos[i + 1]) = (wxc, wyc);
+                        if (mapPos != null && !data.IsOwnBlock(rr)) (mapPos[i], mapPos[i + 1]) = (wxc, wyc);
                         if (bil != null) bil[y * W + x] = data.IsBilinear(rr);
                         var ap = SpriteVariantBuilder.DiceLayout.AtlasPoint(dice.rects, rr, wxc, wyc);
                         pos[i] = ap.x;

@@ -3840,15 +3840,18 @@ namespace SpriteVariantCompressor.Editor
             {
                 int i = y * workWidth + x;
                 return _altRect != null && variant >= 0 && variant < _altRect.Length && _altRect[variant] != null && _altRect[variant][i] >= 0
-                    ? _altRect[variant][i] : _rectOf[i];
+                    ? _altRect[variant][i] : Hidden(i, variant) ? -1 : _rectOf[i];
             }
+
+            /// <summary>カラーシフトで、透ける専用のブロックの下になる基準の絵を、この色違いでは描かない所か (描く範囲 clips があるのはカラーシフトだけ)。</summary>
+            bool Hidden(int i, int variant) => clips != null && variant >= 0 && _rectOf[i] >= 0 && !InMask(MaskOf(_rectOf[i]), variant);
 
             /// <summary>作業用の画像の画素 → アトラスの画素 (-1 = 描かない)。variant を指定すると、その色違い専用のブロックがあればそちら。</summary>
             public int WorkToAtlas(int x, int y, int variant = 0)
             {
                 int i = y * workWidth + x;
                 if (_altMap != null && variant >= 0 && variant < _altMap.Length && _altMap[variant] != null && _altMap[variant][i] >= 0) return _altMap[variant][i];
-                return _map[i];
+                return Hidden(i, variant) ? -1 : _map[i];
             }
 
             /// <summary>作業用の画像の画素の中心が、色違い variant ではアトラスのどこ (連続座標) に来るか。描かないなら false。</summary>

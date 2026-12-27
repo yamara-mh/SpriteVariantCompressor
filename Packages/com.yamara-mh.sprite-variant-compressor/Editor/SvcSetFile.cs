@@ -167,7 +167,14 @@ namespace SpriteVariantCompressor.Editor
         public int mapNodesX, mapNodesY;   // 地図の点の数 (0 = 共有していない)
         public int mapWidth, mapHeight;    // 地図のテクスチャの大きさ
         public bool mapWhite;              // 白さの係数の地図 (RGB) が、全部の絵の 1 枚目の地図の上に同じ並びで続く
+        public bool sharedAlpha;           // 透明な所のある絵 (false = 全部不透明。描くときアルファを必ず 1 にする)
         public bool IsShared => mapNodesX > 0;
+        /// <summary>
+        /// カラーシフト: 区間 r が専用のブロックか (地図を当てずにそのまま描く)。基準の絵の区間は全部の色違いで描く (0) か、
+        /// 透ける専用のブロックの下で一部の色違いだけ描かない (その場合も、基準の絵の番号のビットは必ず立っている)。
+        /// </summary>
+        internal bool IsOwnBlock(int r) => IsShared && diceMasks != null && r >= 0 && r < diceMasks.Length && IsOwnMask(diceMasks[r]);
+        internal bool IsOwnMask(int mask) => mask != 0 && (mask >> sharedBase & 1) == 0;
         [NonSerialized] public bool isPreview; // ビルド前の予測 (並べ方だけ)
         // 画像の最適加工をしたとき、加工後の元画像 (区画のマップで見比べる用。色違いごと)。人が見るためだけのものなので .svcset には書かず、
         // このコンピューターの Library にだけ置く (SVCProcessedCache。無ければ区画のマップから作り直せる)
