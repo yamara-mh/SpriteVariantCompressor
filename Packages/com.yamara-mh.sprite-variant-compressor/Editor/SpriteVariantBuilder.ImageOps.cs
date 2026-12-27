@@ -1036,7 +1036,8 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>
         /// 平らな所をぴったり同じ色にする (SmoothFlatNoise の続き): 平均しただけでは色がわずかに揺れたまま残り、インデックスも揺れる。
         /// 3 × 3 の平面の傾きがほぼ無い (下限の 1/4 未満) 画素を「平らな画素」とし、平らな画素どうしを、種の画素の色から ΔE が下限未満の
-        /// 範囲だけつなげて (グラデーションは傾きがあるので平らな画素にならず、つながらない)、つながった所を平均の色にそろえる (全部の色違いで)。
+        /// 範囲だけつなげて、つながった所を平均の色にそろえる (全部の色違いで)。
+        /// 大きなグラデーションの一部 (GradientBurst) は、傾きがごくゆるくて 3 × 3 では平らに見えても、1 色にすると段になるのでそろえない。
         /// 戻り値 = 変えた画素の数。
         /// </summary>
         static int FlattenFlatAreas(Color32[][] src, int w, int h, float thr)
@@ -1052,6 +1053,8 @@ namespace SpriteVariantCompressor.Editor
             for (int i = 0; i < n; i++) flat[i] = true;
             float g2 = thr * 0.25f * (thr * 0.25f);
             for (int k = 0; k < K; k++) BurstOps.PlaneFit(src[k], lab[k], flat, w, h, float.MaxValue, float.MaxValue, g2);
+            var slope = GradientBurst.Find(src, w, h);
+            for (int i = 0; i < n; i++) flat[i] &= !slope[i];
 
             float Dist2(int a, int b)
             {
@@ -1295,6 +1298,17 @@ namespace SpriteVariantCompressor.Editor
             if (smooth > 0)
             {
                 var keep = GentleGradients(src, w, h);
+                // 大きなグラデーションの一部は、まわりの平均ではなく、グラデーションの傾きに沿ってならす (段・にじみを作らずに揺れだけを消す)
+                var slope = GradientBurst.Smooth(src, w, h, smooth, out bool[] sloped);
+                for (int i = 0; i < n; i++)
+                {
+                    if (!sloped[i] || keep != null && keep[i]) continue;
+                    for (int k = 0; k < K; k++)
+                        for (int c = 0; c < 3; c++) f[k][i * 4 + c] = slope[i * K + k][c] / 255f * f[k][i * 4 + 3];
+                }
+
+                if (keep == null) keep = sloped;
+                else for (int i = 0; i < n; i++) keep[i] |= sloped[i];
                 int iters = 1 + Mathf.RoundToInt(2 * Mathf.Clamp01((smooth - 1.5f) / 10f));
                 var v = BurstOps.Rent4(n * K);
                 for (int k = 0; k < K; k++)

@@ -22,7 +22,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>関数ポインターを作れるのはメインスレッドだけなので、ビルドの始めに全部作っておく。</summary>
         internal static void Warm()
         {
-            foreach (var t in new[] { typeof(BurstOps), typeof(Flip), typeof(AstcBurst), typeof(DiceBurst), typeof(DetailFitBurst), typeof(ViewBurst), typeof(Upscaler), typeof(Core.SomBurst), typeof(VariantAligner), typeof(MirrorDetector) })
+            foreach (var t in new[] { typeof(BurstOps), typeof(Flip), typeof(AstcBurst), typeof(DiceBurst), typeof(DetailFitBurst), typeof(GradientBurst), typeof(ViewBurst), typeof(Upscaler), typeof(Core.SomBurst), typeof(VariantAligner), typeof(MirrorDetector) })
                 System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(t.TypeHandle);
         }
 

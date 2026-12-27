@@ -167,10 +167,10 @@
             "More cells use more data and make the map more sensitive to compression errors. Wasted on images with few colors.");
 
         public static readonly LocText PaletteFormat = S("パレットの圧縮", "Palette compression",
-            "色違いごとの「色見本 (パレット)」を、スマホ向けの ASTC 形式で圧縮するかです。パレットはなめらかな色の地図なので、圧縮しても崩れにくく、容量の大きな部分 (セット全体の 2〜6 割) を減らせます。\n無圧縮 … 1 マス 4 バイト (32 x 32 で 1 色違いあたり 4 KB) / 4x4 … 4 分の 1 / 6x6 … 約 9 分の 1 / 8x8 … 16 分の 1 / 12x12 … 約 36 分の 1\n自動調整がオンなら、画像の複雑さから出発点を決め (単純 8x8・ふつう 6x6・色が豊か 4x4)、ビルドの中で目標の画質を満たす一番粗い形式を測って選びます (作り直しは不要なので速い)。\n品質レポートの画質は、圧縮して展開したパレットで測ります。PC 向け (ASTC が使えない GPU) には、圧縮して展開した色を無圧縮で持ちます。",
+            "色違いごとの「色見本 (パレット)」を、スマホ向けの ASTC 形式で圧縮するかです。パレットはなめらかな色の地図なので、圧縮しても崩れにくく、容量の大きな部分 (セット全体の 2〜6 割) を減らせます。\n無圧縮 … 1 マス 4 バイト (32 x 32 で 1 色違いあたり 4 KB) / 4x4 … 4 分の 1 / 6x6 … 約 9 分の 1 / 8x8 … 16 分の 1 / 12x12 … 約 36 分の 1\n自動調整がオンなら、画像の複雑さから出発点を決め (単純 8x8・ほか 4x4)、ビルドの中で目標の画質を満たす一番粗い形式を測って選びます (作り直しは不要なので速い)。\n品質レポートの画質は、圧縮して展開したパレットで測ります。PC 向け (ASTC が使えない GPU) には、圧縮して展開した色を無圧縮で持ちます。",
             "数字を大きくするほどパレットが小さくなります。",
             "数字を大きくするほど、パレットの色が少しずつずれます (無圧縮と比べて、4x4 で 0.4〜1.0 dB ほど)。色の差が大きいパレットほどずれやすく、広いグラデーションに境目の線が出ることがあります。自動調整がオフでも、選んだ形式で境目の線がはっきり増える (なめらかな所の 1 % 以上で、無圧縮の 2 倍以上) ときは、増える容量がインデックスの 6 % 以内なら細かい形式で作り、品質レポートに書きます (項目を「固定する」と、選んだ形式のままにします)。",
-            "Whether each variant's color sample sheet (palette) is compressed with ASTC for mobile. Palettes are smooth color maps, so they survive compression well, and they are a large part of the set (20-60%).\nUncompressed … 4 bytes per cell (4 KB per variant at 32 x 32) / 4x4 … a quarter / 6x6 … about 1/9 / 8x8 … 1/16 / 12x12 … about 1/36\nWith auto-tune on, the starting point comes from the image complexity (simple 8x8, normal 6x6, rich colors 4x4), and the coarsest format that meets the target is measured and chosen during the build (fast, no rebuild).\nThe quality report measures the compressed-and-decoded palette. For PC (GPUs without ASTC), the decoded colors are stored uncompressed.",
+            "Whether each variant's color sample sheet (palette) is compressed with ASTC for mobile. Palettes are smooth color maps, so they survive compression well, and they are a large part of the set (20-60%).\nUncompressed … 4 bytes per cell (4 KB per variant at 32 x 32) / 4x4 … a quarter / 6x6 … about 1/9 / 8x8 … 1/16 / 12x12 … about 1/36\nWith auto-tune on, the starting point comes from the image complexity (8x8 for simple images, otherwise 4x4), and the coarsest format that meets the target is measured and chosen during the build (fast, no rebuild).\nThe quality report measures the compressed-and-decoded palette. For PC (GPUs without ASTC), the decoded colors are stored uncompressed.",
             "Larger numbers make the palette smaller.",
             "Larger numbers shift the palette colors slightly (about 0.4-1.0 dB at 4x4 compared with uncompressed). Palettes with large color differences shift more and can put lines into wide gradients. Even with auto-tune off, when the chosen format clearly adds lines (over 1% of smooth areas and over twice uncompressed), a finer format is used if it adds at most 6% of the index size, and the quality report says so (lock the field to keep your choice).");
 
@@ -431,20 +431,20 @@
             "Fine texture and intended dithering may be slightly lost.");
 
         public static readonly LocText OptimizeSmooth = S("似た色をならす (ΔE)", "Smooth similar colors (ΔE)",
-            "ビルドの最初に、見分けにくい色の揺れ・ノイズ・ディザを均します。となりの画素との色の差がこの値くらいまでを「同じ色の揺れ」とみなします (ΔE 0〜12。既定 4。0 = しない)。線や模様など、差がこれより大きい所は残します。全部の色違いをまとめて加工し、不透明度は変えません。",
+            "ビルドの最初に、見分けにくい色の揺れ・ノイズ・ディザを均します。となりの画素との色の差がこの値くらいまでを「同じ色の揺れ」とみなします (ΔE 0〜12。既定 4。0 = しない)。線や模様など、差がこれより大きい所は残します。大きなグラデーションの一部は見分けて、色の傾きに沿って均します (段になりません)。全部の色違いをまとめて加工し、不透明度は変えません。",
             "ノイズやディザが消えて圧縮のノイズが減り、ブロックの共有・縮小記録もされやすくなります。",
             "細かい質感や意図したディザも均されます。上げすぎるとのっぺりします。絵の大半 (6 割以上) がなだらかなグラデーションなら、その所の細かな揺れは均しません (ディザの役をしていて、均すと色の段が見えるため)。",
-            "At the start of the build, evens out barely visible color wobble, noise and dithering. Neighboring pixels whose color differs by up to about this much count as the same color wobbling (ΔE 0–12, default 4, 0 = off). Lines and patterns that differ more are kept. All variants are processed together, and opacity is unchanged.",
+            "At the start of the build, evens out barely visible color wobble, noise and dithering. Neighboring pixels whose color differs by up to about this much count as the same color wobbling (ΔE 0–12, default 4, 0 = off). Lines and patterns that differ more are kept. Parts of a large gradient are detected and smoothed along its slope, so no steps appear. All variants are processed together, and opacity is unchanged.",
             "Removes noise and dithering, reducing compression noise and making block sharing and shrinking more likely.",
             "Fine texture and intended dithering are smoothed too; too high looks flat. When most of the picture (60% or more) is gentle gradients, their fine variation is kept (it acts as dithering; smoothing it makes color steps visible).");
 
         public static readonly LocText OptimizeFlat = S("平らな所を 1 色にそろえる (ΔE)", "Unify flat areas (ΔE)",
-            "塗りつぶしの所に残ったわずかな揺れを、まわりの平均の色にそろえます。色の揺れがこの値以下の所を「平ら」とみなします (ΔE 0〜3。既定 0.5。0 = しない)。",
+            "塗りつぶしの所に残ったわずかな揺れを、まわりの平均の色にそろえます。色の揺れがこの値以下の所を「平ら」とみなします (ΔE 0〜3。既定 0.5。0 = しない)。大きなグラデーションの一部とわかった所は、1 色にそろえません。",
             "塗りつぶしの所がきれいに 1 色になり、小さく記録できます。",
-            "上げすぎると、ごく薄いグラデーションが段になって見えることがあります。",
-            "Replaces the faint wobble left in filled areas with the local average color. Areas whose colors vary by at most this much count as flat (ΔE 0–3, default 0.5, 0 = off).",
+            "上げすぎると、見分けられないほど薄い、または狭いグラデーションが段になって見えることがあります。",
+            "Replaces the faint wobble left in filled areas with the local average color. Areas whose colors vary by at most this much count as flat (ΔE 0–3, default 0.5, 0 = off). Parts of a large gradient are detected and never unified.",
             "Filled areas become truly one color and are stored small.",
-            "Too high can turn very faint gradients into visible steps.");
+            "Too high can turn gradients that are too faint or too small to detect into visible steps.");
 
         public static readonly LocText OptimizeMirror = S("線対称の差をそろえる (ΔE)", "Even out mirrored pixels (ΔE)",
             "線対称の絵で、左右 (上下) で対になる画素の色の差がこの値以下なら、間の色にそろえます (ΔE 0〜6。既定 2。0 = しない)。線対称でない絵では何もしません。",
