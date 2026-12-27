@@ -24,7 +24,7 @@ namespace SpriteVariantCompressor.Editor
         static float Round(float v, float step) => (float)Math.Round(Math.Round(v / step) * step, 3);
 
         /// <summary>インデックスの圧縮のブロックを 1 段細かく (step = −1)・粗く (+1) したもの。無ければ null。</summary>
-        static SVCFormat? Step(SVCFormat f, int step)
+        internal static SVCFormat? Step(SVCFormat f, int step)
         {
             var sizes = new[] { 4, 5, 6, 8, 10, 12 };
             int i = Array.IndexOf(sizes, SVCFormats.Block(f)) + step;
@@ -45,10 +45,10 @@ namespace SpriteVariantCompressor.Editor
             bool point = s.filterMode == SVCFilter.Point;
             // 容量を増やさないもの (時間だけ)
             if (!shift && !s.alignVariants && (f?.variants ?? 2) >= 2) list.Add(I(true, nameof(s.alignVariants), true, "位置のずれた色違いが崩れなくなります。", "Misaligned variants stop breaking."));
-            if (s.compressionQuality < 100) list.Add(I(true, nameof(s.compressionQuality), 100, "容量は変わりません。ビルドの時間だけ延びます。", "The size stays the same; only the build takes longer."));
-            if (s.gridSearch < 30 && s.diceBlockSize >= 0) list.Add(I(true, nameof(s.gridSearch), 30, "容量は増えません。ビルドの時間だけ延びます。", "The size does not grow; only the build takes longer."));
+            if (s.compressionQuality < 100) list.Add(I(true, nameof(s.compressionQuality), 100, "ビルドの時間だけ延びます。", "Only the build takes longer."));
+            if (s.gridSearch < 30 && s.diceBlockSize >= 0) list.Add(I(true, nameof(s.gridSearch), 30, "ビルドの時間だけ延びます。", "Only the build takes longer."));
             if (!shift && !s.noVariants && s.paletteRefinePasses < 2) list.Add(I(true, nameof(s.paletteRefinePasses), 2, "ほとんどの画像で色が元に近づきます。ビルドの時間だけ延びます。", "Colors get closer to the original for most images; only the build takes longer."));
-            if (point && !s.noPadding) list.Add(I(true, nameof(s.noPadding), true, "ポイント (補間なし) では画質が同じまま小さくなります。", "With Point the quality is the same, and it gets smaller."));
+            if (point && !s.noPadding) list.Add(I(true, nameof(s.noPadding), true, "ポイント (補間なし) では、のりしろが要りません。", "Padding isn't needed with Point."));
             if (!point && s.noPadding) list.Add(I(true, nameof(s.noPadding), false, "補間して描くので、区間の境目に出る細い筋が消えます。", "With filtering, this removes thin lines at area borders."));
             // 容量が増えるもの
             if (s.autoTune && s.autoTuneMinDb < 3f) list.Add(I(false, nameof(s.autoTuneMinDb), Round(s.autoTuneMinDb + 0.5f, 0.1f), "自動調整が、より画質の高い設定を選ぶようになります。", "Auto-tune will choose higher-quality settings."));
@@ -82,17 +82,16 @@ namespace SpriteVariantCompressor.Editor
             float margin = Margin(r);
             bool point = s.filterMode == SVCFilter.Point;
             // 画質に影響しないもの
-            if (point && !s.noPadding) list.Add(I(true, nameof(s.noPadding), true, "ポイント (補間なし) では見た目が同じまま、目安 5〜10 % 小さくなります。", "With Point the look is the same, and it gets roughly 5-10 % smaller."));
+            if (point && !s.noPadding) list.Add(I(true, nameof(s.noPadding), true, "ポイント (補間なし) では、のりしろが要りません。目安 5〜10 % 小さくなります。", "Padding isn't needed with Point. Roughly 5-10 % smaller."));
             if (!s.lz4AwareCost) list.Add(I(true, nameof(s.lz4AwareCost), true, "配布時の圧縮まで見て、小さくなる方を選びます。", "Picks what ends up smaller after distribution compression."));
             if (!shift && !s.cropToContent) list.Add(I(true, nameof(s.cropToContent), true, "まわりの透明な所を記録しません。", "The transparent margin is not stored."));
             if (s.diceBlockSize < 0) list.Add(I(true, nameof(s.diceBlockSize), 0, "透明な所を除いて詰めます。", "Packs the image without its transparent areas."));
             if (!s.reuseBlocks && s.diceBlockSize >= 0) list.Add(I(true, nameof(s.reuseBlocks), true, "同じ絵のブロックを 1 つにまとめます。", "Identical blocks are stored once."));
-            if (s.gridSearch < 30 && s.diceBlockSize >= 0) list.Add(I(true, nameof(s.gridSearch), 30, "画質は変わりません。ビルドの時間だけ延びます。", "The quality stays the same; only the build takes longer."));
+            if (s.gridSearch < 30 && s.diceBlockSize >= 0) list.Add(I(true, nameof(s.gridSearch), 30, "ビルドの時間だけ延びます。", "Only the build takes longer."));
             if (!s.noVariants && !s.HasBase && f != null && f.variants == 1) list.Add(I(true, nameof(s.noVariants), true, "色違いを作る予定がなければ、パレットの分だけ小さく、色も元画像に近くなります。あとから色違いを足すなら、スキップしてください。", "If no color variants are planned, this drops the palette and brings colors closer to the original. Skip it if you will add variants later."));
             // 画質が少し下がるもの (目安より余裕があるほど先に)
             if (s.autoTune && s.autoTuneMinDb > -3f) list.Add(I(false, nameof(s.autoTuneMinDb), Round(s.autoTuneMinDb - 0.5f, 0.1f), "自動調整が、より小さい設定を選ぶようになります。", "Auto-tune will choose smaller settings."));
             if (!float.IsNaN(margin) && margin >= 1.5f && Step(s.indexBlock, 1) is SVCFormat coarse) list.Add(I(false, nameof(s.indexBlock), coarse, $"前のビルドは、目安の画質より {margin:0.0} dB 高く、余裕があります。", $"The last build was {margin:0.0} dB above the reference, so there is room."));
-            if (s.noVariants && !s.autoTune && s.rdoDeltaE <= 1f && s.sizeTarget == 0) list.Add(I(false, nameof(s.autoTune), true, "画質を目安とそろえたまま、配布サイズを減らす設定を探します。ビルドの時間は延びます。", "Searches for settings that cut the distribution size while keeping quality near the reference. The build takes longer."));
             // オリジナル維持度は RDO も決めるので、RDO より先に尋ねる
             if (s.reuseBlocks && s.originalFidelity > 50) list.Add(I(false, nameof(s.originalFidelity), Mathf.Max(50, s.originalFidelity - 25), "共有が増え、RDO も強くなります。", "More is shared and RDO gets stronger."));
             if (s.rdoDeltaE < 2f && !(s.noVariants && s.sizeTarget > 0)) list.Add(I(false, nameof(s.rdoDeltaE), Mathf.Min(2f, Round(s.rdoDeltaE + 0.5f, 0.05f)), "配布時の圧縮で縮みやすくなります。", "Compresses better for distribution."));

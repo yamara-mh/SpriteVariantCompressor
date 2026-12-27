@@ -115,6 +115,8 @@ namespace SpriteVariantCompressor.Editor
 
         static bool Has(string text, string word) => text != null && text.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0;
 
+        /// <summary>日本語の項目名 (日本語の資料の見出しを指すのに使う)。</summary>
+        internal string Ja => _ja;
         public string Text => SVCLoc.IsJapanese ? _ja : _en;
         public string Tooltip => SVCLoc.DetailedHints ? (SVCLoc.IsJapanese ? _tipJa : _tipEn) : (SVCLoc.IsJapanese ? Short(_tipJa, true) : Short(_tipEn, false));
 

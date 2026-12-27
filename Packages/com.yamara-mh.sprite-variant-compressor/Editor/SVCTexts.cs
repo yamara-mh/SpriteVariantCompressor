@@ -43,6 +43,10 @@
             "ビルドせずに、画像の特徴・最低限と目標の画質・オリジナル維持度から各種の値を決めて設定に入れます (自動調整の最初の設定と同じ)。決めた値でそのまま作れるよう、自動調整はオフにします。",
             "Without building, sets the values from the image's features, the minimum and goal quality and original fidelity (the same as auto-tune's starting point). Auto-tune is turned off so you can build with these values as they are.");
 
+        public static readonly LocText Help = new LocText("ヘルプ", "Help",
+            "困っていることを選ぶと、それに効く項目を 1 つずつ尋ねます。「はい」で設定、「スキップ」で次へ、「やめる」で終わります (それまでに「はい」にした分は残ります)。もっと変えたいときは、同じものをもう一度選んでください。",
+            "Pick a problem to be asked one by one about the settings that help with it. Yes applies it, Skip moves on, Stop ends (what you accepted is kept). Pick the same entry again to go further.");
+
         public static readonly LocText RecommendQuality = new LocText("1 つずつ確認しながら設定", "Confirm one by one",
             "画像の特徴・今の設定・前のビルドの結果から、画質を上げられそうな項目を 1 つずつ尋ねます。「はい」で設定、「スキップ」で次へ、「やめる」で終わります (それまでに「はい」にした分は残ります)。容量が増えない項目を先に尋ねます。",
             "Asks one by one about settings that could improve quality, from the image's features, the current settings and the last build. Yes applies it, Skip moves on, Stop ends (what you accepted is kept). Settings that don't increase size come first.");
@@ -418,7 +422,7 @@
             "Higher gives better quality at the same size.",
             "Higher builds take longer. Lower it to around 50 only when building many sets for testing.");
 
-        public static readonly LocText OptimizeEnabled = S("最適加工を使う", "Use image optimization",
+        public static readonly LocText OptimizeEnabled = S("最適加工を行う", "Optimize the image",
             "ビルドの最初に、圧縮やブロックの共有で扱いやすいように、元画像をわずかに描き直します (元のファイルは変えません)。オフにすると下の項目をまとめて使わなくなり、値は残るので、オンに戻せば元どおりです。",
             "ノイズや小さな揺れが減り、共有・縮小できる所が増えて容量が減ります。",
             "細かい質感や、意図したディザが少し失われることがあります。",

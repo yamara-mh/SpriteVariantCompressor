@@ -237,7 +237,7 @@ namespace SpriteVariantCompressor.Editor
         public float seamBlend = 1f;
         // ---- 画像の最適加工: ASTC・ブロックの共有で扱いやすいように、元画像を少しだけ描き直す (最初に行う)。処理ごとに強さを決める。
         // 色の差はどれも ΔE (CIE76)。0.108 までの「最適加工度」から読み替えた値は SetOptimize (SpriteVariantBuildSettings.Optimize.cs)
-        public bool optimizeEnabled = true;     // 最適加工を使う (false なら、下の 7 項目の値は残したまま使わない)
+        public bool optimizeEnabled = true;     // 最適加工を行う (false なら、下の 7 項目の値は残したまま使わない)
         public float optimizeSmoothDeltaE = 4f;  // 似た色をならす: となりの画素との差がこのくらいまでなら混ぜる (0 = しない)
         public float optimizeFlatDeltaE = 0.5f;  // 平らな所のノイズを消す: 平面からのずれがこれ未満の画素を平面に合わせ、平らな所を 1 色にする (0 = しない)
         public float optimizeMirrorDeltaE = 2f;  // 左右 (上下) の色をそろえる: 対称な位置の画素との差がこれ以下なら、両方を平均の色にする (0 = しない)
