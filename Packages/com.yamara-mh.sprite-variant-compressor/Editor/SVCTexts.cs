@@ -625,10 +625,10 @@
         public static readonly LocText SnapPaletteCoords = S("パレットの位置を丸める", "Snap palette lookups",
             "インデックスが指すパレットの位置を、一番近いマスの中心に丸めて読みます。オフなら値どおりの位置で読み、マスの間の色も混ぜて使います (ASTC の誤差でわずかにずれた分も、となりのマスの色が少し混ざります)。",
             "圧縮の誤差が半マス未満なら色が正確に戻ります。インデックスの誤差に強くなり、4 画素が同じ値になる所が増えて描画も少し軽くなります。",
-            "マスの間の色を使えないので、なめらかなグラデーションが段になることがあります。区画のマップの「描画結果」「差」で見比べてください。",
+            "マスの間の色を使えないので、なめらかなグラデーション (半透明へのぼかしも) が段になることがあります。なだらかなグラデーションが大半の絵は、オフにすると段が見えにくくなります (「画像の特徴から値を設定」がオフにします。パレットの大きさは 48 以下で)。輪郭や模様の多い絵は、オンの方がきれいです。区画のマップの「描画結果」「差」で見比べてください。",
             "Rounds the palette position the index points to to the nearest cell center. If off, the exact position is read and colors between cells are blended (small ASTC errors blend in a bit of the neighboring cell).",
             "Colors come back exactly when the compression error is under half a cell. More robust to index errors, and more places where all 4 pixels match, so drawing gets a bit lighter.",
-            "Colors between cells can't be used, so smooth gradients may band. Compare with the \"Rendered\" and \"Difference\" views of the area map.");
+            "Colors between cells can't be used, so smooth gradients (including fades to transparent) may band. Turn it off for pictures that are mostly gentle gradients (\"Set values from image features\" does so; keep the palette at 48 or smaller). Pictures with many outlines or patterns look better with it on. Compare with the \"Rendered\" and \"Difference\" views of the area map.");
 
         public static readonly LocText PixelsPerUnit = S("Pixels Per Unit を指定", "Set Pixels Per Unit",
             "オフなら先頭の元画像の Sprite と同じ値を使います。編集用の画像で取り込んだ値があればそちらが優先です。",

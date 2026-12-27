@@ -117,6 +117,7 @@ namespace SpriteVariantCompressor.Editor
             public float opaqueRatio;      // 少しでも不透明な画素の割合
             public float gradientRatio;    // なめらかなグラデーション (明るさが少しずつ変わる) の画素の割合
             public float edgeRatio;        // 色違いで明暗が大きく違う境目の画素の割合
+            public bool gentle;            // なだらかなグラデーションが大半の絵 (6 割以上)
             public int distinctColors;     // 色違いをまとめた色の種類数 (目安)
             public float lumStd;           // 明るさのばらつき (0〜1、全画素・全色違い)
             public float satMean;          // 彩度の平均 (0〜1)
@@ -344,6 +345,7 @@ namespace SpriteVariantCompressor.Editor
                 opaqueRatio = opaque / (float)Math.Max(1, W * H),
                 gradientRatio = grad / (float)Math.Max(1, opaque),
                 edgeRatio = edge / (float)Math.Max(1, opaque),
+                gentle = K > 1 && SpriteVariantBuilder.IsGentleImage(src, W, H, out _),
                 distinctColors = colors.Count,
                 mirrorScore = mir.score,
                 mirrorAxis = (int)mir.axis,
@@ -386,6 +388,10 @@ namespace SpriteVariantCompressor.Editor
             s.paletteRefinePasses = 2;
             // ベタ塗り・模様の多い画像は、マップをよくなめらかにすると少し良くなる
             s.smoothIterations = IsGradient(f) ? 30 : 60;
+
+            // なだらかなグラデーションが大半の絵は、マスの間の色も使う (色や不透明度の段が見えにくい)。輪郭や模様の多い絵では
+            // 圧縮の誤差に弱くなって 平均 0.1〜0.9 dB 下がるので、変えない
+            if (f.gentle && s.gridSize <= 48) s.snapPaletteCoords = false;
 
             float ph = Photoness(f);
             // 学習の仕上げ: 写真調は色を細かく分ける (小さく)、イラスト調はパレットをなめらかに (大きく)。ベタ塗りは色が少ないので既定

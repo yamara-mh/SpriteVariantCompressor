@@ -50,11 +50,40 @@ namespace SpriteVariantCompressor.Editor
                     for (int d = 0; d < D; d++) nodes[d * GG + i] = Math.Max(0, Math.Min(1, cells[i * D + d]));
             }
 
-            CellTable(CellTable t, float[] nodes, float[] X)
+            CellTable(CellTable t, float[] nodes, float[] X, int G)
             {
-                (G, K, gw, piece) = (t.G, t.K, t.gw, t.piece);
+                (this.G, K, gw, piece) = (G, t.K, t.gw, t.piece);
                 this.nodes = nodes;
                 this.X = X;
+            }
+
+            /// <summary>パレットを読む位置を丸めないとき、マスの間を何等分して調べるか (1〜4。細かいほど画質が良いが、
+            /// 調べる位置の数が時間とメモリに効くので、1 辺 FineMax まで。49 以上のパレットは分けず、一番近いマスの色とみなす)。</summary>
+            public static int Steps(int G, bool snap) => snap ? 1 : Math.Max(1, Math.Min(MaxSteps, (FineMax - 1) / Math.Max(1, G - 1)));
+
+            internal static int FineMax = 96, MaxSteps = 4;
+
+            /// <summary>
+            /// パレットを読む位置を丸めないとき用: マスの間を steps 等分した位置の色 (GPU のバイリニアと同じ混ぜ方) を、細かいマスとして持つ表。
+            /// インデックスの値は一番近い細かいマスとして扱う。
+            /// </summary>
+            public CellTable Between(int steps)
+            {
+                if (steps <= 1) return this;
+                int F = (G - 1) * steps + 1, GG = G * G;
+                var n = new float[F * F * K * 4];
+                Parallel.For(0, K * 4, d =>
+                {
+                    for (int y = 0; y < F; y++)
+                        for (int x = 0; x < F; x++)
+                        {
+                            int x0 = Math.Min(x / steps, G - 2), y0 = Math.Min(y / steps, G - 2), o = d * GG + y0 * G + x0;
+                            float fx = x / (float)steps - x0, fy = y / (float)steps - y0;
+                            float a = nodes[o] + (nodes[o + 1] - nodes[o]) * fx, b = nodes[o + G] + (nodes[o + G + 1] - nodes[o + G]) * fx;
+                            n[d * F * F + y * F + x] = a + (b - a) * fy;
+                        }
+                });
+                return new CellTable(this, n, X, F);
             }
 
             /// <summary>誤差を ΔE の 2 乗で測る表 (値を (L*, a*, b*) × 不透明度、不透明度 × 100 にしたもの)。</summary>
@@ -74,7 +103,7 @@ namespace SpriteVariantCompressor.Editor
                     BurstOps.Return(lab);
                 }
 
-                return new CellTable(this, n, BurstOps.LabPremul(X, lut, true));
+                return new CellTable(this, n, BurstOps.LabPremul(X, lut, true), G);
             }
 
             internal unsafe AstcBurst.Cells Ptr(float* n, float* x, float* g, int* p) => new AstcBurst.Cells { nodes = n, X = x, gw = g, piece = p, GG = G * G, K = K };
