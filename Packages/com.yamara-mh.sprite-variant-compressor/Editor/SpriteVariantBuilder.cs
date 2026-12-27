@@ -278,7 +278,7 @@ namespace SpriteVariantCompressor.Editor
             // 使っていない項目は文字列に入れない (結果に関わらないので、作り直しにならないように)
             string json = JsonUtility.ToJson(hs).Replace("\"presetGuid\":\"\",\"lockedFields\":[],\"autoBounds\":[],", "").Replace("\"useSkinning\":false,", "");
             // 持ち方は、決まった結果だけを見る
-            json = MethodFields.Replace(json, "").Replace("\"optimizeEnabled\":true,", "").Replace("\"optimizeEnabled\":false,", "");
+            json = MethodFields.Replace(json, "").Replace("\"sourceAntialias\":0,", "").Replace("\"optimizeEnabled\":true,", "").Replace("\"optimizeEnabled\":false,", "");
             if (UsesShared(settings, sourcePaths.Count)) json += "shift";
             else json = SharedFields.Replace(json, "");
             h.Append(json);
@@ -682,6 +682,12 @@ namespace SpriteVariantCompressor.Editor
                         if (Retouch.Check(r, W, H) is string bad) log.AppendLine($"  retouch skipped: {r.tool} ({r.x}, {r.y}): {bad}");
                     System.Threading.Tasks.Parallel.For(0, K, k => src[k] = Retouch.Apply(src[k], W, H, settings.retouch, k));
                     Lap($"retouch ({settings.retouch.Count})");
+                }
+
+                if (AntiAlias.Strength(settings) > 0)
+                {
+                    for (int k = 0; k < K; k++) src[k] = AntiAlias.Source(src[k], W, H, sources[k], settings, k);
+                    Lap("smooth jagged edges");
                 }
 
                 // ---------------------------------------------------------- 縮小 (「縮小率」。追加の色違いはベースと同じ)

@@ -298,6 +298,8 @@ namespace SpriteVariantCompressor.Editor
         // 縮小率 (0.1〜1): 元画像をこの大きさに縮小してから作る。表示の大きさは変わらないよう Pixels Per Unit も同じ割合で小さくする
         public float downscale = 1f;
         public SVCDownscale downscaleMethod = SVCDownscale.Fit;
+        // 輪郭のギザギザをならす強さ (0〜100、0 = しない): 縮小する前の元画像を、線に沿ってならす (AntiAlias)。FSR 1 は、階段状の輪郭をそのまま強めるため
+        public int sourceAntialias;
         /// <summary>縮小したときの元の解像度に当たる拡大記録の倍率 (1 / 縮小率。縮小しないなら 0)。</summary>
         public float OriginalMagnifyFactor => downscale < 0.999f ? 1f / Mathf.Max(0.1f, downscale) : 0f;
         /// <summary>拡大記録の倍率の決め方 (ブロック基準・容量優先のどちらでもない値は、ブロック基準として読む)。</summary>

@@ -174,6 +174,14 @@
             "Larger numbers make the palette smaller.",
             "Larger numbers shift the palette colors slightly (about 0.4-1.0 dB at 4x4 compared with uncompressed). Palettes with large color differences shift more and can put lines into wide gradients. Even with auto-tune off, when the chosen format clearly adds lines (over 1% of smooth areas and over twice uncompressed), a finer format is used if it adds at most 6% of the index size, and the quality report says so (lock the field to keep your choice).");
 
+        public static readonly LocText SourceAntialias = S("輪郭のギザギザをならす", "Smooth jagged edges",
+            "元画像の輪郭や線のギザギザ (アンチエイリアスのかかっていない階段状の所) を、線に沿ってならしてから作ります (0〜100。既定 0 = しない)。\n線と交わる向きにはぼかさないので、輪郭のくっきりさはほとんど変わりません。がたつきの目立つ所ほど強くかかります。手直しで「ならさない所」にした範囲はそのままです。\n補間なし (ポイント) では使いません。",
+            "FSR 1 は、なめらかな輪郭を前提に境目をくっきりさせるので、ギザギザの絵を拡大すると階段のまま強調されます。先にならしておくと、大きく表示したときの輪郭や線がなめらかになります。",
+            "もともと輪郭のなめらかな絵に使うと、角や細かい模様が丸くなり、元の絵から離れます。ギザギザの目立つ絵だけ、25〜50 くらいから試してください。品質レポートは、ならした絵を元画像とみなして測ります。",
+            "Smooths the jaggies of outlines and lines (stair steps without anti-aliasing) in the source along the lines before building (0-100, default 0 = off).\nIt does not blur across the lines, so edges stay about as crisp. The more visible the steps, the stronger it works. Areas marked \"keep\" in the retouch list are left alone.\nNot used with Point (no filter).",
+            "FSR 1 sharpens edges on the assumption that they are smooth, so enlarging a jagged picture emphasizes the steps. Smoothing first makes outlines and lines clean when shown large.",
+            "On pictures whose edges are already smooth, corners and fine patterns get rounder and drift from the original. Try 25-50 only on visibly jagged pictures. The quality report treats the smoothed picture as the source.");
+
         public static readonly LocText Crop = S("透明な外側を切り取る", "Crop transparent border",
             "すべての色違いで完全に透明な外側の部分を切り取ってからインデックスを作ります。表示される位置はずれません。",
             "透明な余白が多い画像では、インデックスが小さくなります。",
