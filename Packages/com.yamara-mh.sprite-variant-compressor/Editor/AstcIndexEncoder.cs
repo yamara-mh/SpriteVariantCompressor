@@ -157,8 +157,10 @@ namespace SpriteVariantCompressor.Editor
                 {
                     cells = cells.Ptr(pn, px, pg, pp), cfg = pc, I = pi, seeds = ps, pa = pa, pb = pb, cell16 = p16, cellOf = p8, dec = pd, best = pr,
                     nCfg = configs.Length, nPart = pool.seeds.Length, w = w, h = h, bs = bs, G = G, effort = effort,
+                    scratch = BurstOps.Scratch.Make(AstcBurst.IndexScratch(bs, G), nb),
                 };
                 BurstOps.Run(AstcBurst.IndexF, ref ctx, nb);
+                ctx.scratch.Free();
             }
 
             Parallel.For(0, nb, b =>

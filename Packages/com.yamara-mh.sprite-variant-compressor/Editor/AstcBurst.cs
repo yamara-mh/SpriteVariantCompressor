@@ -114,7 +114,10 @@ namespace SpriteVariantCompressor.Editor
             public Best* best;
             public int nCfg, nPart, w, h, bs, G;
             public float effort;
+            public BurstOps.Scratch scratch; // 1 つの大きさは IndexScratch
         }
+
+        internal static long IndexScratch(int bs, int G) => (bs * bs * (long)(G * G) + bs * bs * 12 + 1024) * 4;
 
         struct S
         {
@@ -490,8 +493,7 @@ namespace SpriteVariantCompressor.Editor
         {
             ref var x = ref *(IndexCtx*)ctx;
             int bs = x.bs, T = bs * bs, G = x.G, GG = G * G, bx = (x.w + bs - 1) / bs, x0 = b % bx * bs, y0 = b / bx * bs;
-            long size = (T * (long)GG + T * 12 + 1024) * 4;
-            var mem = (float*)UnsafeUtility.Malloc(size, 64, Allocator.Persistent);
+            var mem = (float*)x.scratch.Take(out int slot);
             var m = mem + T * GG;
             var k = new S { T = T, G = G, GG = GG, bs = bs, tab = mem, cell16 = x.cell16, I = x.I, best = x.best + b };
             k.tu = m; m += T;
@@ -569,7 +571,7 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
-            UnsafeUtility.Free(mem, Allocator.Persistent);
+            x.scratch.Give(slot);
         }
 
         // ================================================================== インデックスの RDO (前のブロックのくり返し)

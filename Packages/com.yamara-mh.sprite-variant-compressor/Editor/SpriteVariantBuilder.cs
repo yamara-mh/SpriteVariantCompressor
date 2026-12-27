@@ -230,6 +230,7 @@ namespace SpriteVariantCompressor.Editor
                     {
                         res.error = e;
                         Debug.LogException(e);
+                        if (e is BurstOps.WorkerStalledException) cancelled = true; // 残りも作れないので続けない
                     }
                 }
             }

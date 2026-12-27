@@ -85,7 +85,12 @@ namespace SpriteVariantCompressor.Editor
                     var c = new Ctx { src = (float4*)s, dst = o, model = m, tiles = t, w = _w, h = _h, nx = _nx };
                     int done = RunGpu(ref c, list.Length);
                     c.tiles = t + done;
-                    if (done < list.Length) BurstOps.Run(TileF, ref c, list.Length - done);
+                    if (done < list.Length)
+                    {
+                        c.scratch = BurstOps.Scratch.Make(UpscaleBurst.ScratchSize, list.Length - done);
+                        BurstOps.Run(TileF, ref c, list.Length - done);
+                        c.scratch.Free();
+                    }
                 }
 
                 return list.Length;
@@ -159,6 +164,7 @@ namespace SpriteVariantCompressor.Editor
             // GPU で計算するときだけ: 区画ごとに 2 枚分の入力、区画の絵の番号 (Prepare では枚数、Compose では 先頭 × 2 + 不透明度があるか。-1 = 済み)、計算した絵
             public float4* input, output;
             public int* jobs;
+            public BurstOps.Scratch scratch; // CPU で計算するときだけ
         }
 
         static readonly FunctionPointer<BurstOps.Kernel> TileF = BurstOps.Compile(UpscaleBurst.RunTile);
@@ -168,7 +174,10 @@ namespace SpriteVariantCompressor.Editor
         [BurstCompile(CompileSynchronously = true)]
         static class UpscaleBurst
         {
-            const int In = Tile + 2 * Margin;
+            const int In = Tile + 2 * Margin, N6 = In - 12, Work = N6 * N6 * 256;
+
+            /// <summary>RunTile の作業用のメモリ: 途中の計算 2 つと、色・不透明度の絵。</summary>
+            internal static long ScratchSize => Work * 8L + sizeof(float3) * Tile * Tile * 8L;
 
             [BurstCompile(CompileSynchronously = true, FloatMode = FloatMode.Fast), MonoPInvokeCallback(typeof(BurstOps.Kernel))]
             internal static void RunTile(void* ctx, int index)
@@ -177,9 +186,8 @@ namespace SpriteVariantCompressor.Editor
                 var src = stackalloc float4[In * In];
                 if (Read(ref c, index, src, out float4 lo, out float4 hi)) return;
 
-                const int N6 = In - 12, Work = N6 * N6 * 256;
-                float* a = (float*)UnsafeUtility.Malloc(Work * 4L, 64, Allocator.Persistent), b = (float*)UnsafeUtility.Malloc(Work * 4L, 64, Allocator.Persistent);
-                var rgb = (float3*)UnsafeUtility.Malloc(sizeof(float3) * Tile * Tile * 4L, 64, Allocator.Persistent);
+                float* a = (float*)c.scratch.Take(out int slot), b = a + Work;
+                var rgb = (float3*)(b + Work);
                 bool flatAlpha = hi.w - lo.w < 0.5f / 255f;
                 Color(src, a);
                 Net(c.model, a, b, rgb);
@@ -187,7 +195,7 @@ namespace SpriteVariantCompressor.Editor
                 if (!flatAlpha)
                 {
                     // 不透明度は、灰色の絵として別に拡大する
-                    al = (float3*)UnsafeUtility.Malloc(sizeof(float3) * Tile * Tile * 4L, 64, Allocator.Persistent);
+                    al = rgb + Tile * Tile * 4;
                     Alpha(src, a);
                     Net(c.model, a, b, al);
                 }
@@ -200,10 +208,7 @@ namespace SpriteVariantCompressor.Editor
                         c.dst[(oy + y) * c.w * 2 + ox + x] = Join(rgb[i], flatAlpha ? lo.w : math.csum(al[i]) / 3);
                     }
 
-                UnsafeUtility.Free(a, Allocator.Persistent);
-                UnsafeUtility.Free(b, Allocator.Persistent);
-                UnsafeUtility.Free(rgb, Allocator.Persistent);
-                if (al != null) UnsafeUtility.Free(al, Allocator.Persistent);
+                c.scratch.Give(slot);
             }
 
             /// <summary>区画の、2 倍の絵の中での範囲。</summary>
