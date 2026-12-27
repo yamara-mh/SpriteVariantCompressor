@@ -1174,7 +1174,7 @@ namespace SpriteVariantCompressor.Editor
                     {
                         if (!Care(p, k)) continue;
                         any = true;
-                        ok = X[p * DR + k * 4 + 3] >= 0.98f;
+                        ok = X[p * DR + k * 4 + 3] >= HalftoneMinAlpha;
                     }
 
                     if (!ok || !any) continue;
@@ -1190,7 +1190,8 @@ namespace SpriteVariantCompressor.Editor
                             int q = qy * w + qx;
                             if (piece != null && piece[q] != piece[p]) continue;
                             float a = l[p * 3] - l[q * 3], b = l[p * 3 + 1] - l[q * 3 + 1], c = l[p * 3 + 2] - l[q * 3 + 2];
-                            if (a * a + b * b + c * c > e2)
+                            float d = (X[p * DR + k * 4 + 3] - X[q * DR + k * 4 + 3]) * 100;
+                            if (a * a + b * b + c * c + d * d > e2)
                             {
                                 ok = false;
                                 break;
