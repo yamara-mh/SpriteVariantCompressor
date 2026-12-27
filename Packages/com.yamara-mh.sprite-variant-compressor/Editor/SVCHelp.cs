@@ -109,7 +109,7 @@ namespace SpriteVariantCompressor.Editor
             PaletteFormat = nameof(SpriteVariantBuildSettings.paletteFormat), Rdo = nameof(SpriteVariantBuildSettings.rdoDeltaE),
             SizeTarget = nameof(SpriteVariantBuildSettings.sizeTarget), Uniform = nameof(SpriteVariantBuildSettings.uniformBlockDeltaE),
             Downscale = nameof(SpriteVariantBuildSettings.downscale), DownscaleMethod = nameof(SpriteVariantBuildSettings.downscaleMethod),
-            Crop = nameof(SpriteVariantBuildSettings.cropToContent), Align = nameof(SpriteVariantBuildSettings.alignVariants),
+            Antialias = nameof(SpriteVariantBuildSettings.sourceAntialias), Crop = nameof(SpriteVariantBuildSettings.cropToContent), Align = nameof(SpriteVariantBuildSettings.alignVariants),
             Optimize = nameof(SpriteVariantBuildSettings.optimizeEnabled), Smooth = nameof(SpriteVariantBuildSettings.optimizeSmoothDeltaE),
             Flat = nameof(SpriteVariantBuildSettings.optimizeFlatDeltaE), MirrorEven = nameof(SpriteVariantBuildSettings.optimizeMirrorDeltaE),
             Redraw = nameof(SpriteVariantBuildSettings.optimizeRedrawPixels), Stray = nameof(SpriteVariantBuildSettings.optimizeStrayDeltaE),
@@ -333,6 +333,7 @@ namespace SpriteVariantCompressor.Editor
 
                 if (l.s.easuUse == SVCEasuUse.NotMagnified) l.Set(EasuUse, SVCEasuUse.Auto, true);
                 l.Up(Waifu2x, 25, 100);
+                l.Up(Antialias, 50, 100);
                 l.Up(Downscale, 0.25f, 1f);
                 l.Down(ShrinkDeltaE, 0.5f, 0.5f);
             }),
@@ -410,6 +411,7 @@ namespace SpriteVariantCompressor.Editor
             [(Downscale, true)] = ("縮小で失われる細部が減ります。容量は増えます。", "Less detail is lost to downscaling. The size grows."),
             [(Downscale, false)] = ("画素の数が減り、容量が大きく減ります。輪郭のはっきりしたイラストは、縮小しても比較的崩れにくいです。", "Fewer pixels, so the size drops a lot. Illustrations with clear outlines survive downscaling fairly well."),
             [(DownscaleMethod, true)] = ("色を混ぜずに縮小するので、ドットの色がにじみません。", "Downscales without blending, so pixel colors don't bleed."),
+            [(Antialias, true)] = ("元画像の輪郭がギザギザなら、先にならします。もともとなめらかな絵なら、スキップしてください。", "Smooths the outlines first if the source is jagged. Skip this if its edges are already smooth."),
             [(Crop, true)] = ("まわりの透明な所を記録しません。", "The transparent margin is not stored."),
             [(Align, true)] = ("位置のずれた色違いを、1 枚目に合わせます。", "Lines misaligned variants up with the first one."),
             [(Optimize, true)] = ("ノイズや小さな揺れが均され、共有・縮小できる所が増えます。", "Noise and small wobble are evened out, so more is shared and shrunk."),

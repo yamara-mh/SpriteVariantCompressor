@@ -19,7 +19,7 @@ DEFAULTS = {
     'indexBlock': 'ASTC 8x8', 'noVariants': 'オフ (色違いが 1 つのときだけ効く)',
     'gridSize': '32 × 32 (8〜72。設定画面では、パレットの圧縮で無駄の出ない大きさから選ぶ)', 'paletteFormat': 'ASTC 4x4', 'rdoDeltaE': 'ΔE 1 (0〜10)', 'uniformBlockDeltaE': 'ΔE 1 (0〜5)',
     'downscale': '1 (0.1〜1)', 'downscaleMethod': '復元に合わせて強調', 'optimizeEnabled': 'オン', 'optimizeSmoothDeltaE': 'ΔE 4 (0〜12。0 = しない)', 'optimizeFlatDeltaE': 'ΔE 0.5 (0〜3。0 = しない)', 'optimizeMirrorDeltaE': 'ΔE 2 (0〜6。0 = しない)',
-    'optimizeRedrawPixels': '3 画素 (0〜16。0 = しない)', 'optimizeStrayDeltaE': 'ΔE 80 (10〜100。100 = しない)', 'optimizeSpotDeltaE': 'ΔE 8 (1〜10。10 = しない)', 'optimizeSeamDeltaE': 'ΔE 8 (1〜10。10 = しない)', 'cropToContent': 'オフ',
+    'optimizeRedrawPixels': '3 画素 (0〜16。0 = しない)', 'optimizeStrayDeltaE': 'ΔE 80 (10〜100。100 = しない)', 'optimizeSpotDeltaE': 'ΔE 8 (1〜10。10 = しない)', 'optimizeSeamDeltaE': 'ΔE 8 (1〜10。10 = しない)', 'cropToContent': 'オフ', 'sourceAntialias': '0 (0〜100。0 = しない。ポイントでは出ない)',
     'useSkinning': 'オフ', 'alignVariants': 'オン', 'diceBlockSize': '16 px', 'reuseBlocks': 'オン', 'shareDeltaE': 'ΔE 3 (0〜30)',
     'mirrorDeltaE': 'ΔE 10 (0〜50)', 'mirrorFlipExceptDiff': 'オフ (オリジナル維持度 50 以下でオン。自動調整では線対称の一致度が維持度を超えたらオン)', 'noiseTolerance': '50 %',
     'shareByLines': 'オフ (オリジナル維持度 100 未満でオン)',

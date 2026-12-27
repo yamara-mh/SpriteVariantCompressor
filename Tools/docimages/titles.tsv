@@ -15,6 +15,7 @@ downscale	縮小率
 downscaleMethod	縮小のしかた
 optimizeEnabled	最適加工を行う
 optimizeSmoothDeltaE	似た色をならす (ΔE)
+sourceAntialias	輪郭のギザギザをならす
 cropToContent	透明な外側を切り取る
 useSkinning	Skinning Editor のデータを使う
 alignVariants	位置ズレを確認・補正

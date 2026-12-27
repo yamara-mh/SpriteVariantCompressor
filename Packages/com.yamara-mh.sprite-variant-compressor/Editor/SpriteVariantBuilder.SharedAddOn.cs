@@ -80,7 +80,7 @@ namespace SpriteVariantCompressor.Editor
                 full[k] = TextureUtil.ReadSourcePixels(sources[k], out int w, out int h);
                 if (k == 0) (fullW, fullH) = (w, h);
                 else if (w != fullW || h != fullH) throw new InvalidOperationException(SVCLoc.T($"画像サイズが違います: {sources[k].name} は {w}x{h} (1 枚目は {fullW}x{fullH})", $"Image size differs: {sources[k].name} is {w}x{h} (first is {fullW}x{fullH})"));
-                full[k] = Retouch.Apply(full[k], w, h, settings.retouch, k);
+                full[k] = AntiAlias.Source(Retouch.Apply(full[k], w, h, settings.retouch, k), w, h, sources[k], settings, k);
             }
 
             bool seeThrough = full.Any(p => p.Any(c => c.a < 255));

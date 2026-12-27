@@ -118,7 +118,7 @@ namespace SpriteVariantCompressor.Editor
                 src[k] = TextureUtil.ReadSourcePixels(sources[k], out int w, out int h);
                 if (k == 0) (W, H) = (w, h);
                 else if (w != W || h != H) throw new InvalidOperationException(SVCLoc.T($"画像サイズが違います: {sources[k].name} は {w}x{h} (1 枚目は {W}x{H})", $"Image size differs: {sources[k].name} is {w}x{h} (first is {W}x{H})"));
-                src[k] = Retouch.Apply(src[k], W, H, settings.retouch, k);
+                src[k] = AntiAlias.Source(Retouch.Apply(src[k], W, H, settings.retouch, k), W, H, sources[k], settings, k);
                 alpha |= src[k].Any(c => c.a < 255);
             }
 
@@ -346,6 +346,7 @@ namespace SpriteVariantCompressor.Editor
             inner.autoTune = inner.cropToContent = inner.alignVariants = inner.useSkinning = inner.generatePhysicsShape = false;
             inner.measureQuality = inner.measureBaseline = false;
             inner.sizeTarget = 0;
+            inner.sourceAntialias = 0; // もうならしてある
             // 拡大記録・ならさない所の指定は、基準の絵のものだけ引き継ぐ (ほかの手直しは、もう当ててある)。座標は左上からなので、上に足した分だけずらす
             inner.retouch = settings.retouch.Where(r => (r.tool == "magnify" || r.tool == "keep") && (r.variant < 0 || r.variant == baseK)).Select(r =>
             {

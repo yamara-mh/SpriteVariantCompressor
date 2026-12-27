@@ -406,6 +406,31 @@ namespace SpriteVariantCompressor.Editor
                 }
         }
 
+        sealed class Layout
+        {
+            public RectInt[] rects;
+            public int bleed;
+        }
+
+        /// <summary>まとめた画像 → サブアセットの範囲。</summary>
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture2D, Layout> s_layouts = new();
+
+        /// <summary>画像 px (source の画素) に処理をかける。まとめた画像なら、サブアセットごとに切り出してかけ、すき間も広げ直す。</summary>
+        internal static Color32[] EachPart(Color32[] px, int W, int H, Texture2D source, Func<Color32[], RectInt, Color32[]> f)
+        {
+            if (!s_layouts.TryGetValue(source, out var l)) return f(px, new RectInt(0, 0, W, H));
+            var o = (Color32[])px.Clone();
+            foreach (var r in l.rects)
+            {
+                var p = new Color32[r.width * r.height];
+                for (int y = 0; y < r.height; y++) Array.Copy(px, (r.y + y) * W + r.x, p, y * r.width, r.width);
+                Blit(f(p, r), r.width, r.height, o, W, H, r.x, r.y);
+            }
+
+            foreach (var r in l.rects) Bleed(o, W, H, r.x, r.y, r.width, r.height, l.bleed);
+            return o;
+        }
+
         /// <summary>組ごとに 1 枚にまとめる。baseData (追加の色違いのベース) があれば、その並べ方に合わせる。</summary>
         internal static Composite Compose(IList<Texture2D> sources, IList<string> sourcePaths, SpriteVariantBuildSettings settings, SvcSetData baseData)
         {
@@ -475,10 +500,12 @@ namespace SpriteVariantCompressor.Editor
                 var o = new Color32[c.width * c.height];
                 for (int n = 0; n < N; n++) Blit(px[k][n], w[n], h[n], o, c.width, c.height, xs[n], ys[n]);
                 int bleed = Mathf.CeilToInt(Gap / Mathf.Clamp(settings.downscale, 0.1f, 1f)) / 2;
+                var rects = Enumerable.Range(0, N).Select(n => new RectInt(xs[n], ys[n], w[n], h[n])).ToArray();
                 for (int n = 0; n < N; n++) Bleed(o, c.width, c.height, xs[n], ys[n], w[n], h[n], bleed);
                 var tex = new Texture2D(c.width, c.height, TextureFormat.RGBA32, false) { name = t.groups[k], hideFlags = HideFlags.HideAndDontSave };
                 tex.SetPixels32(o);
                 tex.Apply(false, false);
+                s_layouts.Add(tex, new Layout { rects = rects, bleed = bleed });
                 c.textures[k] = tex;
                 c.paths[k] = Prefix + $"{c.width},{c.height}|" + string.Join("|", Enumerable.Range(0, N).Select(n => $"{xs[n]},{ys[n]},{sourcePaths[Image(k, n)]}"));
             }

@@ -177,13 +177,13 @@ namespace SpriteVariantCompressor.Editor
             return a;
         }
 
-        /// <summary>まわり (幅 s のガウス) の RGB の分散の和。</summary>
-        internal static float[] Spread(float[] f, int W, int H, float s)
+        /// <summary>まわり (幅 s のガウス) の RGB の分散の和 (channels = 4 なら不透明度も)。</summary>
+        internal static float[] Spread(float[] f, int W, int H, float s, int channels = 3)
         {
             int n = W * H;
             var g = Gauss(s);
             float[] v = new float[n], ch = new float[n], sq = new float[n];
-            for (int c = 0; c < 3; c++)
+            for (int c = 0; c < channels; c++)
             {
                 for (int q = 0; q < n; q++) sq[q] = (ch[q] = f[q * 4 + c]) * ch[q];
                 var m = Blur(ch, W, H, g, g);
@@ -223,13 +223,13 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>構造テンソル: 線の向き (tx, ty)、向きのそろい具合 co (0〜1)、変化の強さ en。</summary>
-        static void Tensor(float[] f, int stride, int W, int H, float s1, float s2, out float[] tx, out float[] ty, out float[] co, out float[] en)
+        internal static void Tensor(float[] f, int stride, int W, int H, float s1, float s2, out float[] tx, out float[] ty, out float[] co, out float[] en, int channels = 3)
         {
             int n = W * H;
             float[] a = new float[n], b = new float[n], c = new float[n], ch = new float[n];
             var g1 = Gauss(s1);
             var d1 = Derivative(s1);
-            for (int k = 0; k < 3; k++)
+            for (int k = 0; k < channels; k++)
             {
                 for (int q = 0; q < n; q++) ch[q] = f[q * stride + k];
                 var gx = Blur(ch, W, H, d1, g1);

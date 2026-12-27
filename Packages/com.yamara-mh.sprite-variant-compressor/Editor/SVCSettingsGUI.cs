@@ -180,7 +180,8 @@ namespace SpriteVariantCompressor.Editor
                 detail: true, byBase: true);
 
             G("source", ImageTab, "画像の前処理", "Image preprocessing", summary: () =>
-                (settings.downscale < 1f ? SVCLoc.T($"{settings.downscale:0.##} 倍に縮小", $"×{settings.downscale:0.##}") : SVCLoc.T("縮小しない", "full size")));
+                (settings.downscale < 1f ? SVCLoc.T($"{settings.downscale:0.##} 倍に縮小", $"×{settings.downscale:0.##}") : SVCLoc.T("縮小しない", "full size")) +
+                (settings.sourceAntialias > 0 && settings.filterMode != SVCFilter.Point ? SVCLoc.T($"・ギザギザ {settings.sourceAntialias}", $", jaggies {settings.sourceAntialias}") : ""));
             P(SVCTexts.Downscale, Kind.Tradeoff, "downscale", l => settings.downscale = Round(EditorGUILayout.Slider(l, settings.downscale, 0.1f, 1f), 0.01f), byBase: true,
                 after: DownscaleInfo);
             P(SVCTexts.DownscaleMethod, Kind.PerImage, "downscaleMethod", l => settings.downscaleMethod = (SVCDownscale)EditorGUILayout.IntPopup(l, (int)settings.downscaleMethod,
@@ -191,6 +192,8 @@ namespace SpriteVariantCompressor.Editor
                 },
                 new[] { (int)SVCDownscale.Fit, (int)SVCDownscale.Area, (int)SVCDownscale.Lanczos, (int)SVCDownscale.Nearest }),
                 auto: true, byBase: true, visible: () => settings.downscale < 1f);
+            P(SVCTexts.SourceAntialias, Kind.PerImage, "sourceAntialias", l => settings.sourceAntialias = EditorGUILayout.IntSlider(l, settings.sourceAntialias, 0, 100), byBase: true,
+                visible: () => settings.filterMode != SVCFilter.Point);
             P(SVCTexts.Crop, Kind.PerImage, "cropToContent", l => settings.cropToContent = EditorGUILayout.Toggle(l, settings.cropToContent), byBase: true, visible: () => !SharedActive);
             P(SVCTexts.UseSkinning, null, "useSkinning", l => settings.useSkinning = EditorGUILayout.Toggle(l, settings.useSkinning),
                 visible: () => !settings.HasBase && string.IsNullOrEmpty(settings.subAssetPattern) && !SharedActive);
