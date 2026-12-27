@@ -99,17 +99,22 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>描く四角形ごとに (x0, y0, x1, y1, 区間の番号) を渡す (切り取った範囲の画素座標)。</summary>
-        /// <remarks>複数の Sprite (サブアセット) があれば、四角形をサブアセットの範囲で分けて渡す (part = そのサブアセットだけ、-1 = 全部)。</remarks>
+        /// <remarks>
+        /// 四角形は元画像の範囲で切る (範囲の外に広げた画素は、端の補間のためだけのもの)。
+        /// 複数の Sprite (サブアセット) があれば、サブアセットの範囲で分けて渡す (part = そのサブアセットだけ、-1 = 全部)。
+        /// </remarks>
         static void ForEachQuad(SvcSetData d, Action<float, float, float, float, int> f, int part = -1)
         {
             var cells = new List<Rect>();
             if (d.HasParts)
                 for (int i = 0; i < d.parts.Length; i++)
-                    if (part < 0 || part == i)
-                    {
-                        SubAssets.WorkRect(d, i, out var cell);
-                        cells.Add(cell);
-                    }
+                    if (part < 0 || part == i) cells.Add(SubAssets.WorkRect(d, i));
+            if (!d.HasParts)
+            {
+                var ir = d.report.indexRect;
+                cells.Add(d.report.sourceWidth > 0 && d.report.sourceHeight > 0
+                    ? new Rect(-ir.x, -ir.y, d.report.sourceWidth, d.report.sourceHeight) : new Rect(0, 0, ir.width, ir.height));
+            }
 
             var rects = d.QuadRects;
             const int S = SpriteVariantBuilder.DiceLayout.Stride;
@@ -119,12 +124,6 @@ namespace SpriteVariantCompressor.Editor
                 var v = d.VisibleRect(i);
                 float x0 = v.xMin, y0 = v.yMin, x1 = v.xMax, y1 = v.yMax;
                 if (x1 <= x0 || y1 <= y0) continue;
-                if (!d.HasParts)
-                {
-                    f(x0, y0, x1, y1, i);
-                    continue;
-                }
-
                 foreach (var c in cells)
                 {
                     float cx0 = Mathf.Max(x0, c.xMin), cy0 = Mathf.Max(y0, c.yMin), cx1 = Mathf.Min(x1, c.xMax), cy1 = Mathf.Min(y1, c.yMax);
@@ -145,7 +144,7 @@ namespace SpriteVariantCompressor.Editor
             float ppu = Mathf.Max(1e-3f, d.pixelsPerUnit);
             if (pt != null)
             {
-                var wr = SubAssets.WorkRect(d, part, out _);
+                var wr = SubAssets.WorkRect(d, part);
                 (ww, wh, origin, pivot) = (wr.width, wr.height, wr.position, pt.pivot);
                 ppu = Mathf.Max(1e-3f, pt.ppu * wr.width / Mathf.Max(1, pt.w));
             }
