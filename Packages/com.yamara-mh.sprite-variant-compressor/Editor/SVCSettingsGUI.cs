@@ -900,9 +900,9 @@ namespace SpriteVariantCompressor.Editor
             return i >= 0 ? list[i] : value;
         }
 
-        /// <summary>パレットの大きさの候補: 標準の大きさを、圧縮のブロックで無駄が出ない (倍数の) 大きさへ切り上げたもの (標準より小さくはならない)。</summary>
+        /// <summary>パレットの大きさの候補: 下の大きさを、圧縮のブロックで無駄が出ない (倍数の) 大きさへ切り上げたもの (もとの大きさより小さくはならない)。</summary>
         internal static IEnumerable<int> GridSizeChoices(SVCPaletteFormat format) =>
-            new[] { 8, 16, 24, 32, 48, 64 }.Select(g => SVCFormats.FitPalette(g, format)).Distinct();
+            new[] { 8, 12, 16, 20, 24, 28, 32, 36, 40, 48, 56, 64 }.Select(g => SVCFormats.FitPalette(g, format)).Distinct();
 
         /// <summary>パレットの圧縮を変えたときに切り上げた大きさ (size) と、もともと選んでいた大きさ (wish)。圧縮を何度変えても、切り上げが積み重ならないように覚えておく。</summary>
         [NonSerialized] (int wish, int size) _paletteWish;

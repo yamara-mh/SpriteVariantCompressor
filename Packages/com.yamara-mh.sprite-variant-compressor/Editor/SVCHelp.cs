@@ -83,7 +83,7 @@ namespace SpriteVariantCompressor.Editor
             public void Palette(bool bigger)
             {
                 var sizes = SVCSettingsGUI.GridSizeChoices(s.paletteFormat).ToList();
-                int to = bigger ? sizes.FirstOrDefault(g => g > s.gridSize) : sizes.LastOrDefault(g => g < s.gridSize && g >= 16);
+                int to = bigger ? sizes.FirstOrDefault(g => g >= s.gridSize * 1.25f) : sizes.LastOrDefault(g => g <= s.gridSize * 0.8f && g >= 16);
                 if (to > 0) Add(nameof(s.gridSize), to, bigger);
             }
 

@@ -238,8 +238,7 @@ namespace SpriteVariantCompressor
                 m = _runtimeMaterials[variant] = new Material(spriteMaterial) { name = spriteMaterial.name + "_" + variant, hideFlags = HideFlags.DontSave };
                 m.SetFloat(VariantId, variant);
             }
-            else if (m.GetTexture(MainTexId) != spriteMaterial.GetTexture(MainTexId) || m.GetTexture(PaletteTexId) != spriteMaterial.GetTexture(PaletteTexId) ||
-                     m.GetVector(IndexParamsId) != spriteMaterial.GetVector(IndexParamsId))
+            else if (IsStale(m))
             {
                 // セットが作り直された (エディタ): 元のマテリアルの値を写し直す
                 m.CopyPropertiesFromMaterial(spriteMaterial);
@@ -248,5 +247,16 @@ namespace SpriteVariantCompressor
 
             return m;
         }
+
+        /// <summary>
+        /// 実行時に作ったマテリアルの値が、今の spriteMaterial と違うか。作り直してもテクスチャの参照は変わらないので、値も全部比べる
+        /// (パレットの大きさだけを変えたときは、_PaletteParams しか変わらない。古い大きさのまま新しいパレットを読むと、少しずれた別の色になる)。
+        /// </summary>
+        bool IsStale(Material m) =>
+            m.shader != spriteMaterial.shader ||
+            m.GetTexture(MainTexId) != spriteMaterial.GetTexture(MainTexId) || m.GetTexture(PaletteTexId) != spriteMaterial.GetTexture(PaletteTexId) ||
+            !m.GetVector(IndexParamsId).Equals(spriteMaterial.GetVector(IndexParamsId)) ||
+            !m.GetVector(PaletteParamsId).Equals(spriteMaterial.GetVector(PaletteParamsId)) ||
+            !m.GetVector(MapParamsId).Equals(spriteMaterial.GetVector(MapParamsId));
     }
 }

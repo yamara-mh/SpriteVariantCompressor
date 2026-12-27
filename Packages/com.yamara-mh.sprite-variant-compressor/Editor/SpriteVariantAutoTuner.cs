@@ -361,6 +361,10 @@ namespace SpriteVariantCompressor.Editor
         internal static float Photoness(Features f) =>
             Mathf.Clamp01(0.5f * Mathf.InverseLerp(2000, 60000, f.distinctColors) + 0.5f * Mathf.InverseLerp(0.1f, 0.5f, f.gradientRatio));
 
+        /// <summary>縮小の許容色変化量 (ΔE): オリジナル維持度 100 で 1、50 で 2、0 で 3。グラデーションの多い絵は 0.5 厳しく (1 まで)。</summary>
+        internal static float ShrinkFor(int fidelity, bool gradient) =>
+            Mathf.Max(1f, Mathf.Round((3f - Mathf.Clamp(fidelity, 0, 100) / 50f - (gradient ? 0.5f : 0f)) * 10f) / 10f);
+
         /// <summary>
         /// 画像の特徴から最初の設定を決める (インデックスは目安と同じブロックの大きさ)。
         /// 値は、性質の違う画像 (少ない色のベタ塗り・グラデーション・明暗差の大きい色違い・模様違い・色の豊かなテクスチャ・
@@ -373,11 +377,11 @@ namespace SpriteVariantCompressor.Editor
             s.indexBlock = baseSettings.baselineBlock;
             SVCPresets.Keep(s, baseSettings); // 固定した項目 (下の値の決め方にも使う)。最後にもう一度戻す
             // 色が豊かな画像だけ、パレットを大きくすると効く (それ以外は容量が増えるだけ)。色の少ないベタ塗りは 16 で足りる
-            // (足りなければ見直しで大きくする)
-            s.gridSize = IsRich(f) ? 48 : IsFlat(f) ? 16 : 32;
-            // パレットの圧縮の出発点: 単純な画像ほど粗く。ビルドの中で、目標を満たす一番粗い形式を測って決める
-            s.paletteFormat = IsRich(f) ? SVCPaletteFormat.ASTC_4x4 : IsFlat(f) ? SVCPaletteFormat.ASTC_8x8
-                : IsGradient(f) ? SVCPaletteFormat.ASTC_4x4 : SVCPaletteFormat.ASTC_6x6; // グラデーションは、パレットの圧縮で境目の線が出やすい
+            // (足りなければ見直しで大きくする)。その間の絵は、大きいパレットを粗く圧縮する (36・6x6) より、小さいパレットを細かく圧縮する
+            // (28・4x4、1 色違いあたり約 200 バイト増) ほうが、グラデーションの帯が減り、測った 3 セットすべてで平均 1.0〜2.4 dB 良かった
+            s.gridSize = IsRich(f) ? 48 : IsFlat(f) ? 16 : IsGradient(f) ? 32 : 28;
+            // パレットの圧縮の出発点: ベタ塗りだけ粗く (グラデーションは、パレットの圧縮で境目の線が出やすい)。ビルドの中で、目標を満たす一番粗い形式を測って決める
+            s.paletteFormat = IsFlat(f) && !IsRich(f) ? SVCPaletteFormat.ASTC_8x8 : SVCPaletteFormat.ASTC_4x4;
             // 見直しを 2 回にすると、ほぼすべての画像で良くなる (ビルドは約 2 秒延びる)
             s.paletteRefinePasses = 2;
             // ベタ塗り・模様の多い画像は、マップをよくなめらかにすると少し良くなる
@@ -405,9 +409,9 @@ namespace SpriteVariantCompressor.Editor
                 s.diceBlockSize = Math.Max(fbk, (int)Math.Round(s.diceBlockSize / (double)fbk) * fbk);
             // 共有の許容誤差: 写真調は細かな差が目立ちにくいので少し緩く
             s.shareDeltaE = Mathf.Round(Mathf.Lerp(3f, 4.5f, ph) * 2f) / 2f;
-            // 縮小の許容色変化量: グラデーションが多いと縮小した所の段差 (バンディング) が目立つので厳しく
+            // 縮小の許容色変化量: オリジナル維持度から。グラデーションが多いと縮小した所の段差 (バンディング) が目立つので厳しく
             // (ポイントは粗い画素がそのまま見えるので 1)
-            s.shrinkDeltaE = point ? SpriteVariantBuildSettings.DefaultShrinkDeltaE(SVCFilter.Point) : IsGradient(f) ? 2f : 3f;
+            s.shrinkDeltaE = point ? SpriteVariantBuildSettings.DefaultShrinkDeltaE(SVCFilter.Point) : ShrinkFor(baseSettings.originalFidelity, IsGradient(f));
             // 縮小のしかた (縮小率が 1 でも決めておく): ドット絵・ポイントは色を混ぜない、それ以外は復元に合わせて強調
             s.downscaleMethod = point || (f.distinctColors < 64 && f.gradientRatio < 0.1f) ? SVCDownscale.Nearest
                 : SVCDownscale.Fit;
