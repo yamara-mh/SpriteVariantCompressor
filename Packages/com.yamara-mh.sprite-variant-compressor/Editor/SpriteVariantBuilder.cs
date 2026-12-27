@@ -96,7 +96,7 @@ namespace SpriteVariantCompressor.Editor
         const float NaturalLooseness = 2f;
 
         /// <summary>作られるものが変わった版。入力ハッシュに入るので、画面だけの変更では上げない (全部作り直しになるため)。</summary>
-        public const string BuilderVersion = "0.113.0";
+        public const string BuilderVersion = "0.114.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -838,14 +838,13 @@ namespace SpriteVariantCompressor.Editor
                     for (int k = 0; k < K; k++)
                     {
                         work[k] = new Color32[cwW * chW];
+                        // 4 の倍数に広げて画像の外に出た所は、端の画素をコピーする (テクスチャの Clamp と同じ。端で切れている絵が、端で薄くならない)
                         for (int y = 0; y < chW; y++)
                         {
-                            int sy = y + crop.y;
-                            if (sy < 0 || sy >= H) continue;
+                            int sy = Mathf.Clamp(y + crop.y, 0, H - 1);
                             for (int x = 0; x < cwW; x++)
                             {
-                                int sx = x + crop.x;
-                                if (sx < 0 || sx >= W) continue;
+                                int sx = Mathf.Clamp(x + crop.x, 0, W - 1);
                                 work[k][y * cwW + x] = src[k][sy * W + sx];
                             }
                         }
@@ -879,6 +878,7 @@ namespace SpriteVariantCompressor.Editor
                         detail.easu2x = settings.filterMode == SVCFilter.Easu && settings.EasuScale >= 0.5f;
                     }
 
+                    detail.clampEdge = alignOx == null; // 位置ズレを直した絵は、まわりに透明な余白を足してある
                     detail.sx = Whi / (double)Ws;
                     detail.sy = Hhi / (double)Hs;
                     detail.offX = Enumerable.Range(0, K).Select(k => crop.x - (alignOx?[k] ?? 0)).ToArray();

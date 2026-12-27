@@ -528,6 +528,8 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>等倍・縮小の記録も waifu2x に合わせる (HintWork)。</summary>
         public bool whole;
+        /// <summary>画像の外は、端の画素が続くとみなす (テクスチャの Clamp と同じ。false なら透明)。</summary>
+        public bool clampEdge;
         /// <summary>等倍の記録を 2 倍に拡大して描くと、FSR 1 (EASU) で描かれる。</summary>
         public bool easu2x;
 
@@ -679,6 +681,7 @@ namespace SpriteVariantCompressor.Editor
                     if (nearest)
                     {
                         int px = (int)Math.Floor((xa + xb) * 0.5), py = (int)Math.Floor((ya + yb) * 0.5);
+                        if (clampEdge) (px, py) = (Mathf.Clamp(px, 0, hw - 1), Mathf.Clamp(py, 0, hh - 1));
                         if (px < 0 || py < 0 || px >= hw || py >= hh) continue;
                         Array.Copy(f, (py * hw + px) * 4, t, d, 4);
                         continue;
@@ -695,8 +698,9 @@ namespace SpriteVariantCompressor.Editor
                             if (wx <= 0) continue;
                             double wgt = wx * wy;
                             sum += wgt;
-                            if (px < 0 || py < 0 || px >= hw || py >= hh) continue; // 画像の外は透明
-                            int s = (py * hw + px) * 4;
+                            int qx = clampEdge ? Mathf.Clamp(px, 0, hw - 1) : px, qy = clampEdge ? Mathf.Clamp(py, 0, hh - 1) : py;
+                            if (qx < 0 || qy < 0 || qx >= hw || qy >= hh) continue; // 画像の外は透明
+                            int s = (qy * hw + qx) * 4;
                             for (int c = 0; c < 4; c++) t[d + c] += (float)(f[s + c] * wgt);
                         }
                     }

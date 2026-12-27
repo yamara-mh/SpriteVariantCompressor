@@ -392,6 +392,20 @@ namespace SpriteVariantCompressor.Editor
             for (int j = 0; j < sh && y + j < dh; j++) Array.Copy(s, j * sw, d, (y + j) * dw + x, Math.Max(0, Math.Min(sw, dw - x)));
         }
 
+        /// <summary>
+        /// 範囲 (x, y, w, h) の端の画素を、外側へ n 画素コピーする (テクスチャの Clamp と同じ)。画像の端で切れている絵 (左右を反転して並べる半身の絵など) が、
+        /// すき間の透明な画素と混ざって端で薄くならないようにする。コピーした所は描かない (DicedSprite が元の範囲で四角形を切る)。
+        /// </summary>
+        static void Bleed(Color32[] d, int dw, int dh, int x, int y, int w, int h, int n)
+        {
+            for (int j = Math.Max(0, y - n); j < Math.Min(dh, y + h + n); j++)
+                for (int i = Math.Max(0, x - n); i < Math.Min(dw, x + w + n); i++)
+                {
+                    int cx = Math.Min(Math.Max(i, x), x + w - 1), cy = Math.Min(Math.Max(j, y), y + h - 1);
+                    if (cx != i || cy != j) d[j * dw + i] = d[cy * dw + cx];
+                }
+        }
+
         /// <summary>組ごとに 1 枚にまとめる。baseData (追加の色違いのベース) があれば、その並べ方に合わせる。</summary>
         internal static Composite Compose(IList<Texture2D> sources, IList<string> sourcePaths, SpriteVariantBuildSettings settings, SvcSetData baseData)
         {
@@ -460,6 +474,8 @@ namespace SpriteVariantCompressor.Editor
             {
                 var o = new Color32[c.width * c.height];
                 for (int n = 0; n < N; n++) Blit(px[k][n], w[n], h[n], o, c.width, c.height, xs[n], ys[n]);
+                int bleed = Mathf.CeilToInt(Gap / Mathf.Clamp(settings.downscale, 0.1f, 1f)) / 2;
+                for (int n = 0; n < N; n++) Bleed(o, c.width, c.height, xs[n], ys[n], w[n], h[n], bleed);
                 var tex = new Texture2D(c.width, c.height, TextureFormat.RGBA32, false) { name = t.groups[k], hideFlags = HideFlags.HideAndDontSave };
                 tex.SetPixels32(o);
                 tex.Apply(false, false);
@@ -510,16 +526,13 @@ namespace SpriteVariantCompressor.Editor
             if (W > 16384 || H > 16384) throw new InvalidOperationException(SVCLoc.T($"サブアセットをまとめた画像が大きすぎます ({W}x{H})", $"The combined image of the sub-assets is too large ({W}x{H})"));
         }
 
-        /// <summary>サブアセット n の範囲 (切り取った範囲の画素座標。すき間の半分を含む = cell、含まない = 戻り値)。</summary>
-        internal static Rect WorkRect(SvcSetData d, int n, out Rect cell)
+        /// <summary>サブアセット n の範囲 (切り取った範囲の画素座標)。</summary>
+        internal static Rect WorkRect(SvcSetData d, int n)
         {
             var p = d.parts[n];
             float rx = d.report.sourceWidth / (float)Mathf.Max(1, d.partsWidth), ry = d.report.sourceHeight / (float)Mathf.Max(1, d.partsHeight);
             var ir = d.report.indexRect;
-            var r = new Rect(p.x * rx - ir.x, p.y * ry - ir.y, p.w * rx, p.h * ry);
-            const float m = Gap * 0.5f;
-            cell = new Rect(r.x - m, r.y - m, r.width + m * 2, r.height + m * 2);
-            return r;
+            return new Rect(p.x * rx - ir.x, p.y * ry - ir.y, p.w * rx, p.h * ry);
         }
 
         /// <summary>自動調整の見積もりなど、ビルドの前に絵を調べるときの「色違い画像」(サブアセットに分けるなら、まとめたもの)。</summary>
