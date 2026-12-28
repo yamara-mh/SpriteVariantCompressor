@@ -599,15 +599,56 @@ namespace SpriteVariantCompressor.Editor
             return res;
         }
 
+        /// <summary>位置のずれでは説明できない目立ち度が、許容度のこの割合に届く画素が 1 つも無い塊は、線・輪郭のずれとみなす。</summary>
+        const float BlobFarShare = 0.8f;
+
         /// <summary>
         /// 違う塊の全体: seedVal が seedThr 以上の画素を種に、grow が growThr 以上の画素を上下左右につながる限り広げ、最後に 1 画素広げる
         /// (ヒステリシスのしきい値。ぼかしで薄くなる塊の縁・細い先も塊に入れる)。
+        /// far (線対称のとき。位置のずれでは説明できない分だけの目立ち度) を渡すと、どの画素でも seedThr × BlobFarShare に届かない塊を外す:
+        /// 手描きの左右で輪郭・線が 1〜2 画素ずれているだけの所で、これを違う塊と数えると、輪郭のかかるブロックがほとんど共有できない。
         /// </summary>
-        internal static bool[] BlobExtent(float[] seedVal, float[] grow, int w, int h, float seedThr, float growThr)
+        internal static bool[] BlobExtent(float[] seedVal, float[] grow, int w, int h, float seedThr, float growThr, float[] far = null)
         {
             int n = w * h;
             var blob = new bool[n];
             var st = new Stack<int>();
+            if (far != null)
+            {
+                var seen = new bool[n];
+                var members = new List<int>();
+                for (int s0 = 0; s0 < n; s0++)
+                {
+                    if (seen[s0] || seedVal[s0] < seedThr || grow[s0] < growThr) continue;
+                    members.Clear();
+                    seen[s0] = true;
+                    st.Push(s0);
+                    bool real = false;
+                    while (st.Count > 0)
+                    {
+                        int q = st.Pop(), x = q % w;
+                        members.Add(q);
+                        real |= far[q] >= seedThr * BlobFarShare;
+                        void Go(int u)
+                        {
+                            if (seen[u] || grow[u] < growThr) return;
+                            seen[u] = true;
+                            st.Push(u);
+                        }
+
+                        if (x > 0) Go(q - 1);
+                        if (x + 1 < w) Go(q + 1);
+                        if (q >= w) Go(q - w);
+                        if (q + w < n) Go(q + w);
+                    }
+
+                    if (real)
+                        foreach (int q in members) blob[q] = true;
+                }
+
+                return Widen(blob, w, h);
+            }
+
             for (int q = 0; q < n; q++)
                 if (seedVal[q] >= seedThr && grow[q] >= growThr && !blob[q])
                 {
@@ -626,6 +667,13 @@ namespace SpriteVariantCompressor.Editor
 
             // 種が無くても、ぼかした差が基準以上の所は白
             for (int q = 0; q < n; q++) blob[q] |= seedVal[q] >= seedThr;
+            return Widen(blob, w, h);
+        }
+
+        /// <summary>上下左右に 1 画素広げる。</summary>
+        static bool[] Widen(bool[] blob, int w, int h)
+        {
+            int n = w * h;
             var res = (bool[])blob.Clone();
             for (int q = 0; q < n; q++)
             {
@@ -647,34 +695,16 @@ namespace SpriteVariantCompressor.Editor
         static bool[] MirrorDiffBlobs(Color32[][] work, int w, int h, int A, bool vertical, float thr)
         {
             int n = w * h;
-            var mx = new float[n];
-            foreach (var px in work)
+            float[] mx = new float[n], raw = new float[n], far = new float[n];
+            foreach (var pm in DiceLayout.Premultiplied(work, w, h))
             {
-                var pmf = new float[n * 4];
-                for (int q = 0; q < n; q++)
-                {
-                    float a = px[q].a / 255f;
-                    pmf[q * 4] = px[q].r / 255f * a;
-                    pmf[q * 4 + 1] = px[q].g / 255f * a;
-                    pmf[q * 4 + 2] = px[q].b / 255f * a;
-                    pmf[q * 4 + 3] = a;
-                }
-
-                var lab = DiceLayout.LabPremulImage(pmf);
-                var con = DiceLayout.ContrastMap(lab, w, h);
-                System.Threading.Tasks.Parallel.For(0, h, y =>
-                {
-                    for (int x = 0; x < w; x++)
-                    {
-                        int sx = vertical ? x : A - x, sy = vertical ? A - y : y;
-                        int q = y * w + x;
-                        float v = DiceLayout.Visibility(lab, q, lab, w, h, sx, sy, con[q]);
-                        if (v > mx[q]) mx[q] = v;
-                    }
-                });
+                var lab = DiceLayout.LabPremulImage(pm);
+                DiceLayout.MirrorVis(lab, DiceLayout.ContrastMap(lab, w, h), w, h, vertical, A, 0, mx, raw, far);
+                BurstOps.Return(lab);
+                BurstOps.Return(pm);
             }
 
-            return BlobExtent(mx, mx, w, h, thr, thr * 0.5f);
+            return BlobExtent(mx, mx, w, h, thr, thr * 0.5f, far);
         }
 
         /// <summary>
@@ -1036,7 +1066,8 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>
         /// 平らな所をぴったり同じ色にする (SmoothFlatNoise の続き): 平均しただけでは色がわずかに揺れたまま残り、インデックスも揺れる。
         /// 3 × 3 の平面の傾きがほぼ無い (下限の 1/4 未満) 画素を「平らな画素」とし、平らな画素どうしを、種の画素の色から ΔE が下限未満の
-        /// 範囲だけつなげて (グラデーションは傾きがあるので平らな画素にならず、つながらない)、つながった所を平均の色にそろえる (全部の色違いで)。
+        /// 範囲だけつなげて、つながった所を平均の色にそろえる (全部の色違いで)。
+        /// 大きなグラデーションの一部 (GradientBurst) は、傾きがごくゆるくて 3 × 3 では平らに見えても、1 色にすると段になるのでそろえない。
         /// 戻り値 = 変えた画素の数。
         /// </summary>
         static int FlattenFlatAreas(Color32[][] src, int w, int h, float thr)
@@ -1052,6 +1083,8 @@ namespace SpriteVariantCompressor.Editor
             for (int i = 0; i < n; i++) flat[i] = true;
             float g2 = thr * 0.25f * (thr * 0.25f);
             for (int k = 0; k < K; k++) BurstOps.PlaneFit(src[k], lab[k], flat, w, h, float.MaxValue, float.MaxValue, g2);
+            var slope = GradientBurst.Find(src, w, h);
+            for (int i = 0; i < n; i++) flat[i] &= !slope[i];
 
             float Dist2(int a, int b)
             {
@@ -1171,7 +1204,7 @@ namespace SpriteVariantCompressor.Editor
                     {
                         if (!Care(p, k)) continue;
                         any = true;
-                        ok = X[p * DR + k * 4 + 3] >= 0.98f;
+                        ok = X[p * DR + k * 4 + 3] >= HalftoneMinAlpha;
                     }
 
                     if (!ok || !any) continue;
@@ -1187,7 +1220,8 @@ namespace SpriteVariantCompressor.Editor
                             int q = qy * w + qx;
                             if (piece != null && piece[q] != piece[p]) continue;
                             float a = l[p * 3] - l[q * 3], b = l[p * 3 + 1] - l[q * 3 + 1], c = l[p * 3 + 2] - l[q * 3 + 2];
-                            if (a * a + b * b + c * c > e2)
+                            float d = (X[p * DR + k * 4 + 3] - X[q * DR + k * 4 + 3]) * 100;
+                            if (a * a + b * b + c * c + d * d > e2)
                             {
                                 ok = false;
                                 break;
@@ -1273,7 +1307,7 @@ namespace SpriteVariantCompressor.Editor
             return LastGentleShare >= GentleShare ? keep : null;
         }
 
-        static Color32[][] OptimizeImages(Color32[][] src, int w, int h, float smooth, float mirror)
+        static Color32[][] OptimizeImages(Color32[][] src, int w, int h, float smooth, float mirror, int mirrorW)
         {
             int K = src.Length, n = w * h;
             var f = new float[K][];
@@ -1295,6 +1329,17 @@ namespace SpriteVariantCompressor.Editor
             if (smooth > 0)
             {
                 var keep = GentleGradients(src, w, h);
+                // 大きなグラデーションの一部は、まわりの平均ではなく、グラデーションの傾きに沿ってならす (段・にじみを作らずに揺れだけを消す)
+                var slope = GradientBurst.Smooth(src, w, h, smooth, out bool[] sloped);
+                for (int i = 0; i < n; i++)
+                {
+                    if (!sloped[i] || keep != null && keep[i]) continue;
+                    for (int k = 0; k < K; k++)
+                        for (int c = 0; c < 3; c++) f[k][i * 4 + c] = slope[i * K + k][c] / 255f * f[k][i * 4 + 3];
+                }
+
+                if (keep == null) keep = sloped;
+                else for (int i = 0; i < n; i++) keep[i] |= sloped[i];
                 int iters = 1 + Mathf.RoundToInt(2 * Mathf.Clamp01((smooth - 1.5f) / 10f));
                 var v = BurstOps.Rent4(n * K);
                 for (int k = 0; k < K; k++)
@@ -1314,7 +1359,7 @@ namespace SpriteVariantCompressor.Editor
 
             if (mirror > 0)
             {
-                var axes = MirrorDetector.DetectBoth(src, w, h);
+                var axes = MirrorDetector.DetectBoth(mirrorW > 0 && mirrorW < w ? src.Select(p => CropCorner(p, w, mirrorW, h)).ToArray() : src, mirrorW > 0 ? Math.Min(mirrorW, w) : w, h);
                 foreach (bool vert in new[] { true, false })
                 {
                     var m = vert ? axes.v : axes.h;

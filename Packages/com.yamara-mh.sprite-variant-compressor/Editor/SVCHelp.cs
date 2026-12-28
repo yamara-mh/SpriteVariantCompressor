@@ -83,7 +83,7 @@ namespace SpriteVariantCompressor.Editor
             public void Palette(bool bigger)
             {
                 var sizes = SVCSettingsGUI.GridSizeChoices(s.paletteFormat).ToList();
-                int to = bigger ? sizes.FirstOrDefault(g => g > s.gridSize) : sizes.LastOrDefault(g => g < s.gridSize && g >= 16);
+                int to = bigger ? sizes.FirstOrDefault(g => g >= s.gridSize * 1.25f) : sizes.LastOrDefault(g => g <= s.gridSize * 0.8f && g >= 16);
                 if (to > 0) Add(nameof(s.gridSize), to, bigger);
             }
 
@@ -109,7 +109,7 @@ namespace SpriteVariantCompressor.Editor
             PaletteFormat = nameof(SpriteVariantBuildSettings.paletteFormat), Rdo = nameof(SpriteVariantBuildSettings.rdoDeltaE),
             SizeTarget = nameof(SpriteVariantBuildSettings.sizeTarget), Uniform = nameof(SpriteVariantBuildSettings.uniformBlockDeltaE),
             Downscale = nameof(SpriteVariantBuildSettings.downscale), DownscaleMethod = nameof(SpriteVariantBuildSettings.downscaleMethod),
-            Crop = nameof(SpriteVariantBuildSettings.cropToContent), Align = nameof(SpriteVariantBuildSettings.alignVariants),
+            Antialias = nameof(SpriteVariantBuildSettings.sourceAntialias), Crop = nameof(SpriteVariantBuildSettings.cropToContent), Align = nameof(SpriteVariantBuildSettings.alignVariants),
             Optimize = nameof(SpriteVariantBuildSettings.optimizeEnabled), Smooth = nameof(SpriteVariantBuildSettings.optimizeSmoothDeltaE),
             Flat = nameof(SpriteVariantBuildSettings.optimizeFlatDeltaE), MirrorEven = nameof(SpriteVariantBuildSettings.optimizeMirrorDeltaE),
             Redraw = nameof(SpriteVariantBuildSettings.optimizeRedrawPixels), Stray = nameof(SpriteVariantBuildSettings.optimizeStrayDeltaE),
@@ -119,6 +119,7 @@ namespace SpriteVariantCompressor.Editor
             MirrorFlip = nameof(SpriteVariantBuildSettings.mirrorFlipExceptDiff), Noise = nameof(SpriteVariantBuildSettings.noiseTolerance),
             MirrorBlend = nameof(SpriteVariantBuildSettings.mirrorBlendWidth), ShiftShare = nameof(SpriteVariantBuildSettings.shiftShare),
             Shrink = nameof(SpriteVariantBuildSettings.shrinkSimpleAreas), ShrinkDeltaE = nameof(SpriteVariantBuildSettings.shrinkDeltaE),
+            ShrinkInfo = nameof(SpriteVariantBuildSettings.shrinkMaxInfo),
             Magnify = nameof(SpriteVariantBuildSettings.magnifyComplexAreas), MagnifyLambda = nameof(SpriteVariantBuildSettings.magnifyLambda),
             Pattern = nameof(SpriteVariantBuildSettings.magnifyPattern), SeamBlend = nameof(SpriteVariantBuildSettings.seamBlend),
             SameSpot = nameof(SpriteVariantBuildSettings.sameSpotDeltaE), DiffThreshold = nameof(SpriteVariantBuildSettings.differenceThreshold),
@@ -253,6 +254,7 @@ namespace SpriteVariantCompressor.Editor
                 l.FinerPaletteFormat();
                 l.Down(Uniform, 0.5f, 0f);
                 l.Down(Flat, 0.5f, 0f);
+                l.Down(ShrinkInfo, 1f, 1f);
                 l.Down(ShrinkDeltaE, 0.5f, 0.5f);
                 l.Palette(true);
                 l.Index(true, 4);
@@ -277,6 +279,7 @@ namespace SpriteVariantCompressor.Editor
                 l.Down(Seam, 2f, 2f);
                 l.Down(Share, 1f, 1f);
                 l.Down(Uniform, 0.5f, 0f);
+                l.Down(ShrinkInfo, 1f, 1f);
                 l.Down(ShrinkDeltaE, 0.5f, 0.5f);
             }),
             new Topic("画質向上/細い筋が出る", "Better quality/Thin lines appear", l =>
@@ -333,6 +336,7 @@ namespace SpriteVariantCompressor.Editor
 
                 if (l.s.easuUse == SVCEasuUse.NotMagnified) l.Set(EasuUse, SVCEasuUse.Auto, true);
                 l.Up(Waifu2x, 25, 100);
+                l.Up(Antialias, 50, 100);
                 l.Up(Downscale, 0.25f, 1f);
                 l.Down(ShrinkDeltaE, 0.5f, 0.5f);
             }),
@@ -410,6 +414,7 @@ namespace SpriteVariantCompressor.Editor
             [(Downscale, true)] = ("縮小で失われる細部が減ります。容量は増えます。", "Less detail is lost to downscaling. The size grows."),
             [(Downscale, false)] = ("画素の数が減り、容量が大きく減ります。輪郭のはっきりしたイラストは、縮小しても比較的崩れにくいです。", "Fewer pixels, so the size drops a lot. Illustrations with clear outlines survive downscaling fairly well."),
             [(DownscaleMethod, true)] = ("色を混ぜずに縮小するので、ドットの色がにじみません。", "Downscales without blending, so pixel colors don't bleed."),
+            [(Antialias, true)] = ("元画像の輪郭がギザギザなら、先にならします。もともとなめらかな絵なら、スキップしてください。", "Smooths the outlines first if the source is jagged. Skip this if its edges are already smooth."),
             [(Crop, true)] = ("まわりの透明な所を記録しません。", "The transparent margin is not stored."),
             [(Align, true)] = ("位置のずれた色違いを、1 枚目に合わせます。", "Lines misaligned variants up with the first one."),
             [(Optimize, true)] = ("ノイズや小さな揺れが均され、共有・縮小できる所が増えます。", "Noise and small wobble are evened out, so more is shared and shrunk."),
@@ -440,6 +445,7 @@ namespace SpriteVariantCompressor.Editor
             [(Shrink, true)] = ("単色やなめらかな所を、低い解像度で記録します。", "Stores flat and smooth areas at a lower resolution."),
             [(ShrinkDeltaE, true)] = ("縮小して記録する所が増えます。", "More places are stored shrunk."),
             [(ShrinkDeltaE, false)] = ("縮小して記録する所が減り、ぼやけや段差が減ります。", "Fewer places are stored shrunk, reducing blur and steps."),
+            [(ShrinkInfo, false)] = ("グラデーションの所を縮小しなくなり、引き伸ばされた段や境目が減ります。容量は少し増えます。", "Gradients are no longer shrunk, so stretched steps and borders are reduced. The size grows a little."),
             [(Magnify, true)] = ("崩れやすい所を高い解像度で記録します。容量とビルドの時間は増えます。", "Stores fragile places at a higher resolution. The size and build time grow."),
             [(Magnify, false)] = ("何度も作り直さなくなり、時間が大きく減ります。細かい所の画質は下がります。", "Avoids repeated passes and saves a lot of time. Fine detail gets worse."),
             [(MagnifyLambda, true)] = ("拡大して記録する所が減ります。", "Fewer places are magnified."),

@@ -118,7 +118,7 @@ namespace SpriteVariantCompressor
         /// <summary>FSR 1 で描く所: 1 画面画素あたりのテクセル数がこれ以下 (0.1〜3)。バイリニアで描く印のある四角形 (頂点の u が負) は、倍率によらずバイリニア。</summary>
         public float easuMaxScale = 0.99f;
 
-        /// <summary>描き方のフラグ (1 = パレットの位置を丸める)。</summary>
+        /// <summary>描き方のフラグ (1 = パレットの位置を丸める、2 = 画面全体が FSR 1 で拡大されるときは FSR 1 で描かない)。</summary>
         public int flags;
 
         /// <summary>インデックス画像のサイズ (幅, 高さ)、補間 (z: 0 = バイリニア、1 = ポイント、2 + 倍率 (2.1〜5) = FSR 1 (EASU) とそれを使う倍率)、フラグ (w)。</summary>
@@ -238,8 +238,7 @@ namespace SpriteVariantCompressor
                 m = _runtimeMaterials[variant] = new Material(spriteMaterial) { name = spriteMaterial.name + "_" + variant, hideFlags = HideFlags.DontSave };
                 m.SetFloat(VariantId, variant);
             }
-            else if (m.GetTexture(MainTexId) != spriteMaterial.GetTexture(MainTexId) || m.GetTexture(PaletteTexId) != spriteMaterial.GetTexture(PaletteTexId) ||
-                     m.GetVector(IndexParamsId) != spriteMaterial.GetVector(IndexParamsId))
+            else if (IsStale(m))
             {
                 // セットが作り直された (エディタ): 元のマテリアルの値を写し直す
                 m.CopyPropertiesFromMaterial(spriteMaterial);
@@ -248,5 +247,16 @@ namespace SpriteVariantCompressor
 
             return m;
         }
+
+        /// <summary>
+        /// 実行時に作ったマテリアルの値が、今の spriteMaterial と違うか。作り直してもテクスチャの参照は変わらないので、値も全部比べる
+        /// (パレットの大きさだけを変えたときは、_PaletteParams しか変わらない。古い大きさのまま新しいパレットを読むと、少しずれた別の色になる)。
+        /// </summary>
+        bool IsStale(Material m) =>
+            m.shader != spriteMaterial.shader ||
+            m.GetTexture(MainTexId) != spriteMaterial.GetTexture(MainTexId) || m.GetTexture(PaletteTexId) != spriteMaterial.GetTexture(PaletteTexId) ||
+            !m.GetVector(IndexParamsId).Equals(spriteMaterial.GetVector(IndexParamsId)) ||
+            !m.GetVector(PaletteParamsId).Equals(spriteMaterial.GetVector(PaletteParamsId)) ||
+            !m.GetVector(MapParamsId).Equals(spriteMaterial.GetVector(MapParamsId));
     }
 }

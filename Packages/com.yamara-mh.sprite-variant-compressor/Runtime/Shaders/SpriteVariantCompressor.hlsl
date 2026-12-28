@@ -41,6 +41,10 @@ bool SVC_VariantVisible(inout float3 uvb, float variant)
 
 // _IndexParams.w のフラグ (マテリアルごとの定数なので分岐しても負荷はほぼ増えない)
 #define SVC_FLAG_SNAP     1u  // パレットを読む位置を整数 (マスの中心) に丸める
+#define SVC_FLAG_SCREEN   2u  // 画面全体が FSR 1 で拡大されるカメラでは、FSR 1 を使わずバイリニアで描く
+
+// 描いているカメラの画面が、あとで FSR 1 で拡大されるなら 1 (Runtime/ScreenFsr.cs が入れる)
+float _SVC_ScreenFsr;
 
 // PC 向けの BC7 は、不透明な所のアルファが 254 になることがあり、暗い色では後ろの明るい色が透けて見える。これ以上なら不透明とみなす (253.5 / 255)
 #define SVC_OPAQUE 0.9941
@@ -219,7 +223,8 @@ inline half4 SVC_Sample(float3 uvb, float variant, float2 mapUV)
     {
         c = SVC_Texel((int2)floor(p + 0.5), variant);
     }
-    else if (_IndexParams.z > 1.5 && max(fw.x, fw.y) <= _IndexParams.z - 2.0 + 0.001 && uvb.z < 0.5)
+    else if (_IndexParams.z > 1.5 && max(fw.x, fw.y) <= _IndexParams.z - 2.0 + 0.001 && uvb.z < 0.5
+             && !((flags & SVC_FLAG_SCREEN) != 0u && _SVC_ScreenFsr > 0.5))
     {
         // FSR 1 (EASU): 1 画面画素あたりのテクセルが「FSR 1 を使う倍率」以下で、バイリニアで描く印の無い四角形だけ
         c = SVC_Easu(i0, f, variant);

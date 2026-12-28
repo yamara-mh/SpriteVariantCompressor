@@ -61,6 +61,8 @@ namespace SpriteVariantCompressor.Editor
             var pos = new float[W * H * 2];
             var mapPos = data.IsShared ? new float[W * H * 2] : null; // カラーシフト: 地図を読む位置
             var bil = dice?.bilinear == null ? null : new bool[W * H];
+            // サブアセットのすき間に広げた端の画素は、Sprite では描かれない
+            var cells = data.HasParts ? Enumerable.Range(0, data.parts.Length).Select(n => SubAssets.WorkRect(data, n)).ToArray() : null;
             System.Threading.Tasks.Parallel.For(0, H, y =>
             {
                 for (int x = 0; x < W; x++)
@@ -72,6 +74,7 @@ namespace SpriteVariantCompressor.Editor
                     float wxc = (x + 0.5f) / scale * dx + ox - ir.x, wyc = (y + 0.5f) / scale * dy + oy - ir.y;
                     int wx = (int)Math.Floor(wxc), wy = (int)Math.Floor(wyc);
                     if (wx < 0 || wy < 0 || wx >= ir.width || wy >= ir.height) continue;
+                    if (cells != null && !Array.Exists(cells, c => c.Contains(new Vector2(wxc, wyc)))) continue;
                     if (dice != null)
                     {
                         int rr = dice.RectOf(wx, wy, k);

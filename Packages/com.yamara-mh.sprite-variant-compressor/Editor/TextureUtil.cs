@@ -440,6 +440,13 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>ブロックの一辺 (4〜12)。</summary>
         public static int Block(SVCFormat f) => (int)f % 100;
 
+        /// <summary>
+        /// 大きなパレット (g × g) を活かせるインデックスの圧縮のブロックの一辺 (0 = どれでもよい)。インデックスの圧縮の誤差は、マスの細かさによらずほぼ一定なので、
+        /// 粗い圧縮のままパレットを大きくすると、となりのマスへずれるだけで、画質はほとんど上がらない (並べ方の学習を変えても差は 0.5 dB 以内だった)。
+        /// 4 セット の実測: 48 で 8x8 → 6x6 は +2.1〜2.6 dB、64 で 8x8 → 4x4 は +5.4〜6.5 dB。8x8 のまま 32 → 64 は +0.4〜1.4 dB。
+        /// </summary>
+        public static int IndexBlockForPalette(int g) => g > 48 ? 4 : g > 32 ? 6 : 0;
+
         /// <summary>同じブロックの大きさで、HDR かどうかを切り替えた形式。</summary>
         public static SVCFormat With(int block, bool hdr) => (SVCFormat)(block + (hdr ? 100 : 0));
 

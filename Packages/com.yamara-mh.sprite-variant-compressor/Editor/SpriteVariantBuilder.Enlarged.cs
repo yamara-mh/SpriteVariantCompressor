@@ -30,6 +30,7 @@ namespace SpriteVariantCompressor.Editor
             for (int k = 0; k < K; k++)
             {
                 var px = Retouch.Apply(TextureUtil.ReadSourcePixels(sources[k], out int W, out int H), W, H, settings.retouch, k);
+                px = AntiAlias.Source(px, W, H, sources[k], settings, k);
                 var up = Upscaler.Get(Downscaler.Premul(px), W, H, gpu: settings.useGpu);
                 if (up == null) return "";
                 up.Need(new[] { new RectInt(0, 0, W, H) });
@@ -67,6 +68,7 @@ namespace SpriteVariantCompressor.Editor
             for (int k = 0; k < sources.Count; k++)
             {
                 var px = Retouch.Apply(TextureUtil.ReadSourcePixels(sources[k], out int W, out int H), W, H, settings.retouch, k);
+                px = AntiAlias.Source(px, W, H, sources[k], settings, k);
                 string name = string.Join("_", $"{k + 1}_{sources[k].name}".Split(Path.GetInvalidFileNameChars()));
                 File.WriteAllBytes($"{dir}/{name}.png", TextureUtil.EncodePng(px, W, H));
                 var up = Upscaler.Get(Downscaler.Premul(px), W, H, gpu: settings.useGpu);

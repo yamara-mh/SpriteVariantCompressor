@@ -47,6 +47,8 @@ namespace SpriteVariantCompressor.Editor
         internal static float HalftoneMaxCarry = 0.04f;
         /// <summary>半調にしない、輪郭・模様の強さ (となりとの色の差 ΔE)。</summary>
         internal static float HalftoneEdgeDE = 8f;
+        /// <summary>半調にする画素の不透明度の下限 (半透明へのぼかしも、不透明度の段が見えるので混ぜる)。</summary>
+        internal static float HalftoneMinAlpha = 0.05f;
         internal static bool HalftoneFinalSearch = true;
         /// <summary>インデックスのブロックを、色にしたあとの誤差で直接作り直すか (しなければ、入力を変えて何度も圧縮して選ぶ) と、最初・2 回目からの丁寧さ。</summary>
         internal static bool DirectIndex = true;
@@ -94,7 +96,7 @@ namespace SpriteVariantCompressor.Editor
         const float NaturalLooseness = 2f;
 
         /// <summary>作られるものが変わった版。入力ハッシュに入るので、画面だけの変更では上げない (全部作り直しになるため)。</summary>
-        public const string BuilderVersion = "0.109.0";
+        public const string BuilderVersion = "0.117.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -110,7 +112,7 @@ namespace SpriteVariantCompressor.Editor
         internal const float RdoFloor = 0.3f;
 
         /// <summary>縦・横の対称線の候補のうち、この向きを対称とみなすか。</summary>
-        static bool UsesMirror(float score, float otherScore) => score >= MinMirrorScore && score >= otherScore * SecondMirrorRatio;
+        internal static bool UsesMirror(float score, float otherScore) => score >= MinMirrorScore && score >= otherScore * SecondMirrorRatio;
 
         /// <summary>1 セット分のビルド指定。</summary>
         public sealed class BuildRequest
@@ -228,6 +230,7 @@ namespace SpriteVariantCompressor.Editor
                     {
                         res.error = e;
                         Debug.LogException(e);
+                        if (e is BurstOps.WorkerStalledException) cancelled = true; // 残りも作れないので続けない
                     }
                 }
             }
@@ -275,7 +278,7 @@ namespace SpriteVariantCompressor.Editor
             // 使っていない項目は文字列に入れない (結果に関わらないので、作り直しにならないように)
             string json = JsonUtility.ToJson(hs).Replace("\"presetGuid\":\"\",\"lockedFields\":[],\"autoBounds\":[],", "").Replace("\"useSkinning\":false,", "");
             // 持ち方は、決まった結果だけを見る
-            json = MethodFields.Replace(json, "").Replace("\"optimizeEnabled\":true,", "").Replace("\"optimizeEnabled\":false,", "");
+            json = MethodFields.Replace(json, "").Replace("\"sourceAntialias\":0,", "").Replace("\"leaveFsrToScreen\":false,", "").Replace("\"optimizeEnabled\":true,", "").Replace("\"optimizeEnabled\":false,", "");
             if (UsesShared(settings, sourcePaths.Count)) json += "shift";
             else json = SharedFields.Replace(json, "");
             h.Append(json);
@@ -458,8 +461,8 @@ namespace SpriteVariantCompressor.Editor
                 // 自動調整: 何通りか試して一番良い設定のビルド結果を使う
                 var tune = SpriteVariantAutoTuner.Tune(sources, sourcePaths, settings, variantNames);
                 data = tune.bestData;
-                // 縮小率・拡大記録・ダイシングの大きさを自動調整が変えたら、書き出す設定のハッシュにする (元の設定のままだと、次も「作り直しが必要」になる)
-                if (tune.best.downscale != settings.downscale || tune.best.magnifyComplexAreas != settings.magnifyComplexAreas || tune.best.diceBlockSize != settings.diceBlockSize)
+                // 縮小率・拡大記録・ダイシングの大きさ・パレットの位置を丸めるかを自動調整が変えたら、書き出す設定のハッシュにする (元の設定のままだと、次も「作り直しが必要」になる)
+                if (tune.best.downscale != settings.downscale || tune.best.magnifyComplexAreas != settings.magnifyComplexAreas || tune.best.diceBlockSize != settings.diceBlockSize || tune.best.snapPaletteCoords != settings.snapPaletteCoords)
                     inputHash = ComputeInputHash(parts?.sourcePaths ?? sourcePaths, tune.best, parts?.inputNames ?? variantNames);
                 settings = tune.best;
                 data.settings = settings;
@@ -681,6 +684,12 @@ namespace SpriteVariantCompressor.Editor
                     Lap($"retouch ({settings.retouch.Count})");
                 }
 
+                if (AntiAlias.Strength(settings) > 0)
+                {
+                    for (int k = 0; k < K; k++) src[k] = AntiAlias.Source(src[k], W, H, sources[k], settings, k);
+                    Lap("smooth jagged edges");
+                }
+
                 // ---------------------------------------------------------- 縮小 (「縮小率」。追加の色違いはベースと同じ)
                 var srcHi = src;
                 int Whi = W, Hhi = H;
@@ -835,14 +844,13 @@ namespace SpriteVariantCompressor.Editor
                     for (int k = 0; k < K; k++)
                     {
                         work[k] = new Color32[cwW * chW];
+                        // 4 の倍数に広げて画像の外に出た所は、端の画素をコピーする (テクスチャの Clamp と同じ。端で切れている絵が、端で薄くならない)
                         for (int y = 0; y < chW; y++)
                         {
-                            int sy = y + crop.y;
-                            if (sy < 0 || sy >= H) continue;
+                            int sy = Mathf.Clamp(y + crop.y, 0, H - 1);
                             for (int x = 0; x < cwW; x++)
                             {
-                                int sx = x + crop.x;
-                                if (sx < 0 || sx >= W) continue;
+                                int sx = Mathf.Clamp(x + crop.x, 0, W - 1);
                                 work[k][y * cwW + x] = src[k][sy * W + sx];
                             }
                         }
@@ -850,6 +858,10 @@ namespace SpriteVariantCompressor.Editor
 
                     src = work;
                 }
+
+                // 対称線を探す範囲の幅 (左下から): カラーシフトでは基準の絵、サブアセットをまとめた画像では左端の列 (対称なサブアセットだけを、対称線をそろえて並べてある)
+                int mirrorAreaW = settings.mirrorAreaW > 0 ? Math.Min(cwW, settings.mirrorAreaW) : cwW;
+                if (SubAssets.MirrorWidth(sources[0]) is int partsW && partsW > 0) mirrorAreaW = Mathf.Clamp(Mathf.RoundToInt(partsW * (float)Ws / Whi) - crop.x, 1, cwW);
 
                 // ---------------------------------------------------------- 縮小したときの元の解像度 (拡大記録のブロックで細かさを取り戻す)
                 if (MeasuredRefine.Current != null && MeasuredRefine.Current.asked == null)
@@ -876,6 +888,7 @@ namespace SpriteVariantCompressor.Editor
                         detail.easu2x = settings.filterMode == SVCFilter.Easu && settings.EasuScale >= 0.5f;
                     }
 
+                    detail.clampEdge = alignOx == null; // 位置ズレを直した絵は、まわりに透明な余白を足してある
                     detail.sx = Whi / (double)Ws;
                     detail.sy = Hhi / (double)Hs;
                     detail.offX = Enumerable.Range(0, K).Select(k => crop.x - (alignOx?[k] ?? 0)).ToArray();
@@ -913,7 +926,7 @@ namespace SpriteVariantCompressor.Editor
                     int logAt = log.Length;
                     Progress(SVCLoc.T("画像を最適加工中", "Optimizing images"), 0.02f);
                     float mirrorDE = settings.reuseBlocks && settings.meshType != SVCMeshType.FullRect ? settings.optimizeMirrorDeltaE : 0f;
-                    if (settings.optimizeSmoothDeltaE > 0 || mirrorDE > 0) src = OptimizeImages(src, cwW, chW, settings.optimizeSmoothDeltaE, mirrorDE);
+                    if (settings.optimizeSmoothDeltaE > 0 || mirrorDE > 0) src = OptimizeImages(src, cwW, chW, settings.optimizeSmoothDeltaE, mirrorDE, mirrorAreaW);
                     if (settings.optimizeSmoothDeltaE > 0 && LastGentleShare >= GentleShare)
                         log.AppendLine(SVCLoc.T($"  最適加工: なだらかなグラデーションが多い ({LastGentleShare:P0}) ので、その所の細かな揺れ (ディザの役) は均さなかった",
                             $"  optimization: mostly gentle gradients ({LastGentleShare:P0}), so their fine variation (acting as dither) was kept"));
@@ -965,7 +978,7 @@ namespace SpriteVariantCompressor.Editor
                         var notes = new List<string>();
                         var fbMirror = MeasuredRefine.Current;
                         // カラーシフトでは、基準の絵の範囲 (左下) だけで探す (上に並べた専用のブロックは対称でない)
-                        int mirrorW = settings.mirrorAreaW > 0 ? Math.Min(cwW, settings.mirrorAreaW) : cwW, mirrorH = settings.mirrorAreaH > 0 ? Math.Min(chW, settings.mirrorAreaH) : chW;
+                        int mirrorW = mirrorAreaW, mirrorH = settings.mirrorAreaH > 0 ? Math.Min(chW, settings.mirrorAreaH) : chW;
                         var axes = fbMirror?.mirrorAxes ?? MirrorDetector.DetectBoth(mirrorW == cwW && mirrorH == chW ? src : src.Select(p => CropCorner(p, cwW, mirrorW, mirrorH)).ToArray(), mirrorW, mirrorH);
                         if (fbMirror != null) fbMirror.mirrorAxes = axes;
                         foreach (bool vert in new[] { true, false })
@@ -1111,9 +1124,11 @@ namespace SpriteVariantCompressor.Editor
                 var wOrigY = new int[canvasW * canvasH];
                 if (dice != null)
                 {
+                    var beforeSeams = src;
                     if (settings.HarmonizesSeams && bi == null && dice.Reused > 0)
                     {
                         // 画像の最適加工: 共有先の境目を、同じ面のとなりの画素へなじませる
+                        src = src.Select(p => (Color32[])p.Clone()).ToArray(); // 元の絵は beforeSeams に残す
                         int seamPx = dice.HarmonizeShareSeams(src, cwW, chW, settings.optimizeSeamDeltaE);
                         log.AppendLine(SVCLoc.T($"  layout: 最適加工 (共有先の境目 {seamPx} 画素をなじませた)", $"  layout: optimization (blended {seamPx} pixels at shared-block seams)"));
                     }
@@ -1137,7 +1152,7 @@ namespace SpriteVariantCompressor.Editor
                         Lap("upscale hint");
                     }
 
-                    src = dice.ToAtlas(src, cwW, chW, settings.seamBlend, settings.shrinkDeltaE);
+                    src = dice.ToAtlas(src, cwW, chW, settings.seamBlend, settings.shrinkDeltaE, beforeSeams);
 
                     canvasW = dice.atlasWidth;
                     canvasH = dice.atlasHeight;
@@ -1800,7 +1815,9 @@ namespace SpriteVariantCompressor.Editor
                 // 直接の探索: 1 回だけふつうに圧縮し、そのブロックを「色にしたあとの誤差」が小さくなるように作り直す (AstcIndexEncoder)。
                 // 入力を変えて何十回も圧縮し直すより、速くて誤差も小さい。使えないとき (圧縮形式など) は、下の探索を使う
                 byte[] directRaw = null;
-                bool direct = DirectIndex && snap;
+                // 丸めないなら、マスの間の色も調べる
+                int between = AstcIndexEncoder.CellTable.Steps(G, snap);
+                bool direct = DirectIndex;
                 bool SearchDirect(bool fresh)
                 {
                     if (fresh)
@@ -1810,7 +1827,7 @@ namespace SpriteVariantCompressor.Editor
                         if (decoded == null || directRaw == null) return direct = false;
                     }
 
-                    var r = RefineIndex(directRaw, decoded, cw, ch, ifmt, new AstcIndexEncoder.CellTable(evalSom.Nodes, G, KR, X, gw, piece), htMask != null ? 1f : fresh ? DirectFirst : DirectNext, log);
+                    var r = RefineIndex(directRaw, decoded, cw, ch, ifmt, new AstcIndexEncoder.CellTable(evalSom.Nodes, G, KR, X, gw, piece).Between(between), htMask != null ? 1f : fresh ? DirectFirst : DirectNext, log);
                     if (r == null) return true;
                     directRaw = r;
                     decoded = TextureUtil.DecodeRaw(r, cw, ch, ifmt);
@@ -1974,7 +1991,8 @@ namespace SpriteVariantCompressor.Editor
                         PrepareSeed(t + 1);
                         evalSom = som = TrainSom(samples);
                         target = ProjectAndSmooth(som);
-                        for (int i = 0; i < target.Length; i++) target[i] = Mathf.Round(target[i]);
+                        if (snap)
+                            for (int i = 0; i < target.Length; i++) target[i] = Mathf.Round(target[i]);
                         if (!SearchDirect(true))
                         {
                             direct = true; // 最初の候補では使えたので、この候補だけを捨てる
@@ -2087,14 +2105,15 @@ namespace SpriteVariantCompressor.Editor
                 {
                     byte[] raw0 = plainRaw;
                     if (raw0 == null) SVCFormats.CompressIndex(indexF, cw, ch, ifmt, settings.compressionQuality, out _, out raw0);
-                    // パレットで色にしたあとの誤差を直接小さくする、インデックス専用の圧縮 (セルへの丸めが前提)
-                    bool byColor = raw0 != null && paletteF != null && settings.snapPaletteCoords;
+                    // パレットで色にしたあとの誤差を直接小さくする、インデックス専用の圧縮。丸めないなら、マスの間の色も調べる
+                    int between = AstcIndexEncoder.CellTable.Steps(G, settings.snapPaletteCoords);
+                    bool byColor = raw0 != null && paletteF != null;
                     if (byColor && !judgeOnly)
                         foreach (float effort in new[] { 1f, 0.3f }) // 2 回目は、合わせ直したパレットでの仕上げなので軽く
                         {
                             // 誤差は、圧縮して展開したパレットの色で測る (描くときの色。圧縮前の色で選ぶと、圧縮でずれたマスを指したままになる)
                             var palC = CompressForUse(paletteF, decodedF);
-                            var r0 = RefineIndex(raw0, decodedF, cw, ch, ifmt, new AstcIndexEncoder.CellTable(palC, G, KR, XI, gw, piece), effort, log);
+                            var r0 = RefineIndex(raw0, decodedF, cw, ch, ifmt, new AstcIndexEncoder.CellTable(palC, G, KR, XI, gw, piece).Between(between), effort, log);
                             if (r0 == null) break;
                             raw0 = rdoRaw = r0;
                             decodedF = indexF = TextureUtil.DecodeRaw(r0, cw, ch, ifmt);
@@ -2134,7 +2153,7 @@ namespace SpriteVariantCompressor.Editor
                             {
                                 // 色にしたあとの誤差で選ぶ。0 でも、誤差がほとんど増えない置き換えはする
                                 float limit = RdoLimit(settings.rdoDeltaE, KR);
-                                r2 = AstcIndexEncoder.Rdo(raw0, dec2, cw, ch, SVCFormats.Block(ifmt), new AstcIndexEncoder.CellTable(paletteF, G, KR, XI, gw, piece).InLab(), limit, out rdoReplaced, out double inc);
+                                r2 = AstcIndexEncoder.Rdo(raw0, dec2, cw, ch, SVCFormats.Block(ifmt), new AstcIndexEncoder.CellTable(paletteF, G, KR, XI, gw, piece).Between(between).InLab(), limit, out rdoReplaced, out double inc);
                                 grow = $", ΔE² +{inc:F0}";
                             }
                             else
@@ -2351,9 +2370,9 @@ namespace SpriteVariantCompressor.Editor
 
                 // パレットを圧縮してずれた色を、インデックスで取り戻す: 展開したパレットの色で誤差を測り直し、
                 // インデックスのブロックを選び直す (パレットは解き直さない。ずれたマスの代わりに、色の近いとなりのマスを指す)
-                if (PostPaletteRefine > 0 && palFmt != SVCPaletteFormat.Uncompressed && rdoRaw != null && paletteF != null && settings.snapPaletteCoords && !judgeOnly && bi == null)
+                if (PostPaletteRefine > 0 && palFmt != SVCPaletteFormat.Uncompressed && rdoRaw != null && paletteF != null && !judgeOnly && bi == null)
                 {
-                    var cells = new AstcIndexEncoder.CellTable(paletteF, G, KR, XI, gw, piece);
+                    var cells = new AstcIndexEncoder.CellTable(paletteF, G, KR, XI, gw, piece).Between(AstcIndexEncoder.CellTable.Steps(G, settings.snapPaletteCoords));
                     var r1 = RefineIndex(rdoRaw, decodedF, cw, ch, ifmt, cells, PostPaletteRefine, log);
                     if (r1 != null)
                     {

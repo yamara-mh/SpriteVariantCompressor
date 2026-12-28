@@ -2,7 +2,9 @@
     "name": "SpriteVariantCompressor",
     "rootNamespace": "SpriteVariantCompressor",
     "references": [
-        "UnityEngine.UI"
+        "UnityEngine.UI",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

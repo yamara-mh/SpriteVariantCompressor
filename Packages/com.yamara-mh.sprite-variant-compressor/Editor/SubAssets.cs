@@ -392,6 +392,49 @@ namespace SpriteVariantCompressor.Editor
             for (int j = 0; j < sh && y + j < dh; j++) Array.Copy(s, j * sw, d, (y + j) * dw + x, Math.Max(0, Math.Min(sw, dw - x)));
         }
 
+        /// <summary>
+        /// 範囲 (x, y, w, h) の端の画素を、外側へ n 画素コピーする (テクスチャの Clamp と同じ)。画像の端で切れている絵 (左右を反転して並べる半身の絵など) が、
+        /// すき間の透明な画素と混ざって端で薄くならないようにする。コピーした所は描かない (DicedSprite が元の範囲で四角形を切る)。
+        /// </summary>
+        static void Bleed(Color32[] d, int dw, int dh, int x, int y, int w, int h, int n)
+        {
+            for (int j = Math.Max(0, y - n); j < Math.Min(dh, y + h + n); j++)
+                for (int i = Math.Max(0, x - n); i < Math.Min(dw, x + w + n); i++)
+                {
+                    int cx = Math.Min(Math.Max(i, x), x + w - 1), cy = Math.Min(Math.Max(j, y), y + h - 1);
+                    if (cx != i || cy != j) d[j * dw + i] = d[cy * dw + cx];
+                }
+        }
+
+        sealed class Layout
+        {
+            public RectInt[] rects;
+            public int bleed;
+            public int mirrorWidth;
+        }
+
+        /// <summary>まとめた画像の左端からこの幅に、左右対称なサブアセットが対称線をそろえて縦に並べてある (0 = そうしていない。ふつうの画像も 0)。</summary>
+        internal static int MirrorWidth(Texture2D source) => s_layouts.TryGetValue(source, out var l) ? l.mirrorWidth : 0;
+
+        /// <summary>まとめた画像 → サブアセットの範囲。</summary>
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture2D, Layout> s_layouts = new();
+
+        /// <summary>画像 px (source の画素) に処理をかける。まとめた画像なら、サブアセットごとに切り出してかけ、すき間も広げ直す。</summary>
+        internal static Color32[] EachPart(Color32[] px, int W, int H, Texture2D source, Func<Color32[], RectInt, Color32[]> f)
+        {
+            if (!s_layouts.TryGetValue(source, out var l)) return f(px, new RectInt(0, 0, W, H));
+            var o = (Color32[])px.Clone();
+            foreach (var r in l.rects)
+            {
+                var p = new Color32[r.width * r.height];
+                for (int y = 0; y < r.height; y++) Array.Copy(px, (r.y + y) * W + r.x, p, y * r.width, r.width);
+                Blit(f(p, r), r.width, r.height, o, W, H, r.x, r.y);
+            }
+
+            foreach (var r in l.rects) Bleed(o, W, H, r.x, r.y, r.width, r.height, l.bleed);
+            return o;
+        }
+
         /// <summary>組ごとに 1 枚にまとめる。baseData (追加の色違いのベース) があれば、その並べ方に合わせる。</summary>
         internal static Composite Compose(IList<Texture2D> sources, IList<string> sourcePaths, SpriteVariantBuildSettings settings, SvcSetData baseData)
         {
@@ -423,6 +466,7 @@ namespace SpriteVariantCompressor.Editor
 
             var c = new Composite { table = t, sources = sources, sourcePaths = sourcePaths };
             int[] xs, ys;
+            int mirrorWidth = 0;
             if (baseData != null)
             {
                 // 追加の色違い: インデックスはベースのものなので、同じサブアセットを同じ位置に置く
@@ -443,7 +487,9 @@ namespace SpriteVariantCompressor.Editor
             else
             {
                 int gap = Mathf.CeilToInt(Gap / Mathf.Clamp(settings.downscale, 0.1f, 1f));
-                Pack(w, h, gap, out xs, out ys, out c.width, out c.height);
+                bool mirror = settings.reuseBlocks && settings.diceBlockSize >= 0 && settings.meshType != SVCMeshType.FullRect;
+                if (!mirror || !PackMirror(px, w, h, gap, out xs, out ys, out c.width, out c.height, out mirrorWidth))
+                    Pack(w, h, gap, out xs, out ys, out c.width, out c.height);
             }
 
             c.parts = Enumerable.Range(0, N).Select(n =>
@@ -460,14 +506,77 @@ namespace SpriteVariantCompressor.Editor
             {
                 var o = new Color32[c.width * c.height];
                 for (int n = 0; n < N; n++) Blit(px[k][n], w[n], h[n], o, c.width, c.height, xs[n], ys[n]);
+                int bleed = Mathf.CeilToInt(Gap / Mathf.Clamp(settings.downscale, 0.1f, 1f)) / 2;
+                var rects = Enumerable.Range(0, N).Select(n => new RectInt(xs[n], ys[n], w[n], h[n])).ToArray();
+                for (int n = 0; n < N; n++) Bleed(o, c.width, c.height, xs[n], ys[n], w[n], h[n], bleed);
                 var tex = new Texture2D(c.width, c.height, TextureFormat.RGBA32, false) { name = t.groups[k], hideFlags = HideFlags.HideAndDontSave };
                 tex.SetPixels32(o);
                 tex.Apply(false, false);
+                s_layouts.Add(tex, new Layout { rects = rects, bleed = bleed, mirrorWidth = mirrorWidth });
                 c.textures[k] = tex;
                 c.paths[k] = Prefix + $"{c.width},{c.height}|" + string.Join("|", Enumerable.Range(0, N).Select(n => $"{xs[n]},{ys[n]},{sourcePaths[Image(k, n)]}"));
             }
 
             return c;
+        }
+
+        /// <summary>
+        /// 左右対称なサブアセット (前髪・後ろ髪など) は、対称線をそろえて左端に縦に並べ、残りはその右に並べる。1 枚にまとめた画像の対称線は 1 本しか使えないので、
+        /// ただ並べると、どれも左右対称なのに反対側のブロックを反転して共有できない。対称なものが無ければ false。
+        /// </summary>
+        static bool PackMirror(Color32[][][] px, int[] w, int[] h, int gap, out int[] xs, out int[] ys, out int W, out int H, out int mirrorWidth)
+        {
+            int n = w.Length;
+            xs = new int[n];
+            ys = new int[n];
+            W = H = mirrorWidth = 0;
+            var sum = new int[n];
+            var weight = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                var (v, hor) = MirrorDetector.DetectBoth(px.Select(g => g[i]).ToArray(), w[i], h[i]);
+                sum[i] = v.sum;
+                if (SpriteVariantBuilder.UsesMirror(v.score, hor.score)) weight[i] = v.score * w[i] * h[i];
+            }
+
+            // 対称線が画素の境目 (和が奇数) のものと画素の中央 (偶数) のものは、画素をずらさずにはそろわない。多い方に合わせ、少ない方は半画素ずれた線でも対称なら入れる
+            int parity = Enumerable.Range(0, 2).OrderByDescending(p => Enumerable.Range(0, n).Where(i => (sum[i] & 1) == p).Sum(i => weight[i])).First();
+            for (int i = 0; i < n; i++)
+            {
+                if (weight[i] <= 0 || (sum[i] & 1) == parity) continue;
+                var img = px.Select(g => g[i]).ToArray();
+                float a = MirrorDetector.Score(img, w[i], h[i], sum[i] - 1, true), b = MirrorDetector.Score(img, w[i], h[i], sum[i] + 1, true);
+                sum[i] += a >= b ? -1 : 1;
+                if (Math.Max(a, b) < 0.9 * weight[i] / ((double)w[i] * h[i])) weight[i] = 0;
+            }
+
+            var column = Enumerable.Range(0, n).Where(i => weight[i] > 0).OrderByDescending(i => (long)w[i] * h[i]).ToList();
+            Pack(w, h, gap, out _, out _, out int pw, out int ph);
+            for (; column.Count > 0; column.RemoveAt(column.Count - 1)) // 大きくなりすぎるなら、小さいものから外す
+            {
+                int A = column.Max(i => sum[i] + 2 * Math.Max(0, w[i] - 1 - sum[i])); // そろえた対称線 (画素 x の相手 = A − x)。どれも 0〜A に入る
+                int y = 0;
+                foreach (int i in column)
+                {
+                    xs[i] = (A - sum[i]) / 2;
+                    ys[i] = y;
+                    y += h[i] + gap;
+                }
+
+                (W, H) = (A + 1, y - gap);
+                var rest = Enumerable.Range(0, n).Where(i => !column.Contains(i)).ToArray();
+                if (rest.Length > 0)
+                {
+                    Pack(rest.Select(i => w[i]).ToArray(), rest.Select(i => h[i]).ToArray(), gap, out var rx, out var ry, out int rw, out int rh);
+                    for (int j = 0; j < rest.Length; j++) (xs[rest[j]], ys[rest[j]]) = (W + gap + rx[j], ry[j]);
+                    (W, H) = (W + gap + rw, Math.Max(H, rh));
+                }
+
+                mirrorWidth = A + 1;
+                if (W <= 16384 && H <= 16384 && (long)W * H <= 2L * pw * ph) return true;
+            }
+
+            return false;
         }
 
         /// <summary>高い順に棚に並べる。幅の候補から、面積が一番小さくなるものを選ぶ (ダイシングするので透明な所は容量にほぼ影響しない)。</summary>
@@ -510,16 +619,13 @@ namespace SpriteVariantCompressor.Editor
             if (W > 16384 || H > 16384) throw new InvalidOperationException(SVCLoc.T($"サブアセットをまとめた画像が大きすぎます ({W}x{H})", $"The combined image of the sub-assets is too large ({W}x{H})"));
         }
 
-        /// <summary>サブアセット n の範囲 (切り取った範囲の画素座標。すき間の半分を含む = cell、含まない = 戻り値)。</summary>
-        internal static Rect WorkRect(SvcSetData d, int n, out Rect cell)
+        /// <summary>サブアセット n の範囲 (切り取った範囲の画素座標)。</summary>
+        internal static Rect WorkRect(SvcSetData d, int n)
         {
             var p = d.parts[n];
             float rx = d.report.sourceWidth / (float)Mathf.Max(1, d.partsWidth), ry = d.report.sourceHeight / (float)Mathf.Max(1, d.partsHeight);
             var ir = d.report.indexRect;
-            var r = new Rect(p.x * rx - ir.x, p.y * ry - ir.y, p.w * rx, p.h * ry);
-            const float m = Gap * 0.5f;
-            cell = new Rect(r.x - m, r.y - m, r.width + m * 2, r.height + m * 2);
-            return r;
+            return new Rect(p.x * rx - ir.x, p.y * ry - ir.y, p.w * rx, p.h * ry);
         }
 
         /// <summary>自動調整の見積もりなど、ビルドの前に絵を調べるときの「色違い画像」(サブアセットに分けるなら、まとめたもの)。</summary>

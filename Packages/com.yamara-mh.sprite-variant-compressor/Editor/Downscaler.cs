@@ -528,6 +528,8 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>等倍・縮小の記録も waifu2x に合わせる (HintWork)。</summary>
         public bool whole;
+        /// <summary>画像の外は、端の画素が続くとみなす (テクスチャの Clamp と同じ。false なら透明)。</summary>
+        public bool clampEdge;
         /// <summary>等倍の記録を 2 倍に拡大して描くと、FSR 1 (EASU) で描かれる。</summary>
         public bool easu2x;
 
@@ -604,6 +606,8 @@ namespace SpriteVariantCompressor.Editor
                         {
                             int p = y * w + x, t = src[p].a == 0 ? 0 : kind(x, y, kk), q = ((y - ay + 1) * TW + x - ax + 1) * 4;
                             if (t == 0) continue;
+                            // 位置合わせでずらした色違いの、画像の外に出る画素 (waifu2x の絵が無い)。0 (黒) に寄せてしまわないように、変えない
+                            if (t == 2 && !Inside(up[kk], (x + offX[kk]) * sx * 2, (y + offY[kk]) * sy * 2, sx * 2, sy * 2)) continue;
                             var c = src[p];
                             float a = c.a / 255f;
                             var d = t == 1 ? new Vector4(fit[q] - plain[q], fit[q + 1] - plain[q + 1], fit[q + 2] - plain[q + 2], fit[q + 3] - plain[q + 3])
@@ -634,6 +638,8 @@ namespace SpriteVariantCompressor.Editor
 
             return res;
         }
+
+        static bool Inside(Upscaler u, double x, double y, double w, double h) => x > -1e-6 && y > -1e-6 && x + w < u.Width + 1e-6 && y + h < u.Height + 1e-6;
 
         /// <summary>waifu2x の絵の、範囲 (左下 x, y、大きさ w × h。2 倍の絵の画素) の平均。</summary>
         static Vector4 UpMean(Upscaler u, double x, double y, double w, double h)
@@ -679,6 +685,7 @@ namespace SpriteVariantCompressor.Editor
                     if (nearest)
                     {
                         int px = (int)Math.Floor((xa + xb) * 0.5), py = (int)Math.Floor((ya + yb) * 0.5);
+                        if (clampEdge) (px, py) = (Mathf.Clamp(px, 0, hw - 1), Mathf.Clamp(py, 0, hh - 1));
                         if (px < 0 || py < 0 || px >= hw || py >= hh) continue;
                         Array.Copy(f, (py * hw + px) * 4, t, d, 4);
                         continue;
@@ -695,8 +702,9 @@ namespace SpriteVariantCompressor.Editor
                             if (wx <= 0) continue;
                             double wgt = wx * wy;
                             sum += wgt;
-                            if (px < 0 || py < 0 || px >= hw || py >= hh) continue; // 画像の外は透明
-                            int s = (py * hw + px) * 4;
+                            int qx = clampEdge ? Mathf.Clamp(px, 0, hw - 1) : px, qy = clampEdge ? Mathf.Clamp(py, 0, hh - 1) : py;
+                            if (qx < 0 || qy < 0 || qx >= hw || qy >= hh) continue; // 画像の外は透明
+                            int s = (qy * hw + qx) * 4;
                             for (int c = 0; c < 4; c++) t[d + c] += (float)(f[s + c] * wgt);
                         }
                     }

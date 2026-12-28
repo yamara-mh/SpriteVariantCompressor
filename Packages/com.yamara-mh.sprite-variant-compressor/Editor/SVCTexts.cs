@@ -161,18 +161,26 @@
         public static readonly LocText GridSize = S("パレットの大きさ", "Palette size",
             "色違いごとに作る「色見本 (パレット)」の 1 辺のマス数です。今の「パレットの圧縮」で無駄の出ない大きさから選びます。圧縮を変えると、選んでいた大きさ以上で、その圧縮に合う一番小さい大きさに変わります (例: 32 → 5x5 で 35)。無圧縮なら 1 色違いあたり 16 x 16 で 1 KB、32 x 32 で 4 KB、64 x 64 で 16 KB です。\nパレットを ASTC で圧縮するときは、圧縮のブロックの大きさの倍数にすると無駄がありません。倍数でないと、ブロックの倍数に切り上げた大きさの分の容量を使い、余ったマスは使われません (例: 6x6 で 32 → 36 x 36 分の容量)。",
             "マスが多いほど、細かい色の違いやたくさんの色を正確に表せます。",
-            "マスが多いほどデータが増え、マップの座標が細かくなるぶん圧縮のずれの影響も受けやすくなります。色の少ない画像では無駄になります。",
+            "マスが多いほどデータが増え、マップの座標が細かくなるぶん圧縮のずれの影響も受けやすくなります。32 より大きくするなら「インデックスの圧縮」を ASTC 6x6 以下、48 より大きくするなら 4x4 にするのがおすすめです。色の少ない画像では無駄になります。",
             "Number of cells along one side of each variant's color sample sheet (palette). Choose from the sizes that waste nothing with the current palette compression. Changing the compression moves this to the smallest fitting size that is not below the one you chose (e.g. 32 becomes 35 with 5x5). Uncompressed, it is 1 KB per variant at 16 x 16, 4 KB at 32 x 32, 16 KB at 64 x 64.\nWhen the palette is ASTC-compressed, a multiple of the compression block size wastes nothing. Otherwise the size is rounded up to a block multiple and the extra cells are unused (e.g. 32 with 6x6 costs 36 x 36).",
             "More cells represent fine color differences and many colors more accurately.",
-            "More cells use more data and make the map more sensitive to compression errors. Wasted on images with few colors.");
+            "More cells use more data and make the map more sensitive to compression errors. Above 32, ASTC 6x6 or finer is recommended for the index; above 48, 4x4. Wasted on images with few colors.");
 
         public static readonly LocText PaletteFormat = S("パレットの圧縮", "Palette compression",
-            "色違いごとの「色見本 (パレット)」を、スマホ向けの ASTC 形式で圧縮するかです。パレットはなめらかな色の地図なので、圧縮しても崩れにくく、容量の大きな部分 (セット全体の 2〜6 割) を減らせます。\n無圧縮 … 1 マス 4 バイト (32 x 32 で 1 色違いあたり 4 KB) / 4x4 … 4 分の 1 / 6x6 … 約 9 分の 1 / 8x8 … 16 分の 1 / 12x12 … 約 36 分の 1\n自動調整がオンなら、画像の複雑さから出発点を決め (単純 8x8・ふつう 6x6・色が豊か 4x4)、ビルドの中で目標の画質を満たす一番粗い形式を測って選びます (作り直しは不要なので速い)。\n品質レポートの画質は、圧縮して展開したパレットで測ります。PC 向け (ASTC が使えない GPU) には、圧縮して展開した色を無圧縮で持ちます。",
+            "色違いごとの「色見本 (パレット)」を、スマホ向けの ASTC 形式で圧縮するかです。パレットはなめらかな色の地図なので、圧縮しても崩れにくく、容量の大きな部分 (セット全体の 2〜6 割) を減らせます。\n無圧縮 … 1 マス 4 バイト (32 x 32 で 1 色違いあたり 4 KB) / 4x4 … 4 分の 1 / 6x6 … 約 9 分の 1 / 8x8 … 16 分の 1 / 12x12 … 約 36 分の 1\n自動調整がオンなら、画像の複雑さから出発点を決め (単純 8x8・色がとくに豊か 4x4・ほか無圧縮)、ビルドの中で目標の画質を満たす一番粗い形式を測って選びます (作り直しは不要なので速い)。\n品質レポートの画質は、圧縮して展開したパレットで測ります。PC 向け (ASTC が使えない GPU) には、圧縮して展開した色を無圧縮で持ちます。\n大きいパレットを圧縮するより、小さいパレット (16〜20) を無圧縮にして「パレットの位置を丸める」をオフにするほうが、ほぼ同じ容量で色のずれやグラデーションの段が減ることが多いです。",
             "数字を大きくするほどパレットが小さくなります。",
             "数字を大きくするほど、パレットの色が少しずつずれます (無圧縮と比べて、4x4 で 0.4〜1.0 dB ほど)。色の差が大きいパレットほどずれやすく、広いグラデーションに境目の線が出ることがあります。自動調整がオフでも、選んだ形式で境目の線がはっきり増える (なめらかな所の 1 % 以上で、無圧縮の 2 倍以上) ときは、増える容量がインデックスの 6 % 以内なら細かい形式で作り、品質レポートに書きます (項目を「固定する」と、選んだ形式のままにします)。",
-            "Whether each variant's color sample sheet (palette) is compressed with ASTC for mobile. Palettes are smooth color maps, so they survive compression well, and they are a large part of the set (20-60%).\nUncompressed … 4 bytes per cell (4 KB per variant at 32 x 32) / 4x4 … a quarter / 6x6 … about 1/9 / 8x8 … 1/16 / 12x12 … about 1/36\nWith auto-tune on, the starting point comes from the image complexity (simple 8x8, normal 6x6, rich colors 4x4), and the coarsest format that meets the target is measured and chosen during the build (fast, no rebuild).\nThe quality report measures the compressed-and-decoded palette. For PC (GPUs without ASTC), the decoded colors are stored uncompressed.",
+            "Whether each variant's color sample sheet (palette) is compressed with ASTC for mobile. Palettes are smooth color maps, so they survive compression well, and they are a large part of the set (20-60%).\nUncompressed … 4 bytes per cell (4 KB per variant at 32 x 32) / 4x4 … a quarter / 6x6 … about 1/9 / 8x8 … 1/16 / 12x12 … about 1/36\nWith auto-tune on, the starting point comes from the image complexity (8x8 for simple images, 4x4 for very rich colors, otherwise uncompressed), and the coarsest format that meets the target is measured and chosen during the build (fast, no rebuild).\nThe quality report measures the compressed-and-decoded palette. For PC (GPUs without ASTC), the decoded colors are stored uncompressed.\nA small uncompressed palette (16-20) with \"Snap palette lookups\" off usually gives fewer color shifts and steps in gradients than a larger compressed one, at about the same size.",
             "Larger numbers make the palette smaller.",
             "Larger numbers shift the palette colors slightly (about 0.4-1.0 dB at 4x4 compared with uncompressed). Palettes with large color differences shift more and can put lines into wide gradients. Even with auto-tune off, when the chosen format clearly adds lines (over 1% of smooth areas and over twice uncompressed), a finer format is used if it adds at most 6% of the index size, and the quality report says so (lock the field to keep your choice).");
+
+        public static readonly LocText SourceAntialias = S("輪郭のギザギザをならす", "Smooth jagged edges",
+            "元画像の輪郭や線のギザギザ (アンチエイリアスのかかっていない階段状の所) を、線に沿ってならしてから作ります (0〜100。既定 0 = しない)。\n線と交わる向きにはぼかさないので、輪郭のくっきりさはほとんど変わりません。がたつきの目立つ所ほど強くかかります。手直しで「ならさない所」にした範囲はそのままです。\n補間なし (ポイント) では使いません。",
+            "FSR 1 は、なめらかな輪郭を前提に境目をくっきりさせるので、ギザギザの絵を拡大すると階段のまま強調されます。先にならしておくと、大きく表示したときの輪郭や線がなめらかになります。",
+            "もともと輪郭のなめらかな絵に使うと、角や細かい模様が丸くなり、元の絵から離れます。ギザギザの目立つ絵だけ、25〜50 くらいから試してください。品質レポートは、ならした絵を元画像とみなして測ります。",
+            "Smooths the jaggies of outlines and lines (stair steps without anti-aliasing) in the source along the lines before building (0-100, default 0 = off).\nIt does not blur across the lines, so edges stay about as crisp. The more visible the steps, the stronger it works. Areas marked \"keep\" in the retouch list are left alone.\nNot used with Point (no filter).",
+            "FSR 1 sharpens edges on the assumption that they are smooth, so enlarging a jagged picture emphasizes the steps. Smoothing first makes outlines and lines clean when shown large.",
+            "On pictures whose edges are already smooth, corners and fine patterns get rounder and drift from the original. Try 25-50 only on visibly jagged pictures. The quality report treats the smoothed picture as the source.");
 
         public static readonly LocText Crop = S("透明な外側を切り取る", "Crop transparent border",
             "すべての色違いで完全に透明な外側の部分を切り取ってからインデックスを作ります。表示される位置はずれません。",
@@ -223,12 +231,20 @@
             "Shrunk areas blur a little (within the tolerance). Splitting spans adds quads (only when it pays off). With Point filtering, shrunk areas are drawn as coarse pixels. Not available without packing or with Full Rect.");
 
         public static readonly LocText ShrinkMaxStep = S("許容色変化量 (ΔE)", "Allowed color step (ΔE)",
-            "縮小記録の唯一の基準です (ΔE、0〜25。既定 2、ポイントでは 1)。となりの画素との色の差がこれ以下の所だけを縮小し、引き伸ばしたときにどの画素もこれ以上変わらない一番低い解像度にします (全部の色違いのうち最大の差で見ます。不透明度の差は × 100 で合わせます)。まわりの色との差がこの 0.7 倍以下の、1 画素ごとの細かなノイズは、見分けにくいので差に数えません (ポイントを除く)。縮小した所どうしの共有は、違いがこの 0.4 倍以下のときだけ行います。",
+            "縮小記録の基準です (ΔE、0〜25。既定 2、ポイントでは 1)。となりの画素との色の差がこれ以下の所だけを縮小し、引き伸ばしたときにどの画素もこれ以上変わらない一番低い解像度にします (全部の色違いのうち最大の差で見ます。不透明度の差は × 100 で合わせます)。まわりの色との差がこの 0.7 倍以下の、1 画素ごとの細かなノイズは、見分けにくいので差に数えません (ポイントを除く)。縮小した所どうしの共有は、違いがこの 0.4 倍以下のときだけ行います。",
             "大きくすると、より多くの所をより低い解像度にでき、インデックスが小さくなります。",
             "大きくすると、なだらかな所の色の段差やぼやけが見えやすくなります。小さくすると縮小される所が減ります。",
-            "The only criterion for shrinking (ΔE, 0–25, default 2; 1 for Point). Only areas where the color difference to the neighboring pixels is at most this are shrunk, to the lowest resolution at which no pixel changes by more than this after stretching back (the largest difference over all variants; opacity difference counts × 100). Fine per-pixel noise within 0.7× this of its surroundings is hard to see and isn't counted (except with Point). Shrunk areas are shared with each other only within 0.4× this.",
+            "The criterion for shrinking (ΔE, 0–25, default 2; 1 for Point). Only areas where the color difference to the neighboring pixels is at most this are shrunk, to the lowest resolution at which no pixel changes by more than this after stretching back (the largest difference over all variants; opacity difference counts × 100). Fine per-pixel noise within 0.7× this of its surroundings is hard to see and isn't counted (except with Point). Shrunk areas are shared with each other only within 0.4× this.",
             "Larger lets more areas use lower resolutions, so the index gets smaller.",
             "Larger makes steps and blur in smooth areas easier to see. Smaller shrinks fewer areas.");
+
+        public static readonly LocText ShrinkMaxInfo = S("縮小しない情報量", "Keep detail above",
+            "縮小記録から外す基準です (0〜10。10 で見ない)。縮める向きの 16 画素あたりの色の変化 (ΔE) を情報量として測り、これを超える所は縮小しません。1 画素ごとの細かなノイズは数えません。\n「許容色変化量」は、引き伸ばした色が元とどれだけ違うかを見ます。なだらかなグラデーションはそこでは外れませんが、縮小するとテクセルが引き伸ばされ、圧縮でできた色の段も太くなって目立ちます。その所を、こちらで外します。",
+            "小さくすると、グラデーションの段や、まわりとの境目が目立たなくなります。単色に近い所は、縮小したままです。",
+            "小さくするほど縮小される所が減り、インデックスが大きくなります。0 では、完全な単色だけを縮小します。",
+            "What to leave out of shrinking (0-10; 10 = no limit). The color change per 16 pixels in the shrinking direction (ΔE) is measured as the amount of information, and areas above this are not shrunk. Fine per-pixel noise isn't counted.\n\"Allowed color step\" looks at how far the stretched color is from the original. Gentle gradients pass that test, but shrinking stretches their texels, so the color steps left by compression get wider and easier to see. This setting leaves them out.",
+            "Smaller hides steps in gradients and the borders with their surroundings. Nearly flat areas stay shrunk.",
+            "Smaller shrinks fewer areas, so the index grows. At 0 only completely flat areas are shrunk.");
 
         public static readonly LocText MagnifyComplexAreas = S("複雑な箇所を拡大記録", "Magnify complex areas",
             "圧縮で崩れやすい所を、高い解像度でインデックスに入れます。まず拡大なしで作って描き戻し、元画像からの崩れをブロックごとに測ります。次に、崩れが大きく、拡大すれば容量のわりによく直るブロックだけを拡大して作り直します (縦横・横だけ・縦だけのうち得なもの)。描くときは複数のテクセルの平均になるので、インデックスの圧縮のノイズが目立たなくなります。物の縁や模様がブロックの境目をまたいでいても、かかっているブロックはどれも複雑な所として扱います。\n縮小率が 1 未満なら、拡大した所は元の解像度から作るので、縮小で失われた細かさも取り戻せます。元の解像度で描き戻した差のうち、画像全体の平均の 6 倍を超える所 (線・文字など、縮小で特に崩れる所) も崩れとして数えます (全体のぼけまで数えると、ほぼ全部を拡大して縮小しないより大きくなるため)。",
@@ -431,20 +447,20 @@
             "Fine texture and intended dithering may be slightly lost.");
 
         public static readonly LocText OptimizeSmooth = S("似た色をならす (ΔE)", "Smooth similar colors (ΔE)",
-            "ビルドの最初に、見分けにくい色の揺れ・ノイズ・ディザを均します。となりの画素との色の差がこの値くらいまでを「同じ色の揺れ」とみなします (ΔE 0〜12。既定 4。0 = しない)。線や模様など、差がこれより大きい所は残します。全部の色違いをまとめて加工し、不透明度は変えません。",
+            "ビルドの最初に、見分けにくい色の揺れ・ノイズ・ディザを均します。となりの画素との色の差がこの値くらいまでを「同じ色の揺れ」とみなします (ΔE 0〜12。既定 4。0 = しない)。線や模様など、差がこれより大きい所は残します。大きなグラデーションの一部は見分けて、色の傾きに沿って均します (段になりません)。全部の色違いをまとめて加工し、不透明度は変えません。",
             "ノイズやディザが消えて圧縮のノイズが減り、ブロックの共有・縮小記録もされやすくなります。",
             "細かい質感や意図したディザも均されます。上げすぎるとのっぺりします。絵の大半 (6 割以上) がなだらかなグラデーションなら、その所の細かな揺れは均しません (ディザの役をしていて、均すと色の段が見えるため)。",
-            "At the start of the build, evens out barely visible color wobble, noise and dithering. Neighboring pixels whose color differs by up to about this much count as the same color wobbling (ΔE 0–12, default 4, 0 = off). Lines and patterns that differ more are kept. All variants are processed together, and opacity is unchanged.",
+            "At the start of the build, evens out barely visible color wobble, noise and dithering. Neighboring pixels whose color differs by up to about this much count as the same color wobbling (ΔE 0–12, default 4, 0 = off). Lines and patterns that differ more are kept. Parts of a large gradient are detected and smoothed along its slope, so no steps appear. All variants are processed together, and opacity is unchanged.",
             "Removes noise and dithering, reducing compression noise and making block sharing and shrinking more likely.",
             "Fine texture and intended dithering are smoothed too; too high looks flat. When most of the picture (60% or more) is gentle gradients, their fine variation is kept (it acts as dithering; smoothing it makes color steps visible).");
 
         public static readonly LocText OptimizeFlat = S("平らな所を 1 色にそろえる (ΔE)", "Unify flat areas (ΔE)",
-            "塗りつぶしの所に残ったわずかな揺れを、まわりの平均の色にそろえます。色の揺れがこの値以下の所を「平ら」とみなします (ΔE 0〜3。既定 0.5。0 = しない)。",
+            "塗りつぶしの所に残ったわずかな揺れを、まわりの平均の色にそろえます。色の揺れがこの値以下の所を「平ら」とみなします (ΔE 0〜3。既定 0.5。0 = しない)。大きなグラデーションの一部とわかった所は、1 色にそろえません。",
             "塗りつぶしの所がきれいに 1 色になり、小さく記録できます。",
-            "上げすぎると、ごく薄いグラデーションが段になって見えることがあります。",
-            "Replaces the faint wobble left in filled areas with the local average color. Areas whose colors vary by at most this much count as flat (ΔE 0–3, default 0.5, 0 = off).",
+            "上げすぎると、見分けられないほど薄い、または狭いグラデーションが段になって見えることがあります。",
+            "Replaces the faint wobble left in filled areas with the local average color. Areas whose colors vary by at most this much count as flat (ΔE 0–3, default 0.5, 0 = off). Parts of a large gradient are detected and never unified.",
             "Filled areas become truly one color and are stored small.",
-            "Too high can turn very faint gradients into visible steps.");
+            "Too high can turn gradients that are too faint or too small to detect into visible steps.");
 
         public static readonly LocText OptimizeMirror = S("線対称の差をそろえる (ΔE)", "Even out mirrored pixels (ΔE)",
             "線対称の絵で、左右 (上下) で対になる画素の色の差がこの値以下なら、間の色にそろえます (ΔE 0〜6。既定 2。0 = しない)。線対称でない絵では何もしません。",
@@ -614,6 +630,14 @@
             "Small text and fine patterns stay readable while outlines stay crisp with FSR 1. The choice is stored in the sign of the vertex UV, so neither the image nor the data grows.",
             "The choice is per quad, so it can't differ within one quad. Always reads the most and may shimmer slightly when drawn reduced.");
 
+        public static readonly LocText LeaveFsrToScreen = S("画面全体の FSR 1 に任せる", "Leave it to the screen's FSR 1",
+            "URP アセットの Render Scale が 1 未満で、Upscaling Filter が FidelityFX Super Resolution 1.0 のカメラでは、画像側の FSR 1 を使わず、バイリニアで描きます。描き終わった画面が、あとで 1 回まとめて FSR 1 で拡大されるためです。\nそれ以外のとき (Render Scale が 1、Overlay の Canvas など) は、画像側の FSR 1 で描きます。描くときに自動で切り替わります。",
+            "境目を 2 回くっきりさせて輪郭が硬くなるのを防ぎます。画像ごとの読み込みも 12 + 12 回から 4 + 4 回に減ります。",
+            "画面の解像度より大きく引き伸ばした絵は、画面全体の FSR 1 では補えないので、画像側の FSR 1 よりぼけます。",
+            "On cameras where the URP asset has Render Scale below 1 and Upscaling Filter set to FidelityFX Super Resolution 1.0, the image is drawn with bilinear instead of its own FSR 1, because the finished screen is upscaled once with FSR 1 afterwards.\nOtherwise (Render Scale 1, Overlay canvases and so on) the image's own FSR 1 is used. It switches automatically when drawing.",
+            "Avoids sharpening edges twice, which makes outlines harsh, and cuts the reads per pixel from 12 + 12 to 4 + 4.",
+            "The screen's FSR 1 can't make up for images enlarged beyond the render resolution, so those look softer than with the image's own FSR 1.");
+
         public static readonly LocText EasuMaxScale = S("FSR 1 を使う倍率", "FSR 1 up to scale",
             "「FSR 1 を使う条件」が「一定以下の倍率で使う」のときの値です。描く大きさに対するテクセルの細かさ (1 画面画素に何テクセル入るか。縦横の大きい方) がこの値以下の所を FSR 1 で描き、それより細かい所はバイリニアで描きます。0.99 なら少しでも拡大して描く所だけ (縮小率を下げた所・縮小記録の所・カメラで拡大した所)。1 にすると等倍の所も FSR 1 にします。拡大記録の所は、等倍で描くときはバイリニア、画面に大きく出したときは FSR 1 です。FSR 1 の重みは倍率によらず同じ (まわりのテクセルの並びだけで決まる) なので、元の画像が何倍だったかではなく、どこから使うかだけを決めます。",
             "元の画像がすでに縮小されたもので、等倍で描くときも境目をくっきりさせたいときに 1 にできます。",
@@ -625,10 +649,10 @@
         public static readonly LocText SnapPaletteCoords = S("パレットの位置を丸める", "Snap palette lookups",
             "インデックスが指すパレットの位置を、一番近いマスの中心に丸めて読みます。オフなら値どおりの位置で読み、マスの間の色も混ぜて使います (ASTC の誤差でわずかにずれた分も、となりのマスの色が少し混ざります)。",
             "圧縮の誤差が半マス未満なら色が正確に戻ります。インデックスの誤差に強くなり、4 画素が同じ値になる所が増えて描画も少し軽くなります。",
-            "マスの間の色を使えないので、なめらかなグラデーションが段になることがあります。区画のマップの「描画結果」「差」で見比べてください。",
+            "マスの間の色を使えないので、なめらかなグラデーション (半透明へのぼかしも) が段になることがあります。なだらかなグラデーションが大半の絵は、オフにすると段が見えにくくなります (「画像の特徴から値を設定」がオフにします。パレットの大きさは 48 以下で)。輪郭や模様の多い絵は、オンの方がきれいです。区画のマップの「描画結果」「差」で見比べてください。",
             "Rounds the palette position the index points to to the nearest cell center. If off, the exact position is read and colors between cells are blended (small ASTC errors blend in a bit of the neighboring cell).",
             "Colors come back exactly when the compression error is under half a cell. More robust to index errors, and more places where all 4 pixels match, so drawing gets a bit lighter.",
-            "Colors between cells can't be used, so smooth gradients may band. Compare with the \"Rendered\" and \"Difference\" views of the area map.");
+            "Colors between cells can't be used, so smooth gradients (including fades to transparent) may band. Turn it off for pictures that are mostly gentle gradients (\"Set values from image features\" does so; keep the palette at 48 or smaller). Pictures with many outlines or patterns look better with it on. Compare with the \"Rendered\" and \"Difference\" views of the area map.");
 
         public static readonly LocText PixelsPerUnit = S("Pixels Per Unit を指定", "Set Pixels Per Unit",
             "オフなら先頭の元画像の Sprite と同じ値を使います。編集用の画像で取り込んだ値があればそちらが優先です。",
