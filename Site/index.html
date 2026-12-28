@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sprite Variant Compressor の解説</title>
+<meta name="description" content="色違いの画像を小さくまとめる Unity パッケージ Sprite Variant Compressor の解説アニメーション">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="theme.css">
+<script type="module" src="player/player.js"></script>
+</head>
+<body>
+<header>
+  <p class="brand">Sprite Variant Compressor</p>
+  <nav aria-label="解説の一覧"><ul id="videos"></ul></nav>
+</header>
+<main>
+  <section class="intro">
+    <h1 id="title"></h1>
+    <p id="lead"></p>
+  </section>
+  <p id="message" role="alert" hidden></p>
+  <section id="frame" aria-label="プレイヤー">
+    <div id="screen">
+      <div id="stage" aria-hidden="true"></div>
+      <button id="bigplay" type="button" aria-label="再生"><svg viewBox="0 0 24 24"><path d="M7 4l14 8-14 8z"/></svg></button>
+    </div>
+    <p id="caption"></p>
+    <div class="controls">
+      <div class="seekbox"><input id="seek" type="range" min="0" step="0.05" value="0" aria-label="再生位置"><div id="ticks" aria-hidden="true"></div></div>
+      <button id="prev" type="button" aria-label="前の場面"><svg viewBox="0 0 24 24"><path d="M5 5h3v14H5zM20 5v14L9 12z"/></svg></button>
+      <button id="play" type="button" aria-label="再生" data-state="play"><svg viewBox="0 0 24 24"><path class="i-play" d="M7 4l14 8-14 8z"/><path class="i-pause" d="M6 4h4v16H6zM14 4h4v16h-4z"/><path class="i-replay" d="M12 5V1L6 6l6 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/></svg></button>
+      <button id="next" type="button" aria-label="次の場面"><svg viewBox="0 0 24 24"><path d="M16 5h3v14h-3zM4 5v14l11-7z"/></svg></button>
+      <span id="time"></span>
+      <label class="rate"><span>速さ</span><select id="rate"><option value="0.5">0.5 倍</option><option value="0.75">0.75 倍</option><option value="1" selected>1 倍</option><option value="1.25">1.25 倍</option><option value="1.5">1.5 倍</option><option value="2">2 倍</option></select></label>
+      <button id="full" type="button" aria-label="全画面"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z"/></svg></button>
+    </div>
+  </section>
+  <section class="list">
+    <h2>場面</h2>
+    <ol id="chapters"></ol>
+    <p class="keys">キー操作: スペースで再生・停止、← → で 5 秒、, . で 0.1 秒、[ ] で前後の場面、F で全画面</p>
+  </section>
+</main>
+</body>
+</html>
