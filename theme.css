@@ -8,6 +8,7 @@
   --shared: #d99a00;
   --magnified: #2566c9;
   --own: #c0268a;
+  --low: #2a8c5a;
   --font: "BIZ UDPGothic", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
 }
 * { box-sizing: border-box; }
@@ -84,7 +85,6 @@ h2 { margin: 0 0 8px; font-size: 18px; }
 .palette { image-rendering: pixelated; }
 .trace polyline { fill: none; stroke: var(--ink); stroke-width: 4; stroke-dasharray: 1; }
 .trace circle { fill: #fff; stroke: var(--ink); stroke-width: 4; }
-.chip { border-radius: 50%; }
 .chip.on { box-shadow: 0 0 0 5px var(--stage), 0 0 0 10px var(--ink); }
 .blocks rect { fill: none; stroke-width: 2; }
 .blocks line { stroke-width: 1.5; }
@@ -94,6 +94,13 @@ h2 { margin: 0 0 8px; font-size: 18px; }
 .blocks.magnified rect { fill: #2566c92e; }
 .blocks.own { stroke: var(--own); }
 .blocks.own rect { fill: #c0268a40; stroke-width: 3; }
+.blocks.low { stroke: var(--low); }
+.blocks.low rect { fill: #2a8c5a38; }
+.swatch { image-rendering: pixelated; outline: 4px solid var(--c); }
+.swatch.low { --c: var(--low); }
+.swatch.magnified { --c: var(--magnified); }
+.swatch.own { --c: var(--own); }
+.key.low::before { background: var(--low); }
 .key::before { content: ""; display: inline-block; width: 28px; height: 28px; margin-right: 16px; vertical-align: -4px; background: currentColor; }
 .key.shared::before { background: var(--shared); }
 .key.magnified::before { background: var(--magnified); }
