@@ -251,7 +251,7 @@ const map = {
   captions: [
     [5.0, 'その下の「区画のマップ」では、どこにどんな工夫が使われたかが分かります。'],
     [8.4, '赤は低い解像度、青は高い解像度。緑と黄は使い回し、白は色違い特有の箇所です。'],
-    [6.2, '画像を押すと、元画像、描画結果、差と切り替わり、崩れた箇所を探せます。'],
+    [6.2, '画像を押すと、元画像、描画結果、差と切り替わります。'],
   ],
   setup(root, assets) {
     const e = win(root, '区画のマップ', 40, 30, 1200, 660), box = { x: 24, y: 58, w: 580 };
@@ -286,6 +286,67 @@ const map = {
       drawn.el.style.opacity = view === 1 ? 1 : 0;
       wrong.style.opacity = view === 2 ? 1 : 0;
       views.forEach((v, i) => { pose(v, { opacity: rise(t, at[2]) }); v.classList.toggle('on', i === view); });
+      mouse(t);
+    };
+  },
+};
+
+/** 絵の一部の拡大。views は同じ大きさの絵 (幅 1 とみなす) で、[x, y] (0〜1) を中心に、幅 view 分を写す。 */
+function zoomed(parent, x, y, size) {
+  const e = add(parent, 'div', { class: 'at', x, y, w: size, h: size, style: 'overflow:hidden;background:#808080;border-radius:4px' });
+  return { el: e, full: size * 4.6, move: (el, [cx, cy]) => pose(el, { x: size / 2 - cx * size * 4.6, y: size / 2 - cy * size * 4.6 }) };
+}
+
+const fix = {
+  id: 'fix',
+  title: '違う所を順に直す',
+  captions: [
+    [6.4, '「差の大きい所を探す」を押すと、元画像と違って見える所を、大きい順に見せます。'],
+    [5.0, '◀ ▶ で次の箇所へ。元画像、描画結果、差を並べて見比べます。', '左右の三角で次の箇所へ。元画像、描画結果、差を並べて見比べます。'],
+    [7.0, 'その違いに効きそうな設定が、ボタンで並びます。押すと値が変わり、もう一度押すと戻ります。'],
+    [6.6, '１か所だけ直すなら「この所だけ拡大記録する」。最後にビルドすると、反映されます。'],
+  ],
+  setup(root, assets) {
+    const { el: e, build: go } = inspector(root, 40, 20, 1200, 680);
+    const find = button(e, '差の大きい所を探す', 24, 186, 1152, 60);
+    const body = add(e, 'div', { class: 'at', x: 0, y: 176, w: 1200, h: 504 });
+    button(body, '◀', 24, 0, 60, 40);
+    const count = text(body, '', 100, 2, 'big');
+    const next = button(body, '▶', 200, 0, 60, 40);
+    text(body, 'jacket_amber', 290, 4);
+    // 見つけた所: 中心 (0〜1) と、どう違うか
+    const spots = [[[0.83, 0.58], '細かい模様や線が薄くなっています。'], [[0.505, 0.425], '無かった点・ざらつきが付いています。'], [[0.645, 0.365], '細かい模様や線が薄くなっています。']];
+    const views = ['元画像', '描画結果', '差 ×4'].map((s, i) => {
+      const z = zoomed(body, 24 + i * 262, 54, 250);
+      const drawn = i === 1 ? jacket(z.el, assets, { x: 0, y: 0, w: z.full }) : null;
+      const el = drawn ? drawn.el : add(z.el, 'img', { class: 'at', src: (i ? assets.diff : assets.pictures[0]).src, alt: '', x: 0, y: 0, w: z.full });
+      if (drawn) drawn.draw(assets.palettes[0]);
+      text(body, s, 24 + i * 262, 308, 'small');
+      return { ...z, el };
+    });
+    const whole = add(body, 'div', { class: 'at', x: 826, y: 54, w: 350, h: 350, style: 'background:#808080;border-radius:4px' });
+    add(whole, 'img', { class: 'at', src: assets.pictures[0].src, alt: '', x: 0, y: 0, w: 350 });
+    const frames = spots.map(([[x, y]]) => add(whole, 'div', { class: 'at', x: x * 350 - 32, y: y * 350 - 32, w: 64, h: 64 }));
+    const why = text(body, '', 24, 346);
+    const fixes = [['拡大記録の基準:  0.02 → 0.01'], ['インデックスの圧縮:  ASTC 8x8 → ASTC 6x6'], ['この所だけ拡大記録する']].map(([s], i) => ({ s, el: button(body, s, 24, 384 + i * 40, 774, 36) }));
+    const mark = spot(e, 12, 554, 798, 122), done = text(body, '直そうとした所: 差が減りました', 826, 430);
+    const mouse = cursor(root, [[2.0, 620, 236, true], [8.0, 270, 216, true], [13.6, 420, 618, true], [15.6, 420, 618, true], [19.6, 420, 658, true], [22.2, 280, 156, true]]);
+    return (t, at) => {
+      const found = t >= 2.4, k = t < 8.0 ? 0 : 1;
+      find.classList.toggle('on', t >= 2.0 && t < 2.4);
+      pose(find, { opacity: found ? 0 : 1 });
+      pose(body, { opacity: rise(t, 2.5, 0.4) });
+      next.classList.toggle('on', t >= 8.0 && t < 8.3);
+      count.textContent = `${k + 1} / 12`;
+      why.textContent = spots[k][1];
+      const p = rise(t, 8.0, 0.4), c = [0, 1].map((n) => mix(spots[0][0][n], spots[1][0][n], p));
+      views.forEach((v) => v.move(v.el, c));
+      frames.forEach((f, i) => { f.style.border = i === k ? '4px solid #ffd91a' : '2px solid #fff'; });
+      mark(rise(t, at[2] + 0.2) * (1 - rise(t, at[2] + 2.0, 0.3)));
+      const on = [false, t >= 13.6 && t < 15.6, t >= 19.6];
+      fixes.forEach(({ s, el }, i) => { el.classList.toggle('on', on[i]); el.textContent = (on[i] ? '✔ ' : '') + s; });
+      go.classList.toggle('on', t >= 22.2 && t < 22.6);
+      pose(done, { opacity: rise(t, 23.4, 0.4) });
       mouse(t);
     };
   },
@@ -460,5 +521,5 @@ export const usage = {
   title: '基本的な使い方',
   lead: '導入から表示までの流れです。Unity の画面は、要点だけに簡略化しています。',
   poster: 3,
-  scenes: [fit, install, create, build, report, map, show, code, tune, end],
+  scenes: [fit, install, create, build, report, map, fix, show, code, tune, end],
 };

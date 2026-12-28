@@ -41,7 +41,7 @@ namespace SpriteVariantCompressor.Editor
         ASTC_12x12 = 12,
     }
 
-    /// <summary>カラーシフトの色の変化の地図の圧縮 (モバイル向け)。ASTC の値はブロックの一辺。</summary>
+    /// <summary>カラーシフトのカラーシフト区画の圧縮 (モバイル向け)。ASTC の値はブロックの一辺。</summary>
     public enum SVCMapFormat
     {
         Auto = -1, // 圧縮しても画質があまり下がらない (平均 1 dB まで) 中で、一番小さい形式 (無ければ無圧縮)
@@ -290,8 +290,11 @@ namespace SpriteVariantCompressor.Editor
         [NonSerialized] internal float[] askedOptimize;
         [NonSerialized] internal bool askedPlain; // 単純描画がオンだが、使えないのでオフとして作っている (PlainDrawing)
         public int sharedTolerance = 5;    // 目立ち度 (FLIP、%) がこれを超えるブロックは、その絵の専用にする。小さいほどきれいで大きい
-        public float sharedMapCell = 14f;   // 色の変化の地図の点の間隔 (画素)
-        public SVCMapFormat sharedMapFormat = SVCMapFormat.Auto; // 色の変化の地図の圧縮
+        public float sharedMapCell;         // カラーシフト区画の点の間隔 (画素)。0 = 自動 (全体が一番小さくなる間隔を絵ごとに探す)
+        internal const float DefaultMapCell = 14f; // 自動のときに探し始める間隔 (探さないときは、この間隔で作る)
+        /// <summary>カラーシフト区画の間隔。自動なら標準の間隔。</summary>
+        internal float MapCell => sharedMapCell > 0 ? Mathf.Clamp(sharedMapCell, 4, 64) : DefaultMapCell;
+        public SVCMapFormat sharedMapFormat = SVCMapFormat.Auto; // カラーシフト区画の圧縮
         public int compressionQuality = 100;
 
         // ---- 描画用の Sprite・テクスチャ (画像のインポート設定に相当)

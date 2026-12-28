@@ -9,7 +9,7 @@ namespace SpriteVariantCompressor.Editor
 {
     /// <summary>
     /// 色が少しずつ変わる似た画像 (背景の朝・昼・夜や季節違いなど) を、1 枚の絵をもとに描くセットのビルド (settings.colorMethod = Shift。画面では「カラーシフト」)。
-    /// 基準の 1 枚だけを入れ、ほかの絵は「基準の色 × 倍率 + ずれ」の粗い地図 (色の変化の地図) で描く。
+    /// 基準の 1 枚だけを入れ、ほかの絵は「基準の色 × 倍率 + ずれ」の粗い地図 (カラーシフト区画) で描く。
     /// 地図で表せない所 (小さな文字・細い線など) だけ、その絵の専用のブロックを足し、境目が見えないように縁の色をまわりへ合わせる。
     /// 基準の絵と専用のブロックは 1 枚に並べて、色違いなしのセットと同じやり方で作る (縮小率・ブロックの共有・縮小記録・拡大記録・RDO が使える)。
     /// 地図は絵の中の位置で読むので、アトラスの中でブロックがどう並んでいてもよい。
@@ -18,7 +18,7 @@ namespace SpriteVariantCompressor.Editor
     /// </summary>
     public static partial class SpriteVariantBuilder
     {
-        /// <summary>色変化の地図の読み書きと計算 (ビルドと描き戻しで共通)。</summary>
+        /// <summary>カラーシフト区画の読み書きと計算 (ビルドと描き戻しで共通)。</summary>
         internal static class SharedMap
         {
             /// <summary>色違い k の地図が、縦に並べた地図の何段目か (追加の色違いは SvcSetData.MapRow)。地図は RGB = ずれ、A = 倍率 (3 色共通) で、基準以外の絵の数だけ並ぶ。</summary>
@@ -89,6 +89,7 @@ namespace SpriteVariantCompressor.Editor
 
         const float SharedSeamLength = 5f;   // 専用のブロックの縁の色をまわりへ合わせる補正が消えるまでの長さ (画素)
         const int SharedRounds = 4;
+        static readonly float[] AutoCells = { 6f, 8f, 10f, 14f, 20f, 28f, 40f }; // 間隔が自動のときに試す値
         const float MapSmooth = 0.3f; // 地図の、となりの点との差に付ける重み
         static readonly float[] MapSmoothPacked = { 3f, 30f }; // 圧縮する地図の重み (よい方を使う)。なめらかな方が圧縮の誤差が減り、差し引きで 0.5〜1.5 dB よい
         const float ShiftTwoMapsMinError = 0.01f, ShiftTwoMapsGain = 0.95f; // 地図を 2 枚にする条件: 1 枚で残る差 (FLIP) がこれより大きく、この割合より減る
@@ -165,14 +166,9 @@ namespace SpriteVariantCompressor.Editor
             }
 
             Lap("compression noise");
-            ShiftPlan Plan(bool white, float from, float to)
+            // 基準の絵: 小さくした絵で、ほかの絵を一番よく表せるもの
+            int ChooseBase(float cell, bool white)
             {
-                // 2 枚にするときは、同じ容量になるように点を粗くする
-                float limit = H / (4096f / (Math.Max(1, K - 1) * (white ? 2 : 1)) - 2);
-                var p = new ShiftPlan { white = white, cell = Mathf.Max(Mathf.Clamp(settings.sharedMapCell, 4, 64) * (white ? 1.4142f : 1f), limit), own = new bool[K][], maps = new Color32[K][] };
-
-                // 基準の絵: 小さくした絵で、ほかの絵を一番よく表せるもの
-                Progress(SVCLoc.T("基準の絵を選んでいます", "Choosing the base image"), from);
                 int q = K > 6 ? 4 : 2, hw = Math.Max(8, W / q), hh = Math.Max(8, H / q);
                 var tinyA = new float[K][];
                 var tiny = rgb.Select((x, k) => Shrink(x, al[k], W, H, hw, hh, out tinyA[k])).ToArray();
@@ -182,7 +178,7 @@ namespace SpriteVariantCompressor.Editor
                 {
                     int b = i / K, t = i % K;
                     if (b == t) return;
-                    var g = Predict(FitMap(tiny[b], tiny[t], FitWeight(none, tinyA[b], tinyA[t]), hw, hh, p.cell / q, white, out int nx0, out int ny0), nx0, ny0, tiny[b], hw, hh);
+                    var g = Predict(FitMap(tiny[b], tiny[t], FitWeight(none, tinyA[b], tinyA[t]), hw, hh, cell / q, white, out int nx0, out int ny0), nx0, ny0, tiny[b], hw, hh);
                     double e = 0;
                     if (alpha)
                     {
@@ -193,8 +189,73 @@ namespace SpriteVariantCompressor.Editor
                         for (int j = 0; j < g.Length; j++) e += Math.Abs(g[j] - tiny[t][j]);
                     lock (err) err[b] += e / g.Length;
                 });
-                for (int k = 1; k < K; k++) if (err[k] < err[p.baseK]) p.baseK = k;
+                int best = 0;
+                for (int k = 1; k < K; k++) if (err[k] < err[best]) best = k;
+                return best;
+            }
 
+            // 間隔ごとに、専用のブロックの数を 2 回の当てはめで見積もり、専用のブロックとカラーシフト区画の合計 (メモリ) が一番小さい間隔にする。
+            // 間隔をインデックスの圧縮のブロックの倍数にそろえても良くならない (なめらかにつなぐので、ブロックの切れ目と関係しない) ので、そろえない
+            const float CoarserGain = 0.95f;
+            float ChooseCell(int b)
+            {
+                float limit = H / (4096f / Math.Max(1, K - 1) - 2);
+                int slot = (B + 2 * gut + f - 1) / f * f;
+                double blockBytes = slot * slot * 16.0 / (f * f) * 1.2 + 100; // 1.2 = 拡大記録と詰めたときの空き、100 = 描く四角形 (横につながる分は減る)
+                var cost = new double[AutoCells.Length];
+                double Cost(int i)
+                {
+                    if (i < 0 || i >= cost.Length) return double.MaxValue;
+                    if (cost[i] > 0) return cost[i];
+                    if (AutoCells[i] < limit) return cost[i] = double.MaxValue;
+                    int count = 0, nodes = 0;
+                    for (int k = 0; k < K; k++)
+                    {
+                        if (k == b) continue;
+                        var sel = new bool[gx * gy];
+                        for (int round = 0; round < 2; round++)
+                        {
+                            var map = FitMap(rgb[b], rgb[k], FitWeight(MaskOf(sel, gx, B, W, H), al[b], al[k]), W, H, AutoCells[i], false, out int mx, out int my);
+                            nodes = mx * my;
+                            var score = BlockScore(Flip.Map(truth[k], ToRgba(Predict(map, mx, my, rgb[b], W, H), al[b]), W, H), W, H, B, gx, gy);
+                            for (int j = 0; j < sel.Length; j++) sel[j] = score[j] > allow[k][j];
+                        }
+
+                        count += sel.Count(v => v);
+                    }
+
+                    cost[i] = count * blockBytes + nodes * 4.0 * (K - 1);
+                    log.AppendLine($"  spacing {AutoCells[i]} px: {count} own blocks, about {cost[i] / 1024:F0} KB");
+                    return cost[i];
+                }
+
+                int at = Array.IndexOf(AutoCells, SpriteVariantBuildSettings.DefaultMapCell);
+                // となりの間隔の方が小さくなる限り、そちらへ動く。粗くする方は画質が下がりやすく、区画を 2 枚にしたときの分も
+                // 見積もりに入っていないので、はっきり小さくなるときだけ
+                int dir = Cost(at - 1) < Cost(at) ? -1 : 1;
+                while (Cost(at + dir) < Cost(at) * (dir < 0 ? 1 : CoarserGain)) at += dir;
+                return Math.Max(AutoCells[at], limit);
+            }
+
+            // 間隔が自動なら、基準の絵を先に決めて、専用のブロックとカラーシフト区画を合わせて一番小さくなる間隔を探す
+            // (細かくすると、カラーシフト区画は大きくなるが、専用のブロックが減る)
+            float mapCell = settings.MapCell;
+            int fixedBase = -1;
+            if (settings.sharedMapCell <= 0)
+            {
+                Progress(SVCLoc.T("カラーシフト区画の間隔を選んでいます", "Choosing the color shift grid spacing"), 0.04f);
+                fixedBase = ChooseBase(mapCell, false);
+                mapCell = ChooseCell(fixedBase);
+                Lap("grid spacing");
+            }
+
+            ShiftPlan Plan(bool white, float from, float to)
+            {
+                // 2 枚にするときは、同じ容量になるように点を粗くする
+                float limit = H / (4096f / (Math.Max(1, K - 1) * (white ? 2 : 1)) - 2);
+                var p = new ShiftPlan { white = white, cell = Mathf.Max(mapCell * (white ? 1.4142f : 1f), limit), own = new bool[K][], maps = new Color32[K][] };
+                p.baseK = fixedBase >= 0 ? fixedBase : ChooseBase(p.cell, white);
+                Progress(SVCLoc.T("カラーシフト区画を作成中", "Fitting the color shift grid"), from);
                 // 絵ごとに、地図と専用のブロックを決める。圧縮する前の基準の絵で比べる: 圧縮のノイズは専用のブロックにしても同じだけ出るので、
                 // 数に入れると、色の変化を表せている所まで専用のブロックになる (細かい柄では、ノイズだけで許容誤差を超える)
                 var A0 = rgb[p.baseK];
@@ -206,12 +267,12 @@ namespace SpriteVariantCompressor.Editor
                     float[] score = null;
                     for (int round = 0; round < SharedRounds; round++)
                     {
-                        Progress(SVCLoc.T($"色の変化の地図を作成中 ({variantNames[k]})", $"Fitting the color map ({variantNames[k]})"), Mathf.Lerp(from, to, (k + round / (float)SharedRounds) / K));
+                        Progress(SVCLoc.T($"カラーシフト区画を作成中 ({variantNames[k]})", $"Fitting the color shift grid ({variantNames[k]})"), Mathf.Lerp(from, to, (k + round / (float)SharedRounds) / K));
                         var m = MaskOf(sel, gx, B, W, H);
                         p.maps[k] = FitMap(A0, T, FitWeight(m, al[p.baseK], al[k]), W, H, p.cell, white, out p.nx, out p.ny);
                         if (round == SharedRounds - 1)
                         {
-                            p.maps[k] = KeepContrast(p.maps[k], A0, T, FitWeight(m, al[p.baseK], al[k]), W, H, p.cell, white);
+                            p.maps[k] = KeepContrast(p.maps[k], A0, T, FitWeight(m, al[p.baseK], al[k]), W, H, p.nx, p.ny, white);
                             break;
                         }
 
@@ -245,7 +306,6 @@ namespace SpriteVariantCompressor.Editor
             }
 
             int baseK = plan.baseK, nx = plan.nx, ny = plan.ny, layers = plan.white ? 2 : 1;
-            float cell = plan.cell;
             var own = plan.own;
             var maps = plan.maps;
             var A = (float[])rgb[baseK].Clone();
@@ -425,14 +485,14 @@ namespace SpriteVariantCompressor.Editor
                     if (alpha) drawnA[o / 3] = c.a / 255f;
                 }
 
-            Color32[] SolveMaps(float smooth)
+            Color32[] SolveMaps(float smooth, int nx, int ny)
             {
                 var map = new Color32[nx * ny * (K - 1) * layers];
                 for (int k = 0; k < K; k++)
                 {
                     if (k == baseK) continue;
                     var w = FitWeight(MaskOf(own[k], gx, B, W, H), drawnA, al[k]);
-                    var m = KeepContrast(FitMap(A, rgb[k], w, W, H, cell, plan.white, out _, out _, smooth), A, rgb[k], w, W, H, cell, plan.white, smooth);
+                    var m = KeepContrast(FitMap(A, rgb[k], w, W, H, nx, ny, plan.white, smooth), A, rgb[k], w, W, H, nx, ny, plan.white, smooth);
                     for (int l = 0; l < layers; l++) Array.Copy(m, l * nx * ny, map, (l * (K - 1) + SharedMap.Row(k, baseK)) * nx * ny, nx * ny);
                 }
 
@@ -486,8 +546,8 @@ namespace SpriteVariantCompressor.Editor
                 variantBlockAreaRatio = (float)(runs.Sum(r => (double)r.w * r.h) / N),
                 shrunkAreaRatio = (float)(shrunk / drawnArea), magnifiedAreaRatio = (float)(magnified / drawnArea), reusedAreaRatio = (float)(reused / drawnArea),
                 rdoBlocks = pr.rdoBlocks, lz4BeforeRdo = pr.lz4BeforeRdo, lz4AfterRdo = pr.lz4AfterRdo,
-                notes = SVCLoc.T($"カラーシフト: 基準の絵は「{variantNames[baseK]}」。ほかの絵は色の変化の地図 ({nx} x {ny}) と専用のブロックで描きます。",
-                    $"Color shift: the base image is \"{variantNames[baseK]}\"; the others are drawn with a color map ({nx} x {ny}) plus their own blocks."),
+                notes = SVCLoc.T($"カラーシフト: 基準の絵は「{variantNames[baseK]}」。ほかの絵はカラーシフト区画と専用のブロックで描きます。",
+                    $"Color shift: the base image is \"{variantNames[baseK]}\"; the others are drawn with a color shift grid plus their own blocks."),
             };
             if (ds < 1f)
                 report.notes += "\n" + SVCLoc.T($"縮小率 {ds:0.##}: 画質は元画像の大きさで描いて元画像と比べています (縮小で失われた分を含む。目安の画質も同じ縮小率で測ったもの)。",
@@ -810,7 +870,7 @@ namespace SpriteVariantCompressor.Editor
             return score;
         }
 
-        // ------------------------------------------------------------------ 色の変化の地図
+        // ------------------------------------------------------------------ カラーシフト区画
         /// <summary>
         /// 地図を最小二乗で解く: T ≈ A + ずれ (色ごと) + (倍率 − 1) (3 色共通) × (A − 0.5)。ずれ・倍率は格子の点の値のバイリニア。
         /// 描いた絵そのものの誤差を最小にする (点ごとに別々に合わせると、点の間を混ぜたときの分だけずれる)。
@@ -820,11 +880,9 @@ namespace SpriteVariantCompressor.Editor
         /// このとき、中間の明るさ (3 色共通) × 4 l (1 − l) (l = 明るさ) も足す。ガンマを変えたような明暗の変化を表せて、2 枚目の地図の A に入るので容量は増えない。
         /// 戻り値は 8 ビットにした地図 (nx × ny、RGB = ずれ、A = 倍率。white なら、続けて同じ大きさの RGB = 白さの係数、A = 中間の明るさ)。
         /// </summary>
-        internal static Color32[] FitMap(float[] A, float[] T, float[] weight, int W, int H, float cell, bool white, out int nxOut, out int nyOut, float smooth = MapSmooth)
+        internal static Color32[] FitMap(float[] A, float[] T, float[] weight, int W, int H, int nx, int ny, bool white, float smooth = MapSmooth)
         {
-            int nx = Math.Max(2, Mathf.RoundToInt(W / cell) + 1), ny = Math.Max(2, Mathf.RoundToInt(H / cell) + 1), n = nx * ny;
-            nxOut = nx;
-            nyOut = ny;
+            int n = nx * ny;
             float Smooth = smooth;
             const float Ridge = 1e-3f;
             // 画素ごとの、地図の上の位置
@@ -1058,6 +1116,16 @@ namespace SpriteVariantCompressor.Editor
             }
 
             return map;
+        }
+
+        /// <summary>点の間隔 (画素) から、横・縦の点の数。</summary>
+        internal static (int nx, int ny) MapNodes(int W, int H, float cell) => (Math.Max(2, Mathf.RoundToInt(W / cell) + 1), Math.Max(2, Mathf.RoundToInt(H / cell) + 1));
+
+        /// <summary>点の数でなく、点の間隔で指定する FitMap。</summary>
+        internal static Color32[] FitMap(float[] A, float[] T, float[] weight, int W, int H, float cell, bool white, out int nx, out int ny, float smooth = MapSmooth)
+        {
+            (nx, ny) = MapNodes(W, H, cell);
+            return FitMap(A, T, weight, W, H, nx, ny, white, smooth);
         }
 
         /// <summary>地図 1 枚 (FitMap の結果) を基準の絵に当てる。</summary>

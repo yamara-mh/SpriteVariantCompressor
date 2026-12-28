@@ -41,7 +41,7 @@ function base(x, y) {
   return blend(wall, rgb('#d8cbb0'), y / 92);
 }
 
-/** 時刻ごとの光 (掛ける量と足す色)。なだらかな所は、色の変化の地図で表せる。 */
+/** 時刻ごとの光 (掛ける量と足す色)。なだらかな所は、カラーシフト区画で表せる。 */
 function light(k, x, y) {
   if (k === 0) return [1, [0, 0, 0]];
   const glow = clamp(1 - Math.hypot(x - 138, y - 54) / 62) ** 1.6, sun = clamp(1 - Math.hypot(x - 44, y - 60) / 110);
@@ -71,7 +71,7 @@ export const roomPicture = (k) => keep(`room ${k}`, () => make(W, H, (x, y) => {
   return base(x, y).map((v, i) => clamp(v * gain + add[i], 0, 255));
 }));
 
-/** 色の変化の地図: cell 画素ごとに 1 点、昼の絵から k の絵への色の差を平均して持つ。 */
+/** カラーシフト区画: cell 画素ごとに 1 点、昼の絵から k の絵への色の差を平均して持つ。 */
 export const shiftMap = (k, cell) => keep(`shift ${k} ${cell}`, () => {
   const a = reader(roomPicture(0)), b = reader(roomPicture(k)), w = Math.ceil(W / cell) + 1, h = Math.ceil(H / cell) + 1;
   return make(w, h, (u, v) => {
@@ -86,7 +86,7 @@ export const shiftMap = (k, cell) => keep(`shift ${k} ${cell}`, () => {
   });
 });
 
-/** 昼の絵に地図をかけて描いた絵。b = 地図をブロック圧縮したときの一辺 (0 = しない)。 */
+/** 昼の絵にカラーシフト区画をかけて描いた絵。b = カラーシフト区画をブロック圧縮したときの一辺 (0 = しない)。 */
 export const packedMap = (k, cell, b) => (b ? keep(`packed ${k} ${cell} ${b}`, () => squeeze(shiftMap(k, cell), b, 3)) : shiftMap(k, cell));
 export const shifted = (k, cell, b = 0) => keep(`shifted ${k} ${cell} ${b}`, () => {
   const a = reader(roomPicture(0)), m = reader(packedMap(k, cell, b));
@@ -97,7 +97,7 @@ export const shifted = (k, cell, b = 0) => keep(`shifted ${k} ${cell} ${b}`, () 
   });
 });
 
-/** 地図で描くと差が limit (0〜255) を超えるブロック [x, y] の並び (8 画素四方)。 */
+/** カラーシフト区画で描くと差が limit (0〜255) を超えるブロック [x, y] の並び (8 画素四方)。 */
 export const ownBlocks = (k, cell, limit) => keep(`own ${k} ${cell} ${limit}`, () => {
   const a = reader(shifted(k, cell)), b = reader(roomPicture(k)), out = [];
   for (let y = 0; y < H; y += 8) for (let x = 0; x < W; x += 8) {

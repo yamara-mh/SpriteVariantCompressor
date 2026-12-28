@@ -119,8 +119,12 @@ namespace SpriteVariantCompressor.Editor
             return Compare(original, decoded, null, Math.Max(1, grid.Width), grid, out cells, out spots, out bands);
         }
 
+        /// <summary>同上。平均の画質だけ (境目の線の割合を測らない分、速い)。</summary>
+        internal static float MeanStraight(Color32[] original, Color32[] decoded, Grid grid) =>
+            Compare(original, decoded, null, Math.Max(1, grid.Width), grid, out _, out _, out _, false);
+
         /// <summary>元の絵と描画結果 (decoded = ストレートアルファ、または px = 乗算済み) を比べる。</summary>
-        static float Compare(Color32[] original, Color32[] decoded, Unity.Mathematics.float4[] px, int W, Grid grid, out float[] cells, out float spots, out float bands)
+        static float Compare(Color32[] original, Color32[] decoded, Unity.Mathematics.float4[] px, int W, Grid grid, out float[] cells, out float spots, out float bands, bool withBands = true)
         {
             int n = original.Length, H = n / W;
             float[] oP = BurstOps.Rent(n * 4), dP = BurstOps.Rent(n * 4);
@@ -139,7 +143,7 @@ namespace SpriteVariantCompressor.Editor
             count = Divisor(count, acc[0] + acc[1] + acc[2]);
             cells = cs.Result();
             spots = count > 0 ? Math.Min(1f, spot / (float)count) : 0;
-            bands = count > 0 ? BandRatio(oP, dP, W, H) : 0;
+            bands = withBands && count > 0 ? BandRatio(oP, dP, W, H) : 0;
             float res = count > 0 && UsedMetric != SVCMetric.Psnr ? OtherMetric(oP, dP, W, H, grid, out cells) : ToPsnr(acc, count);
             BurstOps.Return(oP, dP);
             if (px != null) BurstOps.Return(px);
@@ -234,7 +238,8 @@ namespace SpriteVariantCompressor.Editor
         {
             var res = new Color32[w * h];
             var px = BurstOps.Recon(src, src.Pos(variant), W, variant);
-            for (int y = 0; y < h; y++)
+            System.Threading.Tasks.Parallel.For(0, h, y =>
+            {
                 for (int x = 0; x < w; x++)
                 {
                     int sx = x + ox, sy = y + oy;
@@ -245,7 +250,7 @@ namespace SpriteVariantCompressor.Editor
                     res[y * w + x] = new Color32((byte)Mathf.Clamp(Mathf.RoundToInt(r / a * 255), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(g / a * 255), 0, 255),
                         (byte)Mathf.Clamp(Mathf.RoundToInt(b / a * 255), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(a * 255), 0, 255));
                 }
-
+            });
             BurstOps.Return(px);
             return res;
         }

@@ -7,7 +7,7 @@ using UnityEngine;
 namespace SpriteVariantCompressor.Editor
 {
     // カラーシフトのセットに、あとから色違いを足す (追加の色違い)。基準の絵はベースのセットのもの (Sprite・インデックス) を使い、
-    // このセットは色の変化の地図だけを持つ。インデックスには何も足せないので、専用のブロックは作れない。
+    // このセットはカラーシフト区画だけを持つ。インデックスには何も足せないので、専用のブロックは作れない。
     public static partial class SpriteVariantBuilder
     {
         const float AddOnLooseWeight = 0.1f; // 地図で表せない所の画素の重み (そこに引きずられて、まわりの色がずれないように)
@@ -123,7 +123,7 @@ namespace SpriteVariantCompressor.Editor
             {
                 float limit = H / (4096f / (K * (white ? 2 : 1)) - 2);
                 if (limit <= 0) throw new InvalidOperationException(SVCLoc.T("色違いが多すぎます", "Too many variants"));
-                float cell = Mathf.Max(Mathf.Clamp(settings.sharedMapCell, 4, 64) * (white ? 1.4142f : 1f), limit);
+                float cell = Mathf.Max(settings.MapCell * (white ? 1.4142f : 1f), limit);
                 var maps = new Color32[K][];
                 var weights = new float[K][];
                 int nx = 0, ny = 0, badBlocks = 0, used = 0;
@@ -136,7 +136,7 @@ namespace SpriteVariantCompressor.Editor
                     double best = double.MaxValue;
                     for (int round = 0; round < AddOnRounds; round++)
                     {
-                        Progress(SVCLoc.T($"色の変化の地図を作成中 ({variantNames[k]})", $"Fitting the color map ({variantNames[k]})"), Mathf.Lerp(from, to, (k + round / (float)AddOnRounds) / K));
+                        Progress(SVCLoc.T($"カラーシフト区画を作成中 ({variantNames[k]})", $"Fitting the color shift grid ({variantNames[k]})"), Mathf.Lerp(from, to, (k + round / (float)AddOnRounds) / K));
                         var w = weight;
                         if (round > 0)
                         {
@@ -153,14 +153,14 @@ namespace SpriteVariantCompressor.Editor
                         if (!score.Where((v, i) => v > allow[k][i]).Any()) break;
                     }
 
-                    maps[k] = KeepContrast(maps[k], A, rgb[k], weights[k], W, H, cell, white);
+                    maps[k] = KeepContrast(maps[k], A, rgb[k], weights[k], W, H, nx, ny, white);
                     var final = BlockScore(Flip.Map(truth[k], ToRgba(Predict(maps[k], nx, ny, A, W, H), alpha ? aA : null), W, H), W, H, B, gx, gy);
                     error += best;
                     badBlocks += final.Where((v, i) => v > allow[k][i]).Count();
                     used += gx * gy;
                 }
 
-                log.AppendLine($"  {(white ? "2 maps" : "1 map")}, {cell:F1} px: {badBlocks / (float)used:P1} of blocks beyond the map");
+                log.AppendLine($"  {(white ? "2 maps" : "1 map")}, {cell:F1} px: {badBlocks / (float)used:P1} of blocks beyond the grid");
                 return (maps, weights, nx, ny, error, badBlocks / (float)used, cell);
             }
 
@@ -172,14 +172,14 @@ namespace SpriteVariantCompressor.Editor
                 if (p2.error < plan.error * ShiftTwoMapsGain) (plan, two) = (p2, true);
             }
 
-            int nxF = plan.nx, nyF = plan.ny, layers = two ? 2 : 1;
-            Color32[] SolveMaps(float smooth)
+            int layers = two ? 2 : 1;
+            Color32[] SolveMaps(float smooth, int nxF, int nyF)
             {
                 var all = new Color32[nxF * nyF * K * layers];
                 for (int k = 0; k < K; k++)
                 {
-                    var m = smooth == MapSmooth ? plan.maps[k]
-                        : KeepContrast(FitMap(A, rgb[k], plan.weights[k], W, H, plan.cell, two, out _, out _, smooth), A, rgb[k], plan.weights[k], W, H, plan.cell, two, smooth);
+                    var m = smooth == MapSmooth && nxF == plan.nx && nyF == plan.ny ? plan.maps[k]
+                        : KeepContrast(FitMap(A, rgb[k], plan.weights[k], W, H, nxF, nyF, two, smooth), A, rgb[k], plan.weights[k], W, H, nxF, nyF, two, smooth);
                     for (int l = 0; l < layers; l++) Array.Copy(m, l * nxF * nyF, all, (l * K + k) * nxF * nyF, nxF * nyF);
                 }
 
@@ -202,8 +202,8 @@ namespace SpriteVariantCompressor.Editor
                 baselineFormat = settings.baselineBlock.ToString(), baselineBytesTotal = K * SVCFormats.Bytes(settings.baselineBlock, fullW, fullH),
                 mirror = "", alignment = "", metric = (int)settings.qualityMetric, indexQuads = keep.Length,
                 shrunkAreaRatio = br.shrunkAreaRatio, magnifiedAreaRatio = br.magnifiedAreaRatio, reusedAreaRatio = br.reusedAreaRatio,
-                notes = SVCLoc.T($"カラーシフトの追加の色違い: ベースのセットの基準の絵「{root.variantNames[root.sharedBase]}」を、色の変化の地図 ({nxF} x {nyF}) で描きます。地図で表しきれない所: 面積の {plan.bad * 100:0.#} %。",
-                    $"Color Shift add-on: the base set's base image \"{root.variantNames[root.sharedBase]}\" is drawn with a color map ({nxF} x {nyF}). Not expressible by the map: {plan.bad * 100:0.#} % of the area."),
+                notes = SVCLoc.T($"カラーシフトの追加の色違い: ベースのセットの基準の絵「{root.variantNames[root.sharedBase]}」を、カラーシフト区画で描きます。カラーシフト区画で表しきれない所: 面積の {plan.bad * 100:0.#} %。",
+                    $"Color Shift add-on: the base set's base image \"{root.variantNames[root.sharedBase]}\" is drawn with a color shift grid. Not expressible by the grid: {plan.bad * 100:0.#} % of the area."),
             };
             if (plan.bad > AddOnBadShare)
                 report.notes += "\n" + SVCLoc.T("追加の色違いは専用のブロックを持てないので、基準の絵と模様や形の違う所は崩れます。きれいにするには、この画像をベースのセットに加えて作り直してください。",
@@ -220,7 +220,7 @@ namespace SpriteVariantCompressor.Editor
                 indexPng = root.indexPng, indexAstc = root.indexAstc, // 画質を測る間だけ (ReturnBorrowedIndex)
                 sharedBase = root.sharedBase, sharedAlpha = alpha,
             };
-            PackMap(data, SolveMaps, nxF, nyF, layers, settings, A, rgb, alpha ? aA : null, al, null, W, H, log);
+            PackMap(data, SolveMaps, plan.nx, plan.ny, layers, settings, A, rgb, alpha ? aA : null, al, null, W, H, log);
 
             Progress(SVCLoc.T("画質を計測中", "Measuring quality"), 0.85f);
             var measure = settings.Clone();

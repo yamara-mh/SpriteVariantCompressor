@@ -140,7 +140,7 @@ namespace SpriteVariantCompressor.Editor
                 ctx.AddObjectToAsset("palette", palette);
             }
 
-            // ---- 色の変化の地図 (カラーシフト)。パレットの場所に入れる
+            // ---- カラーシフト区画 (カラーシフト)。パレットの場所に入れる
             if (data.IsShared && data.mapPng != null)
             {
                 // 圧縮するなら 1 枚ずつブロックの倍数へ広げた配置 (シェーダーは 1 枚の高さをテクスチャの高さ / 枚数で求める)。PC (ASTC が使えない GPU) は、圧縮して展開した値を RGBA32 で

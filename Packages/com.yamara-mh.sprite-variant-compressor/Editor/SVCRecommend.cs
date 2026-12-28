@@ -36,8 +36,8 @@ namespace SpriteVariantCompressor.Editor
             var list = new List<Item>();
             if (shift && s.HasBase)
             {
-                // カラーシフトの追加の色違い: 作るのは地図だけなので、効くのは地図の間隔だけ
-                if (s.sharedMapCell > 8f) list.Add(I(false, nameof(s.sharedMapCell), 8f, "場所ごとの色の変化を、より細かく表せます。", "Expresses color changes across the image in finer steps."));
+                // カラーシフトの追加の色違い: 作るのはカラーシフト区画だけなので、効くのはその間隔だけ
+                if (s.MapCell > 8f) list.Add(I(false, nameof(s.sharedMapCell), 8f, "場所ごとの色の変化を、より細かく表せます。", "Expresses color changes across the image in finer steps."));
                 return list;
             }
 
@@ -54,7 +54,7 @@ namespace SpriteVariantCompressor.Editor
             if (s.autoTune && s.autoTuneMinDb < 3f) list.Add(I(false, nameof(s.autoTuneMinDb), Round(s.autoTuneMinDb + 0.5f, 0.1f), "自動調整が、より画質の高い設定を選ぶようになります。", "Auto-tune will choose higher-quality settings."));
             if (s.downscale < 1f) list.Add(I(false, nameof(s.downscale), s.downscale < 0.75f ? 0.75f : 1f, "縮小で失われる細部が減ります。", "Less detail is lost to downscaling."));
             // カラーシフト: 最適加工・パレットは効かない。専用のブロックを増やすのが一番効く。拡大記録は、圧縮で崩れた所 (小さな文字・細い線) だけに効く
-            if (shift && !s.HasBase && s.sharedTolerance > 2) list.Add(I(false, nameof(s.sharedTolerance), Mathf.Max(2, s.sharedTolerance - 2), "地図で表しきれない所が、より多く専用のブロックになります。", "More places the map can't express get their own blocks."));
+            if (shift && !s.HasBase && s.sharedTolerance > 2) list.Add(I(false, nameof(s.sharedTolerance), Mathf.Max(2, s.sharedTolerance - 2), "カラーシフト区画で表しきれない所が、より多く専用のブロックになります。", "More places the grid can't express get their own blocks."));
             if (shift)
             {
                 if (!s.magnifyComplexAreas) list.Add(I(false, nameof(s.magnifyComplexAreas), true, "小さな文字や、細い線がつぶれているときに効きます。崩れた所だけを高い解像度で記録するので、圧縮のブロックを細かくするより、ずっと小さく済みます。ビルドの時間は約 1.5 倍になります。", "Helps when small text such as clock digits or thin lines get lost. Only broken places are stored at a higher resolution, so it costs far less than a finer compression block. The build takes about 1.5x longer."));
@@ -78,8 +78,8 @@ namespace SpriteVariantCompressor.Editor
             var list = new List<Item>();
             if (shift && s.HasBase)
             {
-                if (s.sharedMapFormat == SVCMapFormat.Uncompressed) list.Add(I(false, nameof(s.sharedMapFormat), SVCMapFormat.Auto, "画質があまり下がらない範囲で、地図を圧縮します。", "Compresses the map while quality drops only a little."));
-                if (s.sharedMapCell < 28f) list.Add(I(false, nameof(s.sharedMapCell), s.sharedMapCell < 14f ? 14f : 28f, "地図が小さくなります。", "Makes the map smaller."));
+                if (s.sharedMapFormat == SVCMapFormat.Uncompressed) list.Add(I(false, nameof(s.sharedMapFormat), SVCMapFormat.Auto, "画質があまり下がらない範囲で、カラーシフト区画を圧縮します。", "Compresses the grid while quality drops only a little."));
+                if (s.MapCell < 28f) list.Add(I(false, nameof(s.sharedMapCell), s.MapCell < 14f ? 14f : 28f, "カラーシフト区画が小さくなります。", "Makes the grid smaller."));
                 return list;
             }
 

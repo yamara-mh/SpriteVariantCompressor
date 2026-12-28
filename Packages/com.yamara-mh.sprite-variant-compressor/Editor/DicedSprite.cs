@@ -173,7 +173,7 @@ namespace SpriteVariantCompressor.Editor
                 // FSR 1 のセットで、バイリニアで描く四角形は u を負にする (頂点のデータは増えない。シェーダーが −1 − u で戻す)
                 return new Vector2(m != vm ? -1 - u : u, p.y / ah + 2 * (vm >> 10));
             }).ToList();
-            // カラーシフト: 色の変化の地図を読む位置 (絵の中の位置、0〜1)。専用のブロックは負 (地図を当てない)
+            // カラーシフト: カラーシフト区画を読む位置 (絵の中の位置、0〜1)。専用のブロックは負 (地図を当てない)
             var mapUv = d.IsShared ? g.pos.Select((p, i) => d.IsOwnMask(i < g.masks.Count ? g.masks[i] & ~SpriteVariantBuilder.DiceLayout.BilinearBit : 0)
                 ? new Vector2(-1, -1) : new Vector2(p.x / ww, p.y / wh)).ToArray() : null;
             var idx = g.idx.Select(i => (ushort)i).ToList();

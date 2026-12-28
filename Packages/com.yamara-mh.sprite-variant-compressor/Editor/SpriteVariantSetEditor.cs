@@ -88,6 +88,8 @@ namespace SpriteVariantCompressor.Editor
             if (data.HasParts && data.partMissing != null && data.partMissing.Length > 0)
                 EditorGUILayout.LabelField(SVCLoc.T("画像が無く、ほかの色違いの絵を使った所: ", "No image (another variant's is used): ") + string.Join(", ", data.partMissing), EditorStyles.wordWrappedMiniLabel);
             EditorGUILayout.Space();
+            _panel.DrawDiffTour(data);
+            EditorGUILayout.Space();
             SVCInspectorGUI.DrawReport(data);
         }
 
@@ -273,8 +275,8 @@ namespace SpriteVariantCompressor.Editor
                 // 共有と色違いなしにはパレットがないので、効く設定だけを勧める
                 EditorGUILayout.HelpBox(
                     data.IsShared && data.IsAddOn ? SVCLoc.T(
-                        "なめらかなグラデーションに境目の線が出ています。「色の変化の地図の間隔」を小さくするか、この画像をベースのセットに加えて作り直してください。",
-                        "Smooth gradients show visible lines. Lower the color map spacing, or add this image to the base set and rebuild it.")
+                        "なめらかなグラデーションに境目の線が出ています。「カラーシフト区画の間隔」を小さくするか、この画像をベースのセットに加えて作り直してください。",
+                        "Smooth gradients show visible lines. Lower the color shift grid spacing, or add this image to the base set and rebuild it.")
                     : data.IsShared ? SVCLoc.T(
                         "なめらかなグラデーションに境目の線が出ています。「カラーシフトの許容誤差」を下げる・「単純な箇所を縮小記録」をオフ、の順に試してください (どちらも容量は増えます)。",
                         "Smooth gradients show visible lines. Try in this order: a lower color shift tolerance, shrinking simple areas off (both make the data larger).")
@@ -615,7 +617,7 @@ namespace SpriteVariantCompressor.Editor
         /// 描画結果 (色違いごと。作れなければ null): .svcset のインデックス (品質を測ったのと同じ圧縮済みデータを展開したもの)・パレット・
         /// 並べ方から、シェーダーと同じ計算 (Quality.ReconImage) で色違いの元画像の範囲を等倍に描く。保存せず、開いたときに作る。
         /// </summary>
-        static Texture2D[] RenderedTextures(SvcSetData data, int scale = 1)
+        internal static Texture2D[] RenderedTextures(SvcSetData data, int scale = 1)
         {
             if (!CanRender(data)) return null;
             string key = data.inputHash + "/" + data.buildTime + "/" + scale;
@@ -634,7 +636,7 @@ namespace SpriteVariantCompressor.Editor
             return result;
         }
 
-        static bool CanRender(SvcSetData data) =>
+        internal static bool CanRender(SvcSetData data) =>
             !data.isPreview && !data.IsAddOn && data.indexWidth > 0 &&
             (data.indexAstc != null || data.indexPng != null || !string.IsNullOrEmpty(data.indexAstcBase64) || !string.IsNullOrEmpty(data.indexPngBase64));
 
@@ -659,7 +661,7 @@ namespace SpriteVariantCompressor.Editor
         /// 元画像との差: 灰色の背景に重ねた見た目の色の差 (どれかのチャンネルの最大) を 4 倍にして赤で、元画像を暗くして下に敷く。
         /// 元画像が読めない (大きさが違う・読み込み不可) ときは null。
         /// </summary>
-        static Texture2D DiffTexture(Texture2D raw, Texture2D rendered)
+        internal static Texture2D DiffTexture(Texture2D raw, Texture2D rendered)
         {
             if (raw == null || rendered == null || raw.width != rendered.width || raw.height != rendered.height || !raw.isReadable) return null;
             if (DiffCache.TryGetValue((raw, rendered), out var t) && t != null) return t;
@@ -740,7 +742,7 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 if (data.IsShared)
-                    EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("色の変化の地図", "Color map"), SVCLoc.T("基準の絵の色を、ほかの絵の色に変えるための粗い地図 (1 枚あたりの点の数 × 基準以外の枚数)", "Coarse map that turns the base image's colors into the other images' (nodes per image × images other than the base)")),
+                    EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("カラーシフト区画", "Color shift grid"), SVCLoc.T("基準の絵の色を、ほかの絵の色に変えるための粗い区画 (1 枚あたりの点の数 × 基準以外の枚数)", "Coarse grid that turns the base image's colors into the other images' (nodes per image × images other than the base)")),
                         new GUIContent($"{data.mapNodesX} x {data.mapNodesY} × {data.MapCount}{(data.mapWhite ? " × 2" : "")}  {SVCFormats.Label((SVCPaletteFormat)(int)data.mapFormat)}  {r.paletteBytes:N0} B"));
                 else if (data.plain)
                     EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), SVCLoc.T("なし (色をそのまま記録)", "none (colors stored as is)"));

@@ -21,7 +21,7 @@ namespace SpriteVariantCompressor.Editor
         // カラーパレットの 256 色で描いたときの色の差 (小さくした絵の ΔE の平均) がこれを超えたら、色が足りないとみなす。
         // 試した絵では、衣装・小物・柄の背景が 0.2〜0.5 (パレットの方が小さく、画質も同じくらい)、風景などの背景が 0.9〜2.0 (カラーシフトの方が 1〜5 dB きれい)
         const float PaletteLimit = 0.7f;
-        // 小さくした絵で、色の変化の地図で表せないブロックの割合の上限。これより多いとカラーシフトでも小さくならない
+        // 小さくした絵で、カラーシフト区画で表せないブロックの割合の上限。これより多いとカラーシフトでも小さくならない
         const float OwnLimit = 0.35f;
         const int JudgeWidth = 320, JudgeHeight = 700, Colors = 256, MinSolid = 1024;
 
@@ -280,7 +280,7 @@ namespace SpriteVariantCompressor.Editor
             return (float)(e / M / K);
         }
 
-        /// <summary>1 枚目に色の変化の地図を当てて、ほかの絵を表せないブロック (ΔE の RMS が 3 を超える) の割合の平均。色の差は不透明度の分だけ、不透明度の差は × 100 で数え、どちらも透明なブロックは除く。</summary>
+        /// <summary>1 枚目にカラーシフト区画を当てて、ほかの絵を表せないブロック (ΔE の RMS が 3 を超える) の割合の平均。色の差は不透明度の分だけ、不透明度の差は × 100 で数え、どちらも透明なブロックは除く。</summary>
         static float OwnShare(float[][] rgb, float[][] lab, float[][] al, int w, int h)
         {
             const int B = 10;

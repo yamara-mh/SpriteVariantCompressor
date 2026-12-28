@@ -162,7 +162,7 @@ namespace SpriteVariantCompressor.Editor
         // ---- 単純描画 (パレット不使用)。インデックスに色をそのまま入れる
         public bool plain;
         // ---- カラーシフト (plain = true)。基準の絵がインデックスの左下に丸ごと入り、その上に専用のブロックが並ぶ。
-        // ほかの絵は、基準の絵の色に色の変化の地図 (RGB = ずれ、A = 倍率。縦に基準以外の絵) を当てて描く
+        // ほかの絵は、基準の絵の色にカラーシフト区画 (RGB = ずれ、A = 倍率。縦に基準以外の絵) を当てて描く
         public int sharedBase;             // 基準の絵の番号
         public int mapNodesX, mapNodesY;   // 地図の点の数 (0 = 共有していない)
         public int mapWidth, mapHeight;    // 地図のテクスチャの大きさ
@@ -171,7 +171,7 @@ namespace SpriteVariantCompressor.Editor
         public SVCMapFormat mapFormat;     // 地図の圧縮 (ファイルに入っている形式。無圧縮か ASTC)
         public bool sharedAlpha;           // 透明な所のある絵 (false = 全部不透明。描くときアルファを必ず 1 にする)
         public bool IsShared => mapNodesX > 0;
-        /// <summary>色の変化の地図の枚数: 基準以外の絵の数。追加の色違いは、基準の絵がベースのセットにあるので、全部の色違いの分。</summary>
+        /// <summary>カラーシフト区画の枚数: 基準以外の絵の数。追加の色違いは、基準の絵がベースのセットにあるので、全部の色違いの分。</summary>
         internal int MapCount => IsAddOn ? VariantCount : VariantCount - 1;
         /// <summary>地図の画素 (圧縮するなら、圧縮して展開した値)。中間の明るさの無い古いセットは、変えない値 (128) を入れて返す。無ければ null。</summary>
         internal Color32[] MapPixels(out int w, out int h)
@@ -263,7 +263,7 @@ namespace SpriteVariantCompressor.Editor
         [NonSerialized] public byte[] indexPng;       // インデックス (RGBA。圧縮前)
         [NonSerialized] public byte[] indexAstc;      // indexBlock で圧縮済みの生データ (ビルドで品質を測ったものと同じ)
         [NonSerialized] public byte[] palettePng;     // パレット (RGBA。圧縮するなら、圧縮して展開した色。幅 G・高さ G × 段数)
-        [NonSerialized] public byte[] mapPng;         // 色の変化の地図 (RGBA。圧縮するなら、圧縮して展開した値)
+        [NonSerialized] public byte[] mapPng;         // カラーシフト区画 (RGBA。圧縮するなら、圧縮して展開した値)
         [NonSerialized] public byte[] mapAstc;        // mapFormat で圧縮済みの生データ (1 枚ずつブロックの倍数へ広げた配置)。無圧縮なら null
         [NonSerialized] public byte[] paletteAstc;    // paletteFormat で圧縮済みの生データ (段ごとにブロックの倍数へ広げた配置)。無圧縮なら null
 
