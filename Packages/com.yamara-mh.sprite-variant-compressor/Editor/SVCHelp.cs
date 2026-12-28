@@ -105,7 +105,7 @@ namespace SpriteVariantCompressor.Editor
         const string AutoTuneTrials = nameof(SpriteVariantBuildSettings.autoTuneTrials), Fidelity = nameof(SpriteVariantBuildSettings.originalFidelity),
             IndexBlock = nameof(SpriteVariantBuildSettings.indexBlock), NoVariants = nameof(SpriteVariantBuildSettings.noVariants),
             Method = nameof(SpriteVariantBuildSettings.colorMethod), SharedTolerance = nameof(SpriteVariantBuildSettings.sharedTolerance),
-            MapCell = nameof(SpriteVariantBuildSettings.sharedMapCell), GridSize = nameof(SpriteVariantBuildSettings.gridSize),
+            MapCell = nameof(SpriteVariantBuildSettings.sharedMapCell), MapFormat = nameof(SpriteVariantBuildSettings.sharedMapFormat), GridSize = nameof(SpriteVariantBuildSettings.gridSize),
             PaletteFormat = nameof(SpriteVariantBuildSettings.paletteFormat), Rdo = nameof(SpriteVariantBuildSettings.rdoDeltaE),
             SizeTarget = nameof(SpriteVariantBuildSettings.sizeTarget), Uniform = nameof(SpriteVariantBuildSettings.uniformBlockDeltaE),
             Downscale = nameof(SpriteVariantBuildSettings.downscale), DownscaleMethod = nameof(SpriteVariantBuildSettings.downscaleMethod),
@@ -153,6 +153,7 @@ namespace SpriteVariantCompressor.Editor
                 if (l.ShiftFits) l.Set(Method, SVCColorMethod.Shift, true);
                 l.Up(SharedTolerance, 3, 12);
                 l.Up(MapCell, 14f, 28f);
+                if (l.s.sharedMapFormat == SVCMapFormat.Uncompressed) l.Set(MapFormat, SVCMapFormat.Auto, false);
                 if (l.s.sizeTarget == 0) l.Up(Rdo, 0.5f, 2f);
                 l.Index(false, 10);
             }),
@@ -402,6 +403,7 @@ namespace SpriteVariantCompressor.Editor
             [(SharedTolerance, false)] = ("地図で表しきれない所が、より多く専用のブロックになります。容量は増えます。", "More places the map can't express get their own blocks. The size grows."),
             [(MapCell, true)] = ("色の変化の地図が小さくなります。", "Makes the color-change map smaller."),
             [(MapCell, false)] = ("場所ごとの色の変化を、より細かく表せます。容量は少し増えます。", "Expresses color changes across the image in finer steps. The size grows a little."),
+            [(MapFormat, false)] = ("画質があまり下がらない範囲で、色の変化の地図を圧縮します。", "Compresses the color-change map while quality drops only a little."),
             [(GridSize, true)] = ("使える色が増えます。色の多い絵や、色違いで色の付き方が大きく違う絵に効きます。", "More colors are available. Helps rich colors and variants colored very differently."),
             [(GridSize, false)] = ("色の少ない絵なら、マスを減らしても足ります。", "Fewer cells are enough for pictures with few colors."),
             [(PaletteFormat, true)] = ("パレットの色が正確になります。パレットの容量は増えますが、全体から見ればわずかです。", "Palette colors become more accurate. The palette grows, but it is a small part of the total."),

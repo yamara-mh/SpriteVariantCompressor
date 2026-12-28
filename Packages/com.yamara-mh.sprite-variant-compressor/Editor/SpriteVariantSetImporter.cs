@@ -13,7 +13,7 @@ namespace SpriteVariantCompressor.Editor
     [ScriptedImporter(Version, SvcSetFile.Extension)]
     public sealed class SpriteVariantSetImporter : ScriptedImporter
     {
-        public const int Version = 20;
+        public const int Version = 21;
 
         // シェーダーの .meta の GUID
         const string SpriteShaderGuid = "f3b784aebcc345cf9c16b78d8e95bf2a", UIShaderGuid = "acde615b0a7a4703b26a6448114aa5d0";
@@ -143,10 +143,25 @@ namespace SpriteVariantCompressor.Editor
             // ---- 色の変化の地図 (カラーシフト)。パレットの場所に入れる
             if (data.IsShared && data.mapPng != null)
             {
-                var px = TextureUtil.DecodePng(data.mapPng, out int mw, out int mh);
-                palette = new Texture2D(mw, mh, TextureFormat.RGBA32, false, true) { name = baseName + "_ColorMap", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
-                palette.SetPixels32(px);
-                palette.Apply(false, false);
+                // 圧縮するなら 1 枚ずつブロックの倍数へ広げた配置 (シェーダーは 1 枚の高さをテクスチャの高さ / 枚数で求める)。PC (ASTC が使えない GPU) は、圧縮して展開した値を RGBA32 で
+                var px = data.MapPixels(out int mw, out int mh);
+                int n = mh / data.mapNodesY;
+                var (sx, sy) = SpriteVariantBuilder.MapStride(mw, data.mapNodesY, data.mapFormat);
+                palette = new Texture2D(sx, sy * n, TextureFormat.RGBA32, false, true);
+                if (!pc && data.mapFormat > SVCMapFormat.Uncompressed && data.mapAstc != null)
+                {
+                    EditorUtility.CompressTexture(palette, SVCFormats.ToTextureFormat((SVCPaletteFormat)(int)data.mapFormat), 0);
+                    palette.LoadRawTextureData(data.mapAstc);
+                }
+                else
+                {
+                    palette.SetPixels32(SpriteVariantBuilder.PadMap(px, mw, data.mapNodesY, n, sx, sy));
+                    palette.Apply(false, false);
+                }
+
+                palette.name = baseName + "_ColorMap";
+                palette.filterMode = FilterMode.Bilinear;
+                palette.wrapMode = TextureWrapMode.Clamp;
                 MarkNotReadable(palette);
                 ctx.AddObjectToAsset("palette", palette);
             }

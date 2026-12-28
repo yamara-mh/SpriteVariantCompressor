@@ -741,7 +741,7 @@ namespace SpriteVariantCompressor.Editor
 
                 if (data.IsShared)
                     EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("色の変化の地図", "Color map"), SVCLoc.T("基準の絵の色を、ほかの絵の色に変えるための粗い地図 (1 枚あたりの点の数 × 基準以外の枚数)", "Coarse map that turns the base image's colors into the other images' (nodes per image × images other than the base)")),
-                        new GUIContent($"{data.mapNodesX} x {data.mapNodesY} × {data.MapCount}{(data.mapWhite ? " × 2" : "")}  RGBA32  {r.paletteBytes:N0} B"));
+                        new GUIContent($"{data.mapNodesX} x {data.mapNodesY} × {data.MapCount}{(data.mapWhite ? " × 2" : "")}  {SVCFormats.Label((SVCPaletteFormat)(int)data.mapFormat)}  {r.paletteBytes:N0} B"));
                 else if (data.plain)
                     EditorGUILayout.LabelField(SVCLoc.T("パレット", "Palette"), SVCLoc.T("なし (色をそのまま記録)", "none (colors stored as is)"));
                 else

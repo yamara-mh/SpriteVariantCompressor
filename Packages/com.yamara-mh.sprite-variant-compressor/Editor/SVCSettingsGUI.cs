@@ -164,6 +164,8 @@ namespace SpriteVariantCompressor.Editor
                 visible: () => ShiftPossible && !settings.HasBase);
             P(SVCTexts.SharedMapCell, Kind.Tradeoff, "sharedMapCell", DrawMapCell,
                 detail: true, visible: () => ShiftPossible);
+            P(SVCTexts.SharedMapFormat, Kind.Tradeoff, "sharedMapFormat", l => settings.sharedMapFormat = (SVCMapFormat)EditorGUILayout.IntPopup(l, (int)settings.sharedMapFormat, MapFormatLabels, MapFormatValues),
+                visible: () => ShiftPossible);
             P(SVCTexts.GridSize, Kind.Tradeoff, "gridSize", l => settings.gridSize = GridSizePopup(l),
                 auto: true, byBase: true, visible: () => !PlainActive && !SharedActive, after: () =>
                 {
@@ -945,6 +947,10 @@ namespace SpriteVariantCompressor.Editor
             return size;
         }
 
+        static readonly int[] MapFormatValues = new[] { (int)SVCMapFormat.Auto }.Concat(SVCFormats.PaletteFormats.Select(f => (int)f)).ToArray();
+        static GUIContent[] MapFormatLabels => MapFormatValues.Select(v => new GUIContent(MapFormatLabel((SVCMapFormat)v))).ToArray();
+        internal static string MapFormatLabel(SVCMapFormat f) => f == SVCMapFormat.Auto ? SVCLoc.T("自動 (画質があまり下がらない範囲で小さく)", "Auto (smaller while quality drops only a little)") : SVCFormats.Label((SVCPaletteFormat)(int)f);
+
         void DrawMapCell(GUIContent label) => settings.sharedMapCell = SizePopup(label, settings.sharedMapCell, new[] { 6f, 8f, 10f, 14f, 20f, 28f },
             v => $"{v:0.##} px" + (Mathf.Approximately(v, 14f) ? SVCLoc.T(" (標準)", " (standard)") : ""));
 
@@ -1035,7 +1041,9 @@ namespace SpriteVariantCompressor.Editor
             if (isPreset || sources.Count == 0) return;
             using (new EditorGUI.DisabledScope(sources.Any(x => x == null)))
             {
-                if (GUILayout.Button(SVCTexts.SuggestSettings, GUILayout.Height(EditorGUIUtility.singleLineHeight * 2))) SuggestSettings();
+                GUILayout.Space(4);
+                if (SVCTabs.MainButton(SVCTexts.SuggestSettings, SVCLoc.T("まずはこれ。画像を調べて、合う設定を入れます", "Start here: checks the images and fills in fitting settings"), 46)) SuggestSettings();
+                GUILayout.Space(4);
                 var help = EditorGUILayout.GetControlRect();
                 if (EditorGUI.DropdownButton(help, SVCTexts.Help, FocusType.Keyboard)) HelpMenu(help);
                 GUILayout.Space(4);
@@ -1311,6 +1319,7 @@ namespace SpriteVariantCompressor.Editor
         {
             SVCFormat f => SVCFormats.Label(f),
             SVCPaletteFormat f => SVCFormats.Label(f),
+            SVCMapFormat f => MapFormatLabel(f),
             SVCFilter f => f == SVCFilter.Point ? SVCLoc.T("ポイント", "Point") : f == SVCFilter.Easu ? "FSR 1" : SVCLoc.T("バイリニア", "Bilinear"),
             SVCEasuUse.Auto => SVCLoc.T("バイリニアと使い分ける", "Choose per area"),
             SVCEasuUse.NotMagnified => SVCLoc.T("拡大記録には使わない", "Not on magnified areas"),

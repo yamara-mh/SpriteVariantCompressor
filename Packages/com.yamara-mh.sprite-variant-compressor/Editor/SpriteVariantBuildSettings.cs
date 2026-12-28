@@ -41,6 +41,19 @@ namespace SpriteVariantCompressor.Editor
         ASTC_12x12 = 12,
     }
 
+    /// <summary>カラーシフトの色の変化の地図の圧縮 (モバイル向け)。ASTC の値はブロックの一辺。</summary>
+    public enum SVCMapFormat
+    {
+        Auto = -1, // 圧縮しても画質があまり下がらない (平均 1 dB まで) 中で、一番小さい形式 (無ければ無圧縮)
+        Uncompressed = 0,
+        ASTC_4x4 = 4,
+        ASTC_5x5 = 5,
+        ASTC_6x6 = 6,
+        ASTC_8x8 = 8,
+        ASTC_10x10 = 10,
+        ASTC_12x12 = 12,
+    }
+
     /// <summary>ピボットの決め方。</summary>
     public enum SVCPivot
     {
@@ -275,6 +288,7 @@ namespace SpriteVariantCompressor.Editor
         [NonSerialized] internal bool askedPlain; // 単純描画がオンだが、使えないのでオフとして作っている (PlainDrawing)
         public int sharedTolerance = 5;    // 目立ち度 (FLIP、%) がこれを超えるブロックは、その絵の専用にする。小さいほどきれいで大きい
         public float sharedMapCell = 14f;   // 色の変化の地図の点の間隔 (画素)
+        public SVCMapFormat sharedMapFormat = SVCMapFormat.Auto; // 色の変化の地図の圧縮
         public int compressionQuality = 100;
 
         // ---- 描画用の Sprite・テクスチャ (画像のインポート設定に相当)
