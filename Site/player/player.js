@@ -1,14 +1,16 @@
 import { layout, sceneAt, captionAt, clock } from './timeline.js';
+import { onVoice, say, hush, speaking } from './voice.js';
 import { clamp } from './motion.js';
 import { videos } from '../videos/index.js';
 import { loadAssets } from '../data/facts.js';
 
 const $ = (id) => document.getElementById(id);
-const ui = Object.fromEntries(['frame', 'screen', 'stage', 'caption', 'bigplay', 'play', 'prev', 'next', 'seek', 'ticks', 'time', 'rate', 'full',
+const ui = Object.fromEntries(['frame', 'screen', 'stage', 'caption', 'bigplay', 'play', 'prev', 'next', 'seek', 'ticks', 'time', 'rate', 'voice', 'full',
   'chapters', 'videos', 'title', 'lead', 'message'].map((id) => [id, $(id)]));
 
 const params = new URLSearchParams(location.search);
 let video, assets, time = 0, playing = false, last = 0, touched = false;
+let voiceOn = false, said = null, moved = 0; // 読み上げ: オンか、最後に読んだ字幕、最後に位置を動かした時刻
 let roots = []; // 場面ごとの { root, render }。初めて映すときに作る
 
 const chosen = () => videos.find((v) => v.id === params.get('v') && v.scenes) ?? videos.find((v) => v.scenes);
@@ -33,7 +35,7 @@ function draw() {
   roots[i].render(local, scene.at, scene.duration);
 
   const now = sceneAt(video, time);
-  ui.caption.textContent = captionAt(scene, local);
+  ui.caption.textContent = captionAt(scene, local).text;
   ui.seek.value = time;
   ui.seek.style.setProperty('--done', `${(time / video.duration) * 100}%`);
   ui.seek.setAttribute('aria-valuetext', `${clock(time)} ${video.scenes[now].title}`);
@@ -58,11 +60,38 @@ function remember() {
 
 function tick(now) {
   if (!playing) return;
-  time = Math.min(video.duration, time + (Math.max(0, now - last) / 1000) * Number(ui.rate.value));
+  const to = Math.min(video.duration, time + (Math.max(0, now - last) / 1000) * Number(ui.rate.value));
+  time = voiceOn ? narrate(to, now) : to;
   last = now;
   if (time >= video.duration) { playing = false; remember(); }
   safeDraw();
   if (playing) requestAnimationFrame(tick);
+}
+
+/** 字幕を読み上げる。読み終わるまでは、次の字幕へ進めない。進めてよい時刻を返す。 */
+function narrate(to, now) {
+  const scene = video.scenes[sceneAt(video, time)], caption = captionAt(scene, time - scene.start);
+  if (said !== caption) {
+    if (now - moved < 250) return time; // シークバーを動かしている間は読まない
+    said = caption;
+    say(caption.spoken, Number(ui.rate.value));
+  }
+  const end = scene.start + caption.at + caption.seconds;
+  return speaking() ? Math.min(to, end - 0.001) : to;
+}
+
+/** 読み上げを止め、次に再生したときに今の字幕を頭から読む。 */
+function resetVoice() {
+  hush();
+  said = null;
+  moved = performance.now();
+}
+
+function setVoice(on) {
+  voiceOn = on;
+  ui.voice.setAttribute('aria-pressed', on);
+  resetVoice();
+  try { localStorage.setItem('voice', on ? '1' : ''); } catch { /* 保存できない環境では、毎回オフから始まる */ }
 }
 
 function setPlaying(on) {
@@ -70,6 +99,8 @@ function setPlaying(on) {
   touched = true;
   if (on && time >= video.duration) time = 0;
   playing = on;
+  resetVoice();
+  moved = 0;
   if (on) { last = performance.now(); requestAnimationFrame(tick); } else remember();
   safeDraw();
 }
@@ -78,6 +109,7 @@ function seek(t) {
   touched = true;
   time = clamp(t, 0, video.duration);
   last = performance.now();
+  resetVoice();
   if (!playing) remember();
   safeDraw();
 }
@@ -136,6 +168,15 @@ function wire() {
   ui.prev.addEventListener('click', () => jump(-1));
   ui.next.addEventListener('click', () => jump(1));
   ui.seek.addEventListener('input', () => seek(Number(ui.seek.value)));
+  ui.rate.addEventListener('change', resetVoice);
+  ui.voice.addEventListener('click', () => setVoice(!voiceOn));
+  onVoice((found) => {
+    ui.voice.hidden = !found;
+    let wanted = false;
+    try { wanted = !!localStorage.getItem('voice'); } catch { /* 上と同じ */ }
+    if (found && wanted && !voiceOn) setVoice(true);
+  });
+  window.addEventListener('pagehide', hush);
   const toggleFull = () => (document.fullscreenElement ? document.exitFullscreen() : ui.frame.requestFullscreen?.())?.catch(() => {});
   ui.full.hidden = !document.fullscreenEnabled;
   ui.full.addEventListener('click', toggleFull);
@@ -147,6 +188,7 @@ function wire() {
       ArrowLeft: () => seek(time - 5), ArrowRight: () => seek(time + 5),
       ',': () => seek(time - 0.1), '.': () => seek(time + 0.1),
       '[': () => jump(-1), ']': () => jump(1), Home: () => seek(0), End: () => seek(video.duration), f: toggleFull,
+      v: () => (ui.voice.hidden ? null : setVoice(!voiceOn)),
     }[e.key];
     if (!act || (e.key === ' ' && onButton)) return;
     e.preventDefault();

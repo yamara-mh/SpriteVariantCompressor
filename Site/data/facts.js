@@ -2,6 +2,8 @@
 
 export const requires = { unity: 'Unity 6.3 以降', pipeline: 'URP用' };
 
+export const packageUrl = 'https://github.com/yamara-mh/SpriteVariantCompressor.git?path=/Packages/com.yamara-mh.sprite-variant-compressor';
+
 const url = (name) => new URL(`../assets/${name}`, import.meta.url).href;
 
 async function get(name) {
@@ -17,11 +19,12 @@ async function image(name) {
   return im;
 }
 
+// 元画像は 504 × 512。下の 8 行は透明なので、絵 (pictures・diff) は上の 504 × 504 を切り出して正方形で扱う
 export async function loadAssets() {
-  const [data, palettes, uv, atlas] = await Promise.all([
+  const [data, palettes, uv, atlas, diff] = await Promise.all([
     get('data.json').then((r) => r.json()),
     get('palettes.bin').then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b)),
-    image('uv.png'), image('atlas.png'),
+    image('uv.png'), image('atlas.png'), image('diff.webp'),
   ]);
   const pictures = await Promise.all(data.names.map((n) => image(`${n}.webp`)));
   const c = new OffscreenCanvas(uv.width, uv.height).getContext('2d', { willReadFrequently: true });
@@ -33,7 +36,7 @@ export async function loadAssets() {
     cells[i] = Math.round((px[i * 4] / 255) * (G - 1)) + G * Math.round((px[i * 4 + 1] / 255) * (G - 1));
   const size = data.paletteWidth ** 2 * 4;
   return {
-    facts: data, pictures, atlas, cells, size: uv.width, grid: G,
+    facts: data, pictures, atlas, diff, cells, size: uv.width, height: uv.height, grid: G,
     palettes: data.names.map((_, k) => palettes.slice(k * size, (k + 1) * size)),
   };
 }

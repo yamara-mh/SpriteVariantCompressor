@@ -1,6 +1,7 @@
 // 解説サイト (Site/) で使う実物のデータを書き出す。Unity MCP の execute_code に渡す本文 (クラスではなくメソッドの中身)。
 // 先頭の outDir を書き出し先の絶対パスに変えて使う。プロジェクトのファイルは変えない (ビルドはメモリの上だけ)。
 //   atlas.png     実際のインデックス画像 (RGB = パレットの横)
+//   diff.png      1 色目の、元画像との差
 //   uv.png        元画像の並びに戻したインデックス (R = パレットの横、G = パレットの縦)。1 色目の区画で作る
 //   palettes.bin  パレット (乗算済み RGBA、下の行から、色違いの順)
 //   data.json     容量・区画の一覧
@@ -32,6 +33,18 @@ System.Action<string, Color32[], int, int> write = (name, px, w, h) =>
 var ra = new object[] { d, 0, 1, 0, 0, false };
 var rendered = (Color32[])render.Invoke(null, ra);
 write("rendered_0.png", rendered, (int)ra[3], (int)ra[4]);
+
+// 元画像との差 (「結果」タブの区画のマップと同じ計算)
+var rawTex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+rawTex.LoadImage(System.IO.File.ReadAllBytes(paths[0]));
+var drawnTex = new Texture2D((int)ra[3], (int)ra[4], TextureFormat.RGBA32, false);
+drawnTex.SetPixels32(rendered);
+drawnTex.Apply();
+var diffTex = (Texture2D)asm.GetType("SpriteVariantCompressor.Editor.SVCInspectorGUI").GetMethod("DiffTexture", any).Invoke(null, new object[] { rawTex, drawnTex });
+write("diff.png", diffTex.GetPixels32(), diffTex.width, diffTex.height);
+UnityEngine.Object.DestroyImmediate(rawTex);
+UnityEngine.Object.DestroyImmediate(drawnTex);
+UnityEngine.Object.DestroyImmediate(diffTex);
 
 // インデックス (圧縮後)
 var it = new Texture2D(d.indexWidth, d.indexHeight, TextureFormat.RGBA32, false, true);
