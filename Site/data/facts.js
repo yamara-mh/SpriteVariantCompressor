@@ -1,6 +1,6 @@
 // 複数の動画で使う数字と素材。容量・画質は assets/data.json (Tools/explainer/export_assets.cs の計測結果) から読む。
 
-export const requires = { unity: 'Unity 6.3 以降', pipeline: 'URP 専用' };
+export const requires = { unity: 'Unity 6.3 以降', pipeline: 'URP用' };
 
 const url = (name) => new URL(`../assets/${name}`, import.meta.url).href;
 
