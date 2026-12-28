@@ -44,6 +44,7 @@ https://github.com/yamara-mh/SpriteVariantCompressor.git?path=/Packages/com.yama
 
 > private リポジトリなので、Unity を動かす PC の git が GitHub に認証済み（Git Credential Manager など）である必要があります。
 
+
 ## 使い方
 
 1. 色違いの PNG を同じサイズで用意し (色違いの無い絵 1 枚や、別々の絵をまとめることもできます)、プロジェクトに入れます (インポート設定は何でも可。元ファイルを直接読みます)。
