@@ -33,13 +33,14 @@
       <button id="next" type="button" aria-label="次の場面"><svg viewBox="0 0 24 24"><path d="M16 5h3v14h-3zM4 5v14l11-7z"/></svg></button>
       <span id="time"></span>
       <label class="rate"><span>速さ</span><select id="rate"><option value="0.5">0.5 倍</option><option value="0.75">0.75 倍</option><option value="1" selected>1 倍</option><option value="1.25">1.25 倍</option><option value="1.5">1.5 倍</option><option value="2">2 倍</option></select></label>
+      <button id="voice" type="button" aria-label="読み上げ" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zM14 8v8a4.5 4.5 0 0 0 0-8zM14 3v2a7.2 7.2 0 0 1 0 14v2a9.2 9.2 0 0 0 0-18z"/></svg><span>読み上げ</span></button>
       <button id="full" type="button" aria-label="全画面"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z"/></svg></button>
     </div>
   </section>
   <section class="list">
     <h2>場面</h2>
     <ol id="chapters"></ol>
-    <p class="keys">キー操作: スペースで再生・停止、← → で 5 秒、, . で 0.1 秒、[ ] で前後の場面、F で全画面</p>
+    <p class="keys">キー操作: スペースで再生・停止、← → で 5 秒、, . で 0.1 秒、[ ] で前後の場面、V で読み上げ、F で全画面</p>
   </section>
 </main>
 </body>

@@ -73,9 +73,9 @@ export function extraPalette(assets, from, order) {
   return out;
 }
 
-/** 絵の一部 [左, 上, 幅] (512 × 512 の座標) を、縦横 cells 個の画素にして見せる。 */
-export function crop(parent, picture, box, [x, y, w], cells) {
-  const c = canvas(parent, cells, box), ctx = c.getContext('2d'), k = picture.naturalWidth / 512;
+/** 絵の一部 [左, 上, 幅] (元画像の座標) を、縦横 cells 個の画素にして見せる。 */
+export function crop(parent, assets, picture, box, [x, y, w], cells) {
+  const c = canvas(parent, cells, box), ctx = c.getContext('2d'), k = picture.naturalWidth / assets.size;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(picture, x * k, y * k, w * k, w * k, 0, 0, cells, cells);
   return c;

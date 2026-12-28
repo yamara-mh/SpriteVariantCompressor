@@ -5,8 +5,8 @@ export function layout(video) {
   let start = 0;
   const scenes = video.scenes.map((scene) => {
     let t = 0;
-    const captions = scene.captions.map(([seconds, text]) => {
-      const c = { at: t, seconds, text };
+    const captions = scene.captions.map(([seconds, text, spoken = text]) => {
+      const c = { at: t, seconds, text, spoken };
       t += seconds;
       return c;
     });
@@ -25,9 +25,9 @@ export function sceneAt(video, t) {
 }
 
 export function captionAt(scene, local) {
-  let text = '';
-  for (const c of scene.captions) if (local >= c.at) text = c.text;
-  return text;
+  let now = scene.captions[0];
+  for (const c of scene.captions) if (local >= c.at) now = c;
+  return now;
 }
 
 export function clock(t) {

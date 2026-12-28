@@ -3,7 +3,7 @@ import { jacket, indexImage, paletteImage, extraPalette, crop } from '../parts/j
 import { requires } from '../data/facts.js';
 
 // 場面の書き方
-//   captions: [秒, 字幕] の並び。場面の長さは、この秒の合計になる (duration を書けば、そちらを使う)
+//   captions: [秒, 字幕, 読み上げる文 (字幕と変えるときだけ)] の並び。場面の長さは、この秒の合計になる (duration を書けば、そちらを使う)
 //   setup(root, assets, scene): 部品を置き、render(t, at) を返す
 //     t = 場面の頭からの秒、at = 字幕ごとの開始時刻。t だけから絵を決める (前の状態に頼らない)
 //   秒の目安: 1 秒あたり 7〜8 文字。絵の中で見る所が多い場面は、さらに足す
@@ -29,7 +29,7 @@ const problem = {
     const shirts = lineup(root, assets);
     const parts = shirts.map((_, i) => add(root, 'div', { class: 'at bar', x: row(i).x, y: 340, w: 230, h: 64, style: `background:${colors[i]}` }));
     const total = add(root, 'div', { class: 'at number', x: 70, y: 450 });
-    const note = add(root, 'div', { class: 'at note', x: 74, y: 580, text: '512 × 512 の画像 5 枚を、それぞれ ASTC 8x8 で圧縮した Sprite の合計' });
+    const note = add(root, 'div', { class: 'at note', x: 74, y: 580, text: '504 × 512 の画像 5 枚を、それぞれ ASTC 8x8 で圧縮した Sprite の合計' });
     const name = add(root, 'div', { class: 'at endname', x: 0, y: 420, w: 1280, text: 'Sprite Variant Compressor' });
     return (t, at) => {
       const out = glide(t, at[2] - 0.1, 0.5), p2 = rise(t, at[2] + 0.4, 0.7);
@@ -167,16 +167,16 @@ const pack = {
       g.el = add(svg, 'g', { class: `blocks ${g.kind}` });
       for (const b of g.list) {
         add(g.el, 'rect', { x: b.imgX, y: b.imgY, w: b.w, h: b.h });
-        if (g.kind === 'shared' && b.srcX >= 0) add(g.el, 'line', { x1: b.imgX, y1: b.imgY + b.h, x2: b.srcX, y2: size - b.srcY });
+        if (g.kind === 'shared' && b.srcX >= 0) add(g.el, 'line', { x1: b.imgX, y1: b.imgY + b.h, x2: b.srcX, y2: assets.height - b.srcY });
       }
       g.key = add(root, 'div', { class: `at label key ${g.kind}`, x: X, y: g.y, text: g.text });
     }
     // 解像度の違いの見本 (元画像の一部。差が分かるように、粗さは強調してある)
-    const low = crop(root, assets.pictures[0], { x: X, y: 226, w: 200, class: 'swatch low' }, [172, 306, 44], 8);
-    const high = crop(root, assets.pictures[0], { x: X + 230, y: 226, w: 200, class: 'swatch magnified' }, [224, 176, 64], 50);
+    const low = crop(root, assets, assets.pictures[0], { x: X, y: 226, w: 200, class: 'swatch low' }, [172, 306, 44], 8);
+    const high = crop(root, assets, assets.pictures[0], { x: X + 230, y: 226, w: 200, class: 'swatch magnified' }, [224, 176, 64], 50);
     const note = add(root, 'div', { class: 'at note', x: X, y: 434, text: '※違いを強調した図です' });
     // 色違いごとに絵が違う所
-    const marks = assets.pictures.map((p, i) => crop(root, p, { x: X + i * 100, y: 556, w: 92, class: 'swatch own' }, [376, 240, 88], 92));
+    const marks = assets.pictures.map((p, i) => crop(root, assets, p, { x: X + i * 100, y: 556, w: 92, class: 'swatch own' }, [376, 240, 88], 92));
     return (t, at) => {
       const now = t >= at[2] ? 2 : t >= at[1] ? 1 : 0;
       for (const g of groups) {
