@@ -6,11 +6,12 @@ import { loadAssets } from '../data/facts.js';
 
 const $ = (id) => document.getElementById(id);
 const ui = Object.fromEntries(['frame', 'screen', 'stage', 'caption', 'bigplay', 'play', 'prev', 'next', 'seek', 'ticks', 'time', 'rate', 'voice', 'full',
-  'chapters', 'videos', 'title', 'lead', 'message'].map((id) => [id, $(id)]));
+  'chapters', 'videos', 'title', 'lead', 'message', 'search', 'query', 'none'].map((id) => [id, $(id)]));
 
 const params = new URLSearchParams(location.search);
 let video, assets, time = 0, playing = false, last = 0, touched = false;
 let voiceOn = false, said = null, moved = 0; // 読み上げ: オンか、最後に読んだ字幕、最後に位置を動かした時刻
+let preview = 0; // 再生前に映しておく時刻
 let roots = []; // 場面ごとの { root, render }。初めて映すときに作る
 
 const chosen = () => videos.find((v) => v.id === params.get('v') && v.scenes) ?? videos.find((v) => v.scenes);
@@ -23,7 +24,7 @@ function fail(e) {
 
 function draw() {
   // 再生前は、内容が分かる見本の時刻を映しておく
-  const shown = !touched && time === 0 ? video.poster ?? 0 : time;
+  const shown = touched ? time : preview;
   const i = sceneAt(video, shown), scene = video.scenes[i], local = Math.min(shown - scene.start, scene.duration);
   if (!roots[i]) {
     const root = document.createElement('div');
@@ -142,7 +143,16 @@ function buildPage() {
     li.append(a);
     ui.videos.append(li);
   }
+  ui.search.hidden = !video.search;
+  let group;
   for (const s of video.scenes) {
+    if (s.group && s.group !== group) {
+      const head = document.createElement('li'), name = document.createElement('h3');
+      head.className = 'group';
+      name.textContent = group = s.group;
+      head.append(name);
+      ui.chapters.append(head);
+    }
     if (s.start > 0) {
       const mark = document.createElement('i');
       mark.style.left = `${(s.start / video.duration) * 100}%`;
@@ -154,14 +164,36 @@ function buildPage() {
     at.textContent = clock(s.start);
     name.textContent = s.title;
     b.append(at, name);
-    b.addEventListener('click', () => seek(s.start));
+    b.addEventListener('click', () => {
+      seek(s.start);
+      if (video.search) setPlaying(true); // 項目を選んだら、すぐに見始める
+      ui.frame.scrollIntoView({ block: 'nearest' }); // 一覧が長いと、プレイヤーが画面の外にある
+    });
     text.textContent = s.captions.map((c) => c.text).join(' ');
+    li.dataset.words = plain([s.title, s.group, s.fallback, s.good, s.bad, s.when, text.textContent].join(' '));
     li.append(b, text);
     ui.chapters.append(li);
   }
 }
 
+/** 検索用に、全角と半角・大文字と小文字・ひらがなとカタカナの違いをなくす。 */
+const plain = (s) => s.normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+
+function filter() {
+  const words = plain(ui.query.value).split(/\s+/).filter(Boolean);
+  let head = null, found = 0;
+  for (const li of ui.chapters.children) {
+    if (li.className === 'group') { head = li; head.hidden = true; continue; }
+    li.hidden = !words.every((w) => li.dataset.words.includes(w));
+    if (li.hidden) continue;
+    found++;
+    if (head) head.hidden = false;
+  }
+  ui.none.hidden = found > 0;
+}
+
 function wire() {
+  ui.query.addEventListener('input', filter);
   ui.play.addEventListener('click', () => setPlaying(!playing));
   ui.bigplay.addEventListener('click', () => { setPlaying(true); ui.play.focus({ preventScroll: true }); });
   ui.stage.addEventListener('click', () => setPlaying(!playing));
@@ -181,7 +213,7 @@ function wire() {
   ui.full.hidden = !document.fullscreenEnabled;
   ui.full.addEventListener('click', toggleFull);
   document.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('select')) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('select, input[type=search]')) return;
     const onButton = e.target.closest('button, a');
     const act = {
       ' ': () => (onButton ? null : setPlaying(!playing)), k: () => setPlaying(!playing),
@@ -209,6 +241,10 @@ try {
   buildPage();
   assets = await loadAssets();
   if (params.has('t')) { time = clamp(Number(params.get('t')) || 0, 0, video.duration); touched = time > 0; }
+  // 項目への直リンク。長さが変わっても同じ項目へ飛べる
+  const linked = video.scenes.find((s) => s.id === params.get('item'));
+  if (linked) time = linked.start;
+  preview = time + (video.poster ?? 0);
   const resume = JSON.parse(sessionStorage.getItem('resume') ?? 'null');
   sessionStorage.removeItem('resume');
   wire();
