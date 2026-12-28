@@ -500,6 +500,15 @@ namespace SpriteVariantCompressor.Editor
                 public int mirrorX = -1, mirrorY = -1;
                 /// <summary>左右・上下の「線対称の許容度」での共有を、この高さより下だけにする (0 = 全部)。似た画像の共有で、上に並べた専用のブロックを、たまたま反対側にある別の場所の絵と共有しないように。</summary>
                 public int mirrorAreaH;
+                /// <summary>この高さから上は、格子で分けずに fixedPieces をそのまま区間にする (0 = 無し。カラーシフトの専用のブロック)。</summary>
+                public int fixedFrom;
+                /// <summary>
+                /// そのまま区間にする範囲。それぞれに自分ののりしろを付けて圧縮のブロックの境目から置くので、となりの専用のブロック (絵の別の場所) と
+                /// 同じ圧縮のブロックに入らない (入ると、かけ離れた色を 1 つのブロックで表すことになり、縁に白い点や色の付いた四角が出る)。
+                /// </summary>
+                public RectInt[] fixedPieces;
+                /// <summary>fixedPieces ごとの拡大記録の倍率 (null・1 = そのまま)。</summary>
+                public float[] fixedScale;
                 /// <summary>
                 /// 対称線があるとき、最初の象限 (対称線の手前) のブロックどうしは共有しない。最初の象限がそのままアトラスに入るので、
                 /// ほかの象限は象限ごと反転した続きの共有 (帯ごとに 1 つの四角形) になる。
@@ -1006,7 +1015,7 @@ namespace SpriteVariantCompressor.Editor
                 int block = cell - Pad;
                 int B = block, E = B + 2;
                 int gx = Mod(p.gridX, B), gy = Mod(p.gridY, B);
-                var spans = Spans(work, w, h, block, block, gy, p.mirrorY);
+                var spans = Spans(work, w, p.fixedFrom > 0 ? Math.Min(h, p.fixedFrom) : h, block, block, gy, p.mirrorY);
                 if (spans.Count == 0) throw new InvalidOperationException(SVCLoc.T("全画素が透明です", "All pixels are transparent"));
                 var pm = p.pm ?? Premultiplied(work, w, h);
                 double bytesPx = p.bitsPerPixel / 8.0;
@@ -3807,6 +3816,16 @@ namespace SpriteVariantCompressor.Editor
                         dupRects.Add((sh.x0 + kb * B, sh.y0, B, pk, sx - pieces[pk].x0, sh.sy - pieces[pk].y0, sh.t, sh.exc));
                     }
                 }
+
+                if (p.fixedPieces != null)
+                    for (int i = 0; i < p.fixedPieces.Length; i++)
+                    {
+                        var fp = p.fixedPieces[i];
+                        double d = p.fixedScale == null ? 1 : p.fixedScale[i];
+                        pieces.Add((fp.x, fp.y, fp.width, fp.height));
+                        tex.Add((Texels(fp.width, d, fb), Texels(fp.height, d, fb)));
+                        masks.Add(0);
+                    }
 
                 // ---- 詰める: 区間のアトラスでの大きさ + のりしろ 2 を圧縮のブロックの倍数にした四角形を、MaxRects (一番下・左に置く) で
                 // 詰める。幅は全体の面積から正方形に近いものをいくつか試し、一番小さくなるもの
