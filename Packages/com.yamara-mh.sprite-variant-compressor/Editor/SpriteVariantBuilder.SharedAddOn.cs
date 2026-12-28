@@ -103,7 +103,7 @@ namespace SpriteVariantCompressor.Editor
             var al = src.Select(p => useAlpha ? ToAlpha(p) : null).ToArray();
             log.AppendLine($"  read and draw the base: {sw.Elapsed.TotalSeconds:F2}s");
 
-            // ---------------------------------------------------------- 地図。1 枚 / 白さの係数を足した 2 枚を試し、2 枚の方が 1 割以上よいときだけ 2 枚にする
+            // ---------------------------------------------------------- 地図。1 枚 / 白さの係数を足した 2 枚を試し、2 枚の方がよいときだけ 2 枚にする
             int f = SVCFormats.Block(root.indexBlock), B = Math.Max(16, (SharedBlockTexels + f - 1) / f * f);
             int gx = (W + B - 1) / B, gy = (H + B - 1) / B;
             var truth = rgb.Select((p, k) => ToRgba(p, al[k])).ToArray();
@@ -119,12 +119,13 @@ namespace SpriteVariantCompressor.Editor
                 allow[k] = BlockScore(Flip.Map(truth[k], ToRgba(ToRgb(dec), useAlpha ? ToAlpha(dec) : null), W, H), W, H, B, gx, gy).Select(v => tol + v * noise).ToArray();
             }
 
-            (Color32[][] maps, int nx, int ny, double error, float bad, float cell) Solve(bool white, float from, float to)
+            (Color32[][] maps, float[][] weights, int nx, int ny, double error, float bad, float cell) Solve(bool white, float from, float to)
             {
                 float limit = H / (4096f / (K * (white ? 2 : 1)) - 2);
                 if (limit <= 0) throw new InvalidOperationException(SVCLoc.T("色違いが多すぎます", "Too many variants"));
                 float cell = Mathf.Max(Mathf.Clamp(settings.sharedMapCell, 4, 64) * (white ? 1.4142f : 1f), limit);
                 var maps = new Color32[K][];
+                var weights = new float[K][];
                 int nx = 0, ny = 0, badBlocks = 0, used = 0;
                 double error = 0;
                 var none = new bool[W * H];
@@ -148,10 +149,11 @@ namespace SpriteVariantCompressor.Editor
                         double e = score.Select((v, i) => (double)Math.Max(0, v - allow[k][i]) + v * 0.1).Sum();
                         if (e >= best) break;
                         best = e;
-                        maps[k] = map;
+                        (maps[k], weights[k]) = (map, w);
                         if (!score.Where((v, i) => v > allow[k][i]).Any()) break;
                     }
 
+                    maps[k] = KeepContrast(maps[k], A, rgb[k], weights[k], W, H, cell, white);
                     var final = BlockScore(Flip.Map(truth[k], ToRgba(Predict(maps[k], nx, ny, A, W, H), alpha ? aA : null), W, H), W, H, B, gx, gy);
                     error += best;
                     badBlocks += final.Where((v, i) => v > allow[k][i]).Count();
@@ -159,21 +161,31 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 log.AppendLine($"  {(white ? "2 maps" : "1 map")}, {cell:F1} px: {badBlocks / (float)used:P1} of blocks beyond the map");
-                return (maps, nx, ny, error, badBlocks / (float)used, cell);
+                return (maps, weights, nx, ny, error, badBlocks / (float)used, cell);
             }
 
             var plan = Solve(false, 0.05f, 0.4f);
             bool two = false;
-            if (plan.bad > 0.02f)
+            if (plan.bad > 0.02f || plan.error > ShiftTwoMapsMinError * gx * gy * K)
             {
                 var p2 = Solve(true, 0.4f, 0.75f);
-                if (p2.error < plan.error * 0.9) (plan, two) = (p2, true);
+                if (p2.error < plan.error * ShiftTwoMapsGain) (plan, two) = (p2, true);
             }
 
-            int nxF = plan.nx, nyF = plan.ny, layers = two ? 2 : 1, mw = nxF, mh = nyF * K * layers;
-            var all = new Color32[mw * mh];
-            for (int k = 0; k < K; k++)
-                for (int l = 0; l < layers; l++) Array.Copy(plan.maps[k], l * nxF * nyF, all, (l * K + k) * nxF * nyF, nxF * nyF);
+            int nxF = plan.nx, nyF = plan.ny, layers = two ? 2 : 1;
+            Color32[] SolveMaps(float smooth)
+            {
+                var all = new Color32[nxF * nyF * K * layers];
+                for (int k = 0; k < K; k++)
+                {
+                    var m = smooth == MapSmooth ? plan.maps[k]
+                        : KeepContrast(FitMap(A, rgb[k], plan.weights[k], W, H, plan.cell, two, out _, out _, smooth), A, rgb[k], plan.weights[k], W, H, plan.cell, two, smooth);
+                    for (int l = 0; l < layers; l++) Array.Copy(m, l * nxF * nyF, all, (l * K + k) * nxF * nyF, nxF * nyF);
+                }
+
+                return all;
+            }
+
 
             // ---------------------------------------------------------- 並べ方: ベースのうち、基準の絵を描くときに使う区間だけ (専用のブロックは描かない)
             const int S7 = DiceLayout.Stride;
@@ -186,7 +198,7 @@ namespace SpriteVariantCompressor.Editor
             var report = new SpriteVariantReport
             {
                 sourceWidth = W, sourceHeight = H, indexRect = br.indexRect, downscale = ds,
-                indexFormat = SVCLoc.T("ベースと共通 ", "shared with base ") + root.indexBlock, indexBytes = 0, paletteBytes = mw * mh * 4,
+                indexFormat = SVCLoc.T("ベースと共通 ", "shared with base ") + root.indexBlock, indexBytes = 0,
                 baselineFormat = settings.baselineBlock.ToString(), baselineBytesTotal = K * SVCFormats.Bytes(settings.baselineBlock, fullW, fullH),
                 mirror = "", alignment = "", metric = (int)settings.qualityMetric, indexQuads = keep.Length,
                 shrunkAreaRatio = br.shrunkAreaRatio, magnifiedAreaRatio = br.magnifiedAreaRatio, reusedAreaRatio = br.reusedAreaRatio,
@@ -206,9 +218,9 @@ namespace SpriteVariantCompressor.Editor
                 settings = ColorMethod.AsAsked(settings), report = report, builderVersion = BuilderVersion,
                 diceBlock = root.diceBlock, diceRects = Pick(root.diceRects, S7), diceClips = Pick(root.diceClips, 4), diceBilinear = Pick(root.diceBilinear, 1),
                 indexPng = root.indexPng, indexAstc = root.indexAstc, // 画質を測る間だけ (ReturnBorrowedIndex)
-                sharedBase = root.sharedBase, sharedAlpha = alpha, mapWhite = two, mapNodesX = nxF, mapNodesY = nyF, mapWidth = mw, mapHeight = mh,
-                mapPng = TextureUtil.EncodePng(all, mw, mh),
+                sharedBase = root.sharedBase, sharedAlpha = alpha,
             };
+            PackMap(data, SolveMaps, nxF, nyF, layers, settings, A, rgb, alpha ? aA : null, al, null, W, H, log);
 
             Progress(SVCLoc.T("画質を計測中", "Measuring quality"), 0.85f);
             var measure = settings.Clone();
@@ -221,7 +233,7 @@ namespace SpriteVariantCompressor.Editor
             report.translucentRatio = alpha ? drawn.Count(c => c.a > 0 && c.a < 255) / (float)Math.Max(1, report.drawPixels) : 0;
             var mesh = sources.Select(SpriteMeshPixels).Where(a => a > 0).ToArray();
             report.baselineDrawPixels = !useAlpha ? N : (long)(mesh.Length > 0 ? mesh.Average() * N / ((double)fullW * fullH) : report.opaquePixels * 1.15);
-            report.distTextureBytes = TextureUtil.Lz4HcSize(all.SelectMany(c => new[] { c.r, c.g, c.b, c.a }).ToArray());
+            report.distTextureBytes = MapDistBytes(data);
             EstimateOtherBytes(data);
             log.AppendLine($"Total: {sw.Elapsed.TotalSeconds:F2}s");
             logText = log.ToString();

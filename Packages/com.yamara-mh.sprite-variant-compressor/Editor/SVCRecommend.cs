@@ -75,6 +75,7 @@ namespace SpriteVariantCompressor.Editor
             var list = new List<Item>();
             if (shift && s.HasBase)
             {
+                if (s.sharedMapFormat == SVCMapFormat.Uncompressed) list.Add(I(false, nameof(s.sharedMapFormat), SVCMapFormat.Auto, "画質があまり下がらない範囲で、地図を圧縮します。", "Compresses the map while quality drops only a little."));
                 if (s.sharedMapCell < 28f) list.Add(I(false, nameof(s.sharedMapCell), s.sharedMapCell < 14f ? 14f : 28f, "地図が小さくなります。", "Makes the map smaller."));
                 return list;
             }

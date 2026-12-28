@@ -279,7 +279,7 @@ namespace SpriteVariantCompressor.Editor
             string json = JsonUtility.ToJson(hs).Replace("\"presetGuid\":\"\",\"lockedFields\":[],\"autoBounds\":[],", "").Replace("\"useSkinning\":false,", "");
             // 持ち方は、決まった結果だけを見る
             json = MethodFields.Replace(json, "").Replace("\"sourceAntialias\":0,", "").Replace("\"leaveFsrToScreen\":false,", "").Replace("\"optimizeEnabled\":true,", "").Replace("\"optimizeEnabled\":false,", "");
-            if (UsesShared(settings, sourcePaths.Count)) json += "shift";
+            if (UsesShared(settings, sourcePaths.Count)) json += "shift2"; // カラーシフトで作られるものが変わった版 (カラーパレットのセットは作り直しにしない)
             else json = SharedFields.Replace(json, "");
             h.Append(json);
             if (keep.Length > 0) h.Append(keep);
@@ -297,7 +297,7 @@ namespace SpriteVariantCompressor.Editor
             return h;
         }
 
-        static readonly System.Text.RegularExpressions.Regex SharedFields = new System.Text.RegularExpressions.Regex("\"shared(Tolerance|MapCell)\":[^,}]*,");
+        static readonly System.Text.RegularExpressions.Regex SharedFields = new System.Text.RegularExpressions.Regex("\"shared(Tolerance|MapCell|MapFormat)\":[^,}]*,");
         static readonly System.Text.RegularExpressions.Regex MethodFields = new System.Text.RegularExpressions.Regex("\"(colorMethod|sharedBackground)\":[^,}]*,");
 
         /// <summary>色違い画像の名前の先頭から共通している部分 (区切り文字 _ - . 空白 は末尾から除く)。</summary>

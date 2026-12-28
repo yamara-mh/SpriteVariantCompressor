@@ -167,10 +167,23 @@ namespace SpriteVariantCompressor.Editor
         public int mapNodesX, mapNodesY;   // 地図の点の数 (0 = 共有していない)
         public int mapWidth, mapHeight;    // 地図のテクスチャの大きさ
         public bool mapWhite;              // 白さの係数の地図 (RGB) が、全部の絵の 1 枚目の地図の上に同じ並びで続く
+        public bool mapTone;               // その A に中間の明るさが入っている (0.118 までは 255 で埋めてあり、意味が無い)
+        public SVCMapFormat mapFormat;     // 地図の圧縮 (ファイルに入っている形式。無圧縮か ASTC)
         public bool sharedAlpha;           // 透明な所のある絵 (false = 全部不透明。描くときアルファを必ず 1 にする)
         public bool IsShared => mapNodesX > 0;
         /// <summary>色の変化の地図の枚数: 基準以外の絵の数。追加の色違いは、基準の絵がベースのセットにあるので、全部の色違いの分。</summary>
         internal int MapCount => IsAddOn ? VariantCount : VariantCount - 1;
+        /// <summary>地図の画素 (圧縮するなら、圧縮して展開した値)。中間の明るさの無い古いセットは、変えない値 (128) を入れて返す。無ければ null。</summary>
+        internal Color32[] MapPixels(out int w, out int h)
+        {
+            w = h = 0;
+            var png = mapPng ?? (string.IsNullOrEmpty(mapPngBase64) ? null : Convert.FromBase64String(mapPngBase64));
+            if (png == null) return null;
+            var px = TextureUtil.DecodePng(png, out w, out h);
+            if (mapWhite && !mapTone)
+                for (int i = px.Length / 2; i < px.Length; i++) px[i].a = 128;
+            return px;
+        }
         /// <summary>色違い k の地図が、縦に並べた地図の何段目か。</summary>
         internal int MapRow(int k) => IsAddOn ? k : SpriteVariantBuilder.SharedMap.Row(k, sharedBase);
         /// <summary>
@@ -250,7 +263,8 @@ namespace SpriteVariantCompressor.Editor
         [NonSerialized] public byte[] indexPng;       // インデックス (RGBA。圧縮前)
         [NonSerialized] public byte[] indexAstc;      // indexBlock で圧縮済みの生データ (ビルドで品質を測ったものと同じ)
         [NonSerialized] public byte[] palettePng;     // パレット (RGBA。圧縮するなら、圧縮して展開した色。幅 G・高さ G × 段数)
-        [NonSerialized] public byte[] mapPng;         // 色の変化の地図 (RGBA。圧縮しないで使う)
+        [NonSerialized] public byte[] mapPng;         // 色の変化の地図 (RGBA。圧縮するなら、圧縮して展開した値)
+        [NonSerialized] public byte[] mapAstc;        // mapFormat で圧縮済みの生データ (1 枚ずつブロックの倍数へ広げた配置)。無圧縮なら null
         [NonSerialized] public byte[] paletteAstc;    // paletteFormat で圧縮済みの生データ (段ごとにブロックの倍数へ広げた配置)。無圧縮なら null
 
 
@@ -260,6 +274,7 @@ namespace SpriteVariantCompressor.Editor
         public string palettePngBase64;
         public string paletteAstcBase64;
         public string mapPngBase64;
+        public string mapAstcBase64;
 
         /// <summary>
         /// インデックスの PNG を詰めて書いた (R = パレットの X、A = Y、G・B = 0。展開すると G・B を R と同じにする)。
@@ -350,6 +365,7 @@ namespace SpriteVariantCompressor.Editor
             data.palettePngBase64 = B64(data.palettePng);
             data.paletteAstcBase64 = B64(data.paletteAstc);
             data.mapPngBase64 = B64(data.mapPng);
+            data.mapAstcBase64 = B64(data.mapAstc);
             // 加工後の元画像は人が見るためだけのものなので、.svcset には書かずに Library に置く (.svcset を小さく・読み込みを速く)
             if (data.processedPng != null) SVCProcessedCache.Save(data.inputHash, data.processedPng);
             try
@@ -360,7 +376,7 @@ namespace SpriteVariantCompressor.Editor
             finally
             {
                 data.indexPngBase64 = data.indexAstcBase64 = null;
-                data.palettePngBase64 = data.paletteAstcBase64 = data.mapPngBase64 = null;
+                data.palettePngBase64 = data.paletteAstcBase64 = data.mapPngBase64 = data.mapAstcBase64 = null;
                 if (data.indexPng == null && keepPng != null && !data.indexPacked) data.indexPng = keepPng; // 呼び出し元の手元のデータは元のまま
             }
         }
@@ -375,9 +391,10 @@ namespace SpriteVariantCompressor.Editor
             data.palettePng = Bytes(data.palettePngBase64);
             data.paletteAstc = Bytes(data.paletteAstcBase64);
             data.mapPng = Bytes(data.mapPngBase64);
+            data.mapAstc = Bytes(data.mapAstcBase64);
             data.processedPng = SVCProcessedCache.Load(data.inputHash);
             data.indexPngBase64 = data.indexAstcBase64 = null;
-            data.palettePngBase64 = data.paletteAstcBase64 = data.mapPngBase64 = null;
+            data.palettePngBase64 = data.paletteAstcBase64 = data.mapPngBase64 = data.mapAstcBase64 = null;
             return data;
         }
 

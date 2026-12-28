@@ -430,6 +430,14 @@
             "Smaller spacing follows finer light and shadow changes, so fewer own blocks are needed.",
             "Smaller spacing makes the map larger (half the spacing = 4 times).");
 
+        public static readonly LocText SharedMapFormat = S("色の変化の地図の圧縮", "Color map compression",
+            "カラーシフトで使う「色の変化の地図」を、スマホ向けの ASTC 形式で圧縮するかです。\n自動 (既定) … 圧縮した地図で実際に描いて比べ、画質があまり下がらない (地図で描く所の FLIP で平均 1 dB まで) 中で一番小さい形式にします。下がるなら無圧縮のままです。\n無圧縮 … 1 点 4 バイト / 4x4 … 4 分の 1 / 6x6 … 約 9 分の 1 / 8x8 … 16 分の 1 / 12x12 … 約 36 分の 1\n選ばれた形式は、作ったあとの品質レポートの「色の変化の地図」に出ます。PC 向け (ASTC が使えない GPU) には、圧縮して展開した値を無圧縮で持ちます。",
+            "数字を大きくするほど地図が小さくなります。「地図の間隔」を細かくしたときほど効きます。",
+            "地図の 1 点の誤差は広い面に広がるので、なだらかな所に色のむらが出やすくなります。風景の時間帯違いでは、4x4 でも地図で描く所の画質が 1〜3 dB 下がり、同じ容量なら無圧縮のまま「地図の間隔」を広げる方がきれいでした。全体の色味だけが変わる絵でも 1〜2 dB 下がったので、自動では無圧縮のままになることが多いです。",
+            "Whether the color map used by Color Shift is compressed with ASTC for mobile.\nAuto (default) … draws with the compressed map, compares, and uses the smallest format that lowers quality only a little (up to 1 dB FLIP on average where the map is used). Otherwise the map stays uncompressed.\nUncompressed … 4 bytes per node / 4x4 … a quarter / 6x6 … about 1/9 / 8x8 … 1/16 / 12x12 … about 1/36\nThe chosen format is shown under \"Color map\" in the quality report. For PC (GPUs without ASTC), the decoded values are stored uncompressed.",
+            "Larger numbers make the map smaller. The finer the map spacing, the more this helps.",
+            "An error in one node spreads over a wide area, so smooth areas easily get blotches of color. On day/night versions of scenery even 4x4 lost 1-3 dB where the map is used, and at the same size an uncompressed map with wider spacing looked better. Even when only the overall tint changed it lost 1-2 dB, so Auto usually leaves the map uncompressed.");
+
         public static readonly LocText Quality = S("ASTC 圧縮の丁寧さ", "ASTC encoding effort",
             "圧縮するときにどれだけ時間をかけて丁寧に作るかです (0〜100)。データの大きさは変わりません。",
             "大きいほど、同じ大きさのままきれいになります。",

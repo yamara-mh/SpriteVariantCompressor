@@ -175,6 +175,7 @@ inline half4 SVC_Bilerp(half4 c00, half4 c10, half4 c01, half4 c11, float2 f)
 // カラーシフト (_PaletteParams = (-1 (不透明な絵) か -2 (透明な所のある絵), 基準の絵の番号 (追加の色違いは -1 - 番号), 1 / 地図の幅, 1 / 地図の高さ)): 基準の絵の色を、色の変化の地図でこの絵の色に変える。
 // 地図は RGB = ずれ、A = 倍率で、縦に基準以外の絵が並ぶ。色 = 色 + ずれ + 倍率 × (色 − 0.5)。
 // 白さの係数の地図があれば、色 + ずれ + 倍率 × (色 − 1) + 係数 × (R・G・B の最小 − 1) (白い柄を残して地の色相だけを変える絵)。
+// その A は中間の明るさで、4 × 明るさ × (1 − 明るさ) を掛けて足す (黒と白を保ったまま明暗の付き方を変える)。
 // mapUV = 絵の中の位置 (0〜1。頂点の UV1)。アトラスの中の位置とは別なので、ブロックの共有・縮小記録・拡大記録と一緒に使える。専用のブロックは負で、そのまま描く。
 // ビルド側の同じ計算: Editor/SpriteVariantBuilder.Shared.cs の SharedMap
 inline half3 SVC_SharedColor(half3 c, float2 mapUV, float variant)
@@ -191,8 +192,9 @@ inline half3 SVC_SharedColor(half3 c, float2 mapUV, float variant)
     UNITY_BRANCH
     if (white)
     {
-        float3 u = SAMPLE_TEXTURE2D_LOD(_PaletteTex, sampler_PaletteTex, (pos + float2(0, _MapParams.z)) * _PaletteParams.zw, 0).rgb * (255.0 / 127.0) - 128.0 / 127.0;
-        o += 2.0 * u * (min(c.r, min(c.g, c.b)) - 1.0);
+        float4 u = SAMPLE_TEXTURE2D_LOD(_PaletteTex, sampler_PaletteTex, (pos + float2(0, _MapParams.z)) * _PaletteParams.zw, 0) * (255.0 / 127.0) - 128.0 / 127.0;
+        float l = dot(c, float3(0.299, 0.587, 0.114));
+        o += 2.0 * u.rgb * (min(c.r, min(c.g, c.b)) - 1.0) + u.a * 4.0 * l * (1.0 - l);
     }
 
     return (half3)saturate(o);

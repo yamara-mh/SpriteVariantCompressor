@@ -46,6 +46,27 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>横に並べたボタン。押した番号を返す (押していなければ -1)。</summary>
         internal static int Buttons(float height, params Item[] items) => Row(-1, height, items);
 
+        /// <summary>画面で一番目立たせるボタン: 濃い色で塗りつぶし、白い大きな文字と小さな説明を出す。押したら true。</summary>
+        internal static bool MainButton(GUIContent title, string sub, float height)
+        {
+            s_main ??= new GUIStyle(EditorStyles.boldLabel) { alignment = TextAnchor.MiddleCenter, clipping = TextClipping.Clip, fontSize = 14 };
+            s_mainSub ??= new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleCenter, clipping = TextClipping.Clip };
+            foreach (var st in new[] { s_main, s_mainSub }) st.normal.textColor = st.hover.textColor = st.active.textColor = Color.white;
+            var r = GUILayoutUtility.GetRect(60, 10000, height, height);
+            bool hit = GUI.Button(r, new GUIContent("", title.tooltip));
+            EditorGUIUtility.AddCursorRect(r, MouseCursor.Link);
+            if (Event.current.type != EventType.Repaint) return hit;
+            bool hover = GUI.enabled && r.Contains(Event.current.mousePosition);
+            var c = hover ? new Color(0.2f, 0.53f, 0.95f) : new Color(0.13f, 0.43f, 0.85f);
+            GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, new Color(c.r, c.g, c.b, GUI.enabled ? 1f : 0.4f), 0, 5);
+            float mid = r.y + r.height / 2;
+            s_main.Draw(new Rect(r.x + 6, mid - 20, r.width - 12, 22), new GUIContent(title.text), false, false, false, false);
+            s_mainSub.Draw(new Rect(r.x + 6, mid + 3, r.width - 12, 15), new GUIContent(sub), false, false, false, false);
+            return hit;
+        }
+
+        static GUIStyle s_main, s_mainSub;
+
         static int Row(int selected, float height, Item[] items)
         {
             s_title ??= new GUIStyle(EditorStyles.label) { alignment = TextAnchor.MiddleCenter, clipping = TextClipping.Clip };

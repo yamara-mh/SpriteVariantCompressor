@@ -110,7 +110,16 @@ namespace SpriteVariantCompressor
         }
 
         /// <summary>カラーシフト: 絵の中の位置 (0〜1。頂点の UV1) を地図の点の位置に変える倍率 (x, y)、白さの係数の地図までの高さ (z、テクセル。0 = 無い)、地図の 1 枚分の高さ (w、テクセル)。使わないなら 0。</summary>
-        public Vector4 MapParams => IsShared ? new Vector4(mapNodes.x - 1, mapNodes.y - 1, mapWhite ? mapNodes.y * (sharedAddOn ? VariantCount : VariantCount - 1) : 0, mapNodes.y) : Vector4.zero;
+        public Vector4 MapParams
+        {
+            get
+            {
+                if (!IsShared) return Vector4.zero;
+                // 圧縮した地図は 1 枚ずつブロックの倍数へ広げてあるので、1 枚分の高さはテクスチャの高さから求める
+                int maps = Mathf.Max(1, sharedAddOn ? VariantCount : VariantCount - 1), stride = palette.height / (mapWhite ? maps * 2 : maps);
+                return new Vector4(mapNodes.x - 1, mapNodes.y - 1, mapWhite ? stride * maps : 0, stride);
+            }
+        }
 
         /// <summary>描くときの補間 (0 = ポイント、1 = バイリニア、2 = FSR 1 (EASU))。</summary>
         public int filter = 1;
