@@ -15,7 +15,7 @@ http://localhost:8123/ を開きます (Node だけで動き、追加のイン�
 | 字幕・場面の長さ・動き | `videos/` (書き方は `videos/intro.js` の先頭) |
 | Unity の画面の部品 | `parts/unity.js` |
 | 読み上げ (ブラウザの機能。字幕と違う読み方にするときは、字幕の 3 番目に書く) | `player/voice.js` |
-| 設定の項目の解説 (型は `parts/item.js`) | `settings/` |
+| 設定の項目の解説 (型は `parts/item.js`) | `settings/` (図の部品は `parts/figure.js`、見本の絵は `parts/samples.js`) |
 | 動画の追加・並び順 | `videos/index.js` |
 | 色・文字・余白 | `theme.css` |
 | 対応バージョン | `data/facts.js` |

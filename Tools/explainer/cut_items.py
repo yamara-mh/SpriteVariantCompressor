@@ -19,6 +19,13 @@ sources = {}
 for path in sorted((ROOT / 'Docs' / 'images').glob('item_*.png')):
     name = path.stem[5:]
     im = Image.open(path).convert('RGB')
+    if im.size == (1010, 420):  # 2 枚を大きく並べた比較
+        strip = Image.new('RGB', (980, 330))
+        for i in range(2):
+            strip.paste(im.crop((10 + i * 500, 82, 500 + i * 500, 412)), (i * 490, 0))
+        strip.save(OUT / f'{name}.webp', lossless=True, method=6)
+        sources[name] = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+        continue
     if im.height != 440 or (im.width - LEFT) % STEP:
         print(f'{path.name}: 並べ方が違うので飛ばしました {im.size}')
         continue

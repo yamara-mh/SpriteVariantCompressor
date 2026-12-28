@@ -221,4 +221,4 @@ const optimizeStrayDeltaE = item({
   },
 });
 
-export const basic = [autoTune, originalFidelity, indexBlock, gridSize, cropToContent, optimizeStrayDeltaE];
+export { autoTune, originalFidelity, indexBlock, gridSize, cropToContent, optimizeStrayDeltaE };
