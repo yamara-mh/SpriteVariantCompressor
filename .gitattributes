@@ -1,0 +1,4 @@
+# GitHub Pages は LFS の中身を配れないので、サイトの画像は普通のファイルとして持つ
+*.png   -filter -diff -merge -text
+*.webp  -filter -diff -merge -text
+*.bin   -filter -diff -merge -text
