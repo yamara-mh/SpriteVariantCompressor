@@ -281,6 +281,7 @@ namespace SpriteVariantCompressor.Editor
             json = MethodFields.Replace(json, "").Replace("\"sourceAntialias\":0,", "").Replace("\"leaveFsrToScreen\":false,", "").Replace("\"optimizeEnabled\":true,", "").Replace("\"optimizeEnabled\":false,", "");
             if (UsesShared(settings, sourcePaths.Count)) json += "shift2"; // カラーシフトで作られるものが変わった版 (カラーパレットのセットは作り直しにしない)
             else json = SharedFields.Replace(json, "");
+            if (settings.HasBase && !UsesShared(settings, sourcePaths.Count)) json += "addon2"; // カラーパレットの追加の色違いだけ、作られるものが変わった版
             h.Append(json);
             if (keep.Length > 0) h.Append(keep);
             if (bound.Length > 0) h.Append(bound);
@@ -1329,7 +1330,7 @@ namespace SpriteVariantCompressor.Editor
                     indexF = null;
                     decodedF = bi.decoded;
                     usedDecodedF = true;
-                    paletteF = AddOnPalettes(bi, X, DR, KR, cw, ch, settings);
+                    paletteF = AddOnPalettes(bi, X, DR, KR, cw, ch, piece, settings);
                     Lap("add-on palettes");
                 }
                 else if (plain)
@@ -2847,7 +2848,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>
         /// 追加の色違いのパレットを作る。インデックスは固定なので、色違いごとに最小二乗でパレットを解くだけ。
         /// </summary>
-        static Color32[] AddOnPalettes(BaseIndex bi, float[] X, int D, int K, int cw, int ch, SpriteVariantBuildSettings settings)
+        static Color32[] AddOnPalettes(BaseIndex bi, float[] X, int D, int K, int cw, int ch, int[] piece, SpriteVariantBuildSettings settings)
         {
             int G = bi.data.gridSize, N = cw * ch;
             float toGrid = (G - 1) / 255f;
@@ -2873,27 +2874,19 @@ namespace SpriteVariantCompressor.Editor
                     }
             }
 
-            Color32[] Solve(bool[][] exclude)
+            // どの区間も使わないテクセルは、インデックスが何を指しているか分からないので数えない
+            // (透明な画素として数えると、使っているマスの色が透明へ引っ張られる)
+            var w = piece?.Select(r => r < 0 ? 0f : 1f).ToArray();
+            var px = new Color32[G * G * K];
+            System.Threading.Tasks.Parallel.For(0, K, k =>
             {
-                var px = new Color32[G * G * K];
-                System.Threading.Tasks.Parallel.For(0, K, k =>
-                {
-                    var xk = new float[N * 4];
-                    var wk = new float[N];
-                    for (int p = 0; p < N; p++)
-                    {
-                        Array.Copy(X, p * D + k * 4, xk, p * 4, 4);
-                        wk[p] = exclude != null && exclude[k][p] ? 1e-6f : 1f;
-                    }
-
-                    var pal = PaletteSolver.Solve(xk, N, 4, uvDec, G, init, settings.paletteSmoothness, wk);
-                    for (int i = 0; i < G * G; i++)
-                        px[k * G * G + i] = new Color32(ToByte(pal[i * 4]), ToByte(pal[i * 4 + 1]), ToByte(pal[i * 4 + 2]), ToByte(pal[i * 4 + 3]));
-                });
-                return px;
-            }
-
-            return Solve(null);
+                var xk = new float[N * 4];
+                for (int p = 0; p < N; p++) Array.Copy(X, p * D + k * 4, xk, p * 4, 4);
+                var pal = PaletteSolver.Solve(xk, N, 4, uvDec, G, init, settings.paletteSmoothness, w);
+                for (int i = 0; i < G * G; i++)
+                    px[k * G * G + i] = new Color32(ToByte(pal[i * 4]), ToByte(pal[i * 4 + 1]), ToByte(pal[i * 4 + 2]), ToByte(pal[i * 4 + 3]));
+            });
+            return px;
         }
 
         // ---- 画像以外でゲームに入るものの大きさ。Unity 6 で、同じ型のオブジェクトを 1 つ / 2 つバイナリでシリアライズした
