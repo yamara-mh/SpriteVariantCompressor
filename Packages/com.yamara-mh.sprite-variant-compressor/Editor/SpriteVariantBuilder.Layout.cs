@@ -112,6 +112,7 @@ namespace SpriteVariantCompressor.Editor
             if (mfb == null || !mfb.shareCaches.TryGetValue(workHash, out shareCache)) shareCache = new DiceLayout.ShareCache();
             if (mfb != null) mfb.shareCaches[workHash] = shareCache;
             int fb = SVCFormats.Block(fmt);
+            int hGrid = settings.ownPieces != null ? Math.Min(h, settings.ownPiecesFrom) : h; // 格子で分ける高さ (上に並べた専用のブロックは、そのまま区間にする)
             bool usedMirror = false, usedStrict = false;
             var triedCells = new HashSet<int>();
             void TryBlock(int b)
@@ -143,11 +144,11 @@ namespace SpriteVariantCompressor.Editor
                 {
                     if (mirror && settings.reuseBlocks)
                     {
-                        AddTop(DiceLayout.RankOffsets(pm, any, w, h, b, fb, bpp, true, settings.ReuseTolRms, fixX, fixY, settings.GridSearchQ, shrink), true);
-                        if (settings.GridSearchQ > 0) AddTop(DiceLayout.RankOffsets(pm, any, w, h, b, fb, bpp, true, settings.ReuseTolRms, fixX, fixY, 0f, shrink), true);
+                        AddTop(DiceLayout.RankOffsets(pm, any, w, hGrid, b, fb, bpp, true, settings.ReuseTolRms, fixX, fixY, settings.GridSearchQ, shrink), true);
+                        if (settings.GridSearchQ > 0) AddTop(DiceLayout.RankOffsets(pm, any, w, hGrid, b, fb, bpp, true, settings.ReuseTolRms, fixX, fixY, 0f, shrink), true);
                     }
 
-                    AddTop(DiceLayout.RankOffsets(pm, any, w, h, b, fb, bpp, settings.reuseBlocks, settings.ReuseTolRms, -1, -1, settings.GridSearchQ, shrink), false);
+                    AddTop(DiceLayout.RankOffsets(pm, any, w, hGrid, b, fb, bpp, settings.reuseBlocks, settings.ReuseTolRms, -1, -1, settings.GridSearchQ, shrink), false);
                     if (settings.GridSearchQ > 0 && !offs.Any(o => o.gx == 0 && o.gy == 0 && !o.mir)) offs.Add((0, 0, false));
                 }
                 tRank += clock.Elapsed.TotalSeconds - t0;
@@ -157,6 +158,7 @@ namespace SpriteVariantCompressor.Editor
                 var p = new DiceLayout.Params
                 {
                     mirrorAreaH = settings.mirrorAreaH,
+                    fixedFrom = settings.ownPieces != null ? settings.ownPiecesFrom : 0, fixedPieces = pinned && mfb.ownPieces != null ? mfb.ownPieces : settings.ownPieces, fixedScale = pinned ? mfb.ownScale : null,
                     requestedBlock = b, formatBlock = fb, bitsPerPixel = bpp, share = settings.reuseBlocks, tolerance = settings.ReuseTolRms,
                     noiseTolerance = settings.noiseTolerance, shiftShare = settings.shiftShare, mirrorDiffTolerance = settings.mirrorDeltaE, shareDeltaE = settings.shareDeltaE, shareByLines = settings.shareByLines, shareClumpTolerance = settings.shareClumpTolerance, shareLooseness = settings.shareLooseness, shrinkDeltaE = settings.shrinkDeltaE, shrinkMaxInfo = settings.shrinkMaxInfo < SpriteVariantBuildSettings.ShrinkInfoOff ? settings.shrinkMaxInfo : -1f, point = settings.filterMode == SVCFilter.Point, sameSpotTolerance = settings.sameSpotDeltaE,
                     // 拡大は描き戻した誤差で選んだブロックだけ (1 回目は拡大なし、2 回目は誤差で選んだブロック)

@@ -99,6 +99,9 @@ namespace SpriteVariantCompressor.Editor
         internal static bool UsesShared(SpriteVariantBuildSettings s, int variants) =>
             s.HasBase ? s.useShift ?? ColorMethod.BaseIsShift(s.baseSetGuid) : variants > 1 && (s.useShift ?? s.AsksShift);
 
+        /// <summary>専用のブロックを、インデックスの圧縮のブロックの切れ目にそろえて詰める (切ると、関係の無いとなりのブロックと同じ圧縮のブロックに入り、境目の近くが崩れる。測るときの比べ用)。</summary>
+        internal static bool AlignOwnBlocks = true;
+
         internal static SvcSetData BuildShared(IList<Texture2D> sources, IList<string> sourcePaths, SpriteVariantBuildSettings settings, IList<string> variantNames, out string logText)
         {
             if (settings.HasBase) return BuildSharedAddOn(sources, sourcePaths, settings, variantNames, out logText);
@@ -371,9 +374,26 @@ namespace SpriteVariantCompressor.Editor
                 c.y += fullC - fullH;
                 return c;
             }).ToList();
+            // 専用のブロックになった所の拡大の指定は、並べた先へ移す
+            foreach (var r in settings.retouch.Where(r => r.tool == "magnify" && Retouch.Check(r, fullW, fullH) == null))
+                foreach (var s in slots.Where(s => r.variant < 0 || r.variant == s.k))
+                {
+                    float kx = W / (float)fullW, ky = H / (float)fullH, cx = fullW / (float)W, cy = fullC / (float)ch;
+                    float x0 = Math.Max(r.x * kx, s.x), x1 = Math.Min((r.x + r.w) * kx, s.x + s.w), y0 = Math.Max((fullH - r.y - r.h) * ky, s.y), y1 = Math.Min((fullH - r.y) * ky, s.y + s.h);
+                    if (x1 - x0 < 0.5f || y1 - y0 < 0.5f) continue;
+                    var c = r.Clone();
+                    c.variant = -1;
+                    c.x = (s.sx + gut + x0 - s.x) * cx;
+                    c.w = Math.Max(1, Mathf.RoundToInt((x1 - x0) * cx));
+                    c.y = fullC - (s.sy + gut + y1 - s.y) * cy;
+                    c.h = Math.Max(1, Mathf.RoundToInt((y1 - y0) * cy));
+                    inner.retouch.Add(c);
+                }
+
             if (ds < 1f) (inner.presetSmall, inner.presetSmallW, inner.presetSmallH) = (small, W, ch);
             inner.noRepair = true; // 並べた絵は大きいので、1 回の作り直しに 10 秒以上かかる
             (inner.mirrorAreaW, inner.mirrorAreaH) = (W, H);
+            if (AlignOwnBlocks && slots.Count > 0) (inner.ownPieces, inner.ownPiecesFrom, inner.ownBlock) = (slots.Select(s => new RectInt(s.sx + gut, s.sy + gut, s.w, s.h)).ToArray(), bh, B);
             var tex = new Texture2D(fullW, fullC, TextureFormat.RGBA32, false) { name = variantNames[baseK], hideFlags = HideFlags.HideAndDontSave };
             SvcSetData packed;
             string innerLog = null;

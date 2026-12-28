@@ -53,9 +53,12 @@ namespace SpriteVariantCompressor.Editor
             // 容量が増えるもの
             if (s.autoTune && s.autoTuneMinDb < 3f) list.Add(I(false, nameof(s.autoTuneMinDb), Round(s.autoTuneMinDb + 0.5f, 0.1f), "自動調整が、より画質の高い設定を選ぶようになります。", "Auto-tune will choose higher-quality settings."));
             if (s.downscale < 1f) list.Add(I(false, nameof(s.downscale), s.downscale < 0.75f ? 0.75f : 1f, "縮小で失われる細部が減ります。", "Less detail is lost to downscaling."));
-            // カラーシフト: 拡大記録・最適加工・パレットは効かない。専用のブロックを増やすのが一番効く
+            // カラーシフト: 最適加工・パレットは効かない。専用のブロックを増やすのが一番効く。拡大記録は、圧縮で崩れた所 (小さな文字・細い線) だけに効く
             if (shift && !s.HasBase && s.sharedTolerance > 2) list.Add(I(false, nameof(s.sharedTolerance), Mathf.Max(2, s.sharedTolerance - 2), "地図で表しきれない所が、より多く専用のブロックになります。", "More places the map can't express get their own blocks."));
-            if (shift) { }
+            if (shift)
+            {
+                if (!s.magnifyComplexAreas) list.Add(I(false, nameof(s.magnifyComplexAreas), true, "小さな文字や、細い線がつぶれているときに効きます。崩れた所だけを高い解像度で記録するので、圧縮のブロックを細かくするより、ずっと小さく済みます。ビルドの時間は約 1.5 倍になります。", "Helps when small text such as clock digits or thin lines get lost. Only broken places are stored at a higher resolution, so it costs far less than a finer compression block. The build takes about 1.5x longer."));
+            }
             else if (!s.magnifyComplexAreas) list.Add(I(false, nameof(s.magnifyComplexAreas), true, "細かい所を高い解像度で記録します。", "Stores fine detail at a higher resolution."));
             else if (s.magnifyLambda > 0.016f) list.Add(I(false, nameof(s.magnifyLambda), Mathf.Max(0.01f, Round(s.magnifyLambda * 0.6f, 0.001f)), "拡大して記録する所が増え、細かい所が残ります。", "More places are magnified, keeping fine detail."));
             // オリジナル維持度は RDO も決めるので、RDO より先に尋ねる

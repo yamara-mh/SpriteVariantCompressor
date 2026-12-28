@@ -279,7 +279,7 @@ namespace SpriteVariantCompressor.Editor
             string json = JsonUtility.ToJson(hs).Replace("\"presetGuid\":\"\",\"lockedFields\":[],\"autoBounds\":[],", "").Replace("\"useSkinning\":false,", "");
             // 持ち方は、決まった結果だけを見る
             json = MethodFields.Replace(json, "").Replace("\"sourceAntialias\":0,", "").Replace("\"leaveFsrToScreen\":false,", "").Replace("\"optimizeEnabled\":true,", "").Replace("\"optimizeEnabled\":false,", "");
-            if (UsesShared(settings, sourcePaths.Count)) json += "shift2"; // カラーシフトで作られるものが変わった版 (カラーパレットのセットは作り直しにしない)
+            if (UsesShared(settings, sourcePaths.Count)) json += "shift3"; // カラーシフトで作られるものが変わった版 (カラーパレットのセットは作り直しにしない)
             else json = SharedFields.Replace(json, "");
             if (settings.HasBase && !UsesShared(settings, sourcePaths.Count)) json += "addon2"; // カラーパレットの追加の色違いだけ、作られるものが変わった版
             h.Append(json);

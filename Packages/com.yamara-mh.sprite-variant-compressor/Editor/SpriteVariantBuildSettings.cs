@@ -196,6 +196,9 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>カラーシフトが中で使う (保存しない): 縮小した絵 (縮小する代わりに使う) と、対称線を探す範囲 (左下からの大きさ。0 = 全体)。</summary>
         [System.NonSerialized] internal Color32[] presetSmall;
         [System.NonSerialized] internal int presetSmallW, presetSmallH, mirrorAreaW, mirrorAreaH;
+        /// <summary>カラーシフトの専用のブロックの範囲 (並べた絵の座標) と、それが始まる高さ。区間を格子で分けず、この範囲のままにする。</summary>
+        [System.NonSerialized] internal RectInt[] ownPieces;
+        [System.NonSerialized] internal int ownPiecesFrom, ownBlock;
         /// <summary>拡大記録で、崩れを確かめて作り直す 3 回目以降をしない。</summary>
         [System.NonSerialized] internal bool noRepair;
         // オリジナル維持度 (0〜100): 元の見た目を保つか、多少違ってもきれいなら許すか。動かすと RDO と共有の判定

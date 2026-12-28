@@ -32,6 +32,9 @@ namespace SpriteVariantCompressor.Editor
             public bool[] noShrink;
             /// <summary>手直しの magnify で拡大するように指定された範囲 (作業用の画像の画素。左下が原点)。</summary>
             public Rect[] asked;
+            /// <summary>2 回目の指定: カラーシフトの専用のブロックを、拡大する所としない所で分けた範囲と、その倍率。</summary>
+            public RectInt[] ownPieces;
+            public float[] ownScale;
             /// <summary>縮小したとき: 画素ごとの、縮小で失われた細かさ (拡大記録は元の解像度から作るので、これも取り戻せる)。</summary>
             public float[] detailLoss;
             /// <summary>FSR 1 で描くとき: 画素ごとの、縮小の前に線に沿ってならして変わった量 (階段・点線になった線がある所)。</summary>
@@ -354,6 +357,45 @@ namespace SpriteVariantCompressor.Editor
             return more + stronger + unshrunk > 0;
         }
 
+        /// <summary>専用のブロックを拡大する崩れの下限 (ふつうのブロックの下限に対する倍率。崩れは、まわりが静かな所を重く数えて測る)。</summary>
+        internal static float OwnDamage = 0.5f;
+
+        /// <summary>
+        /// カラーシフトの専用のブロックのうち、拡大記録する所: 圧縮で崩れた所 (小さな文字・細い線など) と、手直しの magnify で指定された所。
+        /// 誤差の減りと容量の比べでは選ばない (専用のブロックは誤差の大きい所の集まりなので、ほとんどが選ばれて配布が 3 割増える)。
+        /// 横につながった専用のブロックは、拡大する所としない所で分ける。戻り値は拡大するブロックの数。
+        /// </summary>
+        static int PlanOwn(int w, int h, SpriteVariantBuildSettings s, Feedback f, float[] damage, float damageMin, int fb)
+        {
+            var rects = new List<RectInt>();
+            var scale = new List<float>();
+            int count = 0;
+            var level = damage != null ? new ClumpLevel(damage, w, h, 16, 8) : null;
+            foreach (var p in s.ownPieces)
+            {
+                int side = s.ownBlock;
+                float auto = s.MagnifyFactorFor(side), finer = auto + (float)fb / side;
+                for (int x0 = p.xMin; x0 < p.xMax; x0 += side)
+                {
+                    int x1 = Math.Min(p.xMax, x0 + side);
+                    float m = 1;
+                    if (Asked(f, x0, p.yMin, x1, p.yMax)) m = finer;
+                    else if (level != null && level.Alone(x0, p.yMin, x1, p.yMax) >= damageMin) m = auto;
+
+                    if (m > 1) count++;
+                    if (x0 > p.xMin && scale[scale.Count - 1] == m) rects[rects.Count - 1] = new RectInt(rects[rects.Count - 1].x, p.y, x1 - rects[rects.Count - 1].x, p.height);
+                    else
+                    {
+                        rects.Add(new RectInt(x0, p.y, x1 - x0, p.height));
+                        scale.Add(m);
+                    }
+                }
+            }
+
+            (f.ownPieces, f.ownScale) = (rects.ToArray(), scale.ToArray());
+            return count;
+        }
+
         /// <summary>
         /// 2 回目の指定を決める: 1 回目の区間と描き戻した絵から、拡大するブロックの向きと、縮小しない所。
         /// </summary>
@@ -380,6 +422,22 @@ namespace SpriteVariantCompressor.Editor
                 for (int y = Math.Max(0, y0); y < Math.Min(h, y0 + rh); y++)
                     for (int x = Math.Max(0, x0); x < Math.Min(w, x0 + rw); x++)
                         if (kind[y * w + x] < kd) kind[y * w + x] = kd;
+            }
+
+            // カラーシフトの専用のブロックは格子に乗っていないので、別に決める (PlanOwn)
+            int hGrid = s.ownPieces != null ? Math.Min(h, s.ownPiecesFrom) : h, ownMagnified = 0;
+            for (int q = hGrid * w; q < n; q++) kind[q] = 0;
+
+            // 専用のブロックの間 (のりしろ) は描かないので、崩れに数えない。そのままだと、ブロックの縁がすべて崩れて見える
+            if (s.ownPieces != null)
+            {
+                var own = new bool[n];
+                foreach (var p in s.ownPieces)
+                    for (int y = p.yMin; y < Math.Min(h, p.yMax); y++)
+                        for (int x = p.xMin; x < Math.Min(w, p.xMax); x++) own[y * w + x] = true;
+                for (int k = 0; k < rend.Length; k++)
+                    for (int q = hGrid * w; q < n; q++)
+                        if (!own[q]) rend[k][q] = work[k][q];
             }
 
             // ---- 縮小の確かめ: 縮小した区間ごとに、描き戻した色の差が許容誤差を超える画素の割合
@@ -471,7 +529,7 @@ namespace SpriteVariantCompressor.Editor
 
                 int Mod(int a, int m) => ((a % m) + m) % m;
                 int sx = Mod(f.gridX, B) - B, sy = Mod(f.gridY, B) - B;
-                int nx = (w - sx + B - 1) / B, ny = (h - sy + B - 1) / B;
+                int nx = (w - sx + B - 1) / B, ny = (hGrid - sy + B - 1) / B;
                 var err = new double[nx * ny];
                 var gx = new double[nx * ny];
                 var gy = new double[nx * ny];
@@ -480,6 +538,7 @@ namespace SpriteVariantCompressor.Editor
                 var damaged = new bool[nx * ny]; // 圧縮で崩れたブロック (同じく)
                 var damage = FixDamage(s) ? DamageMap(work, rend, w, h, quiet: false) : null;
                 float damageMin = DamageDeltaE * Mathf.Sqrt(s.magnifyLambda / 0.02f);
+                if (s.ownPieces != null) ownMagnified = PlanOwn(w, h, s, f, damage != null ? DamageMap(work, rend, w, h) : null, damageMin * OwnDamage, fb);
                 var patternLevel = s.magnifyPattern > 0 ? new ClumpLevel(f.pattern, w, h, B, 3) : null;
                 var damageLevel = damage != null ? new ClumpLevel(damage, w, h, B, 8) : null;
                 // 色違いなしは、崩れた所 (damaged) を別に選んでいるので、色が薄くなった所を重くしない
@@ -682,6 +741,7 @@ namespace SpriteVariantCompressor.Editor
                 }
             }
 
+            if (ownMagnified > 0) log?.AppendLine($"  layout: own blocks magnified {ownMagnified}");
             log?.AppendLine($"  layout: measured refine (block {f.block}, grid {f.gridX},{f.gridY}): magnify {magXY} both + {magX} x + {magY} y blocks (×{s.MagnifyFactorFor(f.block):0.###}, λ {s.magnifyLambda:0.###}), {(f.smoothed != null ? $"jagged lines kept small {jagged} blocks, " : "")}{(patterned > 0 ? $"fine patterns {patterned} blocks, " : "")}{(askedCount > 0 ? $"asked by retouch {askedCount} blocks, " : "")}{(repaired > 0 ? $"compression damage {repaired} blocks, " : "")}shrink fallback {fallback}/{shrunk}, shares split {splitDests} of {totalShares} (max into one block {maxIn})");
         }
     }

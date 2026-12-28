@@ -1131,14 +1131,14 @@ namespace SpriteVariantCompressor.Editor
         void DrawMethodNote()
         {
             if (settings.HasBase) return;
-            string why = SVCLoc.T("拡大記録と最適加工は、この持ち方では画質がほとんど上がらず、容量や時間が増えるだけなので、固定しない限り無効になります",
-                "Magnify and image optimization barely raise quality here and only add size or time, so they are off unless locked");
+            string why = SVCLoc.T("拡大記録と最適加工は、この持ち方では容量や時間のわりに画質が上がりにくいので、固定しない限り無効になります。小さな文字や細い線がつぶれるときは、「複雑な箇所を拡大記録」をオンにして固定してください",
+                "Magnify and image optimization gain little here for the size or time they add, so they are off unless locked. If small text or thin lines get lost, turn on and lock \"Magnify complex areas\"");
             if (settings.EffectiveMethod == SVCColorMethod.Shift)
             {
                 // 自分で選んだときは、選んだときに外している (あとからオンにした分は使う)
                 if (!settings.magnifyComplexAreas && !settings.Optimizes)
-                    EditorGUILayout.LabelField(" ", SVCLoc.T("拡大記録と最適加工は、この持ち方では画質がほとんど上がらず、容量や時間が増えるだけなので、オフにしてあります。",
-                        "Magnify and image optimization are turned off: they barely raise quality here and only add size or time."), EditorStyles.wordWrappedMiniLabel);
+                    EditorGUILayout.LabelField(" ", SVCLoc.T("拡大記録と最適加工は、この持ち方では容量や時間のわりに画質が上がりにくいので、オフにしてあります。小さな文字や細い線がつぶれるときは、「複雑な箇所を拡大記録」をオンにしてください。",
+                        "Magnify and image optimization are turned off: they gain little here for the size or time they add. If small text or thin lines get lost, turn on \"Magnify complex areas\"."), EditorStyles.wordWrappedMiniLabel);
                 return;
             }
 
