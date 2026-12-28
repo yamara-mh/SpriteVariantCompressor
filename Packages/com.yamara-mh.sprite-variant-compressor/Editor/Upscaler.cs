@@ -85,16 +85,56 @@ namespace SpriteVariantCompressor.Editor
                     var c = new Ctx { src = (float4*)s, dst = o, model = m, tiles = t, w = _w, h = _h, nx = _nx };
                     int done = RunGpu(ref c, list.Length);
                     c.tiles = t + done;
-                    if (done < list.Length)
-                    {
-                        c.scratch = BurstOps.Scratch.Make(UpscaleBurst.ScratchSize, list.Length - done);
-                        BurstOps.Run(TileF, ref c, list.Length - done);
-                        c.scratch.Free();
-                    }
+                    if (done < list.Length) RunCpu(ref c, list.Length - done);
                 }
 
                 return list.Length;
             }
+        }
+
+        /// <summary>
+        /// CPU で計算する。色違いどうしは形 (不透明度) が同じことが多いので、不透明度の絵は、まわりも含めて同じ区画の結果を使い回す
+        /// (色の絵と同じだけ時間がかかる。結果は使い回さないときと同じ)。
+        /// </summary>
+        void RunCpu(ref Ctx c, int count)
+        {
+            const int Size = 4 * Tile * Tile;
+            var hashes = new ulong[count];
+            var ready = new byte[count];
+            fixed (ulong* h = hashes)
+            {
+                c.hashes = h;
+                BurstOps.Run(HashF, ref c, count);
+            }
+
+            string KeyOf(int i) => "upscale alpha|" + hashes[i];
+            var alpha = BurstOps.Rent(count * Size);
+            for (int i = 0; i < count; i++)
+            {
+                if (hashes[i] == 0 || !BuildCache.TryGet(KeyOf(i), out float[] hit)) continue;
+                Array.Copy(hit, 0, alpha, i * Size, Size);
+                ready[i] = 1;
+            }
+
+            fixed (float* a = alpha)
+            fixed (byte* r = ready)
+            {
+                c.alpha = a;
+                c.ready = r;
+                c.scratch = BurstOps.Scratch.Make(UpscaleBurst.ScratchSize, count);
+                BurstOps.Run(TileF, ref c, count);
+                c.scratch.Free();
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                if (hashes[i] == 0 || ready[i] != 0) continue;
+                var keep = new float[Size];
+                Array.Copy(alpha, i * Size, keep, 0, Size);
+                BuildCache.Put(KeyOf(i), keep, Size * 4L);
+            }
+
+            BurstOps.Return(alpha);
         }
 
         // ------------------------------------------------------------------ モデル (7 層。3×3 の畳み込み 6 つと、2 倍にする 4×4 の逆畳み込み)
@@ -164,10 +204,15 @@ namespace SpriteVariantCompressor.Editor
             // GPU で計算するときだけ: 区画ごとに 2 枚分の入力、区画の絵の番号 (Prepare では枚数、Compose では 先頭 × 2 + 不透明度があるか。-1 = 済み)、計算した絵
             public float4* input, output;
             public int* jobs;
-            public BurstOps.Scratch scratch; // CPU で計算するときだけ
+            // CPU で計算するときだけ: 区画ごとの、不透明度のハッシュ (0 = 一様)・拡大した不透明度・それがもうあるか
+            public ulong* hashes;
+            public float* alpha;
+            public byte* ready;
+            public BurstOps.Scratch scratch;
         }
 
         static readonly FunctionPointer<BurstOps.Kernel> TileF = BurstOps.Compile(UpscaleBurst.RunTile);
+        static readonly FunctionPointer<BurstOps.Kernel> HashF = BurstOps.Compile(UpscaleBurst.HashAlpha);
         static readonly FunctionPointer<BurstOps.Kernel> PrepareF = BurstOps.Compile(UpscaleBurst.Prepare);
         static readonly FunctionPointer<BurstOps.Kernel> ComposeF = BurstOps.Compile(UpscaleBurst.Compose);
 
@@ -191,13 +236,14 @@ namespace SpriteVariantCompressor.Editor
                 bool flatAlpha = hi.w - lo.w < 0.5f / 255f;
                 Color(src, a);
                 Net(c.model, a, b, rgb);
-                float3* al = null;
-                if (!flatAlpha)
+                float* al = c.alpha + (long)index * 4 * Tile * Tile;
+                if (!flatAlpha && c.ready[index] == 0)
                 {
                     // 不透明度は、灰色の絵として別に拡大する
-                    al = rgb + Tile * Tile * 4;
+                    var gray = rgb + Tile * Tile * 4;
                     Alpha(src, a);
-                    Net(c.model, a, b, al);
+                    Net(c.model, a, b, gray);
+                    for (int i = 0; i < 4 * Tile * Tile; i++) al[i] = math.csum(gray[i]) / 3;
                 }
 
                 Area(ref c, index, out int ox, out int oy, out int outW, out int outH);
@@ -205,10 +251,31 @@ namespace SpriteVariantCompressor.Editor
                     for (int x = 0; x < outW; x++)
                     {
                         int i = y * Tile * 2 + x;
-                        c.dst[(oy + y) * c.w * 2 + ox + x] = Join(rgb[i], flatAlpha ? lo.w : math.csum(al[i]) / 3);
+                        c.dst[(oy + y) * c.w * 2 + ox + x] = Join(rgb[i], flatAlpha ? lo.w : al[i]);
                     }
 
                 c.scratch.Give(slot);
+            }
+
+            /// <summary>区画の不透明度 (まわりも含む) のハッシュ。一様なら 0。</summary>
+            [BurstCompile(CompileSynchronously = true), MonoPInvokeCallback(typeof(BurstOps.Kernel))]
+            internal static void HashAlpha(void* ctx, int index)
+            {
+                ref var c = ref *(Ctx*)ctx;
+                int tx = c.tiles[index] % c.nx * Tile, ty = c.tiles[index] / c.nx * Tile;
+                float lo = 2, hi = -1;
+                ulong h = 0xCBF29CE484222325UL;
+                for (int y = 0; y < In; y++)
+                    for (int x = 0; x < In; x++)
+                    {
+                        float v = c.src[math.clamp(ty + y - Margin, 0, c.h - 1) * c.w + math.clamp(tx + x - Margin, 0, c.w - 1)].w;
+                        lo = math.min(lo, v);
+                        hi = math.max(hi, v);
+                        h = (h ^ math.asuint(v)) * 0x9E3779B97F4A7C15UL;
+                        h ^= h >> 31;
+                    }
+
+                c.hashes[index] = hi - lo < 0.5f / 255f ? 0 : h | 1;
             }
 
             /// <summary>区画の、2 倍の絵の中での範囲。</summary>

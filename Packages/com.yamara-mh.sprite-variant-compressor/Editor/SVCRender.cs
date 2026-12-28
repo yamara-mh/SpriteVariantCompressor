@@ -10,14 +10,25 @@ namespace SpriteVariantCompressor.Editor
     /// <summary>.svcset の中身を、シェーダーと同じ計算で CPU で描く (インスペクタの表示・拡大を選ぶ 1 回目の描き戻し・エージェント用)。</summary>
     internal static class SVCRender
     {
-        /// <summary>
-        /// 色違い k の描画結果 (ストレートアルファ。元画像の scale 倍の大きさ): .svcset のインデックス (圧縮済みを展開)・パレット・並べ方から、
-        /// シェーダーと同じ計算で描く。scale &gt; 1 なら、拡大して表示したときの見た目 (テクセルの間のバイリニア)。
-        /// 縮小して作ったセットは、元画像の大きさで描く (表示の大きさは元画像と同じなので)。workScale なら作業用の画像の画素ごとに描く。
-        /// </summary>
-        internal static Color32[] RenderVariant(SvcSetData data, int k, int scale, out int outW, out int outH, bool workScale = false)
+        /// <summary>描くために展開した中身。色違いごと・倍率ごとに展開し直さないように、セットごとに覚えておく (中身が入れ替わったら作り直す)。</summary>
+        sealed class Decoded
         {
-            outW = outH = 0;
+            public object[] of;
+            public Color32[] index, palette;
+            public SpriteVariantBuilder.DiceLayout dice;
+            public int iw, ih;
+        }
+
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SvcSetData, Decoded> DecodedSets = new System.Runtime.CompilerServices.ConditionalWeakTable<SvcSetData, Decoded>();
+
+        static Decoded DecodedOf(SvcSetData data)
+        {
+            var of = new object[]
+            {
+                data.indexAstc, data.indexAstcBase64, data.indexPng, data.indexPngBase64, data.palettePng, data.palettePngBase64, data.diceRects, data.diceMasks, data.diceClips, data.diceBilinear,
+                data.settings, (data.indexWidth, data.indexHeight, data.indexBlock, data.plain, data.settings?.indexBlock, data.report.indexRect),
+            };
+            if (DecodedSets.TryGetValue(data, out var hit) && Same(hit.of, of)) return hit;
             byte[] FromB64(string b) => string.IsNullOrEmpty(b) ? null : Convert.FromBase64String(b);
             var astc = data.indexAstc ?? FromB64(data.indexAstcBase64);
             var png = data.indexPng ?? FromB64(data.indexPngBase64);
@@ -46,6 +57,31 @@ namespace SpriteVariantCompressor.Editor
             if (index == null) return null;
             var palette = data.plain || palPng == null ? null : TextureUtil.DecodePng(palPng, out _, out _);
             var dice = data.IsDiced ? SpriteVariantBuilder.DiceLayout.FromData(data) : null;
+            DecodedSets.Remove(data);
+            var made = new Decoded { of = of, index = index, palette = palette, dice = dice, iw = iw, ih = ih };
+            DecodedSets.Add(data, made);
+            return made;
+
+            // 配列・文字列は同じ物か、大きさ・形式は同じ値か
+            bool Same(object[] a, object[] b)
+            {
+                for (int i = 0; i < a.Length; i++)
+                    if (!(a[i] is ValueType ? Equals(a[i], b[i]) : ReferenceEquals(a[i], b[i]))) return false;
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// 色違い k の描画結果 (ストレートアルファ。元画像の scale 倍の大きさ): .svcset のインデックス (圧縮済みを展開)・パレット・並べ方から、
+        /// シェーダーと同じ計算で描く。scale &gt; 1 なら、拡大して表示したときの見た目 (テクセルの間のバイリニア)。
+        /// 縮小して作ったセットは、元画像の大きさで描く (表示の大きさは元画像と同じなので)。workScale なら作業用の画像の画素ごとに描く。
+        /// </summary>
+        internal static Color32[] RenderVariant(SvcSetData data, int k, int scale, out int outW, out int outH, bool workScale = false)
+        {
+            outW = outH = 0;
+            var ready = DecodedOf(data);
+            if (ready == null) return null;
+            var (index, palette, dice, iw, ih) = (ready.index, ready.palette, ready.dice, ready.iw, ready.ih);
             var r = data.report;
             var ir = r.indexRect;
             var raw = k < data.sourcePaths.Length ? SVCInspectorGUI.RawSource(data.sourcePaths[k]) : null;

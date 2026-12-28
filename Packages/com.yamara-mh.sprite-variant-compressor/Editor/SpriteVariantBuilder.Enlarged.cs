@@ -38,7 +38,8 @@ namespace SpriteVariantCompressor.Editor
                 if (img == null || w != W * 2 || h != H * 2) return "";
                 var truth = Straight(up.pixels);
                 var grid = new Quality.Grid(0, 0, w, h);
-                ours[k] = Quality.PsnrStraight(truth, img, grid, out _);
+                Flip.ClearCache(); // 2 倍の絵は大きいので、覚えておくのは今の絵の下ごしらえだけにする
+                ours[k] = Quality.MeanStraight(truth, img, grid);
                 if (!r.baselineMeasured) continue;
                 string key = BaselineKey(px, W, H, baseFmt, settings.compressionQuality, ds, dsMethod) + $"|2x {Downscaler.easu}";
                 if (!s_enlargedBaseline.TryGetValue(key, out refs[k]))
@@ -46,7 +47,7 @@ namespace SpriteVariantCompressor.Editor
                     int nw = W, nh = H;
                     var small = ds < 1f ? Downscaler.Apply(new[] { px }, W, H, ds, dsMethod, out nw, out nh)[0] : px;
                     var dec = TextureUtil.CompressAndDecode(small, nw, nh, baseFmt, settings.compressionQuality, out _, out _);
-                    s_enlargedBaseline[key] = refs[k] = dec == null ? float.NaN : Quality.PsnrStraight(truth, Downscaler.Stretch(dec, nw, nh, w, h), grid, out _);
+                    s_enlargedBaseline[key] = refs[k] = dec == null ? float.NaN : Quality.MeanStraight(truth, Downscaler.Stretch(dec, nw, nh, w, h), grid);
                 }
             }
 

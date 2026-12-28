@@ -35,11 +35,11 @@ namespace SpriteVariantCompressor
 
         /// <summary>単純描画 (パレット不使用)。インデックス画像に色がそのまま入っている。</summary>
         public bool plain;
-        /// <summary>カラーシフト (朝・昼・夜など): 丸ごと入っている基準の絵の番号。ほかの絵は、基準の絵に色の変化の地図 (palette に入っている) を当てて描く。</summary>
+        /// <summary>カラーシフト (朝・昼・夜など): 丸ごと入っている基準の絵の番号。ほかの絵は、基準の絵にカラーシフト区画 (palette に入っている) を当てて描く。</summary>
         public int sharedBase;
         /// <summary>カラーシフトの追加の色違い: 基準の絵はベースのセットのもので、このセットの色違いは全部、地図を当てて描く。</summary>
         public bool sharedAddOn;
-        /// <summary>色の変化の地図の、1 枚あたりの点の数 (0 = カラーシフトを使っていない)。</summary>
+        /// <summary>カラーシフト区画の、1 枚あたりの点の数 (0 = カラーシフトを使っていない)。</summary>
         public Vector2Int mapNodes;
         /// <summary>白さの係数の地図も持つ (白い柄を残して地の色相だけを変える絵。読み込みが 1 回増える)。</summary>
         public bool mapWhite;

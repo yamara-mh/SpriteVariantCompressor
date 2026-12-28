@@ -51,7 +51,7 @@ Shader "SpriteVariantCompressor/Sprite"
                 float3 positionOS : POSITION;
                 half4 color : COLOR;
                 float2 uv : TEXCOORD0;
-                float2 mapUV : TEXCOORD1; // カラーシフトだけ: 色の変化の地図を読む位置
+                float2 mapUV : TEXCOORD1; // カラーシフトだけ: カラーシフト区画を読む位置
                 UNITY_SKINNED_VERTEX_INPUTS
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
@@ -125,7 +125,7 @@ Shader "SpriteVariantCompressor/Sprite"
                 float3 positionOS : POSITION;
                 half4 color : COLOR;
                 float2 uv : TEXCOORD0;
-                float2 mapUV : TEXCOORD1; // カラーシフトだけ: 色の変化の地図を読む位置
+                float2 mapUV : TEXCOORD1; // カラーシフトだけ: カラーシフト区画を読む位置
                 UNITY_SKINNED_VERTEX_INPUTS
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };

@@ -87,12 +87,12 @@
             "Maximum memory (MB) for cached intermediate results; the oldest are dropped beyond it. 0 disables caching. The default is 2% of this PC's memory (320 MB for 16 GB).");
 
         public static readonly LocText BaseSet = S("ベースのセット (追加の色違い)", "Base set (add-on variants)",
-            "ここにセットを指定すると「追加の色違い」になります。インデックス画像はベースのセットのものを共通で使い、このセットはパレットだけ (ベースがカラーシフトなら、色の変化の地図だけ) を持ちます。あとから AssetBundle などで色違いを追加で配るときに使います。指定すると、インデックスに関わる項目 (灰色) はベースと同じになり変えられません。",
+            "ここにセットを指定すると「追加の色違い」になります。インデックス画像はベースのセットのものを共通で使い、このセットはパレットだけ (ベースがカラーシフトなら、カラーシフト区画だけ) を持ちます。あとから AssetBundle などで色違いを追加で配るときに使います。指定すると、インデックスに関わる項目 (灰色) はベースと同じになり変えられません。",
             "追加の色違い 1 つあたりの容量がパレット (32 x 32・ASTC 4x4 で 1 KB) だけになり、とても小さくなります。ベースを作り直さずに色違いを増やせます。",
-            "カラーシフトでは専用のブロックを持てないので、ベースと模様や形の違う所は崩れます (レポートに、地図で表しきれない所の割合が出ます)。インデックスは追加の色違いに合わせて作られていないので、ベースに無い色や形の部分はうまく再現できず、画質が下がります。ベースを作り直すとインデックスが変わるので、追加のセットもすべて作り直しが必要です (配布済みのものは作り直して配り直す必要があります)。画像サイズはベースと同じにしてください。",
-            "Setting a set here makes this an add-on. The index image of the base set is shared, and this set only holds palettes (or, if the base uses Color Shift, only color maps). Use it to ship extra color variants later (e.g. via AssetBundles). Index-related items (grayed out) follow the base and cannot be changed.",
+            "カラーシフトでは専用のブロックを持てないので、ベースと模様や形の違う所は崩れます (レポートに、カラーシフト区画で表しきれない所の割合が出ます)。インデックスは追加の色違いに合わせて作られていないので、ベースに無い色や形の部分はうまく再現できず、画質が下がります。ベースを作り直すとインデックスが変わるので、追加のセットもすべて作り直しが必要です (配布済みのものは作り直して配り直す必要があります)。画像サイズはベースと同じにしてください。",
+            "Setting a set here makes this an add-on. The index image of the base set is shared, and this set only holds palettes (or, if the base uses Color Shift, only the color shift grid). Use it to ship extra color variants later (e.g. via AssetBundles). Index-related items (grayed out) follow the base and cannot be changed.",
             "Each add-on variant costs only a palette (1 KB at 32 x 32 with ASTC 4x4). You can add variants without rebuilding the base.",
-            "With Color Shift an add-on can't have its own blocks, so places whose pattern or shape differs from the base break (the report shows how much the map could not express). The index was not made for the add-on variants, so colors or shapes the base lacks are reproduced poorly, which costs quality. Rebuilding the base changes its index, so every add-on must be rebuilt (and redistributed). Use the same image size as the base.");
+            "With Color Shift an add-on can't have its own blocks, so places whose pattern or shape differs from the base break (the report shows how much the grid could not express). The index was not made for the add-on variants, so colors or shapes the base lacks are reproduced poorly, which costs quality. Rebuilding the base changes its index, so every add-on must be rebuilt (and redistributed). Use the same image size as the base.");
 
         // ------------------------------------------------------------------ 設定: 自動調整
         public static readonly LocText AutoTune = S("設定を自動で決める", "Choose settings automatically",
@@ -407,7 +407,7 @@
             "Color variants cannot be added later (it cannot be a base for add-ons either); it has to be rebuilt.");
 
         public static readonly LocText ColorMethod = S("色違いの持ち方", "How variants are stored",
-            "色違いを小さく持つやり方を選びます。\n・自動判定: 絵を見て、下の 2 つから決めます (結果は下に出ます)。パレットの色数で足りるならカラーパレット、色が多く、絵の違いを色の変化で表せるならカラーシフトです。\n・カラーパレット: 「どの色か」の番号の絵 1 枚と、色違いごとのパレットで描きます。衣装や小物の色替えなど、色数の少ないイラスト向けです。\n・カラーシフト: 基準の 1 枚と、「基準の色をどう変えるか」の粗い地図で描きます。地図で表せない所だけ、その絵の専用のブロックを足します。背景の朝・昼・夜や季節違いなど、写真のように色の多い絵向けです。基準の絵は自動で選びます。",
+            "色違いを小さく持つやり方を選びます。\n・自動判定: 絵を見て、下の 2 つから決めます (結果は下に出ます)。パレットの色数で足りるならカラーパレット、色が多く、絵の違いを色の変化で表せるならカラーシフトです。\n・カラーパレット: 「どの色か」の番号の絵 1 枚と、色違いごとのパレットで描きます。衣装や小物の色替えなど、色数の少ないイラスト向けです。\n・カラーシフト: 基準の 1 枚と、「基準の色をどう変えるか」を粗い間隔で持つ「カラーシフト区画」で描きます。カラーシフト区画で表せない所だけ、その絵の専用のブロックを足します。背景の朝・昼・夜や季節違いなど、写真のように色の多い絵向けです。基準の絵は自動で選びます。",
             "カラーパレットは、色違いが増えてもパレットの分しか増えません。カラーシフトは、色の多い絵でも色が足りなくなりません。",
             "カラーパレットは、写真のように色の多い絵では色が足りず、荒れます。カラーシフトは、大きさと構図が同じ絵だけで使えます (20 枚まで)。透明な所があっても使えますが、形 (不透明度) の違う所は専用のブロックになります。違う所が多い絵では容量がほとんど減りません。拡大記録と最適加工は、容量や時間のわりに画質が上がりにくいので、固定していなければ使いません (カラーシフトを自分で選んだときは、あとからオンにできます)。小さな文字や細い線がつぶれるときだけ、拡大記録をオンにしてください。",
             "How color variants are stored.\n- Auto: looks at the images and picks one of the two below (the result is shown underneath). Images with few enough colors use Color Palette; images with many colors that differ by smooth color changes use Color Shift.\n- Color Palette: one image of color numbers plus a palette per variant. For illustrations with fewer colors, such as recolored outfits and items.\n- Color Shift: one base image plus a coarse map of how its colors change. Only places the map cannot express get their own blocks. For photo-like images with many colors, such as a background at day, evening and night or in different seasons. The base image is chosen automatically.",
@@ -415,28 +415,28 @@
             "Color Palette runs out of colors on photo-like images. Color Shift needs images of the same size and composition (up to 20). Transparency is fine, but places whose shape (opacity) differs get their own blocks. It saves almost nothing when they differ in many places. Magnify and image optimization gain little there for the size or time they add, so they are not used unless locked (if you choose Color Shift yourself, you can turn them back on). Turn Magnify on only when small text, such as clock digits, or thin lines get lost.");
 
         public static readonly LocText SharedTolerance = S("カラーシフトの許容誤差 (%)", "Color shift tolerance (%)",
-            "地図で描いた絵と元画像の、見て気づく差 (FLIP) がこれを超えるブロックを、その絵の専用のブロックにします。細かい柄では、圧縮するだけでもこれを超えるので、「ノイズ許容度」の分だけ見逃します (50 % で、圧縮だけで出る差と同じまで)。",
+            "カラーシフト区画で描いた絵と元画像の、見て気づく差 (FLIP) がこれを超えるブロックを、その絵の専用のブロックにします。細かい柄では、圧縮するだけでもこれを超えるので、「ノイズ許容度」の分だけ見逃します (50 % で、圧縮だけで出る差と同じまで)。",
             "小さくするほど、細かい違い (星・影の縁など) が残ります。",
             "小さくするほど専用のブロックが増え、容量が増えます。",
-            "Blocks where the visible difference (FLIP) between the mapped image and the original exceeds this get their own block. Fine patterns exceed it from compression alone, so \"Noise tolerance\" lets that much pass (at 50 %, up to the difference compression alone makes).",
+            "Blocks where the visible difference (FLIP) between the image drawn with the grid and the original exceeds this get their own block. Fine patterns exceed it from compression alone, so \"Noise tolerance\" lets that much pass (at 50 %, up to the difference compression alone makes).",
             "Lower values keep small differences (stars, shadow edges).",
             "Lower values add more own blocks and size.");
 
-        public static readonly LocText SharedMapCell = S("色の変化の地図の間隔 (px)", "Color map spacing (px)",
-            "色の変化の地図の、点と点の間隔です (元画像の画素)。",
-            "小さくすると、細かい影や光の変化まで地図で表せて、専用のブロックが減ります。",
-            "小さくすると地図が大きくなります (間隔が半分で 4 倍)。",
-            "Distance between the nodes of the color map, in source pixels.",
-            "Smaller spacing follows finer light and shadow changes, so fewer own blocks are needed.",
-            "Smaller spacing makes the map larger (half the spacing = 4 times).");
+        public static readonly LocText SharedMapCell = S("カラーシフト区画の間隔 (px)", "Color shift grid spacing (px)",
+            "カラーシフト区画 1 つの大きさです (区画の点と点の間隔、元画像の画素)。\n自動 (既定) … 何通りかの間隔で「区画の大きさ + 専用のブロックの大きさ」を見積もり、一番小さくなるものを選びます。\nASTC のブロック (8 など) の倍数に合わせる必要はありません。合わせても画質は変わりませんでした。区画そのものを圧縮するときだけ、自動の間隔では点の数を圧縮のブロックにそろえます。",
+            "小さくすると、細かい影や光の変化まで表せて、専用のブロックが減ります。その分、全体が小さくなることもあります。",
+            "小さくすると区画の数が増えます (間隔が半分で 4 倍)。",
+            "Size of one grid cell (distance between its nodes), in source pixels.\nAuto (default) … estimates grid size + own-block size for several spacings and picks the smallest.\nThere is no need to match a multiple of the ASTC block (such as 8): it made no difference to quality. Only when the grid itself is compressed does Auto round its node count to the compression block.",
+            "Smaller spacing follows finer light and shadow changes, so fewer own blocks are needed. The whole set can even get smaller.",
+            "Smaller spacing makes the grid larger (half the spacing = 4 times).");
 
-        public static readonly LocText SharedMapFormat = S("色の変化の地図の圧縮", "Color map compression",
-            "カラーシフトで使う「色の変化の地図」を、スマホ向けの ASTC 形式で圧縮するかです。\n自動 (既定) … 圧縮した地図で実際に描いて比べ、画質があまり下がらない (地図で描く所の FLIP で平均 1 dB まで) 中で一番小さい形式にします。下がるなら無圧縮のままです。\n無圧縮 … 1 点 4 バイト / 4x4 … 4 分の 1 / 6x6 … 約 9 分の 1 / 8x8 … 16 分の 1 / 12x12 … 約 36 分の 1\n選ばれた形式は、作ったあとの品質レポートの「色の変化の地図」に出ます。PC 向け (ASTC が使えない GPU) には、圧縮して展開した値を無圧縮で持ちます。",
-            "数字を大きくするほど地図が小さくなります。「地図の間隔」を細かくしたときほど効きます。",
-            "地図の 1 点の誤差は広い面に広がるので、なだらかな所に色のむらが出やすくなります。風景の時間帯違いでは、4x4 でも地図で描く所の画質が 1〜3 dB 下がり、同じ容量なら無圧縮のまま「地図の間隔」を広げる方がきれいでした。全体の色味だけが変わる絵でも 1〜2 dB 下がったので、自動では無圧縮のままになることが多いです。",
-            "Whether the color map used by Color Shift is compressed with ASTC for mobile.\nAuto (default) … draws with the compressed map, compares, and uses the smallest format that lowers quality only a little (up to 1 dB FLIP on average where the map is used). Otherwise the map stays uncompressed.\nUncompressed … 4 bytes per node / 4x4 … a quarter / 6x6 … about 1/9 / 8x8 … 1/16 / 12x12 … about 1/36\nThe chosen format is shown under \"Color map\" in the quality report. For PC (GPUs without ASTC), the decoded values are stored uncompressed.",
-            "Larger numbers make the map smaller. The finer the map spacing, the more this helps.",
-            "An error in one node spreads over a wide area, so smooth areas easily get blotches of color. On day/night versions of scenery even 4x4 lost 1-3 dB where the map is used, and at the same size an uncompressed map with wider spacing looked better. Even when only the overall tint changed it lost 1-2 dB, so Auto usually leaves the map uncompressed.");
+        public static readonly LocText SharedMapFormat = S("カラーシフト区画の圧縮", "Color shift grid compression",
+            "カラーシフトで使う「カラーシフト区画」を、スマホ向けの ASTC 形式で圧縮するかです。\n自動 (既定) … 圧縮したカラーシフト区画で実際に描いて比べ、画質があまり下がらない (カラーシフト区画で描く所の FLIP で平均 1 dB まで) 中で一番小さい形式にします。下がるなら無圧縮のままです。\n無圧縮 … 1 点 4 バイト / 4x4 … 4 分の 1 / 6x6 … 約 9 分の 1 / 8x8 … 16 分の 1 / 12x12 … 約 36 分の 1\n選ばれた形式は、作ったあとの品質レポートの「カラーシフト区画」に出ます。PC 向け (ASTC が使えない GPU) には、圧縮して展開した値を無圧縮で持ちます。",
+            "数字を大きくするほどカラーシフト区画が小さくなります。「カラーシフト区画の間隔」を細かくしたときほど効きます。",
+            "カラーシフト区画の 1 点の誤差は広い面に広がるので、なだらかな所に色のむらが出やすくなります。風景の時間帯違いでは、4x4 でもカラーシフト区画で描く所の画質が 1〜3 dB 下がり、同じ容量なら無圧縮のまま「カラーシフト区画の間隔」を広げる方がきれいでした。全体の色味だけが変わる絵でも 1〜2 dB 下がったので、自動では無圧縮のままになることが多いです。",
+            "Whether the color shift grid used by Color Shift is compressed with ASTC for mobile.\nAuto (default) … draws with the compressed grid, compares, and uses the smallest format that lowers quality only a little (up to 1 dB FLIP on average where the grid is used). Otherwise the grid stays uncompressed.\nUncompressed … 4 bytes per node / 4x4 … a quarter / 6x6 … about 1/9 / 8x8 … 1/16 / 12x12 … about 1/36\nThe chosen format is shown under \"Color shift grid\" in the quality report. For PC (GPUs without ASTC), the decoded values are stored uncompressed.",
+            "Larger numbers make the grid smaller. The finer the grid spacing, the more this helps.",
+            "An error in one node spreads over a wide area, so smooth areas easily get blotches of color. On day/night versions of scenery even 4x4 lost 1-3 dB where the grid is used, and at the same size an uncompressed grid with wider spacing looked better. Even when only the overall tint changed it lost 1-2 dB, so Auto usually leaves the grid uncompressed.");
 
         public static readonly LocText Quality = S("ASTC 圧縮の丁寧さ", "ASTC encoding effort",
             "圧縮するときにどれだけ時間をかけて丁寧に作るかです (0〜100)。データの大きさは変わりません。",

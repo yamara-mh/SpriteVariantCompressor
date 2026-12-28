@@ -87,6 +87,13 @@ namespace SpriteVariantCompressor.Editor
                 if (to > 0) Add(nameof(s.gridSize), to, bigger);
             }
 
+            /// <summary>カラーシフト区画の間隔。自動は、一番小さくなる間隔なので、狭くする方だけ挙げる。</summary>
+            public void Spacing(bool finer)
+            {
+                float now = s.sharedMapCell, to = finer ? now <= 0 || now > 8f ? 8f : 5f : now > 0 && now < 14f ? 14f : 28f;
+                if (finer ? now <= 0 || to < now : now > 0 && to > now) Add(MapCell, to, !finer);
+            }
+
             public void FinerPaletteFormat()
             {
                 int i = Array.IndexOf(SVCFormats.PaletteFormats, s.paletteFormat);
@@ -152,7 +159,7 @@ namespace SpriteVariantCompressor.Editor
                 if (l.Single) l.On(NoVariants);
                 if (l.ShiftFits) l.Set(Method, SVCColorMethod.Shift, true);
                 l.Up(SharedTolerance, 3, 12);
-                l.Up(MapCell, 14f, 28f);
+                l.Spacing(false);
                 if (l.s.sharedMapFormat == SVCMapFormat.Uncompressed) l.Set(MapFormat, SVCMapFormat.Auto, false);
                 if (l.s.sizeTarget == 0) l.Up(Rdo, 0.5f, 2f);
                 l.Index(false, 10);
@@ -353,7 +360,7 @@ namespace SpriteVariantCompressor.Editor
             {
                 if (l.ShiftFits) l.Set(Method, SVCColorMethod.Shift, true);
                 l.Down(SharedTolerance, 2, 1);
-                l.Down(MapCell, 6f, 8f);
+                l.Spacing(true);
                 l.Down(Rdo, 0.5f, 0f);
                 l.Index(true, 4);
             }),
@@ -398,12 +405,12 @@ namespace SpriteVariantCompressor.Editor
             [(IndexBlock, true)] = ("絵全体の圧縮の崩れが減ります。効果は大きいですが、容量も大きく増えます。", "Less compression damage everywhere. Very effective, but the size grows a lot."),
             [(IndexBlock, false)] = ("容量が大きく減ります。境目のノイズやぼやけは増えます。", "Cuts the size a lot. More noise and blur at edges."),
             [(NoVariants, true)] = ("色違いを作る予定がなければ、パレットの分だけ小さく、色も元画像に近くなります。あとから色違いを足すなら、スキップしてください。", "If no color variants are planned, this drops the palette and brings colors closer to the original. Skip it if you will add variants later."),
-            [(Method, true)] = ("色数の多い絵は、パレットよりも、基準の絵と色の変化の地図で持つ方が向いています。色違いで模様や形が違う絵には向きません。", "Pictures with many colors suit a base picture plus a color-change map better than a palette. Not for variants whose patterns or shapes differ."),
-            [(SharedTolerance, true)] = ("専用のブロックが減ります。地図で表しきれない色の差は残ります。", "Fewer own blocks are needed. Color differences the map can't express remain."),
-            [(SharedTolerance, false)] = ("地図で表しきれない所が、より多く専用のブロックになります。容量は増えます。", "More places the map can't express get their own blocks. The size grows."),
-            [(MapCell, true)] = ("色の変化の地図が小さくなります。", "Makes the color-change map smaller."),
+            [(Method, true)] = ("色数の多い絵は、パレットよりも、基準の絵とカラーシフト区画で持つ方が向いています。色違いで模様や形が違う絵には向きません。", "Pictures with many colors suit a base picture plus a color shift grid better than a palette. Not for variants whose patterns or shapes differ."),
+            [(SharedTolerance, true)] = ("専用のブロックが減ります。カラーシフト区画で表しきれない色の差は残ります。", "Fewer own blocks are needed. Color differences the grid can't express remain."),
+            [(SharedTolerance, false)] = ("カラーシフト区画で表しきれない所が、より多く専用のブロックになります。容量は増えます。", "More places the grid can't express get their own blocks. The size grows."),
+            [(MapCell, true)] = ("カラーシフト区画が小さくなります。", "Makes the color shift grid smaller."),
             [(MapCell, false)] = ("場所ごとの色の変化を、より細かく表せます。容量は少し増えます。", "Expresses color changes across the image in finer steps. The size grows a little."),
-            [(MapFormat, false)] = ("画質があまり下がらない範囲で、色の変化の地図を圧縮します。", "Compresses the color-change map while quality drops only a little."),
+            [(MapFormat, false)] = ("画質があまり下がらない範囲で、カラーシフト区画を圧縮します。", "Compresses the color shift grid while quality drops only a little."),
             [(GridSize, true)] = ("使える色が増えます。色の多い絵や、色違いで色の付き方が大きく違う絵に効きます。", "More colors are available. Helps rich colors and variants colored very differently."),
             [(GridSize, false)] = ("色の少ない絵なら、マスを減らしても足ります。", "Fewer cells are enough for pictures with few colors."),
             [(PaletteFormat, true)] = ("パレットの色が正確になります。パレットの容量は増えますが、全体から見ればわずかです。", "Palette colors become more accurate. The palette grows, but it is a small part of the total."),

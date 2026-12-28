@@ -951,8 +951,10 @@ namespace SpriteVariantCompressor.Editor
         static GUIContent[] MapFormatLabels => MapFormatValues.Select(v => new GUIContent(MapFormatLabel((SVCMapFormat)v))).ToArray();
         internal static string MapFormatLabel(SVCMapFormat f) => f == SVCMapFormat.Auto ? SVCLoc.T("自動 (画質があまり下がらない範囲で小さく)", "Auto (smaller while quality drops only a little)") : SVCFormats.Label((SVCPaletteFormat)(int)f);
 
-        void DrawMapCell(GUIContent label) => settings.sharedMapCell = SizePopup(label, settings.sharedMapCell, new[] { 6f, 8f, 10f, 14f, 20f, 28f },
-            v => $"{v:0.##} px" + (Mathf.Approximately(v, 14f) ? SVCLoc.T(" (標準)", " (standard)") : ""));
+        void DrawMapCell(GUIContent label) => settings.sharedMapCell = SizePopup(label, settings.sharedMapCell, new[] { 0f, 4f, 5f, 6f, 7f, 8f, 9f, 10f, 12f, 14f, 16f, 18f, 20f, 24f, 28f, 32f, 40f, 48f, 64f },
+            v => v <= 0 ? SVCLoc.T("自動 (全体が一番小さくなる間隔)", "Auto (smallest result)")
+                : $"{v:0.##} px" + (Mathf.Approximately(v, 4f) ? SVCLoc.T(" (とても細かい)", " (very fine)") : Mathf.Approximately(v, SpriteVariantBuildSettings.DefaultMapCell) ? SVCLoc.T(" (標準)", " (standard)")
+                    : Mathf.Approximately(v, 64f) ? SVCLoc.T(" (とても粗い)", " (very coarse)") : ""));
 
         /// <summary>パレットの大きさがパレットの圧縮のブロックの倍数でなければ、知らせと、一番近い倍数にするボタン。</summary>
         void DrawGridSizeNote()
@@ -1302,6 +1304,85 @@ namespace SpriteVariantCompressor.Editor
             }
         }
 
+        /// <summary>「元画像との差が大きい所」のボタン 1 つ: ある項目を、ビルドしたときの値から 1 段動かす。</summary>
+        internal struct Fix
+        {
+            public SVCRecommend.Item item;
+            public FieldInfo field;
+            public string name, from, to;
+            public bool on;    // 編集中の設定が、もうその値になっている
+            public bool locks; // 自動で変わる項目なので、変えるときに固定する
+        }
+
+        /// <summary>挙がった項目のうち、この画像・設定で使えるものだけを、ボタンにする。自分・プリセットで固定してある項目は出さない。</summary>
+        internal List<Fix> Fixes(SpriteVariantBuildSettings built, IEnumerable<SVCRecommend.Item> items, int max)
+        {
+            _groups ??= MakeGroups();
+            Refresh();
+            var list = new List<Fix>();
+            foreach (var item in items)
+            {
+                if (list.Count >= max) break;
+                var p = _groups.SelectMany(g => g.items).First(x => x.fields[0].Name == item.field);
+                var f = p.fields[0];
+                if (p.preset || built.lockedFields.Contains(f.Name) || p.fixedByBase && settings.HasBase || p.visible != null && !p.visible()) continue;
+                list.Add(new Fix
+                {
+                    item = item, field = f, name = p.label.Text, from = ShowValue(f.Name, f.GetValue(built)), to = ShowValue(f.Name, item.value), on = Equals(f.GetValue(settings), item.value),
+                    locks = p.auto && settings.autoTune || f.Name == nameof(settings.magnifyComplexAreas) && MagnifyNeedsLock,
+                });
+            }
+
+            return list;
+        }
+
+        /// <summary>自動判定でカラーシフトになるときは、固定しないと拡大記録がオフになる。</summary>
+        bool MagnifyNeedsLock => settings.EffectiveMethod == SVCColorMethod.Auto && SharedActive;
+        internal bool CanMagnify => !settings.HasBase && !(_preset != null && _preset.settings.lockedFields.Contains(nameof(settings.magnifyComplexAreas)) && !settings.magnifyComplexAreas);
+
+        static readonly string[] MagnifyFields =
+            { nameof(SpriteVariantBuildSettings.magnifyComplexAreas), nameof(SpriteVariantBuildSettings.magnifyLambda), nameof(SpriteVariantBuildSettings.magnifyPattern) };
+
+        /// <summary>指定した所を拡大記録できるようにする。今までオフだったなら、ほかの所はほとんど拡大しない設定にする。</summary>
+        internal void MagnifyPlaces()
+        {
+            if (settings.magnifyComplexAreas) return;
+            (settings.magnifyComplexAreas, settings.magnifyLambda, settings.magnifyPattern) = (true, 0.2f, 0);
+            foreach (var f in MagnifyFields)
+                if (settings.autoTune || MagnifyNeedsLock && f == MagnifyFields[0]) Lock(f);
+        }
+
+        /// <summary>指定をやめた: ビルドしたときに拡大記録がオフだったなら、戻す。</summary>
+        internal void UnmagnifyPlaces(SpriteVariantBuildSettings built)
+        {
+            if (built.magnifyComplexAreas || settings.retouch.Any(r => r.tool == "magnify")) return;
+            SVCPresets.CopyFields(built, settings, MagnifyFields);
+            settings.lockedFields.RemoveAll(f => MagnifyFields.Contains(f) && !built.lockedFields.Contains(f));
+        }
+
+        void Lock(string field)
+        {
+            if (!settings.lockedFields.Contains(field)) settings.lockedFields.Add(field);
+        }
+
+        /// <summary>ボタンを押した: まだなら値を変え、もう変えてあるなら、ビルドしたときの値に戻す。</summary>
+        internal void Apply(Fix f, SpriteVariantBuildSettings built)
+        {
+            record?.Invoke();
+            if (!f.on)
+            {
+                Accept(f.item, f.field);
+                if (f.locks) Lock(f.field.Name);
+                return;
+            }
+
+            // 連れて変わった項目も戻す
+            var with = f.field.Name == nameof(settings.originalFidelity) ? new[] { "shareByLines", "shareClumpTolerance", "shareLooseness", "mirrorFlipExceptDiff", "rdoDeltaE" }
+                : f.field.Name == nameof(settings.paletteFormat) ? new[] { nameof(settings.gridSize) } : Array.Empty<string>();
+            SVCPresets.CopyFields(built, settings, with.Where(x => !Locked(x)).Append(f.field.Name));
+            if (!built.lockedFields.Contains(f.field.Name)) settings.lockedFields.Remove(f.field.Name);
+        }
+
         /// <summary>尋ねる文: 何をいくつにするか・今の値・理由・項目の説明。</summary>
         string Question(SVCRecommend.Item item, Param p, string freeNote)
         {
@@ -1317,6 +1398,7 @@ namespace SpriteVariantCompressor.Editor
 
         static string ShowValue(string field, object v) => v switch
         {
+            bool on => on ? SVCLoc.T("オン", "On") : SVCLoc.T("オフ", "Off"),
             SVCFormat f => SVCFormats.Label(f),
             SVCPaletteFormat f => SVCFormats.Label(f),
             SVCMapFormat f => MapFormatLabel(f),
@@ -1331,6 +1413,7 @@ namespace SpriteVariantCompressor.Editor
             float x when field == nameof(SpriteVariantBuildSettings.noiseTolerance) || field == nameof(SpriteVariantBuildSettings.seamBlend) => $"{x * 100f:0.#} %",
             int n when field == nameof(SpriteVariantBuildSettings.gridSize) => $"{n} × {n}",
             int n when field == nameof(SpriteVariantBuildSettings.diceBlockSize) => n == 0 ? SVCLoc.T("自動", "Auto") : n < 0 ? SVCLoc.T("詰めない", "Don't pack") : $"{n} px",
+            float x when field == nameof(SpriteVariantBuildSettings.sharedMapCell) => x <= 0 ? SVCLoc.T("自動", "Auto") : $"{x:0.#} px",
             float x when field == nameof(SpriteVariantBuildSettings.autoTuneMinDb) => $"{x:+0.0;-0.0;0} dB",
             float x when field.EndsWith("DeltaE", StringComparison.Ordinal) => $"ΔE {x:0.##}",
             float x => x.ToString("0.###"),
