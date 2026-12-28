@@ -410,7 +410,11 @@ namespace SpriteVariantCompressor.Editor
         {
             public RectInt[] rects;
             public int bleed;
+            public int mirrorWidth;
         }
+
+        /// <summary>まとめた画像の左端からこの幅に、左右対称なサブアセットが対称線をそろえて縦に並べてある (0 = そうしていない。ふつうの画像も 0)。</summary>
+        internal static int MirrorWidth(Texture2D source) => s_layouts.TryGetValue(source, out var l) ? l.mirrorWidth : 0;
 
         /// <summary>まとめた画像 → サブアセットの範囲。</summary>
         static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture2D, Layout> s_layouts = new();
@@ -462,6 +466,7 @@ namespace SpriteVariantCompressor.Editor
 
             var c = new Composite { table = t, sources = sources, sourcePaths = sourcePaths };
             int[] xs, ys;
+            int mirrorWidth = 0;
             if (baseData != null)
             {
                 // 追加の色違い: インデックスはベースのものなので、同じサブアセットを同じ位置に置く
@@ -482,7 +487,9 @@ namespace SpriteVariantCompressor.Editor
             else
             {
                 int gap = Mathf.CeilToInt(Gap / Mathf.Clamp(settings.downscale, 0.1f, 1f));
-                Pack(w, h, gap, out xs, out ys, out c.width, out c.height);
+                bool mirror = settings.reuseBlocks && settings.diceBlockSize >= 0 && settings.meshType != SVCMeshType.FullRect;
+                if (!mirror || !PackMirror(px, w, h, gap, out xs, out ys, out c.width, out c.height, out mirrorWidth))
+                    Pack(w, h, gap, out xs, out ys, out c.width, out c.height);
             }
 
             c.parts = Enumerable.Range(0, N).Select(n =>
@@ -505,12 +512,71 @@ namespace SpriteVariantCompressor.Editor
                 var tex = new Texture2D(c.width, c.height, TextureFormat.RGBA32, false) { name = t.groups[k], hideFlags = HideFlags.HideAndDontSave };
                 tex.SetPixels32(o);
                 tex.Apply(false, false);
-                s_layouts.Add(tex, new Layout { rects = rects, bleed = bleed });
+                s_layouts.Add(tex, new Layout { rects = rects, bleed = bleed, mirrorWidth = mirrorWidth });
                 c.textures[k] = tex;
                 c.paths[k] = Prefix + $"{c.width},{c.height}|" + string.Join("|", Enumerable.Range(0, N).Select(n => $"{xs[n]},{ys[n]},{sourcePaths[Image(k, n)]}"));
             }
 
             return c;
+        }
+
+        /// <summary>
+        /// 左右対称なサブアセット (前髪・後ろ髪など) は、対称線をそろえて左端に縦に並べ、残りはその右に並べる。1 枚にまとめた画像の対称線は 1 本しか使えないので、
+        /// ただ並べると、どれも左右対称なのに反対側のブロックを反転して共有できない。対称なものが無ければ false。
+        /// </summary>
+        static bool PackMirror(Color32[][][] px, int[] w, int[] h, int gap, out int[] xs, out int[] ys, out int W, out int H, out int mirrorWidth)
+        {
+            int n = w.Length;
+            xs = new int[n];
+            ys = new int[n];
+            W = H = mirrorWidth = 0;
+            var sum = new int[n];
+            var weight = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                var (v, hor) = MirrorDetector.DetectBoth(px.Select(g => g[i]).ToArray(), w[i], h[i]);
+                sum[i] = v.sum;
+                if (SpriteVariantBuilder.UsesMirror(v.score, hor.score)) weight[i] = v.score * w[i] * h[i];
+            }
+
+            // 対称線が画素の境目 (和が奇数) のものと画素の中央 (偶数) のものは、画素をずらさずにはそろわない。多い方に合わせ、少ない方は半画素ずれた線でも対称なら入れる
+            int parity = Enumerable.Range(0, 2).OrderByDescending(p => Enumerable.Range(0, n).Where(i => (sum[i] & 1) == p).Sum(i => weight[i])).First();
+            for (int i = 0; i < n; i++)
+            {
+                if (weight[i] <= 0 || (sum[i] & 1) == parity) continue;
+                var img = px.Select(g => g[i]).ToArray();
+                float a = MirrorDetector.Score(img, w[i], h[i], sum[i] - 1, true), b = MirrorDetector.Score(img, w[i], h[i], sum[i] + 1, true);
+                sum[i] += a >= b ? -1 : 1;
+                if (Math.Max(a, b) < 0.9 * weight[i] / ((double)w[i] * h[i])) weight[i] = 0;
+            }
+
+            var column = Enumerable.Range(0, n).Where(i => weight[i] > 0).OrderByDescending(i => (long)w[i] * h[i]).ToList();
+            Pack(w, h, gap, out _, out _, out int pw, out int ph);
+            for (; column.Count > 0; column.RemoveAt(column.Count - 1)) // 大きくなりすぎるなら、小さいものから外す
+            {
+                int A = column.Max(i => sum[i] + 2 * Math.Max(0, w[i] - 1 - sum[i])); // そろえた対称線 (画素 x の相手 = A − x)。どれも 0〜A に入る
+                int y = 0;
+                foreach (int i in column)
+                {
+                    xs[i] = (A - sum[i]) / 2;
+                    ys[i] = y;
+                    y += h[i] + gap;
+                }
+
+                (W, H) = (A + 1, y - gap);
+                var rest = Enumerable.Range(0, n).Where(i => !column.Contains(i)).ToArray();
+                if (rest.Length > 0)
+                {
+                    Pack(rest.Select(i => w[i]).ToArray(), rest.Select(i => h[i]).ToArray(), gap, out var rx, out var ry, out int rw, out int rh);
+                    for (int j = 0; j < rest.Length; j++) (xs[rest[j]], ys[rest[j]]) = (W + gap + rx[j], ry[j]);
+                    (W, H) = (W + gap + rw, Math.Max(H, rh));
+                }
+
+                mirrorWidth = A + 1;
+                if (W <= 16384 && H <= 16384 && (long)W * H <= 2L * pw * ph) return true;
+            }
+
+            return false;
         }
 
         /// <summary>高い順に棚に並べる。幅の候補から、面積が一番小さくなるものを選ぶ (ダイシングするので透明な所は容量にほぼ影響しない)。</summary>

@@ -118,7 +118,7 @@ namespace SpriteVariantCompressor
         /// <summary>FSR 1 で描く所: 1 画面画素あたりのテクセル数がこれ以下 (0.1〜3)。バイリニアで描く印のある四角形 (頂点の u が負) は、倍率によらずバイリニア。</summary>
         public float easuMaxScale = 0.99f;
 
-        /// <summary>描き方のフラグ (1 = パレットの位置を丸める)。</summary>
+        /// <summary>描き方のフラグ (1 = パレットの位置を丸める、2 = 画面全体が FSR 1 で拡大されるときは FSR 1 で描かない)。</summary>
         public int flags;
 
         /// <summary>インデックス画像のサイズ (幅, 高さ)、補間 (z: 0 = バイリニア、1 = ポイント、2 + 倍率 (2.1〜5) = FSR 1 (EASU) とそれを使う倍率)、フラグ (w)。</summary>

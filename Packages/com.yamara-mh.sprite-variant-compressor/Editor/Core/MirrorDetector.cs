@@ -50,11 +50,10 @@ namespace SpriteVariantCompressor.Editor
             return (v, h);
         }
 
-        /// <summary>縦 (vertical = true) または横の対称線を探す。</summary>
-        public static Result DetectAxis(IList<Color32[]> src, int W, int H, bool vertical)
+        /// <summary>乗算済み RGBA を並べた画像 (画素ごとに、色違いの数 × 4)。</summary>
+        static float[] Premul(IList<Color32[]> src, int W, int H)
         {
             int K = src.Count, D = 4 * K;
-            // 乗算済み RGBA を並べた画像
             var full = new float[W * H * D];
             System.Threading.Tasks.Parallel.For(0, K, k =>
             {
@@ -69,6 +68,21 @@ namespace SpriteVariantCompressor.Editor
                     full[o + 3] = a;
                 }
             });
+            return full;
+        }
+
+        /// <summary>対称線を sum と決めたときの一致度。</summary>
+        internal static float Score(IList<Color32[]> src, int W, int H, int sum, bool vertical)
+        {
+            int D = 4 * src.Count;
+            return MatchRatio(Premul(src, W, H), W, H, D, sum, vertical);
+        }
+
+        /// <summary>縦 (vertical = true) または横の対称線を探す。</summary>
+        public static Result DetectAxis(IList<Color32[]> src, int W, int H, bool vertical)
+        {
+            int D = 4 * src.Count;
+            var full = Premul(src, W, H);
 
             // 縮小した画像の列 (levels[0] = 元の解像度)
             var levels = new List<(float[] img, int w, int h)> { (full, W, H) };

@@ -176,7 +176,7 @@ namespace SpriteVariantCompressor.Editor
                     var now = (SVCPaletteFormat)EditorGUILayout.IntPopup(l, (int)settings.paletteFormat, PaletteFormatLabels, PaletteFormatValues);
                     if (now != settings.paletteFormat) SetPaletteFormat(now);
                 },
-                auto: true, visible: () => !PlainActive && !SharedActive);
+                auto: true, visible: () => !PlainActive && !SharedActive, after: DrawSmallPaletteNote);
             P(SVCTexts.RdoLz4, Kind.Tradeoff, "rdoDeltaE", l => settings.rdoDeltaE = DeltaESlider(l, settings.rdoDeltaE, 10f, 0.05f), auto: true,
                 visible: () => !(settings.HasBase && SharedActive));
             P(SVCTexts.SizeTarget, Kind.Tradeoff, "sizeTarget", l => settings.sizeTarget = EditorGUILayout.IntSlider(l, settings.sizeTarget, 0, 100), visible: () => PlainActive);
@@ -248,6 +248,8 @@ namespace SpriteVariantCompressor.Editor
             P(SVCTexts.ShrinkSimpleAreas, Kind.PerImage, "shrinkSimpleAreas", l => settings.shrinkSimpleAreas = EditorGUILayout.Toggle(l, settings.shrinkSimpleAreas), byBase: true, visible: Packed);
             P(SVCTexts.ShrinkMaxStep, Kind.Tradeoff, "shrinkDeltaE", l => settings.shrinkDeltaE = DeltaESlider(l, settings.shrinkDeltaE, 25f), auto: true, byBase: true,
                 visible: () => Packed() && settings.shrinkSimpleAreas);
+            P(SVCTexts.ShrinkMaxInfo, Kind.Tradeoff, "shrinkMaxInfo", l => settings.shrinkMaxInfo = Round(EditorGUILayout.Slider(l, settings.shrinkMaxInfo, 0f, SpriteVariantBuildSettings.ShrinkInfoOff), 0.1f), byBase: true,
+                visible: () => Packed() && settings.shrinkSimpleAreas);
             P(SVCTexts.MagnifyComplexAreas, Kind.Quality, "magnifyComplexAreas", l => settings.magnifyComplexAreas = EditorGUILayout.Toggle(l, settings.magnifyComplexAreas), byBase: true, visible: Packed);
             bool Magnify() => Packed() && settings.magnifyComplexAreas;
             P(SVCTexts.MagnifyLambda, Kind.Tradeoff, "magnifyLambda", l => settings.magnifyLambda = Round(EditorGUILayout.Slider(l, settings.magnifyLambda, 0.01f, 0.2f), 0.001f), auto: true, byBase: true, visible: Magnify);
@@ -295,6 +297,8 @@ namespace SpriteVariantCompressor.Editor
                 new[] { (int)SVCEasuUse.Auto, (int)SVCEasuUse.NotMagnified, (int)SVCEasuUse.UpToScale, (int)SVCEasuUse.Always }), visible: () => settings.filterMode == SVCFilter.Easu);
             P(SVCTexts.EasuMaxScale, null, "easuMaxScale", l => settings.easuMaxScale = EditorGUILayout.Slider(l, settings.easuMaxScale, 0.1f, 1f),
                 visible: () => settings.filterMode == SVCFilter.Easu && settings.easuUse == SVCEasuUse.UpToScale);
+            P(SVCTexts.LeaveFsrToScreen, null, "leaveFsrToScreen", l => settings.leaveFsrToScreen = EditorGUILayout.Toggle(l, settings.leaveFsrToScreen),
+                visible: () => settings.filterMode == SVCFilter.Easu);
             P(SVCTexts.UpscaleHint, Kind.Quality, "upscaleHint", l => settings.upscaleHint = EditorGUILayout.IntSlider(l, settings.upscaleHint, 0, 100), byBase: true,
                 visible: () => settings.filterMode != SVCFilter.Point).menu = ReferenceMenu;
             P(SVCTexts.SnapPaletteCoords, Kind.Tradeoff, "snapPaletteCoords", l => settings.snapPaletteCoords = EditorGUILayout.Toggle(l, settings.snapPaletteCoords), visible: () => !PlainActive);
@@ -960,6 +964,30 @@ namespace SpriteVariantCompressor.Editor
                 {
                     record?.Invoke();
                     settings.gridSize = near;
+                    GUI.FocusControl(null);
+                    GUI.changed = true;
+                }
+            }
+        }
+
+        /// <summary>圧縮したパレットより、小さい無圧縮のパレットのほうがよい設定なら、知らせと、それにするボタン。</summary>
+        void DrawSmallPaletteNote()
+        {
+            if (settings.autoTune || settings.HasBase || settings.paletteFormat == SVCPaletteFormat.Uncompressed || settings.filterMode == SVCFilter.Point) return;
+            if (settings.gridSize < 24 || settings.gridSize > 36 || Locked(nameof(settings.gridSize)) || Locked(nameof(settings.paletteFormat)) || Locked(nameof(settings.snapPaletteCoords))) return;
+            const int To = SpriteVariantAutoTuner.SmallGrid;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.HelpBox(SVCLoc.T(
+                    $"パレットを小さくして無圧縮にすると、ほぼ同じ容量で、色のずれやグラデーションの段が減ることが多いです。大きさ {To}・無圧縮・「パレットの位置を丸める」オフがおすすめです。",
+                    $"A smaller uncompressed palette usually costs about the same and gives fewer color shifts and steps in gradients. Size {To}, Uncompressed, with \"Snap palette lookups\" off is recommended."), MessageType.Info);
+                if (GUILayout.Button(SVCLoc.T("変える", "Apply"), GUILayout.Width(80), GUILayout.Height(38)))
+                {
+                    record?.Invoke();
+                    settings.paletteFormat = SVCPaletteFormat.Uncompressed;
+                    settings.gridSize = To;
+                    settings.snapPaletteCoords = false;
+                    _paletteWish = default;
                     GUI.FocusControl(null);
                     GUI.changed = true;
                 }

@@ -119,6 +119,7 @@ namespace SpriteVariantCompressor.Editor
             MirrorFlip = nameof(SpriteVariantBuildSettings.mirrorFlipExceptDiff), Noise = nameof(SpriteVariantBuildSettings.noiseTolerance),
             MirrorBlend = nameof(SpriteVariantBuildSettings.mirrorBlendWidth), ShiftShare = nameof(SpriteVariantBuildSettings.shiftShare),
             Shrink = nameof(SpriteVariantBuildSettings.shrinkSimpleAreas), ShrinkDeltaE = nameof(SpriteVariantBuildSettings.shrinkDeltaE),
+            ShrinkInfo = nameof(SpriteVariantBuildSettings.shrinkMaxInfo),
             Magnify = nameof(SpriteVariantBuildSettings.magnifyComplexAreas), MagnifyLambda = nameof(SpriteVariantBuildSettings.magnifyLambda),
             Pattern = nameof(SpriteVariantBuildSettings.magnifyPattern), SeamBlend = nameof(SpriteVariantBuildSettings.seamBlend),
             SameSpot = nameof(SpriteVariantBuildSettings.sameSpotDeltaE), DiffThreshold = nameof(SpriteVariantBuildSettings.differenceThreshold),
@@ -253,6 +254,7 @@ namespace SpriteVariantCompressor.Editor
                 l.FinerPaletteFormat();
                 l.Down(Uniform, 0.5f, 0f);
                 l.Down(Flat, 0.5f, 0f);
+                l.Down(ShrinkInfo, 1f, 1f);
                 l.Down(ShrinkDeltaE, 0.5f, 0.5f);
                 l.Palette(true);
                 l.Index(true, 4);
@@ -277,6 +279,7 @@ namespace SpriteVariantCompressor.Editor
                 l.Down(Seam, 2f, 2f);
                 l.Down(Share, 1f, 1f);
                 l.Down(Uniform, 0.5f, 0f);
+                l.Down(ShrinkInfo, 1f, 1f);
                 l.Down(ShrinkDeltaE, 0.5f, 0.5f);
             }),
             new Topic("画質向上/細い筋が出る", "Better quality/Thin lines appear", l =>
@@ -442,6 +445,7 @@ namespace SpriteVariantCompressor.Editor
             [(Shrink, true)] = ("単色やなめらかな所を、低い解像度で記録します。", "Stores flat and smooth areas at a lower resolution."),
             [(ShrinkDeltaE, true)] = ("縮小して記録する所が増えます。", "More places are stored shrunk."),
             [(ShrinkDeltaE, false)] = ("縮小して記録する所が減り、ぼやけや段差が減ります。", "Fewer places are stored shrunk, reducing blur and steps."),
+            [(ShrinkInfo, false)] = ("グラデーションの所を縮小しなくなり、引き伸ばされた段や境目が減ります。容量は少し増えます。", "Gradients are no longer shrunk, so stretched steps and borders are reduced. The size grows a little."),
             [(Magnify, true)] = ("崩れやすい所を高い解像度で記録します。容量とビルドの時間は増えます。", "Stores fragile places at a higher resolution. The size and build time grow."),
             [(Magnify, false)] = ("何度も作り直さなくなり、時間が大きく減ります。細かい所の画質は下がります。", "Avoids repeated passes and saves a lot of time. Fine detail gets worse."),
             [(MagnifyLambda, true)] = ("拡大して記録する所が減ります。", "Fewer places are magnified."),

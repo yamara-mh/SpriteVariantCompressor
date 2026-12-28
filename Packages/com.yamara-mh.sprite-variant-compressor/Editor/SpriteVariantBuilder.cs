@@ -96,7 +96,7 @@ namespace SpriteVariantCompressor.Editor
         const float NaturalLooseness = 2f;
 
         /// <summary>作られるものが変わった版。入力ハッシュに入るので、画面だけの変更では上げない (全部作り直しになるため)。</summary>
-        public const string BuilderVersion = "0.114.0";
+        public const string BuilderVersion = "0.117.0";
 
         /// <summary>線対称の自動利用で、一致度がこれ未満の向きは対称とみなさない。</summary>
         public const float MinMirrorScore = 0.5f;
@@ -112,7 +112,7 @@ namespace SpriteVariantCompressor.Editor
         internal const float RdoFloor = 0.3f;
 
         /// <summary>縦・横の対称線の候補のうち、この向きを対称とみなすか。</summary>
-        static bool UsesMirror(float score, float otherScore) => score >= MinMirrorScore && score >= otherScore * SecondMirrorRatio;
+        internal static bool UsesMirror(float score, float otherScore) => score >= MinMirrorScore && score >= otherScore * SecondMirrorRatio;
 
         /// <summary>1 セット分のビルド指定。</summary>
         public sealed class BuildRequest
@@ -278,7 +278,7 @@ namespace SpriteVariantCompressor.Editor
             // 使っていない項目は文字列に入れない (結果に関わらないので、作り直しにならないように)
             string json = JsonUtility.ToJson(hs).Replace("\"presetGuid\":\"\",\"lockedFields\":[],\"autoBounds\":[],", "").Replace("\"useSkinning\":false,", "");
             // 持ち方は、決まった結果だけを見る
-            json = MethodFields.Replace(json, "").Replace("\"sourceAntialias\":0,", "").Replace("\"optimizeEnabled\":true,", "").Replace("\"optimizeEnabled\":false,", "");
+            json = MethodFields.Replace(json, "").Replace("\"sourceAntialias\":0,", "").Replace("\"leaveFsrToScreen\":false,", "").Replace("\"optimizeEnabled\":true,", "").Replace("\"optimizeEnabled\":false,", "");
             if (UsesShared(settings, sourcePaths.Count)) json += "shift";
             else json = SharedFields.Replace(json, "");
             h.Append(json);
@@ -859,6 +859,10 @@ namespace SpriteVariantCompressor.Editor
                     src = work;
                 }
 
+                // 対称線を探す範囲の幅 (左下から): カラーシフトでは基準の絵、サブアセットをまとめた画像では左端の列 (対称なサブアセットだけを、対称線をそろえて並べてある)
+                int mirrorAreaW = settings.mirrorAreaW > 0 ? Math.Min(cwW, settings.mirrorAreaW) : cwW;
+                if (SubAssets.MirrorWidth(sources[0]) is int partsW && partsW > 0) mirrorAreaW = Mathf.Clamp(Mathf.RoundToInt(partsW * (float)Ws / Whi) - crop.x, 1, cwW);
+
                 // ---------------------------------------------------------- 縮小したときの元の解像度 (拡大記録のブロックで細かさを取り戻す)
                 if (MeasuredRefine.Current != null && MeasuredRefine.Current.asked == null)
                     MeasuredRefine.Current.asked = Enumerable.Range(0, K).SelectMany(k => Retouch.Magnify(Whi, Hhi, settings.retouch, k).Select(r => new Rect(
@@ -922,7 +926,7 @@ namespace SpriteVariantCompressor.Editor
                     int logAt = log.Length;
                     Progress(SVCLoc.T("画像を最適加工中", "Optimizing images"), 0.02f);
                     float mirrorDE = settings.reuseBlocks && settings.meshType != SVCMeshType.FullRect ? settings.optimizeMirrorDeltaE : 0f;
-                    if (settings.optimizeSmoothDeltaE > 0 || mirrorDE > 0) src = OptimizeImages(src, cwW, chW, settings.optimizeSmoothDeltaE, mirrorDE);
+                    if (settings.optimizeSmoothDeltaE > 0 || mirrorDE > 0) src = OptimizeImages(src, cwW, chW, settings.optimizeSmoothDeltaE, mirrorDE, mirrorAreaW);
                     if (settings.optimizeSmoothDeltaE > 0 && LastGentleShare >= GentleShare)
                         log.AppendLine(SVCLoc.T($"  最適加工: なだらかなグラデーションが多い ({LastGentleShare:P0}) ので、その所の細かな揺れ (ディザの役) は均さなかった",
                             $"  optimization: mostly gentle gradients ({LastGentleShare:P0}), so their fine variation (acting as dither) was kept"));
@@ -974,7 +978,7 @@ namespace SpriteVariantCompressor.Editor
                         var notes = new List<string>();
                         var fbMirror = MeasuredRefine.Current;
                         // カラーシフトでは、基準の絵の範囲 (左下) だけで探す (上に並べた専用のブロックは対称でない)
-                        int mirrorW = settings.mirrorAreaW > 0 ? Math.Min(cwW, settings.mirrorAreaW) : cwW, mirrorH = settings.mirrorAreaH > 0 ? Math.Min(chW, settings.mirrorAreaH) : chW;
+                        int mirrorW = mirrorAreaW, mirrorH = settings.mirrorAreaH > 0 ? Math.Min(chW, settings.mirrorAreaH) : chW;
                         var axes = fbMirror?.mirrorAxes ?? MirrorDetector.DetectBoth(mirrorW == cwW && mirrorH == chW ? src : src.Select(p => CropCorner(p, cwW, mirrorW, mirrorH)).ToArray(), mirrorW, mirrorH);
                         if (fbMirror != null) fbMirror.mirrorAxes = axes;
                         foreach (bool vert in new[] { true, false })
@@ -1120,9 +1124,11 @@ namespace SpriteVariantCompressor.Editor
                 var wOrigY = new int[canvasW * canvasH];
                 if (dice != null)
                 {
+                    var beforeSeams = src;
                     if (settings.HarmonizesSeams && bi == null && dice.Reused > 0)
                     {
                         // 画像の最適加工: 共有先の境目を、同じ面のとなりの画素へなじませる
+                        src = src.Select(p => (Color32[])p.Clone()).ToArray(); // 元の絵は beforeSeams に残す
                         int seamPx = dice.HarmonizeShareSeams(src, cwW, chW, settings.optimizeSeamDeltaE);
                         log.AppendLine(SVCLoc.T($"  layout: 最適加工 (共有先の境目 {seamPx} 画素をなじませた)", $"  layout: optimization (blended {seamPx} pixels at shared-block seams)"));
                     }
@@ -1146,7 +1152,7 @@ namespace SpriteVariantCompressor.Editor
                         Lap("upscale hint");
                     }
 
-                    src = dice.ToAtlas(src, cwW, chW, settings.seamBlend, settings.shrinkDeltaE);
+                    src = dice.ToAtlas(src, cwW, chW, settings.seamBlend, settings.shrinkDeltaE, beforeSeams);
 
                     canvasW = dice.atlasWidth;
                     canvasH = dice.atlasHeight;

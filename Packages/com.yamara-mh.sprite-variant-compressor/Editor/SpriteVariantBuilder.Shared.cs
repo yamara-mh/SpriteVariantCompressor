@@ -540,7 +540,7 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>画像の左下の w × h。</summary>
-        static Color32[] CropCorner(Color32[] p, int W, int w, int h)
+        internal static Color32[] CropCorner(Color32[] p, int W, int w, int h)
         {
             var o = new Color32[w * h];
             for (int y = 0; y < h; y++) Array.Copy(p, y * W, o, y * w, w);

@@ -32,6 +32,7 @@ mirrorBlendWidth	塊のまわりのなじませ幅 (px)
 shiftShare	1 画素ずらした共有
 shrinkSimpleAreas	単純な箇所を縮小記録
 shrinkDeltaE	許容色変化量 (ΔE)
+shrinkMaxInfo	縮小しない情報量
 magnifyComplexAreas	複雑な箇所を拡大記録
 magnifyLambda	拡大記録の基準
 magnifyPattern	繊細な模様を拡大記録
@@ -54,6 +55,7 @@ paletteSmoothness	パレットのなめらかさ
 seed	乱数の種
 filterMode	フィルターモード
 easuUse	FSR 1 を使う条件
+leaveFsrToScreen	画面全体の FSR 1 に任せる
 easuMaxScale	FSR 1 を使う倍率
 snapPaletteCoords	パレットの位置を丸める
 noPadding	のりしろを用いない (ポイント推奨)

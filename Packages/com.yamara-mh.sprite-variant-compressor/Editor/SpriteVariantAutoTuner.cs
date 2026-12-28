@@ -217,6 +217,9 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>RDO を二分して探すときの細かさ (ΔE)。</summary>
         const float RdoStep = 0.05f;
+        /// <summary>圧縮しないで持つときの、おすすめのパレットの大きさ。</summary>
+        internal const int SmallGrid = 16;
+
         static float RoundRdo(float v) => (float)Math.Round(Math.Round(v / RdoStep) * RdoStep, 2);
 
         /// <summary>自動で決める項目だけを from から to へ写す。</summary>
@@ -329,7 +332,8 @@ namespace SpriteVariantCompressor.Editor
             float satMean = ln > 0 ? (float)(ssum / ln) : 0;
             float hueSpread = hw > 0 ? 1f - Mathf.Sqrt((float)(hx * hx + hy * hy)) / (float)hw : 0; // 0 = 一色、1 = 全方向
             int distinct = colors.Count;
-            var mir = MirrorDetector.Detect(src, W, H);
+            int mirrorW = SubAssets.MirrorWidth(sources[0]); // サブアセットをまとめた画像では、対称なものを並べた左端の列だけで見る (ビルドと同じ)
+            var mir = mirrorW > 0 && mirrorW < W ? MirrorDetector.Detect(src.Select(p => SpriteVariantBuilder.CropCorner(p, W, mirrorW, H)).ToArray(), mirrorW, H) : MirrorDetector.Detect(src, W, H);
             float richness = Mathf.Clamp01(0.35f * Mathf.InverseLerp(500, 60000, distinct) + 0.25f * Mathf.Clamp01(lumStd / 0.3f) +
                                            0.2f * hueSpread + 0.2f * Mathf.Clamp01(satMean / 0.6f));
             return new Features
@@ -384,6 +388,14 @@ namespace SpriteVariantCompressor.Editor
             s.gridSize = IsRich(f) ? 48 : IsFlat(f) ? 16 : IsGradient(f) ? 32 : 28;
             // パレットの圧縮の出発点: ベタ塗りだけ粗く (グラデーションは、パレットの圧縮で境目の線が出やすい)。ビルドの中で、目標を満たす一番粗い形式を測って決める
             s.paletteFormat = IsFlat(f) && !IsRich(f) ? SVCPaletteFormat.ASTC_8x8 : SVCPaletteFormat.ASTC_4x4;
+            // 色がとくに豊かでもベタ塗りでもない絵: 小さいパレットを圧縮せずに持ち、マスの間の色も使う。圧縮で色が別々の方向へずれないので、
+            // 28・4x4 とほぼ同じ容量 (配布サイズ +1〜7 %) で、測った 6 セットすべてで 0.1〜4 dB 良く、グラデーションの段も減った
+            if (!IsRich(f) && !IsFlat(f) && baseSettings.filterMode != SVCFilter.Point)
+            {
+                s.gridSize = SmallGrid;
+                s.paletteFormat = SVCPaletteFormat.Uncompressed;
+                s.snapPaletteCoords = false;
+            }
             // 見直しを 2 回にすると、ほぼすべての画像で良くなる (ビルドは約 2 秒延びる)
             s.paletteRefinePasses = 2;
             // ベタ塗り・模様の多い画像は、マップをよくなめらかにすると少し良くなる
