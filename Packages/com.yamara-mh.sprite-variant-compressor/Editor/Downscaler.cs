@@ -606,6 +606,8 @@ namespace SpriteVariantCompressor.Editor
                         {
                             int p = y * w + x, t = src[p].a == 0 ? 0 : kind(x, y, kk), q = ((y - ay + 1) * TW + x - ax + 1) * 4;
                             if (t == 0) continue;
+                            // 位置合わせでずらした色違いの、画像の外に出る画素 (waifu2x の絵が無い)。0 (黒) に寄せてしまわないように、変えない
+                            if (t == 2 && !Inside(up[kk], (x + offX[kk]) * sx * 2, (y + offY[kk]) * sy * 2, sx * 2, sy * 2)) continue;
                             var c = src[p];
                             float a = c.a / 255f;
                             var d = t == 1 ? new Vector4(fit[q] - plain[q], fit[q + 1] - plain[q + 1], fit[q + 2] - plain[q + 2], fit[q + 3] - plain[q + 3])
@@ -636,6 +638,8 @@ namespace SpriteVariantCompressor.Editor
 
             return res;
         }
+
+        static bool Inside(Upscaler u, double x, double y, double w, double h) => x > -1e-6 && y > -1e-6 && x + w < u.Width + 1e-6 && y + h < u.Height + 1e-6;
 
         /// <summary>waifu2x の絵の、範囲 (左下 x, y、大きさ w × h。2 倍の絵の画素) の平均。</summary>
         static Vector4 UpMean(Upscaler u, double x, double y, double w, double h)

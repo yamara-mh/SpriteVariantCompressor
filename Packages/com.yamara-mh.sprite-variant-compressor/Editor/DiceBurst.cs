@@ -169,7 +169,7 @@ namespace SpriteVariantCompressor.Editor
         internal struct VisCtx
         {
             public float4* lab;
-            public float* con, vis, raw; // vis・raw = これまでの色違いとの最大
+            public float* con, vis, raw, far; // vis・raw・far = これまでの色違いとの最大 (far = 位置のずれでは説明できない分だけの目立ち度)
             public int w, h, A, ox, R, vertical;
             public float alphaDE, keep, maskDE, seamKeep, seamMaskDE;
         }
@@ -196,17 +196,22 @@ namespace SpriteVariantCompressor.Editor
                 float d0 = inside ? LabDE(l, c.lab[sy * c.w + sx], c.alphaDE) : outDE;
                 if (d0 <= 0) continue;
                 float near = d0, wide = d0;
+                float4 lo = inside ? c.lab[sy * c.w + sx] : float4.zero, hi = lo; // 相手のまわりの値の範囲。線・輪郭のずれで出る中間色はこの中に入る
                 for (int oy = -c.R; oy <= c.R; oy++)
                     for (int ox = -c.R; ox <= c.R; ox++)
                     {
                         if (ox == 0 && oy == 0) continue;
                         int nx = sx + ox, ny = sy + oy;
-                        float d = nx < 0 || ny < 0 || nx >= c.w || ny >= c.h ? outDE : LabDE(l, c.lab[ny * c.w + nx], c.alphaDE);
+                        float4 o = nx < 0 || ny < 0 || nx >= c.w || ny >= c.h ? float4.zero : c.lab[ny * c.w + nx];
+                        float d = LabDE(l, o, c.alphaDE);
+                        lo = math.min(lo, o);
+                        hi = math.max(hi, o);
                         wide = math.min(wide, d);
                         if (math.abs(ox) <= 1 && math.abs(oy) <= 1) near = math.min(near, d);
                     }
 
                 c.vis[q] = math.max(c.vis[q], (wide + c.keep * (d0 - wide)) / (1f + c.con[q] / c.maskDE));
+                c.far[q] = math.max(c.far[q], LabDE(l, math.clamp(l, lo, hi), c.alphaDE) / (1f + c.con[q] / c.maskDE));
                 c.raw[q] = math.max(c.raw[q], (near + c.seamKeep * (d0 - near)) / (1f + c.con[q] / c.seamMaskDE));
             }
         }

@@ -599,15 +599,56 @@ namespace SpriteVariantCompressor.Editor
             return res;
         }
 
+        /// <summary>位置のずれでは説明できない目立ち度が、許容度のこの割合に届く画素が 1 つも無い塊は、線・輪郭のずれとみなす。</summary>
+        const float BlobFarShare = 0.8f;
+
         /// <summary>
         /// 違う塊の全体: seedVal が seedThr 以上の画素を種に、grow が growThr 以上の画素を上下左右につながる限り広げ、最後に 1 画素広げる
         /// (ヒステリシスのしきい値。ぼかしで薄くなる塊の縁・細い先も塊に入れる)。
+        /// far (線対称のとき。位置のずれでは説明できない分だけの目立ち度) を渡すと、どの画素でも seedThr × BlobFarShare に届かない塊を外す:
+        /// 手描きの左右で輪郭・線が 1〜2 画素ずれているだけの所で、これを違う塊と数えると、輪郭のかかるブロックがほとんど共有できない。
         /// </summary>
-        internal static bool[] BlobExtent(float[] seedVal, float[] grow, int w, int h, float seedThr, float growThr)
+        internal static bool[] BlobExtent(float[] seedVal, float[] grow, int w, int h, float seedThr, float growThr, float[] far = null)
         {
             int n = w * h;
             var blob = new bool[n];
             var st = new Stack<int>();
+            if (far != null)
+            {
+                var seen = new bool[n];
+                var members = new List<int>();
+                for (int s0 = 0; s0 < n; s0++)
+                {
+                    if (seen[s0] || seedVal[s0] < seedThr || grow[s0] < growThr) continue;
+                    members.Clear();
+                    seen[s0] = true;
+                    st.Push(s0);
+                    bool real = false;
+                    while (st.Count > 0)
+                    {
+                        int q = st.Pop(), x = q % w;
+                        members.Add(q);
+                        real |= far[q] >= seedThr * BlobFarShare;
+                        void Go(int u)
+                        {
+                            if (seen[u] || grow[u] < growThr) return;
+                            seen[u] = true;
+                            st.Push(u);
+                        }
+
+                        if (x > 0) Go(q - 1);
+                        if (x + 1 < w) Go(q + 1);
+                        if (q >= w) Go(q - w);
+                        if (q + w < n) Go(q + w);
+                    }
+
+                    if (real)
+                        foreach (int q in members) blob[q] = true;
+                }
+
+                return Widen(blob, w, h);
+            }
+
             for (int q = 0; q < n; q++)
                 if (seedVal[q] >= seedThr && grow[q] >= growThr && !blob[q])
                 {
@@ -626,6 +667,13 @@ namespace SpriteVariantCompressor.Editor
 
             // 種が無くても、ぼかした差が基準以上の所は白
             for (int q = 0; q < n; q++) blob[q] |= seedVal[q] >= seedThr;
+            return Widen(blob, w, h);
+        }
+
+        /// <summary>上下左右に 1 画素広げる。</summary>
+        static bool[] Widen(bool[] blob, int w, int h)
+        {
+            int n = w * h;
             var res = (bool[])blob.Clone();
             for (int q = 0; q < n; q++)
             {
@@ -647,34 +695,16 @@ namespace SpriteVariantCompressor.Editor
         static bool[] MirrorDiffBlobs(Color32[][] work, int w, int h, int A, bool vertical, float thr)
         {
             int n = w * h;
-            var mx = new float[n];
-            foreach (var px in work)
+            float[] mx = new float[n], raw = new float[n], far = new float[n];
+            foreach (var pm in DiceLayout.Premultiplied(work, w, h))
             {
-                var pmf = new float[n * 4];
-                for (int q = 0; q < n; q++)
-                {
-                    float a = px[q].a / 255f;
-                    pmf[q * 4] = px[q].r / 255f * a;
-                    pmf[q * 4 + 1] = px[q].g / 255f * a;
-                    pmf[q * 4 + 2] = px[q].b / 255f * a;
-                    pmf[q * 4 + 3] = a;
-                }
-
-                var lab = DiceLayout.LabPremulImage(pmf);
-                var con = DiceLayout.ContrastMap(lab, w, h);
-                System.Threading.Tasks.Parallel.For(0, h, y =>
-                {
-                    for (int x = 0; x < w; x++)
-                    {
-                        int sx = vertical ? x : A - x, sy = vertical ? A - y : y;
-                        int q = y * w + x;
-                        float v = DiceLayout.Visibility(lab, q, lab, w, h, sx, sy, con[q]);
-                        if (v > mx[q]) mx[q] = v;
-                    }
-                });
+                var lab = DiceLayout.LabPremulImage(pm);
+                DiceLayout.MirrorVis(lab, DiceLayout.ContrastMap(lab, w, h), w, h, vertical, A, 0, mx, raw, far);
+                BurstOps.Return(lab);
+                BurstOps.Return(pm);
             }
 
-            return BlobExtent(mx, mx, w, h, thr, thr * 0.5f);
+            return BlobExtent(mx, mx, w, h, thr, thr * 0.5f, far);
         }
 
         /// <summary>
@@ -1277,7 +1307,7 @@ namespace SpriteVariantCompressor.Editor
             return LastGentleShare >= GentleShare ? keep : null;
         }
 
-        static Color32[][] OptimizeImages(Color32[][] src, int w, int h, float smooth, float mirror)
+        static Color32[][] OptimizeImages(Color32[][] src, int w, int h, float smooth, float mirror, int mirrorW)
         {
             int K = src.Length, n = w * h;
             var f = new float[K][];
@@ -1329,7 +1359,7 @@ namespace SpriteVariantCompressor.Editor
 
             if (mirror > 0)
             {
-                var axes = MirrorDetector.DetectBoth(src, w, h);
+                var axes = MirrorDetector.DetectBoth(mirrorW > 0 && mirrorW < w ? src.Select(p => CropCorner(p, w, mirrorW, h)).ToArray() : src, mirrorW > 0 ? Math.Min(mirrorW, w) : w, h);
                 foreach (bool vert in new[] { true, false })
                 {
                     var m = vert ? axes.v : axes.h;

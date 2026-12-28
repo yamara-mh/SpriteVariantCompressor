@@ -221,6 +221,9 @@ namespace SpriteVariantCompressor.Editor
         // 縮小記録の許容色変化量 (ΔE、0〜25): その向きのとなりの画素との色の差がこれ以下で、引き伸ばしたときにどの画素もこれ以上
         // 変わらない (ΔE。不透明度の差は × 100 で合わせる) 一番低い解像度にする
         public float shrinkDeltaE = 2f;
+        // 縮小記録の情報量の上限 (0〜10): 縮める向きの色の変化が、16 画素あたりこの ΔE を超える所 (グラデーションなど) は縮小しない。10 = 見ない
+        public float shrinkMaxInfo = 4f;
+        public const float ShrinkInfoOff = 10f;
         // 複雑な箇所を拡大記録: 拡大なしで一度作って描き戻し、誤差の減り ÷ 増える容量が大きいブロックを高い解像度で
         // インデックスに入れて作り直す (圧縮のノイズが目立たなくなる。2 回作る)。描き戻すと縮小記録の許容色変化量を超えた縮小の所は、
         // 作り直すときに通常の記録にする
@@ -286,6 +289,8 @@ namespace SpriteVariantCompressor.Editor
         public bool MagnifiedIsBilinear => filterMode == SVCFilter.Bilinear || filterMode == SVCFilter.Easu && (easuUse == SVCEasuUse.Auto || easuUse == SVCEasuUse.NotMagnified);
         /// <summary>「一定以下の倍率で使う」のとき、FSR 1 で描く所: 1 画面画素あたりのテクセル数 (縦横の大きい方) がこれ以下 (0.1〜1)。1 なら等倍の所も (拡大記録の所以外)。</summary>
         public float easuMaxScale = 0.99f;
+        // 画面全体が FSR 1 で拡大されるカメラ (URP の Render Scale が 1 未満) では、画像側の FSR 1 を使わない (描くときだけの設定)
+        public bool leaveFsrToScreen;
         public bool snapPaletteCoords = true;     // パレットを読む位置を整数 (マスの中心) に丸める (オフ: インデックスの値どおりにマスの間も混ぜる)
         /// <summary>
         /// 縮小記録・拡大記録が使える。補間のしかたによらず使える (ポイントでは、拡大記録した所は細かい画素のまま、
@@ -293,7 +298,7 @@ namespace SpriteVariantCompressor.Editor
         /// </summary>
         public bool AllowsScaledAreas => true;
         /// <summary>シェーダーに渡すフラグ (_IndexParams.w。SpriteVariantCompressor.hlsl の SVC_FLAG_*)。</summary>
-        public int ShaderFlags => snapPaletteCoords ? 1 : 0;
+        public int ShaderFlags => (snapPaletteCoords ? 1 : 0) | (leaveFsrToScreen && filterMode == SVCFilter.Easu ? 2 : 0);
         public float pixelsPerUnit;    // 0 = 先頭の元画像の Sprite と同じ
         // 縮小率 (0.1〜1): 元画像をこの大きさに縮小してから作る。表示の大きさは変わらないよう Pixels Per Unit も同じ割合で小さくする
         public float downscale = 1f;
