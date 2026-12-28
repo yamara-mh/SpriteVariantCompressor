@@ -18,7 +18,7 @@ const errors = [], seen = new Set(), sources = JSON.parse(await read('Site/asset
 for (const s of settings.scenes) {
   if (seen.has(s.id)) errors.push(`${s.id}: 同じ項目が 2 つあります`);
   seen.add(s.id);
-  const image = s.compare && (s.compareOf ?? s.id);
+  const image = (s.compare || s.pair) && (s.compareOf ?? s.id);
   if (image) {
     const now = createHash('sha256').update(await read(`Docs/images/item_${image}.png`)).digest('hex').slice(0, 16);
     if (sources[image] !== now) errors.push(`${s.id}: 比較画像が作り直されています。cut_items.py を実行し、容量・画質の数字も直してください`);
@@ -29,7 +29,7 @@ for (const s of settings.scenes) {
   const rest = doc.fallback.slice(s.fallback.length);
   if (!doc.fallback.startsWith(s.fallback) || /^[\d.]/.test(rest)) errors.push(`${s.id}: 既定が違います (動画: ${s.fallback} / 文書: ${doc.fallback})`);
   if (doc.image && doc.image !== s.id) errors.push(`${s.id}: 文書の画像の名前は ${doc.image} です`);
-  if (doc.image && !s.compare) errors.push(`${s.id}: 文書にある比較画像を使っていません`);
+  if (doc.image && !s.compare && !s.pair) errors.push(`${s.id}: 文書にある比較画像を使っていません`);
   docs.delete(s.title);
 }
 console.log(`動画の項目 ${settings.scenes.filter((s) => s.fallback).length}、まだ作っていない項目 ${docs.size}`);

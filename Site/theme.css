@@ -119,6 +119,7 @@ h2 { margin: 0 0 8px; font-size: 18px; }
 
 /* 項目解説 (parts/item.js) */
 .item-title { font-size: 44px; font-weight: 700; white-space: nowrap; }
+.item-name { font-size: 64px; font-weight: 700; line-height: 1.35; text-align: center; text-wrap: balance; word-break: auto-phrase; }
 .item-default { font-size: 30px; font-weight: 700; color: var(--soft); text-align: right; white-space: nowrap; }
 .compare-name { font-size: 25px; font-weight: 700; white-space: nowrap; }
 .compare-name.default { color: var(--accent); }
