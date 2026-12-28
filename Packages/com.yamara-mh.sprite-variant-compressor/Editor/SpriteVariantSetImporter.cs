@@ -13,7 +13,23 @@ namespace SpriteVariantCompressor.Editor
     [ScriptedImporter(Version, SvcSetFile.Extension)]
     public sealed class SpriteVariantSetImporter : ScriptedImporter
     {
-        public const int Version = 19;
+        public const int Version = 20;
+
+        // シェーダーの .meta の GUID
+        const string SpriteShaderGuid = "f3b784aebcc345cf9c16b78d8e95bf2a", UIShaderGuid = "acde615b0a7a4703b26a6448114aa5d0";
+
+        /// <summary>
+        /// シェーダーを、先にインポートさせてから読む。Shader.Find だけでは、パッケージとセットを同時に取り込むとき
+        /// (Library を消したあとなど) に見つからず、セットのインポートが失敗したままになる。
+        /// </summary>
+        static Shader LoadShader(AssetImportContext ctx, string guid, string name)
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guid);
+            if (string.IsNullOrEmpty(path)) return Shader.Find(name);
+            ctx.DependsOnArtifact(path);
+            var shader = AssetDatabase.LoadAssetAtPath<Shader>(path);
+            return shader != null ? shader : Shader.Find(name);
+        }
 
         public override void OnImportAsset(AssetImportContext ctx)
         {
@@ -156,8 +172,8 @@ namespace SpriteVariantCompressor.Editor
             set.spriteMesh = data.QuadRects.Length > 6;
 
             // ---- マテリアル (SpriteRenderer 用 1 つ + UI 用)
-            var spriteShader = Shader.Find(SpriteVariantSet.SpriteShaderName);
-            var uiShader = Shader.Find(SpriteVariantSet.UIShaderName);
+            var spriteShader = LoadShader(ctx, SpriteShaderGuid, SpriteVariantSet.SpriteShaderName);
+            var uiShader = LoadShader(ctx, UIShaderGuid, SpriteVariantSet.UIShaderName);
             bool wantUi = data.settings != null && data.settings.generateUiMaterial;
             if (spriteShader == null || (uiShader == null && wantUi))
             {
