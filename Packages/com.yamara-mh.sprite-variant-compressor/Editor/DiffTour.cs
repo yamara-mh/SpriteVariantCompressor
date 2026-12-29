@@ -45,7 +45,7 @@ namespace SpriteVariantCompressor.Editor
             s.after = float.NaN;
             try
             {
-                EditorUtility.DisplayProgressBar("Sprite Variant Compressor", SVCLoc.T("差の大きい所を探しています…", "Looking for differences…"), 0.5f);
+                EditorUtility.DisplayProgressBar("Sprite Variant Compressor", SVCLoc.T("差の大きい箇所を探しています…", "Looking for differences…"), 0.5f);
                 var drawn = SVCInspectorGUI.RenderedTextures(data);
                 s.spots = drawn == null ? new List<DiffSpots.Spot>() : DiffSpots.Find(data, drawn);
                 if (s.watch != null && drawn != null && s.watch.variant < drawn.Length) s.after = DiffSpots.Measure(data, s.watch.variant, drawn[s.watch.variant], s.watch.rect);
@@ -71,8 +71,8 @@ namespace SpriteVariantCompressor.Editor
             if (!SVCInspectorGUI.CanRender(data)) return;
             EditorGUILayout.Space(4);
             bool was = EditorPrefs.GetBool(OpenKey, true);
-            bool open = EditorGUILayout.Foldout(was, new GUIContent(SVCLoc.T("元画像との差が大きい所", "Where the result differs most"),
-                SVCLoc.T("元画像と描画結果を見比べて、差の大きい所を順番に見せます。効きそうな設定のボタンを押すと、設定の値が変わります (反映はビルドのとき)。",
+            bool open = EditorGUILayout.Foldout(was, new GUIContent(SVCLoc.T("元画像との差が大きい箇所", "Where the result differs most"),
+                SVCLoc.T("元画像と描画結果を見比べて、差の大きい箇所を順番に見せます。効きそうな設定のボタンを押すと、設定の値が変わります (反映はビルドのとき)。",
                     "Compares each original with the result and steps through the places that differ most. The buttons change settings likely to help (applied when you build).")), true, EditorStyles.foldoutHeader);
             if (open != was) EditorPrefs.SetBool(OpenKey, open);
             if (!open) return;
@@ -90,16 +90,16 @@ namespace SpriteVariantCompressor.Editor
                 if (s.auto)
                 {
                     if (Event.current.type == EventType.Repaint) Later();
-                    GUILayout.Label(SVCLoc.T("差の大きい所を探しています…", "Looking for differences…"), EditorStyles.miniLabel);
+                    GUILayout.Label(SVCLoc.T("差の大きい箇所を探しています…", "Looking for differences…"), EditorStyles.miniLabel);
                 }
-                else if (GUILayout.Button(SVCLoc.T("差の大きい所を探す", "Find the largest differences"), GUILayout.Height(24))) Later();
+                else if (GUILayout.Button(SVCLoc.T("差の大きい箇所を探す", "Find the largest differences"), GUILayout.Height(24))) Later();
                 return;
             }
 
             DrawWatch(s);
             if (s.spots.Count == 0)
             {
-                EditorGUILayout.HelpBox(SVCLoc.T("とくに差の大きい所はありません。", "No place differs noticeably."), MessageType.Info);
+                EditorGUILayout.HelpBox(SVCLoc.T("とくに差の大きい箇所はありません。", "No place differs noticeably."), MessageType.Info);
                 return;
             }
 
@@ -111,7 +111,7 @@ namespace SpriteVariantCompressor.Editor
                 if (GUILayout.Button("▶", GUILayout.Width(36), GUILayout.Height(22))) s.index = (s.index + 1) % s.spots.Count;
                 GUILayout.Space(8);
                 var now = s.spots[s.index];
-                string also = now.also.Count == 0 ? "" : SVCLoc.T($"  (ほか {now.also.Count} 枚も同じ所)", $"  (+{now.also.Count} more variants)");
+                string also = now.also.Count == 0 ? "" : SVCLoc.T($"  (ほか {now.also.Count} 枚も同じ箇所)", $"  (+{now.also.Count} more variants)");
                 GUILayout.Label(new GUIContent(Name(data, now.variant) + also, string.Join("\n", new[] { now.variant }.Concat(now.also).Select(k => Name(data, k)))), GUILayout.Height(22));
                 GUILayout.FlexibleSpace();
                 GUILayout.Label(new GUIContent(SVCLoc.T($"差 {now.diff:0.00}", $"diff {now.diff:0.00}"),
@@ -150,7 +150,7 @@ namespace SpriteVariantCompressor.Editor
             if (s.watch == null || float.IsNaN(s.after)) return;
             float d = s.after - s.before;
             string how = d < -0.05f * s.before ? SVCLoc.T("良くなりました", "improved") : d > 0.05f * s.before ? SVCLoc.T("悪くなりました", "got worse") : SVCLoc.T("ほとんど変わりません", "barely changed");
-            EditorGUILayout.HelpBox(SVCLoc.T($"前に直そうとした所: 差 {s.before:0.000} → {s.after:0.000} ({how})", $"The place you tried to fix: diff {s.before:0.000} → {s.after:0.000} ({how})"), MessageType.None);
+            EditorGUILayout.HelpBox(SVCLoc.T($"前に直そうとした箇所: 差 {s.before:0.000} → {s.after:0.000} ({how})", $"The place you tried to fix: diff {s.before:0.000} → {s.after:0.000} ({how})"), MessageType.None);
         }
 
         static void DrawCrops(DiffSpots.Spot spot, Texture2D raw, Texture2D drawn, Texture2D diff, float avail)
@@ -235,13 +235,42 @@ namespace SpriteVariantCompressor.Editor
                 changed = true;
             }
 
-            // この所だけを直す: 拡大記録の指定 (手直しの一覧に入る)
-            if (!data.HasParts && gui.CanMagnify && spot.place != DiffSpots.Place.Magnified)
+            // この所だけを直す: 記録のしかたの指定 (手直しの一覧に入る)。違い方に合う方を先に出す
+            bool canMagnify = !data.HasParts && gui.CanMagnify && spot.place != DiffSpots.Place.Magnified;
+            bool canOwn = !data.HasParts && !data.IsAddOn && !draft.settings.HasBase && !spot.own && data.VariantCount > 1 &&
+                          (data.IsShared ? spot.variant != data.sharedBase : data.VariantCount <= SvcSetData.NarrowVariants);
+            bool looksOther = spot.look == DiffSpots.Look.Color || spot.look == DiffSpots.Look.Shape;
+            string best = SVCLoc.T("  (おすすめ)", "  (recommended)");
+            if (looksOther && canOwn) OwnButton();
+            if (canMagnify) MagnifyButton();
+            if (!looksOther && canOwn) OwnButton();
+
+            void OwnButton()
+            {
+                bool Mine(SVCRetouch t) => t.tool == "own" && t.by == "tour" && t.x == spot.rect.x && t.y == spot.rect.y && t.w == spot.rect.width && t.h == spot.rect.height;
+                var who = new[] { spot.variant }.Concat(spot.also).Where(k => !data.IsShared || k != data.sharedBase).ToArray();
+                bool on = draft.settings.retouch.Any(t => Mine(t) && t.variant == spot.variant);
+                var label = new GUIContent((on ? "✔ " : "") + SVCLoc.T("この箇所を色違い特有にする", "Make this place variant-only") + (looksOther ? best : ""),
+                    SVCLoc.T("ほかの色違いと見た目が異なる箇所に向いています。この範囲を、この色違い (同じ箇所に差のある色違いも含む) だけのブロックとして記録し、ほかの色違いの色・形に引きずられないようにします。同じ絵の箇所があれば、1 つの記録を使い回します。",
+                        "Best where this variant looks different from the others. Stores this area as blocks only this variant uses (and other variants that differ at the same place), so the other variants' colors and shapes no longer affect it. Places with the same picture share one stored copy."));
+                if (GUILayout.Toggle(on, label, EditorStyles.miniButton, GUILayout.MinHeight(20)) == on) return;
+                gui.record?.Invoke();
+                draft.settings.retouch.RemoveAll(t => Mine(t) && who.Contains(t.variant));
+                if (!on)
+                    draft.settings.retouch.AddRange(who.Select(k => new SVCRetouch
+                    {
+                        tool = "own", x = spot.rect.x, y = spot.rect.y, w = spot.rect.width, h = spot.rect.height, variant = k, by = "tour",
+                        note = SVCLoc.T("差の大きい箇所", "large difference"),
+                    }));
+                changed = true;
+            }
+
+            void MagnifyButton()
             {
                 var r = draft.settings.retouch.FirstOrDefault(t => t.tool == "magnify" && t.by == "tour" && t.variant == spot.variant && t.x == spot.rect.x && t.y == spot.rect.y);
-                var label = new GUIContent((r != null ? "✔ " : "") + SVCLoc.T("この所だけ拡大記録する", "Magnify only this place"),
-                    SVCLoc.T("この範囲を高い解像度で記録します。絵全体の設定を変えるより、容量の増え方がずっと小さく済みます。「複雑な箇所を拡大記録」がオフなら、ほかの所はほとんど拡大しない値でオンにします。",
-                        "Stores this area at a higher resolution. It costs far less than changing a setting for the whole picture. If \"Magnify complex areas\" is off, it is turned on with values that hardly magnify anything else."));
+                var label = new GUIContent((r != null ? "✔ " : "") + SVCLoc.T("この箇所だけ拡大記録する", "Magnify only this place") + (looksOther && canOwn ? "" : best),
+                    SVCLoc.T("情報量が多く、圧縮で劣化している箇所に向いています。この範囲を高い解像度で記録します。絵全体の設定を変えるより、容量の増え方がずっと小さく済みます。「複雑な箇所を拡大記録」がオフなら、ほかの箇所はほとんど拡大しない値でオンにします。",
+                        "Best for detailed areas degraded by compression. Stores this area at a higher resolution. It costs far less than changing a setting for the whole picture. If \"Magnify complex areas\" is off, it is turned on with values that hardly magnify anything else."));
                 if (GUILayout.Toggle(r != null, label, EditorStyles.miniButton, GUILayout.MinHeight(20)) != (r != null))
                 {
                     gui.record?.Invoke();
@@ -255,7 +284,7 @@ namespace SpriteVariantCompressor.Editor
                         draft.settings.retouch.Add(new SVCRetouch
                         {
                             tool = "magnify", x = spot.rect.x, y = spot.rect.y, w = spot.rect.width, h = spot.rect.height, variant = spot.variant, by = "tour",
-                            note = SVCLoc.T("差の大きい所", "large difference"),
+                            note = SVCLoc.T("差の大きい箇所", "large difference"),
                         });
                         gui.MagnifyPlaces();
                     }
@@ -263,7 +292,7 @@ namespace SpriteVariantCompressor.Editor
                     changed = true;
                 }
             }
-            else if (fixes.Count == 0)
+            if (!canMagnify && !canOwn && fixes.Count == 0)
                 EditorGUILayout.LabelField(SVCLoc.T("今の設定から動かせる項目はありません (固定してある項目は出しません)。", "Nothing left to change here (locked settings are not listed)."), EditorStyles.wordWrappedMiniLabel);
 
             if (!changed) return;

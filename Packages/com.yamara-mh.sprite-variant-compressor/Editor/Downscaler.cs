@@ -659,7 +659,7 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>範囲 (x0, y0, rw, rh) をテクセル nx × ny (まわり 1 テクセルも) で。nearest なら真ん中の画素、そうでなければ覆う範囲の平均。</summary>
-        public float[][] Texels(int mask, Func<int, int, bool> inMask, int x0, int y0, int rw, int rh, int nx, int ny, bool nearest)
+        public float[][] Texels(long mask, Func<long, int, bool> inMask, int x0, int y0, int rw, int rh, int nx, int ny, bool nearest)
         {
             var res = new float[hi.Length][];
             System.Threading.Tasks.Parallel.For(0, res.Length, k =>

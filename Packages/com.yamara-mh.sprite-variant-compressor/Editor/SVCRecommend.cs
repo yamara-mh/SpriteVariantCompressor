@@ -54,13 +54,13 @@ namespace SpriteVariantCompressor.Editor
             if (s.autoTune && s.autoTuneMinDb < 3f) list.Add(I(false, nameof(s.autoTuneMinDb), Round(s.autoTuneMinDb + 0.5f, 0.1f), "自動調整が、より画質の高い設定を選ぶようになります。", "Auto-tune will choose higher-quality settings."));
             if (s.downscale < 1f) list.Add(I(false, nameof(s.downscale), s.downscale < 0.75f ? 0.75f : 1f, "縮小で失われる細部が減ります。", "Less detail is lost to downscaling."));
             // カラーシフト: 最適加工・パレットは効かない。専用のブロックを増やすのが一番効く。拡大記録は、圧縮で崩れた所 (小さな文字・細い線) だけに効く
-            if (shift && !s.HasBase && s.sharedTolerance > 2) list.Add(I(false, nameof(s.sharedTolerance), Mathf.Max(2, s.sharedTolerance - 2), "カラーシフト区画で表しきれない所が、より多く専用のブロックになります。", "More places the grid can't express get their own blocks."));
+            if (shift && !s.HasBase && s.sharedTolerance > 2) list.Add(I(false, nameof(s.sharedTolerance), Mathf.Max(2, s.sharedTolerance - 2), "カラーシフト区画で表しきれない箇所が、より多く専用のブロックになります。", "More places the grid can't express get their own blocks."));
             if (shift)
             {
-                if (!s.magnifyComplexAreas) list.Add(I(false, nameof(s.magnifyComplexAreas), true, "小さな文字や、細い線がつぶれているときに効きます。崩れた所だけを高い解像度で記録するので、圧縮のブロックを細かくするより、ずっと小さく済みます。ビルドの時間は約 1.5 倍になります。", "Helps when small text such as clock digits or thin lines get lost. Only broken places are stored at a higher resolution, so it costs far less than a finer compression block. The build takes about 1.5x longer."));
+                if (!s.magnifyComplexAreas) list.Add(I(false, nameof(s.magnifyComplexAreas), true, "小さな文字や、細い線がつぶれているときに効きます。崩れた箇所だけを高い解像度で記録するので、圧縮のブロックを細かくするより、ずっと小さく済みます。ビルドの時間は約 1.5 倍になります。", "Helps when small text such as clock digits or thin lines get lost. Only broken places are stored at a higher resolution, so it costs far less than a finer compression block. The build takes about 1.5x longer."));
             }
-            else if (!s.magnifyComplexAreas) list.Add(I(false, nameof(s.magnifyComplexAreas), true, "細かい所を高い解像度で記録します。", "Stores fine detail at a higher resolution."));
-            else if (s.magnifyLambda > 0.016f) list.Add(I(false, nameof(s.magnifyLambda), Mathf.Max(0.01f, Round(s.magnifyLambda * 0.6f, 0.001f)), "拡大して記録する所が増え、細かい所が残ります。", "More places are magnified, keeping fine detail."));
+            else if (!s.magnifyComplexAreas) list.Add(I(false, nameof(s.magnifyComplexAreas), true, "細かい箇所を高い解像度で記録します。", "Stores fine detail at a higher resolution."));
+            else if (s.magnifyLambda > 0.016f) list.Add(I(false, nameof(s.magnifyLambda), Mathf.Max(0.01f, Round(s.magnifyLambda * 0.6f, 0.001f)), "拡大して記録する箇所が増え、細かい箇所が残ります。", "More places are magnified, keeping fine detail."));
             // オリジナル維持度は RDO も決めるので、RDO より先に尋ねる
             if (s.originalFidelity < 100 && s.reuseBlocks) list.Add(I(false, nameof(s.originalFidelity), Mathf.Min(100, s.originalFidelity + 25), "共有の判定が厳しくなり、RDO も弱くなります。", "Sharing gets stricter and RDO weaker."));
             if (!shift && !s.noVariants && f != null && f.colorRichness > 0.5f && s.gridSize < 48) list.Add(I(false, nameof(s.gridSize), SVCFormats.FitPalette(48, s.paletteFormat), "色が豊かな画像なので、マスが足りていない可能性があります。", "The image is rich in color, so the palette may have too few cells."));
@@ -69,7 +69,7 @@ namespace SpriteVariantCompressor.Editor
             if (!shift && s.optimizeEnabled && s.optimizeSmoothDeltaE > 4.5f) list.Add(I(false, nameof(s.optimizeSmoothDeltaE), Mathf.Max(4f, Round(s.optimizeSmoothDeltaE - 1.5f, 0.1f)), "細かな質感が残ります。", "Keeps fine texture."));
             if (s.shareDeltaE > 3f && s.reuseBlocks) list.Add(I(false, nameof(s.shareDeltaE), Mathf.Max(3f, Round(s.shareDeltaE - 1f, 0.1f)), "似ているだけのブロックが共有されにくくなります。", "Blocks that are merely similar are shared less."));
             float shrink = SpriteVariantBuildSettings.DefaultShrinkDeltaE(s.filterMode);
-            if (s.shrinkSimpleAreas && s.shrinkDeltaE > shrink) list.Add(I(false, nameof(s.shrinkDeltaE), shrink, "縮小して記録する所が減ります。", "Fewer places are stored shrunk."));
+            if (s.shrinkSimpleAreas && s.shrinkDeltaE > shrink) list.Add(I(false, nameof(s.shrinkDeltaE), shrink, "縮小して記録する箇所が減ります。", "Fewer places are stored shrunk."));
             return Sort(list);
         }
 
@@ -88,8 +88,8 @@ namespace SpriteVariantCompressor.Editor
             // 画質に影響しないもの
             if (point && !s.noPadding) list.Add(I(true, nameof(s.noPadding), true, "ポイント (補間なし) では、のりしろが要りません。目安 5〜10 % 小さくなります。", "Padding isn't needed with Point. Roughly 5-10 % smaller."));
             if (!s.lz4AwareCost) list.Add(I(true, nameof(s.lz4AwareCost), true, "配布時の圧縮まで見て、小さくなる方を選びます。", "Picks what ends up smaller after distribution compression."));
-            if (!shift && !s.cropToContent) list.Add(I(true, nameof(s.cropToContent), true, "まわりの透明な所を記録しません。", "The transparent margin is not stored."));
-            if (s.diceBlockSize < 0) list.Add(I(true, nameof(s.diceBlockSize), 0, "透明な所を除いて詰めます。", "Packs the image without its transparent areas."));
+            if (!shift && !s.cropToContent) list.Add(I(true, nameof(s.cropToContent), true, "まわりの透明な箇所を記録しません。", "The transparent margin is not stored."));
+            if (s.diceBlockSize < 0) list.Add(I(true, nameof(s.diceBlockSize), 0, "透明な箇所を除いて詰めます。", "Packs the image without its transparent areas."));
             if (!s.reuseBlocks && s.diceBlockSize >= 0) list.Add(I(true, nameof(s.reuseBlocks), true, "同じ絵のブロックを 1 つにまとめます。", "Identical blocks are stored once."));
             if (s.gridSearch < 30 && s.diceBlockSize >= 0) list.Add(I(true, nameof(s.gridSearch), 30, "ビルドの時間だけ延びます。", "Only the build takes longer."));
             if (!s.noVariants && !s.HasBase && f != null && f.variants == 1) list.Add(I(true, nameof(s.noVariants), true, "色違いを作る予定がなければ、パレットの分だけ小さく、色も元画像に近くなります。あとから色違いを足すなら、スキップしてください。", "If no color variants are planned, this drops the palette and brings colors closer to the original. Skip it if you will add variants later."));
@@ -100,11 +100,11 @@ namespace SpriteVariantCompressor.Editor
             if (s.reuseBlocks && s.originalFidelity > 50) list.Add(I(false, nameof(s.originalFidelity), Mathf.Max(50, s.originalFidelity - 25), "共有が増え、RDO も強くなります。", "More is shared and RDO gets stronger."));
             if (s.rdoDeltaE < 2f && !(s.noVariants && s.sizeTarget > 0)) list.Add(I(false, nameof(s.rdoDeltaE), Mathf.Min(2f, Round(s.rdoDeltaE + 0.5f, 0.05f)), "配布時の圧縮で縮みやすくなります。", "Compresses better for distribution."));
             if (shift && !s.HasBase && s.sharedTolerance < 12) list.Add(I(false, nameof(s.sharedTolerance), Mathf.Min(12, s.sharedTolerance + 3), "専用のブロックが減ります。", "Fewer own blocks are needed."));
-            if (!shift && s.magnifyComplexAreas && s.magnifyLambda < 0.05f) list.Add(I(false, nameof(s.magnifyLambda), Round(s.magnifyLambda * 1.6f, 0.001f), "拡大して記録する所が減ります。", "Fewer places are magnified."));
+            if (!shift && s.magnifyComplexAreas && s.magnifyLambda < 0.05f) list.Add(I(false, nameof(s.magnifyLambda), Round(s.magnifyLambda * 1.6f, 0.001f), "拡大して記録する箇所が減ります。", "Fewer places are magnified."));
             if (!shift && !point && !s.noVariants)
             {
-                if (!s.optimizeEnabled) list.Add(I(false, nameof(s.optimizeEnabled), true, "ノイズや小さな揺れが均され、共有・縮小できる所が増えます。", "Noise and small wobble are evened out, so more is shared and shrunk."));
-                else if (s.optimizeSmoothDeltaE < 5.5f) list.Add(I(false, nameof(s.optimizeSmoothDeltaE), Round(s.optimizeSmoothDeltaE + 1f, 0.1f), "ノイズやディザが均され、共有・縮小できる所が増えます。", "Noise and dithering are evened out, so more is shared and shrunk."));
+                if (!s.optimizeEnabled) list.Add(I(false, nameof(s.optimizeEnabled), true, "ノイズや小さな揺れが均され、共有・縮小できる箇所が増えます。", "Noise and small wobble are evened out, so more is shared and shrunk."));
+                else if (s.optimizeSmoothDeltaE < 5.5f) list.Add(I(false, nameof(s.optimizeSmoothDeltaE), Round(s.optimizeSmoothDeltaE + 1f, 0.1f), "ノイズやディザが均され、共有・縮小できる箇所が増えます。", "Noise and dithering are evened out, so more is shared and shrunk."));
             }
             if (s.reuseBlocks && s.shareDeltaE < 4f) list.Add(I(false, nameof(s.shareDeltaE), Round(s.shareDeltaE + 1f, 0.1f), "共有できるブロックが増えます。", "More blocks are shared."));
             if (!shift && !s.noVariants && f != null && f.colorRichness < 0.3f && s.gridSize > SVCFormats.FitPalette(16, s.paletteFormat))

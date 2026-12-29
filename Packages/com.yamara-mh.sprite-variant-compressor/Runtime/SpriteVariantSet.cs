@@ -35,7 +35,7 @@ namespace SpriteVariantCompressor
 
         /// <summary>単純描画 (パレット不使用)。インデックス画像に色がそのまま入っている。</summary>
         public bool plain;
-        /// <summary>カラーシフト (朝・昼・夜など): 丸ごと入っている基準の絵の番号。ほかの絵は、基準の絵にカラーシフト区画 (palette に入っている) を当てて描く。</summary>
+        /// <summary>カラーシフト (朝・昼・夜など): 丸ごと入っている基準の絵の番号 (色違いの数と同じなら、どの色違いでもない共通の絵)。ほかの絵は、基準の絵にカラーシフト区画 (palette に入っている) を当てて描く。</summary>
         public int sharedBase;
         /// <summary>カラーシフトの追加の色違い: 基準の絵はベースのセットのもので、このセットの色違いは全部、地図を当てて描く。</summary>
         public bool sharedAddOn;
@@ -116,7 +116,7 @@ namespace SpriteVariantCompressor
             {
                 if (!IsShared) return Vector4.zero;
                 // 圧縮した地図は 1 枚ずつブロックの倍数へ広げてあるので、1 枚分の高さはテクスチャの高さから求める
-                int maps = Mathf.Max(1, sharedAddOn ? VariantCount : VariantCount - 1), stride = palette.height / (mapWhite ? maps * 2 : maps);
+                int maps = Mathf.Max(1, sharedAddOn || sharedBase >= VariantCount ? VariantCount : VariantCount - 1), stride = palette.height / (mapWhite ? maps * 2 : maps);
                 return new Vector4(mapNodes.x - 1, mapNodes.y - 1, mapWhite ? stride * maps : 0, stride);
             }
         }
@@ -127,7 +127,7 @@ namespace SpriteVariantCompressor
         /// <summary>FSR 1 で描く所: 1 画面画素あたりのテクセル数がこれ以下 (0.1〜3)。バイリニアで描く印のある四角形 (頂点の u が負) は、倍率によらずバイリニア。</summary>
         public float easuMaxScale = 0.99f;
 
-        /// <summary>描き方のフラグ (1 = パレットの位置を丸める、2 = 画面全体が FSR 1 で拡大されるときは FSR 1 で描かない)。</summary>
+        /// <summary>描き方のフラグ (1 = パレットの位置を丸める、2 = 画面全体が FSR 1 で拡大されるときは FSR 1 で描かない、4 = 色違いが 20 枚より多い)。</summary>
         public int flags;
 
         /// <summary>インデックス画像のサイズ (幅, 高さ)、補間 (z: 0 = バイリニア、1 = ポイント、2 + 倍率 (2.1〜5) = FSR 1 (EASU) とそれを使う倍率)、フラグ (w)。</summary>

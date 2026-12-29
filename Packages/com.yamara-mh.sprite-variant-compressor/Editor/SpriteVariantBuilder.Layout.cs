@@ -166,7 +166,7 @@ namespace SpriteVariantCompressor.Editor
                     magnifyPick = pinned ? mfb.mag : null,
                     noShrink = pinned ? mfb.noShrink : null,
                     variantDiff = variantDiff, variantResidual = variantResidual, pm = pm, cache = shareCache,
-                    edits = settings.blockEdits,
+                    edits = settings.ownEdits != null && settings.ownEdits.Count > 0 ? (settings.blockEdits ?? new List<SVCBlockEdit>()).Concat(settings.ownEdits).ToList() : settings.blockEdits,
                 };
                 // 境目の位置の候補はそれぞれ別に作れるので、並列に作る (結果は候補の順に比べるので、並列でなくても同じ)。
                 // 診断を取るときは順に作る

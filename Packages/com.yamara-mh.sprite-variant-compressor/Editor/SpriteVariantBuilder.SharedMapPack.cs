@@ -179,7 +179,7 @@ namespace SpriteVariantCompressor.Editor
                 if (Fits(settings.sharedMapFormat)) (use, raw, _, _) = Pack(pick = settings.sharedMapFormat);
                 else note = SVCLoc.T("カラーシフト区画の圧縮: 枚数が多く、選んだ形式では大きさの上限を超えるので、無圧縮にしました。", "Color shift grid compression: with this many images the chosen format exceeds the size limit, so the grid is uncompressed.");
             }
-            else if (settings.sharedMapFormat == SVCMapFormat.Auto)
+            else if (settings.sharedMapFormat == SVCMapFormat.Auto && nx * ny > 4) // 2 × 2 点 (共通の絵が基準) は、圧縮しても数百バイトしか減らない
             {
                 Progress(SVCLoc.T("カラーシフト区画の圧縮を選んでいます", "Choosing the color shift grid compression"), 0.82f);
                 use = solve(MapSmooth, nx, ny);

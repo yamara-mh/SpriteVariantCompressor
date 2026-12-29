@@ -202,11 +202,11 @@ namespace SpriteVariantCompressor.Editor
                 baselineFormat = settings.baselineBlock.ToString(), baselineBytesTotal = K * SVCFormats.Bytes(settings.baselineBlock, fullW, fullH),
                 mirror = "", alignment = "", metric = (int)settings.qualityMetric, indexQuads = keep.Length,
                 shrunkAreaRatio = br.shrunkAreaRatio, magnifiedAreaRatio = br.magnifiedAreaRatio, reusedAreaRatio = br.reusedAreaRatio,
-                notes = SVCLoc.T($"カラーシフトの追加の色違い: ベースのセットの基準の絵「{root.variantNames[root.sharedBase]}」を、カラーシフト区画で描きます。カラーシフト区画で表しきれない所: 面積の {plan.bad * 100:0.#} %。",
-                    $"Color Shift add-on: the base set's base image \"{root.variantNames[root.sharedBase]}\" is drawn with a color shift grid. Not expressible by the grid: {plan.bad * 100:0.#} % of the area."),
+                notes = SVCLoc.T($"カラーシフトの追加の色違い: ベースのセットの基準の絵「{BaseName(root)}」を、カラーシフト区画で描きます。カラーシフト区画で表しきれない箇所: 面積の {plan.bad * 100:0.#} %。",
+                    $"Color Shift add-on: the base set's base image \"{BaseName(root)}\" is drawn with a color shift grid. Not expressible by the grid: {plan.bad * 100:0.#} % of the area."),
             };
             if (plan.bad > AddOnBadShare)
-                report.notes += "\n" + SVCLoc.T("追加の色違いは専用のブロックを持てないので、基準の絵と模様や形の違う所は崩れます。きれいにするには、この画像をベースのセットに加えて作り直してください。",
+                report.notes += "\n" + SVCLoc.T("追加の色違いは専用のブロックを持てないので、基準の絵と模様や形の違う箇所は崩れます。きれいにするには、この画像をベースのセットに加えて作り直してください。",
                     "Add-on variants can't have their own blocks, so places whose pattern or shape differs from the base image break. For a clean result, add this image to the base set and rebuild it.");
             var data = new SvcSetData
             {

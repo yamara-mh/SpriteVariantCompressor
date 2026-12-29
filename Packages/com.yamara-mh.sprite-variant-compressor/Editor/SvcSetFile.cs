@@ -46,6 +46,7 @@ namespace SpriteVariantCompressor.Editor
         public int indexQuads;
         public float shrunkAreaRatio, reusedAreaRatio, variantBlockAreaRatio, magnifiedAreaRatio;
         public int variantBlocks;
+        public int ownPlaces, ownPictures; // カラーシフト: 色違い特有のブロックを描く所の数 (色違いごとに数える) と、記録した絵の数 (少ないほど使い回している)
         public float buildSeconds;
         public float[] downscalePsnr = Array.Empty<float>(); // 縮小したとき: 縮小して描き戻した絵の、元画像との PSNR (色違いごと)
         // 縮小率 (1 = 縮小しない。0 以下も 1 とみなす)。縮小したら psnr・目安は元画像の大きさで描いて元画像と比べる
@@ -172,7 +173,9 @@ namespace SpriteVariantCompressor.Editor
         public bool sharedAlpha;           // 透明な所のある絵 (false = 全部不透明。描くときアルファを必ず 1 にする)
         public bool IsShared => mapNodesX > 0;
         /// <summary>カラーシフト区画の枚数: 基準以外の絵の数。追加の色違いは、基準の絵がベースのセットにあるので、全部の色違いの分。</summary>
-        internal int MapCount => IsAddOn ? VariantCount : VariantCount - 1;
+        internal int MapCount => IsAddOn || HasCommonBase ? VariantCount : VariantCount - 1;
+        /// <summary>カラーシフトの基準が、色違いのどれかではなく、全部の色違いに共通の絵 (sharedBase = 色違いの数)。</summary>
+        internal bool HasCommonBase => IsShared && !IsAddOn && sharedBase >= VariantCount;
         /// <summary>地図の画素 (圧縮するなら、圧縮して展開した値)。中間の明るさの無い古いセットは、変えない値 (128) を入れて返す。無ければ null。</summary>
         internal Color32[] MapPixels(out int w, out int h)
         {
@@ -191,7 +194,16 @@ namespace SpriteVariantCompressor.Editor
         /// 透ける専用のブロックの下で一部の色違いだけ描かない (その場合も、基準の絵の番号のビットは必ず立っている)。
         /// </summary>
         internal bool IsOwnBlock(int r) => IsShared && diceMasks != null && r >= 0 && r < diceMasks.Length && IsOwnMask(diceMasks[r]);
-        internal bool IsOwnMask(int mask) => mask != 0 && (mask >> sharedBase & 1) == 0;
+        internal bool IsOwnMask(long mask) => mask != 0 && (mask >> sharedBase & 1) == 0;
+        /// <summary>区間 r が色違い特有のブロックか (カラーパレットでは、描く色違いが半分以下のもの)。</summary>
+        internal bool IsVariantOnly(int r)
+        {
+            long m = diceMasks != null && r >= 0 && r < diceMasks.Length ? diceMasks[r] : 0;
+            if (m == 0 || IsShared) return m != 0 && IsOwnMask(m);
+            int n = 0;
+            for (long b = m; b != 0; b &= b - 1) n++;
+            return n == 1 || n * 2 <= VariantCount;
+        }
         [NonSerialized] public bool isPreview; // ビルド前の予測 (並べ方だけ)
         // 画像の最適加工をしたとき、加工後の元画像 (区画のマップで見比べる用。色違いごと)。人が見るためだけのものなので .svcset には書かず、
         // このコンピューターの Library にだけ置く (SVCProcessedCache。無ければ区画のマップから作り直せる)
@@ -201,7 +213,7 @@ namespace SpriteVariantCompressor.Editor
         // アトラス (インデックス画像) での位置 (のりしろの内側)、向き (共有するブロックの反転・回転・縮小率。DiceLayout を参照)
         public int diceBlock;   // 帯の高さ (作業用の画像の画素)
         public int[] diceRects;
-        public int[] diceMasks;    // 区間ごとの描く色違い (ビット。0 = 全部)。null なら全部。色違いごとのブロックを作ったときだけ
+        public long[] diceMasks;   // 区間ごとの描く色違い (ビット。0 = 全部)。null なら全部。色違いごとのブロックを作ったときだけ
         public int[] diceBilinear; // 区間ごとの、FSR 1 のセットでもバイリニアで描く印 (1)。null・空なら全部同じ (倍率だけで決まる)
         // カラーシフトだけ: 区間ごとの、実際に描く範囲 (x0, y0, w, h。作業用の画像の画素)。基準の絵と専用のブロックを 1 枚に並べて詰めたあと、
         // 区間を元の位置へ戻すので、区間がとなりのブロックにまたがっていれば切り取って描く。null・空なら区間の全部を描く
@@ -217,8 +229,43 @@ namespace SpriteVariantCompressor.Editor
         }
         /// <summary>区間 r をバイリニアで描く印があるか。</summary>
         public bool IsBilinear(int r) => diceBilinear != null && r >= 0 && r < diceBilinear.Length && diceBilinear[r] != 0;
-        /// <summary>頂点に入れる印: 描く色違い (ビット 0〜19) とバイリニアで描く印。</summary>
-        internal int VertexMask(int r) => (diceMasks != null && r < diceMasks.Length ? diceMasks[r] : 0) | (IsBilinear(r) ? SpriteVariantBuilder.DiceLayout.BilinearBit : 0);
+        /// <summary>色違いが 20 枚より多いセット: 頂点の 20 ビットを、色違い 17 枚分のビットと、何組目の 17 枚か (3 ビット) に分けて使う。</summary>
+        internal const int NarrowVariants = 20, WindowBits = 17;
+        /// <summary>描く四角形の区間の番号のうち、これより上のビットは何組目の 17 枚か (DicedSprite.Geometry が、組ごとに四角形を分ける)。</summary>
+        internal const int WindowShift = 24;
+        /// <summary>VertexMask: カラーシフトの専用のブロック (地図を当てない)。</summary>
+        internal const int OwnBit = 1 << 29;
+        internal bool WideMasks => IsShared && VariantCount > NarrowVariants;
+        /// <summary>頂点に入れる印: 描く色違い (ビット 0〜19。WideMasks なら 17 枚の組の中のビットと組の番号) とバイリニアで描く印。</summary>
+        internal int VertexMask(int r)
+        {
+            int win = r >> WindowShift;
+            r &= (1 << WindowShift) - 1;
+            long m = diceMasks != null && r < diceMasks.Length ? diceMasks[r] : 0;
+            int v = (int)m;
+            if (WideMasks && m != 0)
+            {
+                v = (int)(m >> (win * WindowBits) & ((1L << WindowBits) - 1)) | win << WindowBits;
+            }
+
+            return v | (IsOwnBlock(r) ? OwnBit : 0) | (IsBilinear(r) ? SpriteVariantBuilder.DiceLayout.BilinearBit : 0);
+        }
+
+        /// <summary>区間 r の四角形を、描く色違いの組ごとに分けた番号 (1 組で足りれば r だけ)。</summary>
+        internal IEnumerable<int> Windows(int r)
+        {
+            long m = WideMasks && diceMasks != null && r < diceMasks.Length ? diceMasks[r] : 0;
+            if (m == 0) yield return r;
+            for (int win = 0; m != 0; win++, m >>= WindowBits)
+                if ((m & ((1L << WindowBits) - 1)) != 0) yield return r | win << WindowShift;
+        }
+
+        /// <summary>VertexMask の印を、描く色違いのビットに戻す (0 = 全部)。</summary>
+        internal long MaskOfVertex(int v)
+        {
+            v &= ~SpriteVariantBuilder.DiceLayout.BilinearBit & ~OwnBit;
+            return WideMasks ? (long)(v & ((1 << WindowBits) - 1)) << ((v >> WindowBits) * WindowBits) : v;
+        }
         /// <summary>FSR 1 で描く倍率の上限。区間ごとの印が無い (0.88 以前に作った) セットは、保存してある値のまま描く。</summary>
         public float EasuScale => settings == null ? 0.99f
             : settings.easuUse == SVCEasuUse.Auto && (diceBilinear == null || diceBilinear.Length == 0) ? Mathf.Clamp(settings.easuMaxScale, 0.1f, 1f) : settings.EasuScale;

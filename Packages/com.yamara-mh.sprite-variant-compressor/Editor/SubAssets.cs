@@ -153,7 +153,7 @@ namespace SpriteVariantCompressor.Editor
             {
                 var t = Parse(names, pattern);
                 what = !pattern.Contains("(?<" + GroupName + ">") ? SVCLoc.T($"色違いの無い、別々の Sprite {names.Count} 個", $"{names.Count} separate sprites without color variants")
-                    : SVCLoc.T($"色違い {t.groups.Length} × Sprite {t.subs.Length}", $"{t.groups.Length} variants × {t.subs.Length} sprites") + (t.missing > 0 ? SVCLoc.T($" (画像の無い所 {t.missing})", $" ({t.missing} missing)") : "");
+                    : SVCLoc.T($"色違い {t.groups.Length} × Sprite {t.subs.Length}", $"{t.groups.Length} variants × {t.subs.Length} sprites") + (t.missing > 0 ? SVCLoc.T($" (画像の無い箇所 {t.missing})", $" ({t.missing} missing)") : "");
             }
 
             message = SVCLoc.T($"候補 {next + 1}/{cands.Count}: {what}。もう一度押すと、ほかの候補になります。", $"Candidate {next + 1}/{cands.Count}: {what}. Press again for another one.");

@@ -45,8 +45,11 @@ namespace SpriteVariantCompressor.Editor
             public Place place;
             /// <summary>元画像がなめらかな所か (グラデーション・単色)。</summary>
             public bool smooth;
+            /// <summary>もう色違い特有のブロックで描いている (範囲の半分より広い)。</summary>
+            public bool own;
         }
 
+        const int OwnMark = 0x80; // Places の、色違い特有のブロックの印
         internal const int Cell = 8, MaxSpots = 20, MaxPerVariant = 12;
         /// <summary>1 か所の広さの上限 (最も違うマスからのマスの数)。</summary>
         const int Reach = 5;
@@ -211,19 +214,20 @@ namespace SpriteVariantCompressor.Editor
             int ox = offset ? r.alignOffsets[k * 2] : 0, oy = offset ? r.alignOffsets[k * 2 + 1] : 0;
             for (int i = 0; i < rects.Length / S; i++)
             {
-                int mask = data.diceMasks != null && i < data.diceMasks.Length ? data.diceMasks[i] : 0;
+                long mask = data.diceMasks != null && i < data.diceMasks.Length ? data.diceMasks[i] : 0;
                 if (mask != 0 && (mask >> k & 1) == 0) continue;
                 int o = i * S, w = rects[o + 2], h = rects[o + 3], t = rects[o + 6];
                 if (w <= 0 || h <= 0) continue;
                 long ta = (long)SpriteVariantBuilder.DiceLayout.TexW(t, w) * SpriteVariantBuilder.DiceLayout.TexH(t, h), wa = (long)w * h;
                 var p = ta < wa ? Place.Shrunk : (t & SpriteVariantBuilder.DiceLayout.ReuseFlag) != 0 ? Place.Reused : ta > wa ? Place.Magnified : data.IsOwnBlock(i) ? Place.Own : Place.Plain;
-                if (p == Place.Plain) continue;
+                bool only = data.IsVariantOnly(i);
+                if (p == Place.Plain && !only) continue;
                 var v = data.VisibleRect(i);
                 int x0 = Mathf.Clamp(Mathf.RoundToInt((v.x + r.indexRect.x - ox) * sx), 0, W), x1 = Mathf.Clamp(Mathf.RoundToInt((v.xMax + r.indexRect.x - ox) * sx), 0, W);
                 int y0 = Mathf.Clamp(Mathf.RoundToInt((v.y + r.indexRect.y - oy) * sy), 0, H), y1 = Mathf.Clamp(Mathf.RoundToInt((v.yMax + r.indexRect.y - oy) * sy), 0, H);
                 for (int y = y0; y < y1; y++)
                     for (int x = x0; x < x1; x++)
-                        res[y * W + x] = (byte)p;
+                        res[y * W + x] = (byte)((byte)p | (only ? OwnMark : 0));
             }
 
             return res;
@@ -234,12 +238,14 @@ namespace SpriteVariantCompressor.Editor
         {
             int n = w * h;
             var votes = new int[5];
+            int own = 0;
             float[] A = new float[n * 3], B = new float[n * 3];
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
                 {
                     int i = y * w + x, p = (y0 + y) * W + x0 + x;
-                    votes[places[p]]++;
+                    votes[places[p] & ~OwnMark]++;
+                    if ((places[p] & OwnMark) != 0) own++;
                     // 灰色の背景に重ねる
                     float ga = 0.5f * (1 - o[p * 4 + 3]), gb = 0.5f * (1 - d[p * 4 + 3]);
                     ToLab(o[p * 4] + ga, o[p * 4 + 1] + ga, o[p * 4 + 2] + ga, A, i * 3);
@@ -247,6 +253,7 @@ namespace SpriteVariantCompressor.Editor
                 }
 
             s.place = (Place)Array.IndexOf(votes, votes.Max());
+            s.own = own * 2 > n;
             // 8 画素ごとの平均どうしの差 (色のずれ) と、画素ごとの差の平均
             double wide = 0, fine = 0, ea = 0, eb = 0;
             int cells = 0;
@@ -314,7 +321,7 @@ namespace SpriteVariantCompressor.Editor
 
         internal static string LookText(Spot s) => s.look switch
         {
-            Look.Color => s.smooth ? SVCLoc.T("なめらかな所の色がずれています", "Colors are off in a smooth area") : SVCLoc.T("色がずれています", "Colors are off"),
+            Look.Color => s.smooth ? SVCLoc.T("なめらかな箇所の色がずれています", "Colors are off in a smooth area") : SVCLoc.T("色がずれています", "Colors are off"),
             Look.Lost => SVCLoc.T("細かい模様や線が薄くなっています", "Fine patterns or lines got weaker"),
             Look.Noise => SVCLoc.T("元画像に無い点・ざらつきが付いています", "Dots or roughness that aren't in the original appeared"),
             _ => SVCLoc.T("線や形が、元画像と違っています", "Lines or shapes differ from the original"),
@@ -322,20 +329,21 @@ namespace SpriteVariantCompressor.Editor
 
         internal static string PlaceText(Spot s, SvcSetData data) => s.place switch
         {
-            Place.Shrunk => SVCLoc.T("縮小して記録した所です", "Stored shrunk"),
-            Place.Magnified => SVCLoc.T("拡大して記録した所です", "Stored magnified"),
-            Place.Reused => SVCLoc.T("別の所のブロックを使い回している所です", "Reuses a block from elsewhere"),
-            Place.Own => SVCLoc.T("この色違い専用のブロックです", "A block of this variant's own"),
+            Place.Reused when s.own => SVCLoc.T("ほかの箇所と同じ絵を使い回している、色違い特有のブロックです", "A variant-only block that reuses the same picture as elsewhere"),
+            Place.Shrunk => SVCLoc.T("縮小して記録した箇所です", "Stored shrunk"),
+            Place.Magnified => SVCLoc.T("拡大して記録した箇所です", "Stored magnified"),
+            Place.Reused => SVCLoc.T("別の箇所のブロックを使い回している箇所です", "Reuses a block from elsewhere"),
+            Place.Own => SVCLoc.T("色違い特有のブロックです", "A variant-only block"),
             _ => data.IsShared && s.variant != data.sharedBase
-                ? SVCLoc.T("基準の絵にカラーシフト区画を重ねて描いている所です", "Drawn from the base image through the color shift grid")
-                : SVCLoc.T("そのままの大きさで記録した所です", "Stored at its normal size"),
+                ? SVCLoc.T("基準の絵にカラーシフト区画を重ねて描いている箇所です", "Drawn from the base image through the color shift grid")
+                : SVCLoc.T("そのままの大きさで記録した箇所です", "Stored at its normal size"),
         };
 
         /// <summary>この違いに効きそうな項目を、効きやすい順に。その画像・設定で使えない項目は、画面の側で除く。</summary>
         internal static void Fixes(Spot s, SvcSetData data, SVCHelp.List l)
         {
             var c = l.s;
-            bool grid = data.IsShared && s.variant != data.sharedBase && s.place != Place.Own;
+            bool grid = data.IsShared && s.variant != data.sharedBase && !s.own;
             // まず、その所の記録のしかたに直接効くもの
             if (s.place == Place.Shrunk)
             {

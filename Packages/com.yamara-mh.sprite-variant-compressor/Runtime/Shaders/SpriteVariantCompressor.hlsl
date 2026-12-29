@@ -24,6 +24,8 @@ CBUFFER_START(UnityPerMaterial)
     float _Variant;         // バリアント番号 (SpriteRenderer は Renderer Shader User Value、uGUI は UV1 を足す)
 CBUFFER_END
 
+#define SVC_FLAG_WIDE     4u  // 色違いが 20 枚より多い (頂点の色違いの印を、17 枚ずつの組に分けて持つ)
+
 // 色違いごとのブロック: 頂点の UV の整数部に「この四角形を描く色違い」のビット (u: 0〜9 番、v: 10〜19 番) が入っている (0 = 全部)。
 // u が負なら「FSR 1 を使わずバイリニアで描く四角形」(u = −1 − 元の u)。拡大率によらず四角形ごとに選べる (データは増えない)。
 // uv.xy を元に戻し、uv.z に その印 (1 = バイリニア) を入れる。描かない色違いなら false
@@ -36,7 +38,11 @@ bool SVC_VariantVisible(inout float3 uvb, float variant)
     float2 hi = floor(uv * 0.5);
     uvb.xy = uv - hi * 2;
     uint mask = (uint)hi.x | ((uint)hi.y << 10);
-    return mask == 0 || ((mask >> (uint)(variant + 0.5)) & 1u) != 0;
+    if (mask == 0) return true;
+    uint v = (uint)(variant + 0.5);
+    // 色違いが 20 枚より多いセット: 下の 17 ビット = 17 枚の組の中の色違い、上の 3 ビット = 何組目か
+    if (((uint)_IndexParams.w & SVC_FLAG_WIDE) != 0u) return v / 17u == mask >> 17 && ((mask >> (v % 17u)) & 1u) != 0;
+    return ((mask >> v) & 1u) != 0;
 }
 
 // _IndexParams.w のフラグ (マテリアルごとの定数なので分岐しても負荷はほぼ増えない)

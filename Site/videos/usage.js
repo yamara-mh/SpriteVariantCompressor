@@ -261,7 +261,7 @@ const map = {
     const wrong = add(e, 'img', { class: 'at', src: assets.diff.src, alt: '', ...box });
     const groups = areaMap(e, assets, box, 0);
     const keys = [['shrunk', '#ff2626', '縮小', '低い解像度で記録'], ['magnified', '#4c86ff', '拡大', '高い解像度で記録'], ['source', '#1ad933', '共有元', '使い回す元の絵'],
-      ['reused', '#ffe61a', '共有先', '元の絵を使い回す所'], ['own', '#ffffff', '色違い特有', 'その色違いだけの絵']].map(([kind, color, name, about], i) => {
+      ['reused', '#ffe61a', '共有先', '元の絵を使い回す箇所'], ['own', '#ffffff', '色違い特有', 'その色違いだけの絵']].map(([kind, color, name, about], i) => {
       const k = add(e, 'div', { class: 'at', x: 650, y: 76 + i * 78, w: 520, h: 60 });
       add(k, 'div', { class: 'at', x: 0, y: 6, w: 30, h: 30, style: `border:6px solid ${color}` });
       text(k, name, 52, 0, 'big');
@@ -299,16 +299,16 @@ function zoomed(parent, x, y, size) {
 
 const fix = {
   id: 'fix',
-  title: '違う所を順に直す',
+  title: '違う箇所を順に直す',
   captions: [
-    [6.4, '「差の大きい所を探す」を押すと、元画像と違って見える所を、大きい順に見せます。'],
+    [6.4, '「差の大きい箇所を探す」を押すと、元画像と違って見える箇所を、大きい順に見せます。'],
     [5.0, '◀ ▶ で次の箇所へ。元画像、描画結果、差を並べて見比べます。', '左右の三角で次の箇所へ。元画像、描画結果、差を並べて見比べます。'],
     [7.0, 'その違いに効きそうな設定が、ボタンで並びます。押すと値が変わり、もう一度押すと戻ります。'],
-    [6.6, '１か所だけ直すなら「この所だけ拡大記録する」。最後にビルドすると、反映されます。'],
+    [6.6, '１か所だけ直すなら「この箇所だけ拡大記録する」。最後にビルドすると、反映されます。'],
   ],
   setup(root, assets) {
     const { el: e, build: go } = inspector(root, 40, 20, 1200, 680);
-    const find = button(e, '差の大きい所を探す', 24, 186, 1152, 60);
+    const find = button(e, '差の大きい箇所を探す', 24, 186, 1152, 60);
     const body = add(e, 'div', { class: 'at', x: 0, y: 176, w: 1200, h: 504 });
     button(body, '◀', 24, 0, 60, 40);
     const count = text(body, '', 100, 2, 'big');
@@ -328,8 +328,8 @@ const fix = {
     add(whole, 'img', { class: 'at', src: assets.pictures[0].src, alt: '', x: 0, y: 0, w: 350 });
     const frames = spots.map(([[x, y]]) => add(whole, 'div', { class: 'at', x: x * 350 - 32, y: y * 350 - 32, w: 64, h: 64 }));
     const why = text(body, '', 24, 346);
-    const fixes = [['拡大記録の基準:  0.02 → 0.01'], ['インデックスの圧縮:  ASTC 8x8 → ASTC 6x6'], ['この所だけ拡大記録する']].map(([s], i) => ({ s, el: button(body, s, 24, 384 + i * 40, 774, 36) }));
-    const mark = spot(e, 12, 554, 798, 122), done = text(body, '直そうとした所: 差が減りました', 826, 430);
+    const fixes = [['拡大記録の基準:  0.02 → 0.01'], ['インデックスの圧縮:  ASTC 8x8 → ASTC 6x6'], ['この箇所だけ拡大記録する']].map(([s], i) => ({ s, el: button(body, s, 24, 384 + i * 40, 774, 36) }));
+    const mark = spot(e, 12, 554, 798, 122), done = text(body, '直そうとした箇所: 差が減りました', 826, 430);
     const mouse = cursor(root, [[2.0, 620, 236, true], [8.0, 270, 216, true], [13.6, 420, 618, true], [15.6, 420, 618, true], [19.6, 420, 658, true], [22.2, 280, 156, true]]);
     return (t, at) => {
       const found = t >= 2.4, k = t < 8.0 ? 0 : 1;
