@@ -5,6 +5,10 @@
 </p>
 
 <p align="center">
+  <a href="https://yamara-mh.github.io/SpriteVariantCompressor/?v=intro"><b>▶ 40 秒でわかる解説動画を見る</b></a>
+</p>
+
+<p align="center">
   <img width="100%" src="Docs/images/hero.png" alt="色違い 5 枚が、インデックス 1 枚とパレット 5 つになる">
 </p>
 
