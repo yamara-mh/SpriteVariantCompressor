@@ -13,6 +13,7 @@ namespace SpriteVariantCompressor.Editor
     /// <item>拡大なしで作り、シェーダーと同じ計算で描き戻して、ブロックごとの元画像との誤差を測る。</item>
     /// <item>同じブロックの境目で作り直す。誤差の減りの見積もり ÷ 増える容量が基準 (magnifyLambda) 以上のブロックを拡大し
     /// (縦横・横だけ・縦だけ)、描き戻すと縮小の許容誤差を超えた縮小の所は通常の記録にする。</item>
+    /// <item>共有されていないブロックは、拡大のしかたを、実際に圧縮してみて選ぶ (ResolutionPick。色違いが 2 つ以上で、ASTC 8x8 以上のとき)。</item>
     /// <item>それも描き戻し、まだ崩れている所があれば直して作り直す (Repair。多くて RepairPasses 回)。崩れが一番少ないものを使う。</item>
     /// </list>
     /// </summary>
@@ -30,6 +31,11 @@ namespace SpriteVariantCompressor.Editor
             /// <summary>2 回目の指定 (画素ごと): 拡大の向き (bit 1 = 横、bit 2 = 縦) と、縮小しない所。</summary>
             public byte[] mag;
             public bool[] noShrink;
+            /// <summary>2 回目の指定: 圧縮してみて選んだ、区間ごとの記録のしかた (ResolutionPick)。</summary>
+            public List<DL.Pick> picks;
+            /// <summary>1 回目のパレット (null = パレットなし) と、その 1 辺のマスの数。</summary>
+            public Color32[] palette;
+            public int paletteGrid;
             /// <summary>手直しの magnify で拡大するように指定された範囲 (作業用の画像の画素。左下が原点)。</summary>
             public Rect[] asked;
             /// <summary>2 回目の指定: カラーシフトの専用のブロックを、拡大する所としない所で分けた範囲と、その倍率。</summary>
@@ -93,6 +99,9 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>FSR 1 で描くとき、ならして変わった量 (色違い 1 つあたりの RGB の差の 2 乗の和) がこれを超える画素が、ブロックのこの割合以上なら拡大しない。</summary>
         internal static double SmoothedPixel = 0.002, SmoothedShare = 0.1;
 
+        /// <summary>記録のしかたを、圧縮してみて選ぶ (ResolutionPick)。</summary>
+        internal static bool PickResolution = true;
+
         /// <summary>この設定で 2 回以上作るか。</summary>
         internal static bool Enabled(SpriteVariantBuildSettings s) =>
             s.magnifyComplexAreas && s.AllowsScaledAreas && s.diceBlockSize >= 0 &&
@@ -113,6 +122,8 @@ namespace SpriteVariantCompressor.Editor
                 if (d0 == null || !d0.IsDiced || fb.block <= 0 || fb.rects1 == null) return d0;
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 fb.rendered = RenderWork(d0);
+                fb.palette = SVCRender.DecodedOf(d0)?.palette;
+                fb.paletteGrid = d0.gridSize;
                 fb.betweenSeconds = sw.Elapsed.TotalSeconds;
                 fb.pass1 = false;
                 var d1 = build();
@@ -697,6 +708,44 @@ namespace SpriteVariantCompressor.Editor
                     err[Cell(px, py)] += e;
                 }
 
+                // そのまま記録した、共有されていないブロックは、記録のしかたを圧縮してみて選ぶ。1 枚だけのセットと、細かい圧縮 (6x6 以下) では
+                // 得にならない (測った組で容量が増えた)。試すときはバイリニアと 1 画素ののりしろで描き戻すので、
+                // 補間しないとき (Point) とのりしろのないときも使わない
+                var tried = new bool[nx * ny];
+                if (PickResolution && K > 1 && fb >= 8 && s.filterMode != SVCFilter.Point && !s.noPadding && s.ownPieces == null && f.units == null && recover <= 0)
+                {
+                    var chunks = new List<ResolutionPick.Chunk>();
+                    int run = 0;
+                    for (int i = 0; i < R; i++)
+                    {
+                        int o = i * DL.Stride;
+                        int px0 = f.rects1[o], py0 = f.rects1[o + 1], px1 = px0 + f.rects1[o + 2], py1 = py0 + f.rects1[o + 3];
+                        if (f.rects1[o + 6] != 0 || px0 < 0 || py0 < 0 || px1 > w || py1 > h) continue;
+                        for (int cy = (py0 - sy) / B; cy < ny && sy + cy * B < py1; cy++)
+                        {
+                            run++;
+                            for (int cx = (px0 - sx) / B; cx < nx && sx + cx * B < px1; cx++)
+                            {
+                                int c = cy * nx + cx, x0 = Math.Max(px0, sx + cx * B), y0 = Math.Max(py0, sy + cy * B), x1 = Math.Min(px1, sx + cx * B + B), y1 = Math.Min(py1, sy + cy * B + B);
+                                if (!ok[c] || fine[c] || damaged[c] || sharedIn[c] > 0 || Asked(f, x0, y0, x1, y1))
+                                {
+                                    run++;
+                                    continue;
+                                }
+
+                                double e = 0;
+                                for (int y = y0; y < y1; y++)
+                                    for (int x = x0; x < x1; x++) e += gain[y * w + x];
+                                tried[c] = true;
+                                chunks.Add(new ResolutionPick.Chunk { x0 = x0, y0 = y0, w = x1 - x0, h = y1 - y0, run = run, measured = e, gain = err[c] * rho });
+                            }
+                        }
+                    }
+
+                    f.picks = ResolutionPick.Choose(chunks, work, w, h, s, f, fb, bpp, fade, log);
+                    if (f.picks == null) Array.Clear(tried, 0, tried.Length);
+                }
+
                 // 帯ごとに左から: 得 − 増える容量 − 四角形が分かれる分 が一番大きい拡大のしかた (しない も含む)
                 for (int cy = 0; cy < ny; cy++)
                 {
@@ -722,7 +771,7 @@ namespace SpriteVariantCompressor.Editor
                             if (fine[c]) patterned++;
                             else repaired++;
                         }
-                        else if (ok[c] && err[c] > 0 && x1 > x0 && y1 > y0)
+                        else if (ok[c] && !tried[c] && err[c] > 0 && x1 > x0 && y1 > y0)
                         {
                             int cw = x1 - x0, ch = y1 - y0;
                             int mw = Math.Max(cw + 1, (int)Math.Round(cw * mf)), mh = Math.Max(ch + 1, (int)Math.Round(ch * mf));

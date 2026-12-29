@@ -165,6 +165,7 @@ namespace SpriteVariantCompressor.Editor
                     magnifyFactor = settings.MagnifyFactorFor(B),
                     magnifyPick = pinned ? mfb.mag : null,
                     noShrink = pinned ? mfb.noShrink : null,
+                    picks = pinned ? mfb.picks : null,
                     variantDiff = variantDiff, variantResidual = variantResidual, units = units, pm = pm, cache = shareCache,
                     edits = settings.ownEdits != null && settings.ownEdits.Count > 0 ? (settings.blockEdits ?? new List<SVCBlockEdit>()).Concat(settings.ownEdits).ToList() : settings.blockEdits,
                 };

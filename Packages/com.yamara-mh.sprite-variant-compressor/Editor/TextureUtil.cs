@@ -177,7 +177,7 @@ namespace SpriteVariantCompressor.Editor
             return result;
         }
 
-        static Color32[] CompressAndDecodeCore(Color32[] pixels, int width, int height, TextureFormat format,
+        internal static Color32[] CompressAndDecodeCore(Color32[] pixels, int width, int height, TextureFormat format,
             int quality, out string error, out byte[] compressed)
         {
             error = null;
