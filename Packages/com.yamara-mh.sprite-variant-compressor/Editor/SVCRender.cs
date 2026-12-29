@@ -11,7 +11,7 @@ namespace SpriteVariantCompressor.Editor
     internal static class SVCRender
     {
         /// <summary>描くために展開した中身。色違いごと・倍率ごとに展開し直さないように、セットごとに覚えておく (中身が入れ替わったら作り直す)。</summary>
-        sealed class Decoded
+        internal sealed class Decoded
         {
             public object[] of;
             public Color32[] index, palette;
@@ -21,7 +21,7 @@ namespace SpriteVariantCompressor.Editor
 
         static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SvcSetData, Decoded> DecodedSets = new System.Runtime.CompilerServices.ConditionalWeakTable<SvcSetData, Decoded>();
 
-        static Decoded DecodedOf(SvcSetData data)
+        internal static Decoded DecodedOf(SvcSetData data)
         {
             var of = new object[]
             {
