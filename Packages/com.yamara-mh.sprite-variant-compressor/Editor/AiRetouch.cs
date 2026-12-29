@@ -87,7 +87,7 @@ namespace SpriteVariantCompressor.Editor
                     int from = zooms.Count * i / parts, to = zooms.Count * (i + 1) / parts;
                     var show = whole.Concat(zooms.Skip(from).Take(to - from)).ToList();
                     return new Request { images = show, text = Instructions() + about + List(show) + (parts == 1 ? "" :
-                        "\n\n拡大図は、手分けして見るための一部。全体図は場所と周りをつかむために使い、答えるのは、この拡大図に写っている所だけ。" +
+                        "\n\n拡大図は、手分けして見るための一部。全体図は場所と周りをつかむために使い、答えるのは、この拡大図に写っている箇所だけ。" +
                         "ただし、文字やサインが拡大図の端で切れているときは、全体図で続きを確かめ、切れた先も含めた全体を囲む。") };
                 }).ToArray();
                 var compare = Compare(sourcePaths, src[0], W, H, settings, mine, dir);

@@ -279,7 +279,7 @@ namespace SpriteVariantCompressor.Editor
             string json = JsonUtility.ToJson(hs).Replace("\"presetGuid\":\"\",\"lockedFields\":[],\"autoBounds\":[],", "").Replace("\"useSkinning\":false,", "");
             // 持ち方は、決まった結果だけを見る
             json = MethodFields.Replace(json, "").Replace("\"sourceAntialias\":0,", "").Replace("\"leaveFsrToScreen\":false,", "").Replace("\"optimizeEnabled\":true,", "").Replace("\"optimizeEnabled\":false,", "");
-            if (UsesShared(settings, sourcePaths.Count)) json += "shift3"; // カラーシフトで作られるものが変わった版 (カラーパレットのセットは作り直しにしない)
+            if (UsesShared(settings, sourcePaths.Count)) json += "shift4"; // カラーシフトで作られるものが変わった版 (カラーパレットのセットは作り直しにしない)
             else json = SharedFields.Replace(json, "");
             if (settings.HasBase && !UsesShared(settings, sourcePaths.Count)) json += "addon2"; // カラーパレットの追加の色違いだけ、作られるものが変わった版
             h.Append(json);
@@ -868,6 +868,19 @@ namespace SpriteVariantCompressor.Editor
                 if (MeasuredRefine.Current != null && MeasuredRefine.Current.asked == null)
                     MeasuredRefine.Current.asked = Enumerable.Range(0, K).SelectMany(k => Retouch.Magnify(Whi, Hhi, settings.retouch, k).Select(r => new Rect(
                         r.x * Ws / Whi + (alignOx?[k] ?? 0) - crop.x, (float)(Hhi - r.yMax) * Hs / Hhi + (alignOy?[k] ?? 0) - crop.y, (float)r.width * Ws / Whi, (float)r.height * Hs / Hhi))).ToArray();
+                // 手直しの own: この色違い専用のブロックにする (縮小の記録はブロックごと使うので、しないようにする)
+                settings.ownEdits = plain || K < 2 || K > DiceLayout.MaxVariantBlocks ? null : Enumerable.Range(0, K).SelectMany(k => Retouch.Rects("own", Whi, Hhi, settings.retouch, k).Select(r =>
+                {
+                    float kx = Ws / (float)Whi, ky = Hs / (float)Hhi, dx = (alignOx?[k] ?? 0) - crop.x, dy = (alignOy?[k] ?? 0) - crop.y;
+                    int x0 = Mathf.Clamp(Mathf.FloorToInt(r.xMin * kx + dx), 0, cwW - 1), y0 = Mathf.Clamp(Mathf.FloorToInt((Hhi - r.yMax) * ky + dy), 0, chW - 1);
+                    int x1 = Mathf.Clamp(Mathf.CeilToInt(r.xMax * kx + dx), x0 + 1, cwW), y1 = Mathf.Clamp(Mathf.CeilToInt((Hhi - r.yMin) * ky + dy), y0 + 1, chW);
+                    return new SVCBlockEdit { kind = SVCEditKind.VariantOwn, variant = k, x = x0, y = y0, w = x1 - x0, h = y1 - y0 };
+                })).SelectMany(e =>
+                {
+                    var keep = e.Clone();
+                    (keep.kind, keep.on, keep.variant) = (SVCEditKind.Shrink, false, -1);
+                    return new[] { e, keep };
+                }).ToList();
                 // 等倍・縮小の記録も waifu2x に合わせるか。拡大記録を選ぶ 1 回目 (崩れを見るためだけに作る) では、合わせてずれた分を崩れに数えないように、しない
                 bool hintAll = settings.upscaleHint > 0 && bi == null && settings.filterMode != SVCFilter.Point && !judgeOnly && (long)Whi * Hhi * K <= UpscaleChoicePixels;
                 bool useHint = hintAll || settings.upscaleHint > 0 && settings.magnifyComplexAreas && bi == null && settings.filterMode != SVCFilter.Point;
@@ -929,7 +942,7 @@ namespace SpriteVariantCompressor.Editor
                     float mirrorDE = settings.reuseBlocks && settings.meshType != SVCMeshType.FullRect ? settings.optimizeMirrorDeltaE : 0f;
                     if (settings.optimizeSmoothDeltaE > 0 || mirrorDE > 0) src = OptimizeImages(src, cwW, chW, settings.optimizeSmoothDeltaE, mirrorDE, mirrorAreaW);
                     if (settings.optimizeSmoothDeltaE > 0 && LastGentleShare >= GentleShare)
-                        log.AppendLine(SVCLoc.T($"  最適加工: なだらかなグラデーションが多い ({LastGentleShare:P0}) ので、その所の細かな揺れ (ディザの役) は均さなかった",
+                        log.AppendLine(SVCLoc.T($"  最適加工: なだらかなグラデーションが多い ({LastGentleShare:P0}) ので、その箇所の細かな揺れ (ディザの役) は均さなかった",
                             $"  optimization: mostly gentle gradients ({LastGentleShare:P0}), so their fine variation (acting as dither) was kept"));
                     if (settings.RemovesStray)
                     {
@@ -1021,7 +1034,7 @@ namespace SpriteVariantCompressor.Editor
                     if (!plain && K >= 2 && K <= DiceLayout.MaxVariantBlocks &&
                         settings.meshType != SVCMeshType.FullRect && settings.diceBlockSize >= 0)
                     {
-                        Progress(SVCLoc.T("色違いごとに違う所を検出中", "Detecting per-variant blocks"), 0.03f);
+                        Progress(SVCLoc.T("色違いごとに違う箇所を検出中", "Detecting per-variant blocks"), 0.03f);
                         int wn = cwW * chW;
                         var wxf = new float[wn * K * 4];
                         var wop = new List<int>();
@@ -1259,7 +1272,7 @@ namespace SpriteVariantCompressor.Editor
                     for (int p = 0; p < N; p++)
                     {
                         int r = piece[p];
-                        int m = r >= 0 ? dice.MaskOf(r) : 0;
+                        long m = r >= 0 ? dice.MaskOf(r) : 0;
                         for (int k = 0; k < KR; k++) care[p * KR + k] = DiceLayout.InMask(m, k) ? 1f : 0f;
                     }
                 }
@@ -2311,7 +2324,7 @@ namespace SpriteVariantCompressor.Editor
                                    SVCFormats.PaletteBytes(G, KR, steps[i - 1]) - palB0 <= budget) i--;
                             if (i != i0)
                                 palNote = SVCLoc.T(
-                                    $"パレットの圧縮 {SVCFormats.Label(steps[i0])} ではなめらかな所に境目の線が増える ({Eval(steps[i0]).Value.bands:P2}。無圧縮 {refE.Value.bands:P2}) ため、{SVCFormats.Label(steps[i])} で作りました (形式を「固定する」と、選んだ形式のままにします)。",
+                                    $"パレットの圧縮 {SVCFormats.Label(steps[i0])} ではなめらかな箇所に境目の線が増える ({Eval(steps[i0]).Value.bands:P2}。無圧縮 {refE.Value.bands:P2}) ため、{SVCFormats.Label(steps[i])} で作りました (形式を「固定する」と、選んだ形式のままにします)。",
                                     $"Palette compression {SVCFormats.Label(steps[i0])} adds lines in smooth areas ({Eval(steps[i0]).Value.bands:P2}; uncompressed {refE.Value.bands:P2}), so {SVCFormats.Label(steps[i])} was used (lock the format to keep your choice).");
                         }
                         else if (Ok(steps[i]))
@@ -2651,10 +2664,10 @@ namespace SpriteVariantCompressor.Editor
                     {
                         double a = (double)qr[r * S7 + 2] * qr[r * S7 + 3];
                         int t = qr[r * S7 + 6];
-                        int m = data.diceMasks != null && r < data.diceMasks.Length ? data.diceMasks[r] : 0;
+                        long m = data.diceMasks != null && r < data.diceMasks.Length ? data.diceMasks[r] : 0;
                         double ar = DiceLayout.AreaRatio(qr, r);
                         if (ar > 1) magnified += a;
-                        if (m != 0 && (m & (m - 1)) == 0)
+                        if (data.IsVariantOnly(r))
                         {
                             alt += a;
                             report.variantBlocks++;

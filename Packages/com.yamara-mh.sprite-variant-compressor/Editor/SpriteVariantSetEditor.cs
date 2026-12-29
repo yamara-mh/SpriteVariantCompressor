@@ -86,7 +86,7 @@ namespace SpriteVariantCompressor.Editor
             if (data.HasParts)
                 EditorGUILayout.LabelField(SVCLoc.T($"サブアセット {data.parts.Length}: ", $"{data.parts.Length} sub-assets: ") + string.Join(", ", data.parts.Select(p => p.name)), EditorStyles.wordWrappedMiniLabel);
             if (data.HasParts && data.partMissing != null && data.partMissing.Length > 0)
-                EditorGUILayout.LabelField(SVCLoc.T("画像が無く、ほかの色違いの絵を使った所: ", "No image (another variant's is used): ") + string.Join(", ", data.partMissing), EditorStyles.wordWrappedMiniLabel);
+                EditorGUILayout.LabelField(SVCLoc.T("画像が無く、ほかの色違いの絵を使った箇所: ", "No image (another variant's is used): ") + string.Join(", ", data.partMissing), EditorStyles.wordWrappedMiniLabel);
             EditorGUILayout.Space();
             _panel.DrawDiffTour(data);
             EditorGUILayout.Space();
@@ -240,7 +240,7 @@ namespace SpriteVariantCompressor.Editor
             new LocText("共有元", "Source", "ブロックの共有元 (緑)。カーソルを合わせると共有先に線を引きます", "Shared-block sources (green). Hover to draw lines to where they are reused"),
             new LocText("共有先", "Reuse", "ブロックの共有先 (黄)。カーソルを合わせると共有元に線を引きます", "Reused blocks (yellow). Hover to draw a line to the source"),
             new LocText("目安未満", "Below ref.", "目安の画質を下回っている区画 (6 × 6。紫 #FF00FF)", "6 × 6 areas below the reference quality (purple #FF00FF)"),
-            new LocText("色違い特有", "Per-variant", "その色違いだけのブロック (白)。ほかの色違いは同じ所に共通のブロックを使うか、共通のブロックの代わりに共有します。色違い特有のブロックは共有・縮小・拡大をしません",
+            new LocText("色違い特有", "Per-variant", "その色違いだけのブロック (白)。ほかの色違いは同じ箇所に共通のブロックを使うか、共通のブロックの代わりに共有します。色違い特有のブロックは共有・縮小・拡大をしません",
                 "Blocks used only by that variant (white). The other variants use a common block at the same place, or share another block instead. Per-variant blocks aren't shared, shrunk or magnified"),
         };
 
@@ -268,7 +268,7 @@ namespace SpriteVariantCompressor.Editor
             float worst = Mathf.Max(r.bandRatio);
             float limit = SpriteVariantAutoTuner.BandLimitFor(r.baselineBandRatio != null && r.baselineBandRatio.Length > 0 ? Mathf.Max(r.baselineBandRatio) : 0f);
             EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("グラデーションの境目線", "Lines in gradients"),
-                    SVCLoc.T("元画像がなめらかな所のうち、描画結果だけに ΔE 3 を超える段差のある画素の割合 (色違いごと)",
+                    SVCLoc.T("元画像がなめらかな箇所のうち、描画結果だけに ΔE 3 を超える段差のある画素の割合 (色違いごと)",
                         "Share of smooth pixels of the original where only the result has a step above ΔE 3 (per variant)")),
                 new GUIContent(string.Join(" / ", r.bandRatio.Select(v => $"{v * 100:0.00} %")) + SVCLoc.T($"  (上限の目安 {limit * 100:0.0} %)", $"  (suggested limit {limit * 100:0.0} %)")));
             if (worst > limit)
@@ -342,7 +342,7 @@ namespace SpriteVariantCompressor.Editor
 
             EditorGUILayout.Space(4);
             EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("区画のマップ", "Area map"),
-                    SVCLoc.T("色違いの元画像に、縮小・拡大・共有・目安を下回る所を枠で示します。共有元・共有先にカーソルを合わせると、対応するブロックに線を引きます。画像をクリックすると、元画像 → 描画結果 → 元画像との差 の順に切り替えます。描画結果は、.svcset のインデックス (圧縮済み) ・パレットから、シェーダーと同じ計算で等倍に描いたもの (バイリニア・縮小記録の引き伸ばし・パレットの位置の丸めなどを含む。保存せず、表示するときに作る) で、どれも同じ表示のしかた (画素をそのまま、または「なめらか」) で並べるので、加工・設定の違いだけを見比べられます。差は、元画像との色の差を 4 倍にして赤で示します (灰色の背景に重ねた見た目の差)。",
+                    SVCLoc.T("色違いの元画像に、縮小・拡大・共有・目安を下回る箇所を枠で示します。共有元・共有先にカーソルを合わせると、対応するブロックに線を引きます。画像をクリックすると、元画像 → 描画結果 → 元画像との差 の順に切り替えます。描画結果は、.svcset のインデックス (圧縮済み) ・パレットから、シェーダーと同じ計算で等倍に描いたもの (バイリニア・縮小記録の引き伸ばし・パレットの位置の丸めなどを含む。保存せず、表示するときに作る) で、どれも同じ表示のしかた (画素をそのまま、または「なめらか」) で並べるので、加工・設定の違いだけを見比べられます。差は、元画像との色の差を 4 倍にして赤で示します (灰色の背景に重ねた見た目の差)。",
                         "Frames on each variant's source image show shrunk, magnified, shared and below-reference areas. Hover over a shared block to draw lines to its counterparts. Click an image to cycle original → rendered → difference. Rendered is drawn at 1:1 with the shader's math (bilinear, stretching shrunk areas, palette snapping, etc.), and all views are shown the same way (raw pixels or \"Smooth\"), so only the processing and settings differ. Difference shows the color difference from the original ×4 in red (as composited over gray).")),
                 EditorStyles.miniBoldLabel);
             using (new EditorGUILayout.HorizontalScope())
@@ -438,7 +438,7 @@ namespace SpriteVariantCompressor.Editor
                     Rect ToGui(float x, float y, float w, float h) =>
                         new Rect(rect.x + (ir.x + x) * px, rect.yMax - (ir.y + y + h) * py, w * px, h * py);
 
-                    int mask = 1 << k;
+                    long mask = 1L << k;
                     bool Visible(int i) => data.diceMasks == null || i >= data.diceMasks.Length || data.diceMasks[i] == 0 || (data.diceMasks[i] & mask) != 0;
                     int hover = -1;
                     (string text, Vector2 pos)? belowTip = null;
@@ -469,7 +469,7 @@ namespace SpriteVariantCompressor.Editor
                     // 色違い特有のブロック (この色違いだけが描く)
                     if (MapShow[5] && data.diceMasks != null)
                         for (int i = 0; i < R && i < data.diceMasks.Length; i++)
-                            if (data.diceMasks[i] == mask && (!data.IsShared || data.IsOwnBlock(i)))
+                            if ((data.diceMasks[i] & mask) != 0 && data.IsVariantOnly(i))
                                 Frame(ToGui(data.VisibleRect(i).x, data.VisibleRect(i).y, data.VisibleRect(i).width, data.VisibleRect(i).height), MapColors[5], 1);
 
                     if (cells && MapShow[4])
@@ -737,8 +737,13 @@ namespace SpriteVariantCompressor.Editor
                             new GUIContent($"{r.lz4BeforeRdo / 1024f:F1} KB → {r.lz4AfterRdo / 1024f:F1} KB  ({r.rdoBlocks})"));
                     if (r.variantBlocks > 0)
                         EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("色違いごとのブロック", "Per-variant blocks"),
-                                SVCLoc.T("色違いごとに大きく違う所 (表情差分など) に足した、その色違い専用のブロックの数と、面積の割合 (共通の区間の面積に対して)", "Number of variant-only blocks added where a variant differs a lot (e.g. facial expressions), and their area share (of the shared spans' area)")),
+                                SVCLoc.T("色違いごとに大きく違う箇所 (表情差分など) に足した、その色違い専用のブロックの数と、面積の割合 (共通の区間の面積に対して)", "Number of variant-only blocks added where a variant differs a lot (e.g. facial expressions), and their area share (of the shared spans' area)")),
                             new GUIContent($"{r.variantBlocks}  ({Pct(r.variantBlockAreaRatio)})"));
+                    if (r.ownPictures > 0 && r.ownPlaces > r.ownPictures)
+                        EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("色違い特有の使い回し", "Reused variant-only pictures"),
+                                SVCLoc.T("同じ絵 (トランプの記号・数字など) は 1 つだけ記録して、ほかの色違い・ほかの位置・反転した向きでも使います。記録した絵の数 → 描く箇所の数 (全部の色違いの合計)",
+                                    "The same picture (e.g. the suits and numbers of playing cards) is stored once and used in other variants, positions and flipped directions. Stored pictures → places drawn (all variants together)")),
+                            new GUIContent($"{r.ownPictures} → {r.ownPlaces}"));
                 }
 
                 if (data.IsShared)
@@ -1005,9 +1010,9 @@ namespace SpriteVariantCompressor.Editor
             }
 
             Row("1 画素の読み込み", "Reads per pixel",
-                "1 画素を描くのに読むテクスチャの回数 (等倍で描くとき。標準はバイリニア 1 回。GPU が 4 画素をまとめて読む)。こちらはインデックスを色にしてから混ぜます。バイリニアでは、インデックスを Gather で 2 回 (X と Y を 4 画素ぶん) 読み、4 画素が同じ値の所 (ベタ塗り) はパレットを 1 回、違う所は 4 回読みます (Gather が使えない GPU ではインデックスも 4 回)。ポイントはそれぞれ 1 回。縮小表示・拡大表示では減ることがあります。" +
-                (r.uniformQuads >= 0 ? $" 4 画素が同じ値の所: {r.uniformQuads * 100:0} %。" : "") +
-                (data.plain ? $"\n\n色違いなしのセットは、バイリニアなら標準と同じ 1 回です (半透明の輪郭だけ 4 回多く読みます)。FSR 1 で描く所は 12 回: 縮小率が 1 未満だと、等倍でも引き伸ばして描くので使われます (面積の {easu * 100:0} %)。" : ""),
+                "1 画素を描くのに読むテクスチャの回数 (等倍で描くとき。標準はバイリニア 1 回。GPU が 4 画素をまとめて読む)。こちらはインデックスを色にしてから混ぜます。バイリニアでは、インデックスを Gather で 2 回 (X と Y を 4 画素ぶん) 読み、4 画素が同じ値の箇所 (ベタ塗り) はパレットを 1 回、違う箇所は 4 回読みます (Gather が使えない GPU ではインデックスも 4 回)。ポイントはそれぞれ 1 回。縮小表示・拡大表示では減ることがあります。" +
+                (r.uniformQuads >= 0 ? $" 4 画素が同じ値の箇所: {r.uniformQuads * 100:0} %。" : "") +
+                (data.plain ? $"\n\n色違いなしのセットは、バイリニアなら標準と同じ 1 回です (半透明の輪郭だけ 4 回多く読みます)。FSR 1 で描く箇所は 12 回: 縮小率が 1 未満だと、等倍でも引き伸ばして描くので使われます (面積の {easu * 100:0} %)。" : ""),
                 "Texture reads to draw one pixel (at 1:1; standard: one bilinear sample, the GPU reads the 4 pixels at once). Here indices are turned into colors before blending. With Bilinear the index is read with 2 gathers (X and Y of 4 pixels), and the palette once where all 4 pixels match (flat areas) or 4 times otherwise (4 index reads on GPUs without gather). Point: 1 each. Fewer when minified or magnified." +
                 (r.uniformQuads >= 0 ? $" Matching 4 pixels: {r.uniformQuads * 100:0} %." : "") +
                 (data.plain ? $"\n\nSets without variants need one read with Bilinear, like the standard (4 more only on translucent edges). FSR 1 reads 12 texels; with a downscale below 1 it is used even at 1:1, since the image is stretched ({easu * 100:0} % of the area)." : ""),

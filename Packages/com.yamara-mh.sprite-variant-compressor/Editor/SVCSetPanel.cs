@@ -346,7 +346,7 @@ namespace SpriteVariantCompressor.Editor
 
             if (settings.HasBase)
                 EditorGUILayout.HelpBox(ColorMethod.BaseIsShift(settings.baseSetGuid)
-                    ? SVCLoc.T("カラーシフトの追加の色違いとして作ります。基準の絵はベースのセットのものを使い、カラーシフト区画だけを作ります。専用のブロックは持てないので、ベースと模様や形の違う所は崩れます。自動調整はしません。灰色の項目はベースと同じになります。",
+                    ? SVCLoc.T("カラーシフトの追加の色違いとして作ります。基準の絵はベースのセットのものを使い、カラーシフト区画だけを作ります。専用のブロックは持てないので、ベースと模様や形の違う箇所は崩れます。自動調整はしません。灰色の項目はベースと同じになります。",
                         "Builds Color Shift add-on variants: the base set's base image is shared and only the color shift grid are made. Add-ons can't have their own blocks, so places whose pattern or shape differs from the base break. Auto-tune is not used. Grayed-out items follow the base.")
                     : SVCLoc.T("追加の色違いとして作ります。インデックス画像はベースのセットのものを使い、パレットだけを作ります。灰色の項目はベースと同じになります。",
                     "Builds add-on variants: the base set's index image is shared and only palettes are made. Grayed-out items follow the base."), MessageType.Info);

@@ -15,7 +15,8 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>
         /// erase = 汚れを消す (まわりの色・線をつないで埋める) / flatten = ディザ・ざらつきを均す / smooth = 階段・点線になった輪郭を、線の向きを自動で求めてならす /
         /// line = (x, y)〜(x2, y2) の線に沿ってならす / paint = 1 色で塗る / clone = 別の所から写す / emphasize = 小さな文字・点を、背景との差を強めてはっきりさせる / keep = 自動の線ならしをしない /
-        /// magnify = 絵は変えず、そこのブロックを拡大記録する (「複雑な箇所を拡大記録」がオンのとき)
+        /// magnify = 絵は変えず、そこのブロックを拡大記録する (「複雑な箇所を拡大記録」がオンのとき) /
+        /// own = 絵は変えず、そこを色違い variant 特有のブロックにする
         /// </summary>
         public string tool = "erase";
         public float x, y;
@@ -39,8 +40,8 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>誰が入れたか (ai = ビルドのときに AI が入れた。AI に頼み直すと入れ替わる)。</summary>
         public string by = "";
 
-        /// <summary>元画像の色を変える道具か (keep・magnify は記録のしかただけを変える)。</summary>
-        internal bool Paints => tool != "keep" && tool != "magnify";
+        /// <summary>元画像の色を変える道具か (keep・magnify・own は記録のしかただけを変える)。</summary>
+        internal bool Paints => tool != "keep" && tool != "magnify" && tool != "own";
 
         public SVCRetouch Clone() => (SVCRetouch)MemberwiseClone();
     }
@@ -48,7 +49,7 @@ namespace SpriteVariantCompressor.Editor
     /// <summary>元画像の手直しの計算。</summary>
     internal static class Retouch
     {
-        static readonly string[] Tools = { "erase", "flatten", "smooth", "line", "paint", "clone", "emphasize", "keep", "magnify" };
+        static readonly string[] Tools = { "erase", "flatten", "smooth", "line", "paint", "clone", "emphasize", "keep", "magnify", "own" };
 
         /// <summary>おかしな指定の説明 (null = 問題なし)。</summary>
         internal static string Check(SVCRetouch r, int W, int H)
@@ -125,8 +126,11 @@ namespace SpriteVariantCompressor.Editor
         }
 
         /// <summary>拡大記録するように指定された範囲 (画像座標)。</summary>
-        internal static IEnumerable<RectInt> Magnify(int W, int H, IList<SVCRetouch> items, int k) =>
-            (items ?? Array.Empty<SVCRetouch>()).Where(r => r.tool == "magnify" && (r.variant < 0 || r.variant == k) && Check(r, W, H) == null)
+        internal static IEnumerable<RectInt> Magnify(int W, int H, IList<SVCRetouch> items, int k) => Rects("magnify", W, H, items, k);
+
+        /// <summary>道具 tool で指定された範囲 (画像座標)。</summary>
+        internal static IEnumerable<RectInt> Rects(string tool, int W, int H, IList<SVCRetouch> items, int k) =>
+            (items ?? Array.Empty<SVCRetouch>()).Where(r => r.tool == tool && (r.variant < 0 || r.variant == k) && Check(r, W, H) == null)
             .Select(r => new RectInt((int)r.x, (int)r.y, Math.Min(r.w, W - (int)r.x), Math.Min(r.h, H - (int)r.y)));
 
         static float Dist(Vector4 a, Vector4 b) => (a - b).magnitude * 0.57735f;

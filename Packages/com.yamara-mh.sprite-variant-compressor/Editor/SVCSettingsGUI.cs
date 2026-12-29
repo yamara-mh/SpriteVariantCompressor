@@ -289,7 +289,7 @@ namespace SpriteVariantCompressor.Editor
                 var old = settings.filterMode;
                 settings.filterMode = (SVCFilter)EditorGUILayout.IntPopup(l, (int)settings.filterMode,
                     new[] { new GUIContent(SVCLoc.T("バイリニア (4 画素を混ぜる)", "Bilinear (blend 4 pixels)")), new GUIContent(SVCLoc.T("ポイント (補間なし)", "Point (no filter)")),
-                        new GUIContent(SVCLoc.T("FSR 1 (拡大する所の境目をくっきり)", "FSR 1 (crisp edges where magnified)")) },
+                        new GUIContent(SVCLoc.T("FSR 1 (拡大する箇所の境目をくっきり)", "FSR 1 (crisp edges where magnified)")) },
                     new[] { (int)SVCFilter.Bilinear, (int)SVCFilter.Point, (int)SVCFilter.Easu });
                 if (settings.filterMode != old) OnFilterChanged(settings, old);
             }, after: () => PaddingInfo(settings));
@@ -966,7 +966,7 @@ namespace SpriteVariantCompressor.Editor
             int near = SVCFormats.FitPalette(g, settings.paletteFormat);
             using (new EditorGUILayout.HorizontalScope())
             {
-                EditorGUILayout.HelpBox(SVCLoc.T($"パレットの大きさ {g} は、パレットの圧縮 (ASTC {b}x{b}) のブロックの倍数ではありません。{stride} x {stride} 分の容量を使い、余った所は使われません。",
+                EditorGUILayout.HelpBox(SVCLoc.T($"パレットの大きさ {g} は、パレットの圧縮 (ASTC {b}x{b}) のブロックの倍数ではありません。{stride} x {stride} 分の容量を使い、余った箇所は使われません。",
                     $"Palette size {g} is not a multiple of the palette compression block (ASTC {b}x{b}). It costs {stride} x {stride} and the extra cells are unused."), MessageType.Info);
                 if (GUILayout.Button(SVCLoc.T($"{near} にする", $"Use {near}"), GUILayout.Width(80), GUILayout.Height(38)))
                 {
@@ -1068,7 +1068,7 @@ namespace SpriteVariantCompressor.Editor
             var s = Effective;
             if (s.downscale >= 1f) return;
             EditorGUILayout.HelpBox(SVCLoc.T(
-                $"{s.downscale:0.##} 倍に縮小して作り、表示の大きさが変わらないよう Pixels Per Unit も {s.downscale:0.##} 倍にします。拡大記録のブロックは元の解像度の画像から作るので、細かい所は拡大記録で取り戻せます (今の倍率 {s.MagnifyFactorFor(BlockSide(s)):0.##}。元の解像度は {1f / s.downscale:0.##} 倍)。画質は元画像の大きさで描いて元画像と比べるので、縮小しすぎると画質の判定が下がります。",
+                $"{s.downscale:0.##} 倍に縮小して作り、表示の大きさが変わらないよう Pixels Per Unit も {s.downscale:0.##} 倍にします。拡大記録のブロックは元の解像度の画像から作るので、細かい箇所は拡大記録で取り戻せます (今の倍率 {s.MagnifyFactorFor(BlockSide(s)):0.##}。元の解像度は {1f / s.downscale:0.##} 倍)。画質は元画像の大きさで描いて元画像と比べるので、縮小しすぎると画質の判定が下がります。",
                 $"Built at {s.downscale:0.##}x, with Pixels Per Unit scaled by {s.downscale:0.##} so the display size stays the same. Magnified blocks are made from the original-resolution image, so magnify recording restores fine detail (factor now {s.MagnifyFactorFor(BlockSide(s)):0.##}; the original resolution is {1f / s.downscale:0.##}x). Quality is measured by drawing at the original size against the original, so downscaling too far lowers it."), MessageType.None);
         }
 

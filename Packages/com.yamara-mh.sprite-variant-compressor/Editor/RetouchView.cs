@@ -67,8 +67,8 @@ namespace SpriteVariantCompressor.Editor
             int K = data.VariantCount;
             if (data.isPreview || list == null || K == 0 || !list.Any(r => r.tool != "keep")) return;
             EditorGUILayout.Space(4);
-            s_open = EditorGUILayout.Foldout(s_open, new GUIContent(SVCLoc.T($"手直しした所の拡大 ({list.Count(r => r.tool != "keep")} か所)", $"Retouched spots, enlarged ({list.Count(r => r.tool != "keep")})"),
-                SVCLoc.T("元画像を手直しした所だけを拡大して、手直し前・手直し後・描画結果を並べます。絵は保存せず、開いている間だけ作ります。",
+            s_open = EditorGUILayout.Foldout(s_open, new GUIContent(SVCLoc.T($"手直しした箇所の拡大 ({list.Count(r => r.tool != "keep")} か所)", $"Retouched spots, enlarged ({list.Count(r => r.tool != "keep")})"),
+                SVCLoc.T("元画像を手直しした箇所だけを拡大して、手直し前・手直し後・描画結果を並べます。絵は保存せず、開いている間だけ作ります。",
                     "Shows only the retouched spots, enlarged: before, after and rendered. Nothing is saved; the pictures are made only while this is open.")), true);
             if (!s_open) return;
 

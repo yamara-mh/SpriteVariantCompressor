@@ -287,6 +287,8 @@ namespace SpriteVariantCompressor.Editor
         internal bool AsksShift => EffectiveMethod == SVCColorMethod.Shift;
         // ビルド中だけ使う: 自動判定の結果 (ColorMethod.Resolve が決める) と、自動でカラーシフトにしたときに変えた項目の元の値
         [NonSerialized] internal bool? useShift, askedMagnify;
+        // ビルド中だけ使う: 手直しの own (色違い特有にする所) を、作業用の画像の座標のブロックの指定に直したもの
+        [NonSerialized] internal List<SVCBlockEdit> ownEdits;
         [NonSerialized] internal float[] askedOptimize;
         [NonSerialized] internal bool askedPlain; // 単純描画がオンだが、使えないのでオフとして作っている (PlainDrawing)
         public int sharedTolerance = 5;    // 目立ち度 (FLIP、%) がこれを超えるブロックは、その絵の専用にする。小さいほどきれいで大きい

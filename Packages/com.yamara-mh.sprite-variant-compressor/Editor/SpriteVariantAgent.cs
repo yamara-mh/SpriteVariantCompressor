@@ -120,7 +120,7 @@ namespace SpriteVariantCompressor.Editor
                 var img = WorkToImage(d, b.x, b.y + b.h - 1);
                 b.imgX = img.x;
                 b.imgY = img.y;
-                int mask = d.diceMasks != null && i < d.diceMasks.Length ? d.diceMasks[i] : 0;
+                long mask = d.diceMasks != null && i < d.diceMasks.Length ? d.diceMasks[i] : 0;
                 if (mask != 0) b.variants = string.Join(",", Enumerable.Range(0, d.VariantCount).Where(k => (mask >> k & 1) != 0));
                 if (shared)
                 {
@@ -140,10 +140,10 @@ namespace SpriteVariantCompressor.Editor
             return list.ToArray();
         }
 
-        static int FirstVariant(int mask)
+        static int FirstVariant(long mask)
         {
             if (mask == 0) return 0;
-            for (int k = 0; k < 32; k++)
+            for (int k = 0; k < 63; k++)
                 if ((mask >> k & 1) != 0) return k;
             return 0;
         }
