@@ -184,12 +184,24 @@ namespace SpriteVariantCompressor.Editor
     /// <summary>インスペクタの表示 (品質レポート・区画のマップなど)。</summary>
     public static class SVCInspectorGUI
     {
+        const int FoldMany = 6; // 色違いがこれより多いセットでは、一度も開け閉めしていない見出しを畳んでおく
+
+        /// <summary>色違いの数だけ長くなる項目の見出し。クリックで開け閉めし、状態を (どのセットでも同じに) 覚える。</summary>
+        static bool Fold(string key, GUIContent title, int count)
+        {
+            key = "SpriteVariantCompressor.Open." + key;
+            bool open = EditorPrefs.HasKey(key) ? EditorPrefs.GetBool(key) : count <= FoldMany;
+            bool now = EditorGUILayout.Foldout(open, title, true);
+            if (now != open) EditorPrefs.SetBool(key, now);
+            return now;
+        }
+
         /// <summary>元画像の一覧。参照は持たず GUID から引く。クリックで Project ウィンドウに場所を示し、ダブルクリックで選択。</summary>
         public static void DrawSources(string[] guids, string[] paths, string[] variantNames)
         {
-            EditorGUILayout.LabelField(SVCTexts.SourceImages);
-            EditorGUI.indentLevel++;
             int n = guids?.Length ?? 0;
+            if (!Fold("sources", new GUIContent($"{SVCTexts.SourceImages.Text} ({n})", SVCTexts.SourceImages.Content.tooltip), n)) return;
+            EditorGUI.indentLevel++;
             for (int i = 0; i < n; i++)
             {
                 string p = AssetDatabase.GUIDToAssetPath(guids[i]);
@@ -244,10 +256,10 @@ namespace SpriteVariantCompressor.Editor
                 "Blocks used only by that variant (white). The other variants use a common block at the same place, or share another block instead. Per-variant blocks aren't shared, shrunk or magnified"),
         };
 
-        /// <summary>
-        /// 色違いの元画像を並べ、縮小 (赤)・拡大 (青)・共有元 (緑)・共有先 (黄)・目安を下回る区画 (紫) を枠で示す。
-        /// 共有元・共有先にカーソルを合わせると、対応するブロックへ線を引く。画像をクリックすると、元画像・描画結果・差を切り替える。
-        /// </summary>
+        static GUIContent MapTitle => new GUIContent(SVCLoc.T("区画のマップ", "Area map"),
+                    SVCLoc.T("色違いの元画像に、縮小・拡大・共有・目安を下回る箇所を枠で示します。共有元・共有先にカーソルを合わせると、対応するブロックに線を引きます。画像をクリックすると、元画像 → 描画結果 → 元画像との差 の順に切り替えます。描画結果は、.svcset のインデックス (圧縮済み) ・パレットから、シェーダーと同じ計算で等倍に描いたもの (バイリニア・縮小記録の引き伸ばし・パレットの位置の丸めなどを含む。保存せず、表示するときに作る) で、どれも同じ表示のしかた (画素をそのまま、または「なめらか」) で並べるので、加工・設定の違いだけを見比べられます。差は、元画像との色の差を 4 倍にして赤で示します (灰色の背景に重ねた見た目の差)。",
+                        "Frames on each variant's source image show shrunk, magnified, shared and below-reference areas. Hover over a shared block to draw lines to its counterparts. Click an image to cycle original → rendered → difference. Rendered is drawn at 1:1 with the shader's math (bilinear, stretching shrunk areas, palette snapping, etc.), and all views are shown the same way (raw pixels or \"Smooth\"), so only the processing and settings differ. Difference shows the color difference from the original ×4 in red (as composited over gray)."));
+
         /// <summary>区画のマップだけを描く (ビルド前の予測用)。</summary>
         public static void DrawAreaMap(SvcSetData data) => DrawBelowCells(data);
 
@@ -262,12 +274,13 @@ namespace SpriteVariantCompressor.Editor
                 new GUIContent(string.Join(" / ", r.psnrEnlarged.Select((v, k) => $"{v:F2} dB" + (hasBase ? $" ({v - r.baselinePsnrEnlarged[k]:+0.00;-0.00})" : "")))));
         }
 
-        static void DrawBands(SvcSetData data, SpriteVariantReport r)
+        static void DrawBands(SvcSetData data, SpriteVariantReport r, bool values)
         {
             if (r.bandRatio == null || r.bandRatio.Length == 0) return;
             float worst = Mathf.Max(r.bandRatio);
             float limit = SpriteVariantAutoTuner.BandLimitFor(r.baselineBandRatio != null && r.baselineBandRatio.Length > 0 ? Mathf.Max(r.baselineBandRatio) : 0f);
-            EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("グラデーションの境目線", "Lines in gradients"),
+            if (values)
+                EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("グラデーションの境目線", "Lines in gradients"),
                     SVCLoc.T("元画像がなめらかな箇所のうち、描画結果だけに ΔE 3 を超える段差のある画素の割合 (色違いごと)",
                         "Share of smooth pixels of the original where only the result has a step above ΔE 3 (per variant)")),
                 new GUIContent(string.Join(" / ", r.bandRatio.Select(v => $"{v * 100:0.00} %")) + SVCLoc.T($"  (上限の目安 {limit * 100:0.0} %)", $"  (suggested limit {limit * 100:0.0} %)")));
@@ -288,7 +301,11 @@ namespace SpriteVariantCompressor.Editor
                         "Smooth gradients show visible lines. Auto-tune adjusts the settings to reduce them. By hand, try in this order: finer palette compression, palette snapping off, less image optimization, a larger palette."), MessageType.Warning);
         }
 
-        static void DrawBelowCells(SvcSetData data)
+        /// <summary>
+        /// 色違いの元画像を並べ、縮小 (赤)・拡大 (青)・共有元 (緑)・共有先 (黄)・目安を下回る区画 (紫) を枠で示す。
+        /// 共有元・共有先にカーソルを合わせると、対応するブロックへ線を引く。画像をクリックすると、元画像・描画結果・差を切り替える。
+        /// </summary>
+        static void DrawBelowCells(SvcSetData data, bool title = true)
         {
             var r = data.report;
             const int N = 6;
@@ -341,10 +358,7 @@ namespace SpriteVariantCompressor.Editor
             }
 
             EditorGUILayout.Space(4);
-            EditorGUILayout.LabelField(new GUIContent(SVCLoc.T("区画のマップ", "Area map"),
-                    SVCLoc.T("色違いの元画像に、縮小・拡大・共有・目安を下回る箇所を枠で示します。共有元・共有先にカーソルを合わせると、対応するブロックに線を引きます。画像をクリックすると、元画像 → 描画結果 → 元画像との差 の順に切り替えます。描画結果は、.svcset のインデックス (圧縮済み) ・パレットから、シェーダーと同じ計算で等倍に描いたもの (バイリニア・縮小記録の引き伸ばし・パレットの位置の丸めなどを含む。保存せず、表示するときに作る) で、どれも同じ表示のしかた (画素をそのまま、または「なめらか」) で並べるので、加工・設定の違いだけを見比べられます。差は、元画像との色の差を 4 倍にして赤で示します (灰色の背景に重ねた見た目の差)。",
-                        "Frames on each variant's source image show shrunk, magnified, shared and below-reference areas. Hover over a shared block to draw lines to its counterparts. Click an image to cycle original → rendered → difference. Rendered is drawn at 1:1 with the shader's math (bilinear, stretching shrunk areas, palette snapping, etc.), and all views are shown the same way (raw pixels or \"Smooth\"), so only the processing and settings differ. Difference shows the color difference from the original ×4 in red (as composited over gray).")),
-                EditorStyles.miniBoldLabel);
+            if (title) EditorGUILayout.LabelField(MapTitle, EditorStyles.miniBoldLabel);
             using (new EditorGUILayout.HorizontalScope())
             {
                 _mapDots = GUILayout.Toggle(_mapDots, new GUIContent(SVCLoc.T("点線", "Dotted"), SVCLoc.T("枠の外側に黒い点線を付けます (枠が絵の色と同化して見えないとき)", "Adds a black dotted outline around frames (when frames blend into the picture)")), GUILayout.ExpandWidth(false));
@@ -692,12 +706,113 @@ namespace SpriteVariantCompressor.Editor
         }
 
 
+        /// <summary>色違いごとの画質の表。</summary>
+        static void DrawQuality(SvcSetData data, bool hasProc)
+        {
+            var r = data.report;
+            int K = data.VariantCount;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Label(SVCLoc.T("色違い", "Variant"), EditorStyles.miniBoldLabel, GUILayout.MinWidth(80));
+                string mn = MetricName(r.metric);
+                GUILayout.Label(new GUIContent(mn, SVCLoc.T($"全体の {mn} (dB)", $"Overall {mn} (dB)")), EditorStyles.miniBoldLabel, GUILayout.Width(64));
+                GUILayout.Label(new GUIContent(SVCLoc.T("区画の中央値", "Cell median"),
+                    SVCLoc.T("元画像を 6 × 6 の区画に分けて区画ごとに測った PSNR の中央値 (画素がほとんど無い区画は除く)",
+                        "Median PSNR over a 6 × 6 grid of cells of the original (cells with hardly any pixels are skipped)")),
+                    EditorStyles.miniBoldLabel, GUILayout.Width(80));
+                if (hasProc)
+                    GUILayout.Label(new GUIContent(SVCLoc.T("加工後と", "Vs. optimized"),
+                        SVCLoc.T($"画像の最適加工をした後の画像との {mn} (dB)。圧縮でどれだけ再現できたかを表します (加工で変えた分は含みません)",
+                            $"{mn} (dB) against the image after optimization: how well compression reproduced it (changes made by optimization are not counted)")),
+                        EditorStyles.miniBoldLabel, GUILayout.Width(64));
+                GUILayout.Label(new GUIContent(SVCLoc.T("大きな誤差", "Big errors"),
+                    SVCLoc.T("色の差が大きい画素 (黒・白・灰のどれかの背景で RGB の差の 2 乗平均が 25 % を超える) の割合。加工したときは「元画像と / 加工後と」",
+                        "Share of pixels with a large color error (RGB RMS above 25 % on a black, white or gray background). When optimized: \"vs. original / vs. optimized\"")),
+                    EditorStyles.miniBoldLabel, GUILayout.Width(hasProc ? 96 : 60));
+                if (r.baselineMeasured)
+                {
+                    GUILayout.Label(r.baselineFormat, EditorStyles.miniBoldLabel, GUILayout.Width(64));
+                    GUILayout.Label(new GUIContent(SVCLoc.T("差", "Diff"), SVCLoc.T("全体の PSNR の差 (このセット − 目安)", "Difference of the overall PSNR (this set − reference)")),
+                        EditorStyles.miniBoldLabel, GUILayout.Width(46));
+                    GUILayout.Label(new GUIContent(SVCLoc.T("区画の差", "Cell diff"),
+                        SVCLoc.T("区画ごとに PSNR の差 (このセット − 目安) をとった中央値", "Median of the per-cell PSNR difference (this set − reference)")),
+                        EditorStyles.miniBoldLabel, GUILayout.Width(56));
+                    GUILayout.Label(new GUIContent(SVCLoc.T("目安を下回る", "Below ref."),
+                        SVCLoc.T("目安の画質を下回る区画のおおよその割合 (6 × 6 の区画のうち)。0 % なら、どの区画も目安以上です",
+                            "Rough share of cells (out of a 6 × 6 grid) whose quality is below the reference. 0 % means every cell is at least as good")),
+                        EditorStyles.miniBoldLabel, GUILayout.Width(76));
+                }
+            }
+
+            // 差がいちばん小さい色違いを太字に。プラスは青、マイナスは赤
+            int worst = -1;
+            float worstDiff = float.MaxValue;
+            if (r.baselineMeasured)
+                for (int k = 0; k < K; k++)
+                {
+                    float d = (k < r.psnr.Length ? r.psnr[k] : float.NaN) - (k < r.baselinePsnr.Length ? r.baselinePsnr[k] : float.NaN);
+                    if (!float.IsNaN(d) && d < worstDiff)
+                    {
+                        worstDiff = d;
+                        worst = k;
+                    }
+                }
+
+            for (int k = 0; k < K; k++)
+            {
+                float a = k < r.psnr.Length ? r.psnr[k] : float.NaN;
+                float b = r.baselineMeasured && k < r.baselinePsnr.Length ? r.baselinePsnr[k] : float.NaN;
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    float At(float[] v) => v != null && k < v.Length ? v[k] : float.NaN;
+                    string F(float v, string fmt) => float.IsNaN(v) ? "-" : v.ToString(fmt);
+                    GUIStyle Signed(float d, bool bold)
+                    {
+                        var st = new GUIStyle(bold ? EditorStyles.boldLabel : EditorStyles.label);
+                        if (!float.IsNaN(d))
+                            st.normal.textColor = d >= 0
+                                ? (EditorGUIUtility.isProSkin ? new Color(0.45f, 0.7f, 1f) : new Color(0.1f, 0.3f, 0.85f))
+                                : (EditorGUIUtility.isProSkin ? new Color(1f, 0.45f, 0.45f) : new Color(0.8f, 0.1f, 0.1f));
+                        return st;
+                    }
+
+                    GUILayout.Label(data.variantNames[k], GUILayout.MinWidth(80));
+                    GUILayout.Label($"{a:F2} dB", GUILayout.Width(64));
+                    GUILayout.Label(F(At(r.psnrCellMedian), "F1"), GUILayout.Width(80));
+                    if (hasProc) GUILayout.Label($"{F(At(r.psnrProcessed), "F2")} dB", GUILayout.Width(64));
+                    string Sp(float v) => float.IsNaN(v) ? "-" : $"{v * 100:0.00} %";
+                    GUILayout.Label(hasProc ? $"{Sp(At(r.spotRatio))} / {Sp(At(r.spotRatioProcessed))}" : Sp(At(r.spotRatio)), GUILayout.Width(hasProc ? 96 : 60));
+                    if (r.baselineMeasured)
+                    {
+                        GUILayout.Label($"{b:F2} dB", GUILayout.Width(64));
+                        float d = a - b;
+                        GUILayout.Label($"{d:+0.00;-0.00}", Signed(d, k == worst), GUILayout.Width(46));
+                        float dm = At(r.diffCellMedian), below = At(r.cellsBelowBaseline);
+                        GUILayout.Label(F(dm, "+0.0;-0.0"), Signed(dm, false), GUILayout.Width(56));
+                        // ざっくり (5 % 刻み)
+                        string bs = float.IsNaN(below) ? "-" : below <= 0 ? "0 %" : $"約 {Mathf.Max(5, Mathf.Round(below * 20) * 5):0} %";
+                        if (!SVCLoc.IsJapanese) bs = bs.Replace("約 ", "~");
+                        GUILayout.Label(bs, Signed(float.IsNaN(below) ? float.NaN : below > 0 ? -1 : 1, false), GUILayout.Width(76));
+                    }
+                }
+            }
+
+            DrawEnlarged(r);
+        }
+
+        /// <summary>品質レポートの区画のマップ (見出しで折り畳める)。</summary>
+        static void DrawMap(SvcSetData data)
+        {
+            if (data.sourcePaths == null || data.VariantCount == 0) return;
+            if (Fold("areaMap", MapTitle, data.VariantCount)) DrawBelowCells(data, false);
+        }
+
         public static void DrawReport(SvcSetData data)
         {
             var r = data.report;
             int K = data.VariantCount;
             EditorGUILayout.LabelField(SVCTexts.Report, EditorStyles.boldLabel);
-            // いつも出す: 容量比・配布時・実行時のメモリ。元画像〜目安は折りたたむ (負荷・画質・区画のマップはいつも出す)
+            // いつも出す: 容量比・配布時・実行時のメモリ。元画像〜目安・画質比較・区画のマップは折り畳める
             if (r.baselineBytesTotal > 0)
             {
                 EditorGUILayout.LabelField(SVCLoc.T("容量比", "Size ratio"), $"{r.SizeRatio * 100:F1} %", EditorStyles.boldLabel);
@@ -796,100 +911,18 @@ namespace SpriteVariantCompressor.Editor
             {
                 EditorGUILayout.Space(4);
                 bool hasProc = r.psnrProcessed != null && r.psnrProcessed.Length == K;
-                using (new EditorGUILayout.HorizontalScope())
-                {
-                    GUILayout.Label(SVCLoc.T("色違い", "Variant"), EditorStyles.miniBoldLabel, GUILayout.MinWidth(80));
-                    string mn = MetricName(r.metric);
-                    GUILayout.Label(new GUIContent(mn, SVCLoc.T($"全体の {mn} (dB)", $"Overall {mn} (dB)")), EditorStyles.miniBoldLabel, GUILayout.Width(64));
-                    GUILayout.Label(new GUIContent(SVCLoc.T("区画の中央値", "Cell median"),
-                        SVCLoc.T("元画像を 6 × 6 の区画に分けて区画ごとに測った PSNR の中央値 (画素がほとんど無い区画は除く)",
-                            "Median PSNR over a 6 × 6 grid of cells of the original (cells with hardly any pixels are skipped)")),
-                        EditorStyles.miniBoldLabel, GUILayout.Width(80));
-                    if (hasProc)
-                        GUILayout.Label(new GUIContent(SVCLoc.T("加工後と", "Vs. optimized"),
-                            SVCLoc.T($"画像の最適加工をした後の画像との {mn} (dB)。圧縮でどれだけ再現できたかを表します (加工で変えた分は含みません)",
-                                $"{mn} (dB) against the image after optimization: how well compression reproduced it (changes made by optimization are not counted)")),
-                            EditorStyles.miniBoldLabel, GUILayout.Width(64));
-                    GUILayout.Label(new GUIContent(SVCLoc.T("大きな誤差", "Big errors"),
-                        SVCLoc.T("色の差が大きい画素 (黒・白・灰のどれかの背景で RGB の差の 2 乗平均が 25 % を超える) の割合。加工したときは「元画像と / 加工後と」",
-                            "Share of pixels with a large color error (RGB RMS above 25 % on a black, white or gray background). When optimized: \"vs. original / vs. optimized\"")),
-                        EditorStyles.miniBoldLabel, GUILayout.Width(hasProc ? 96 : 60));
-                    if (r.baselineMeasured)
-                    {
-                        GUILayout.Label(r.baselineFormat, EditorStyles.miniBoldLabel, GUILayout.Width(64));
-                        GUILayout.Label(new GUIContent(SVCLoc.T("差", "Diff"), SVCLoc.T("全体の PSNR の差 (このセット − 目安)", "Difference of the overall PSNR (this set − reference)")),
-                            EditorStyles.miniBoldLabel, GUILayout.Width(46));
-                        GUILayout.Label(new GUIContent(SVCLoc.T("区画の差", "Cell diff"),
-                            SVCLoc.T("区画ごとに PSNR の差 (このセット − 目安) をとった中央値", "Median of the per-cell PSNR difference (this set − reference)")),
-                            EditorStyles.miniBoldLabel, GUILayout.Width(56));
-                        GUILayout.Label(new GUIContent(SVCLoc.T("目安を下回る", "Below ref."),
-                            SVCLoc.T("目安の画質を下回る区画のおおよその割合 (6 × 6 の区画のうち)。0 % なら、どの区画も目安以上です",
-                                "Rough share of cells (out of a 6 × 6 grid) whose quality is below the reference. 0 % means every cell is at least as good")),
-                            EditorStyles.miniBoldLabel, GUILayout.Width(76));
-                    }
-                }
-
-                // 差がいちばん小さい色違いを太字に。プラスは青、マイナスは赤
-                int worst = -1;
-                float worstDiff = float.MaxValue;
-                if (r.baselineMeasured)
-                    for (int k = 0; k < K; k++)
-                    {
-                        float d = (k < r.psnr.Length ? r.psnr[k] : float.NaN) - (k < r.baselinePsnr.Length ? r.baselinePsnr[k] : float.NaN);
-                        if (!float.IsNaN(d) && d < worstDiff)
-                        {
-                            worstDiff = d;
-                            worst = k;
-                        }
-                    }
-
-                for (int k = 0; k < K; k++)
-                {
-                    float a = k < r.psnr.Length ? r.psnr[k] : float.NaN;
-                    float b = r.baselineMeasured && k < r.baselinePsnr.Length ? r.baselinePsnr[k] : float.NaN;
-                    using (new EditorGUILayout.HorizontalScope())
-                    {
-                        float At(float[] v) => v != null && k < v.Length ? v[k] : float.NaN;
-                        string F(float v, string fmt) => float.IsNaN(v) ? "-" : v.ToString(fmt);
-                        GUIStyle Signed(float d, bool bold)
-                        {
-                            var st = new GUIStyle(bold ? EditorStyles.boldLabel : EditorStyles.label);
-                            if (!float.IsNaN(d))
-                                st.normal.textColor = d >= 0
-                                    ? (EditorGUIUtility.isProSkin ? new Color(0.45f, 0.7f, 1f) : new Color(0.1f, 0.3f, 0.85f))
-                                    : (EditorGUIUtility.isProSkin ? new Color(1f, 0.45f, 0.45f) : new Color(0.8f, 0.1f, 0.1f));
-                            return st;
-                        }
-
-                        GUILayout.Label(data.variantNames[k], GUILayout.MinWidth(80));
-                        GUILayout.Label($"{a:F2} dB", GUILayout.Width(64));
-                        GUILayout.Label(F(At(r.psnrCellMedian), "F1"), GUILayout.Width(80));
-                        if (hasProc) GUILayout.Label($"{F(At(r.psnrProcessed), "F2")} dB", GUILayout.Width(64));
-                        string Sp(float v) => float.IsNaN(v) ? "-" : $"{v * 100:0.00} %";
-                        GUILayout.Label(hasProc ? $"{Sp(At(r.spotRatio))} / {Sp(At(r.spotRatioProcessed))}" : Sp(At(r.spotRatio)), GUILayout.Width(hasProc ? 96 : 60));
-                        if (r.baselineMeasured)
-                        {
-                            GUILayout.Label($"{b:F2} dB", GUILayout.Width(64));
-                            float d = a - b;
-                            GUILayout.Label($"{d:+0.00;-0.00}", Signed(d, k == worst), GUILayout.Width(46));
-                            float dm = At(r.diffCellMedian), below = At(r.cellsBelowBaseline);
-                            GUILayout.Label(F(dm, "+0.0;-0.0"), Signed(dm, false), GUILayout.Width(56));
-                            // ざっくり (5 % 刻み)
-                            string bs = float.IsNaN(below) ? "-" : below <= 0 ? "0 %" : $"約 {Mathf.Max(5, Mathf.Round(below * 20) * 5):0} %";
-                            if (!SVCLoc.IsJapanese) bs = bs.Replace("約 ", "~");
-                            GUILayout.Label(bs, Signed(float.IsNaN(below) ? float.NaN : below > 0 ? -1 : 1, false), GUILayout.Width(76));
-                        }
-                    }
-                }
-
-                DrawEnlarged(r);
-                DrawBands(data, r);
-                DrawBelowCells(data);
-                if (r.metric != 0)
+                var known = r.psnr.Where(v => !float.IsNaN(v)).ToArray();
+                string sum = known.Length == 0 ? "" : SVCLoc.T($" ({MetricName(r.metric)} 平均 {known.Average():F1} dB・最低 {known.Min():F1} dB)", $" ({MetricName(r.metric)} average {known.Average():F1} dB, lowest {known.Min():F1} dB)");
+                bool compare = Fold("quality", new GUIContent(SVCLoc.T("画質比較", "Quality comparison") + sum, SVCLoc.T("色違いごとの画質と、目安との差", "Quality of each variant, and the difference from the reference")), K);
+                if (compare) DrawQuality(data, hasProc);
+                DrawBands(data, r, compare);
+                DrawMap(data);
+                if (compare && r.metric != 0)
                     EditorGUILayout.HelpBox(SVCLoc.T(
                         $"画質は {MetricName(r.metric)} で測り、dB ({(r.metric == 3 ? "−20 log10 値" : "−10 log10 (1 − 値)")}) で表しています。差の読み方は PSNR と同じで、大きいほど元画像に近いです。",
                         $"Quality is measured with {MetricName(r.metric)} and shown in dB ({(r.metric == 3 ? "−20 log10 value" : "−10 log10 (1 − value)")}); read differences as with PSNR, higher is closer."), MessageType.None);
-                EditorGUILayout.HelpBox(SVCLoc.T(
+                if (compare)
+                    EditorGUILayout.HelpBox(SVCLoc.T(
                     "PSNR は「元画像とどれくらい同じか」を表す数字で、大きいほど元画像に近いです (30 dB 以上でほぼ見分けがつかない程度)。黒・灰・白の背景に重ねた結果の平均です。",
                     "PSNR tells how close the result is to the original; higher is closer (above ~30 dB is hard to tell apart). Averaged over black, gray and white backgrounds."),
                     MessageType.None);
