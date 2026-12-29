@@ -60,9 +60,9 @@ namespace SpriteVariantCompressor.Editor
             }, part);
             // 下の行から順に、行の中は左から (ラスタ順)。となりの頂点どうしで同じ座標の値が近くに並び、
             // AssetBundle の LZ4 圧縮で頂点のデータが縮みやすくなる (見た目・描く負荷は変わらない)
-            // カラーシフトでは、専用のブロックを基準の絵に重ねて描くので、基準の絵のあとに置く
+            // カラーシフトの専用のブロックと、カラーパレットの使い回す色違い特有のブロックは、ほかの区間に重ねて描くので、あとに置く
             const int Index = (1 << SvcSetData.WindowShift) - 1;
-            bool Own(int r) => d.IsOwnBlock(r & Index);
+            bool Own(int r) => d.IsOverlay(r & Index);
             quads.Sort((a, b) => Own(a.r) != Own(b.r) ? (Own(a.r) ? 1 : -1) : a.y0 != b.y0 ? a.y0.CompareTo(b.y0) : a.x0 != b.x0 ? a.x0.CompareTo(b.x0) : a.r.CompareTo(b.r));
             var rects = d.QuadRects;
             var pos = new List<Vector2>();

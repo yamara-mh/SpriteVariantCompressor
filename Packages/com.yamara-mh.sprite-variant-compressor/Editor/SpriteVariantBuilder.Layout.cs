@@ -42,7 +42,7 @@ namespace SpriteVariantCompressor.Editor
 
         static void ChooseLayout(Color32[][] work, int w, int h, SpriteVariantBuildSettings settings, System.Text.StringBuilder log,
             out DiceLayout diceOut, out int[] meshRectsOut, int fixX, int fixY, bool[][] variantDiff, float[][] variantResidual, out string gridNoteOut,
-            DiceLayout reuse = null)
+            DiceLayout reuse = null, PaletteUnits units = null)
         {
             // 中の関数 (TryBlock) から書けるように、結果は一度ローカルに持つ
             DiceLayout dice = null;
@@ -81,7 +81,7 @@ namespace SpriteVariantCompressor.Editor
             double best = double.MaxValue;
             var notes = new List<string>();
             // 色違いごとのブロックを持つなら、詰める (詰めないと色違いごとのブロックを作れない)
-            bool needDice = (variantDiff != null && variantDiff.Any(m => m.Any(v => v))) ||
+            bool needDice = units != null || (variantDiff != null && variantDiff.Any(m => m.Any(v => v))) ||
                             (settings.magnifyComplexAreas && settings.AllowsScaledAreas);
             if (settings.diceBlockSize < 0 || (settings.diceBlockSize == 0 && !needDice))
             {
@@ -165,7 +165,7 @@ namespace SpriteVariantCompressor.Editor
                     magnifyFactor = settings.MagnifyFactorFor(B),
                     magnifyPick = pinned ? mfb.mag : null,
                     noShrink = pinned ? mfb.noShrink : null,
-                    variantDiff = variantDiff, variantResidual = variantResidual, pm = pm, cache = shareCache,
+                    variantDiff = variantDiff, variantResidual = variantResidual, units = units, pm = pm, cache = shareCache,
                     edits = settings.ownEdits != null && settings.ownEdits.Count > 0 ? (settings.blockEdits ?? new List<SVCBlockEdit>()).Concat(settings.ownEdits).ToList() : settings.blockEdits,
                 };
                 // 境目の位置の候補はそれぞれ別に作れるので、並列に作る (結果は候補の順に比べるので、並列でなくても同じ)。
@@ -266,7 +266,19 @@ namespace SpriteVariantCompressor.Editor
 
             if (pinned)
             {
-                if (mfb.mag == null) MeasuredRefine.Plan(work, w, h, settings, mfb, fb, bpp, log);
+                if (mfb.mag == null)
+                {
+                    var rendered = mfb.rendered;
+                    if (units != null && rendered != null)
+                    {
+                        MeasuredRefine.PlanOwnUnits(units, settings, rendered, log);
+                        mfb.rendered = units.Covered(rendered, work); // 重ねた絵の下は、描かれないので比べない
+                    }
+
+                    MeasuredRefine.Plan(work, w, h, settings, mfb, fb, bpp, log);
+                    mfb.rendered = rendered;
+                }
+
                 blocks = new[] { mfb.block };
             }
             else if (keep != null) blocks = new[] { keep.requestedBlock };
@@ -305,7 +317,7 @@ namespace SpriteVariantCompressor.Editor
                     mfb.gridY = dice.gridY;
                     mfb.mirror = usedMirror;
                     mfb.mirrorStrict = usedStrict;
-                    mfb.rects1 = (int[])dice.rects.Clone();
+                    mfb.rects1 = dice.rects.Take(Math.Min(dice.Count, dice.unitFrom) * DiceLayout.Stride).ToArray();
                 }
             }
 

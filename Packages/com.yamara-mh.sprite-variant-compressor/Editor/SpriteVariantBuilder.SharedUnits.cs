@@ -23,7 +23,7 @@ namespace SpriteVariantCompressor.Editor
         const int CommonDiff = 8, CommonMin = 4, CommonRounds = 4, CommonReach = 12;
 
         /// <summary>色違い特有のブロックを描く場所。絵は slot 番のものを、向き turn (0 = そのまま、2 = 180°、4 = 左右反転、6 = 上下反転) で描く。</summary>
-        struct OwnPlace
+        internal struct OwnPlace
         {
             public long mask;
             public RectInt rect;
@@ -34,7 +34,7 @@ namespace SpriteVariantCompressor.Editor
         /// 色違いの多くで同じ色の画素を集めた絵 (トランプなら無地のカード)。1 枚の色違いを基準にすると、その絵にしか無い物を、ほかの全部の色違いで消すことになる。
         /// 絵の大部分が同じでない組 (昼・夕・夜や色替え) では null。
         /// </summary>
-        internal static Color32[] CommonPicture(Color32[][] src, int W, int H, out float agree)
+        internal static Color32[] CommonPicture(Color32[][] src, int W, int H, out float agree, bool evenIfVariant = false)
         {
             int K = src.Length, n = W * H;
             agree = 0;
@@ -112,6 +112,7 @@ namespace SpriteVariantCompressor.Editor
             if (count == 0) return null;
             agree = same / (float)count;
             if (agree < CommonAgree || count - same > other.Min() * CommonGain) return null;
+            if (evenIfVariant) return res;
             // どれかの色違いとほとんど同じなら、その色違いを基準にすれば足りる
             var differ = new int[K];
             Parallel.For(0, K, k =>
@@ -211,9 +212,11 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>
         /// 同じ絵をまとめる: units (色違い, 範囲) を、記録する絵 (slots) と、それを描く場所 (places) に分ける。
+        /// allow = 範囲を広げて別の絵を置いてよいか (null = いつでもよい)。
         /// pics = 色違いごとの、描く色 (縁をまわりへ合わせたあと)。share = false なら、まとめずに 1 つずつ記録する。
         /// </summary>
-        static (List<(int k, RectInt r)> slots, List<OwnPlace> places) ShareUnits(List<(int k, RectInt r)> units, Color32[][] pics, int W, int H, float tol, bool share)
+        static (List<(int k, RectInt r)> slots, List<OwnPlace> places) ShareUnits(List<(int k, RectInt r)> units, Color32[][] pics, int W, int H, float tol, bool share,
+            Func<int, RectInt, bool> allow = null)
         {
             var slots = new List<(int k, RectInt r)>();
             var placed = new Dictionary<(int slot, int turn, RectInt r), long>();
@@ -281,7 +284,7 @@ namespace SpriteVariantCompressor.Editor
                                 for (int a = 0; a <= dw; a++)
                                 {
                                     var r = new RectInt(u.r.x - a, u.r.y - b, u.r.width + dw, u.r.height + dh);
-                                    if (r.x < 0 || r.y < 0 || r.xMax > W || r.yMax > H) continue;
+                                    if (r.x < 0 || r.y < 0 || r.xMax > W || r.yMax > H || allow != null && (dw > 0 || dh > 0) && !allow(u.k, r)) continue;
                                     foreach (int s in list)
                                         foreach (int t in turns) tries.Add((s, t, r));
                                 }

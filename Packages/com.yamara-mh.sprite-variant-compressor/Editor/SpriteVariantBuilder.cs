@@ -1031,8 +1031,41 @@ namespace SpriteVariantCompressor.Editor
                     // 色違いごとのブロック: 作業用の画像で「その色違いだけ絵が違う」画素を探す
                     bool[][] variantDiff = null;
                     float[][] variantResidual = null;
-                    if (!plain && K >= 2 && K <= DiceLayout.MaxVariantBlocks &&
-                        settings.meshType != SVCMeshType.FullRect && settings.diceBlockSize >= 0)
+                    PaletteUnits units = null;
+                    bool detects = !plain && K >= 2 && K <= DiceLayout.MaxVariantBlocks && settings.meshType != SVCMeshType.FullRect && settings.diceBlockSize >= 0;
+                    bool canUnits = detects && settings.reuseBlocks && !settings.useSkinning && !SubAssets.IsComposite(sourcePaths[0]) && (settings.blockEdits == null || !settings.blockEdits.Any(e => e.kind == SVCEditKind.VariantOwn));
+
+                    void FindUnits(bool[][] vd, float[][] vr)
+                    {
+                        var found = MeasuredRefine.Current;
+                        if (found == null || !found.unitsFound)
+                        {
+                            int from = log.Length;
+                            units = FindPaletteUnits(src, cwW, chW, vd, vr, settings, log);
+                            // 違う所を調べる前 (vd = null) に見つからなければ、調べたあとにもう一度探す
+                            if (found != null) (found.units, found.unitsFound, found.unitsLog) = (units, units != null || vd != null, log.ToString(from, log.Length - from));
+                        }
+                        else
+                        {
+                            units = found.units;
+                            log.Append(found.unitsLog);
+                        }
+
+                        if (units != null)
+                        {
+                            src = units.fill.Select(p => (Color32[])p.Clone()).ToArray();
+                            (variantDiff, variantResidual) = (units.rest, units.restResidual);
+                            // 切り出せなかった (透ける) 所の指定だけを、格子のブロックに残す
+                            settings.ownEdits = settings.ownEdits?.Where(e => units.left.Where((_, k) => e.variant < 0 || e.variant == k).Any(l => l.Any(r => e.Hits(r.x, r.y, r.width, r.height)))).ToList();
+                            units.drawn = units.pics;
+                        }
+
+                        Lap("repeated pictures");
+                    }
+
+                    // 大部分が同じ絵の組 (トランプなど) は、同じ絵がたくさん出るなら、時間のかかる検出をしないで決まる
+                    if (canUnits && !(MeasuredRefine.Current is { unitsFound: true, units: null })) FindUnits(null, null);
+                    if (detects && units == null)
                     {
                         Progress(SVCLoc.T("色違いごとに違う箇所を検出中", "Detecting per-variant blocks"), 0.03f);
                         int wn = cwW * chW;
@@ -1068,8 +1101,11 @@ namespace SpriteVariantCompressor.Editor
                     }
 
                     Lap("variant differences");
+                    // 違う所に同じ絵が繰り返し出るなら、切り出して使い回す
+                    if (canUnits && units == null && variantDiff != null) FindUnits(variantDiff, variantResidual);
+
                     Progress(SVCLoc.T("ブロックの並べ方を探しています", "Searching the block layout"), 0.035f);
-                    ChooseLayout(src, cwW, chW, settings, log, out dice, out meshRects, fixX, fixY, variantDiff, variantResidual, out gridNote);
+                    ChooseLayout(src, cwW, chW, settings, log, out dice, out meshRects, fixX, fixY, variantDiff, variantResidual, out gridNote, null, units);
                     Lap("block layout");
                     // 画像の最適加工 (仕上げ): ぎりぎり縮小記録・共有できなかったブロックを描き直して、並べ方を決め直す
                     if (settings.OptimizesLayout && bi == null && dice != null)
@@ -1082,7 +1118,7 @@ namespace SpriteVariantCompressor.Editor
                         if (fixedN > 0)
                         {
                             ChooseLayout(src, cwW, chW, settings, log, out dice, out meshRects, fixX, fixY, variantDiff, variantResidual, out gridNote,
-                                s_relayoutSearch ? null : dice);
+                                s_relayoutSearch ? null : dice, units);
                         }
                     }
                     if (mirrorNote != null && gridNote != null) mirrorNote += SVCLoc.T("。", ". ") + gridNote;
@@ -1115,6 +1151,7 @@ namespace SpriteVariantCompressor.Editor
                 {
                     if (bi != null || !settings.Optimizes || ds < 0.999f) return null;
                     var res = new Color32[K0][];
+                    var made = dice?.units != null ? dice.units.Composite(src) : src;
                     for (int k = 0; k < K0; k++)
                     {
                         var full = (Color32[])orig[k].Clone();
@@ -1122,7 +1159,7 @@ namespace SpriteVariantCompressor.Editor
                             for (int x = 0; x < cwW; x++)
                             {
                                 int sx = x + crop.x, sy = y + crop.y;
-                                if (sx >= 0 && sy >= 0 && sx < W0 && sy < H0) full[sy * W0 + sx] = src[k][y * cwW + x];
+                                if (sx >= 0 && sy >= 0 && sx < W0 && sy < H0) full[sy * W0 + sx] = made[k][y * cwW + x];
                             }
 
                         res[k] = full;
@@ -1158,7 +1195,14 @@ namespace SpriteVariantCompressor.Editor
                         if (tiles > 0) log.AppendLine($"  upscale hint (waifu2x): {tiles} tiles of {Upscaler.Tile}x{Upscaler.Tile}");
                         if (detail.whole)
                         {
+                            var plainSrc = src;
                             src = detail.HintWork(src, cwW, chW, dice.RecordKind);
+                            if (dice.units != null)
+                            {
+                                dice.units.drawn = detail.HintWork(dice.units.pics, cwW, chW, dice.RecordKind);
+                                src = dice.units.Covered(src, plainSrc);
+                            }
+
                             // まだ崩れている所を探すときの手本も、合わせた絵にする (合わせてずれた分を崩れに数えない)
                             if (MeasuredRefine.Current?.work2 != null) MeasuredRefine.Current.work2 = src;
                         }
@@ -1268,8 +1312,8 @@ namespace SpriteVariantCompressor.Editor
                 if (dice != null && dice.HasMasks)
                 {
                     // 色違いごとのブロック: その区間を描かない色違いの画素は気にしなくてよい
-                    care = new float[N * KR];
-                    for (int p = 0; p < N; p++)
+                    care = dice.units != null ? dice.CareMap(KR) : new float[N * KR];
+                    for (int p = 0; p < N && dice.units == null; p++)
                     {
                         int r = piece[p];
                         long m = r >= 0 ? dice.MaskOf(r) : 0;
@@ -2679,6 +2723,7 @@ namespace SpriteVariantCompressor.Editor
                         if ((t & DiceLayout.ReuseFlag) != 0) reused += a;
                     }
 
+                    if (dice?.units != null) (report.ownPictures, report.ownPlaces) = (dice.units.slots.Count, dice.units.places.Sum(p => BitCount(p.mask)));
                     report.shrunkAreaRatio = baseArea > 0 ? (float)(shrunk / baseArea) : 0;
                     report.magnifiedAreaRatio = baseArea > 0 ? (float)(magnified / baseArea) : 0;
                     report.reusedAreaRatio = baseArea > 0 ? (float)(reused / baseArea) : 0;

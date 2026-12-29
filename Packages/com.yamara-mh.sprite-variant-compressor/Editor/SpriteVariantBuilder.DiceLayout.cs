@@ -47,6 +47,9 @@ namespace SpriteVariantCompressor.Editor
             /// <summary>縮小したときの元の解像度 (拡大した区間のテクセルをここから作る)。null なら作業用の画像を引き伸ばす。</summary>
             internal DetailSource Detail;
             public int[] rects;
+            /// <summary>使い回す色違い特有のブロックと、その最初の区間の番号 (絵の順。そのあとに 2 か所目からの四角形が続く)。</summary>
+            internal PaletteUnits units;
+            internal int unitFrom = int.MaxValue;
             /// <summary>診断用 (null 以外なら、線対称の並びで対称な相手と比べた値を書く)。</summary>
             public static System.Text.StringBuilder ShareDiag;
             /// <summary>診断: 共有の判定で引っかかった画素 (x, y, 色違い, 種類 1 = 辺 2 = 目立ち度, 値, まわりとの差, 不透明度 (こちら), 不透明度 (元))。</summary>
@@ -509,6 +512,8 @@ namespace SpriteVariantCompressor.Editor
                 /// 同じ圧縮のブロックに入らない (入ると、かけ離れた色を 1 つのブロックで表すことになり、縁に白い点や色の付いた四角が出る)。
                 /// </summary>
                 public RectInt[] fixedPieces;
+                /// <summary>カラーパレットの色違い特有のブロックの使い回し (null = しない)。共通のブロックのあとに重ねて描く。</summary>
+                internal PaletteUnits units;
                 /// <summary>fixedPieces ごとの拡大記録の倍率 (null・1 = そのまま)。</summary>
                 public float[] fixedScale;
                 /// <summary>
@@ -3858,6 +3863,17 @@ namespace SpriteVariantCompressor.Editor
                         masks.Add(0);
                     }
 
+                // 使い回す色違い特有のブロック: 絵ごとに 1 つ入れ、描く場所の四角形はあとで足す
+                int unitAt = pieces.Count, unitCount = p.units?.slots.Count ?? 0;
+                for (int i = 0; i < unitCount; i++)
+                {
+                    var r = p.units.slots[i].r;
+                    double d = p.units.scale == null ? 1 : p.units.scale[i];
+                    pieces.Add((r.x, r.y, r.width, r.height));
+                    tex.Add((Texels(r.width, d, fb), Texels(r.height, d, fb)));
+                    masks.Add((int)p.units.places.First(q => q.slot == i && q.turn == 0 && q.rect.Equals(r)).mask);
+                }
+
                 // ---- 詰める: 区間のアトラスでの大きさ + のりしろ 2 を圧縮のブロックの倍数にした四角形を、MaxRects (一番下・左に置く) で
                 // 詰める。幅は全体の面積から正方形に近いものをいくつか試し、一番小さくなるもの
                 var cells = Enumerable.Range(0, pieces.Count).Select(i => (w: CellSize(tex[i].ax, fb), h: CellSize(tex[i].ay, fb))).ToList();
@@ -3966,8 +3982,30 @@ namespace SpriteVariantCompressor.Editor
                     rects[o + 6] = 4 | ReuseFlag | (d >= wideAt ? RegionFlag : 0) | SizeBits(TexX(ed.w), TexY(ed.h), ed.w, ed.h);
                 }
 
+                // 使い回す絵を最後に並べる (共通のブロックの上に重ねて描くため)。同じ絵の 2 か所目からは、アトラスの同じ場所を指す
+                int unitFrom = rectMasks.Length - unitCount;
+                if (unitCount > 0)
+                {
+                    var order = Enumerable.Range(0, rectMasks.Length).Where(i => i < unitAt || i >= unitAt + unitCount).Concat(Enumerable.Range(unitAt, unitCount)).ToList();
+                    var more = p.units.places.Where(q => q.turn != 0 || !q.rect.Equals(p.units.slots[q.slot].r)).ToList();
+                    var rects0 = rects;
+                    rects = new int[(order.Count + more.Count) * Stride];
+                    for (int i = 0; i < order.Count; i++) Array.Copy(rects0, order[i] * Stride, rects, i * Stride, Stride);
+                    for (int i = 0; i < more.Count; i++)
+                    {
+                        var q = more[i];
+                        int o = (order.Count + i) * Stride, s = (unitFrom + q.slot) * Stride;
+                        (rects[o], rects[o + 1], rects[o + 2], rects[o + 3]) = (q.rect.x, q.rect.y, q.rect.width, q.rect.height);
+                        (rects[o + 4], rects[o + 5]) = (rects[s + 4], rects[s + 5]);
+                        rects[o + 6] = (rects[s + 6] & SizeMask) | q.turn | ReuseFlag;
+                    }
+
+                    rectMasks = order.Select(i => rectMasks[i]).Concat(more.Select(q => (int)q.mask)).ToArray();
+                }
+
                 var lay = new DiceLayout
                 {
+                    units = p.units, unitFrom = unitCount > 0 ? unitFrom : int.MaxValue,
                     block = block, atlasWidth = aw, atlasHeight = Math.Max(1, atlasH), workWidth = w, workHeight = h, rects = rects, Reused = dupRects.Count + shrinkDups.Count + edgeDups.Count,
                     ShrunkShared = shrinkDups.Count,
                     MagnifiedShared = dupRects.Count(dr => tex[dr.pi].ax > pieces[dr.pi].w || tex[dr.pi].ay > pieces[dr.pi].h),
@@ -4109,8 +4147,8 @@ namespace SpriteVariantCompressor.Editor
                     ? _altRect[variant][i] : Hidden(i, variant) ? -1 : _rectOf[i];
             }
 
-            /// <summary>カラーシフトで、透ける専用のブロックの下になる基準の絵を、この色違いでは描かない所か (描く範囲 clips があるのはカラーシフトだけ)。</summary>
-            bool Hidden(int i, int variant) => clips != null && variant >= 0 && _rectOf[i] >= 0 && !InMask(MaskOf(_rectOf[i]), variant);
+            /// <summary>この色違いでは描かない所か: カラーシフトで透ける専用のブロックの下になる基準の絵、何枚かの色違いだけが重ねる絵で下に何も無い所。</summary>
+            bool Hidden(int i, int variant) => variant >= 0 && _rectOf[i] >= 0 && !InMask(MaskOf(_rectOf[i]), variant);
 
             /// <summary>作業用の画像の画素 → アトラスの画素 (-1 = 描かない)。variant を指定すると、その色違い専用のブロックがあればそちら。</summary>
             public int WorkToAtlas(int x, int y, int variant = 0)
@@ -4125,7 +4163,7 @@ namespace SpriteVariantCompressor.Editor
             {
                 int i = y * workWidth + x;
                 int r = _altRect != null && variant >= 0 && variant < _altRect.Length && _altRect[variant] != null && _altRect[variant][i] >= 0
-                    ? _altRect[variant][i] : _rectOf[i];
+                    ? _altRect[variant][i] : Hidden(i, variant) ? -1 : _rectOf[i];
                 pos = r < 0 ? default : AtlasPoint(rects, r, x + 0.5f, y + 0.5f);
                 return r >= 0;
             }
@@ -4300,6 +4338,34 @@ namespace SpriteVariantCompressor.Editor
                 return TexW(t, rects[o + 2]) < rects[o + 2] || TexH(t, rects[o + 3]) < rects[o + 3] ? 2 : 1;
             }
 
+            bool Covers(int k, int x0, int y0, int rw, int rh)
+            {
+                for (int y = Math.Max(0, y0 - 1); y < Math.Min(workHeight, y0 + rh + 1); y++)
+                    for (int x = Math.Max(0, x0 - 1); x < Math.Min(workWidth, x0 + rw + 1); x++)
+                        if (units.cover[k][y * workWidth + x]) return true;
+                return false;
+            }
+
+            /// <summary>使い回す絵を重ねるとき: アトラスの画素を、色違いごとに実際に読むか (描く画素のテクセルと、そのまわり 1 つ)。</summary>
+            internal float[] CareMap(int K)
+            {
+                var care = new float[atlasWidth * atlasHeight * K];
+                System.Threading.Tasks.Parallel.For(0, K, k =>
+                {
+                    for (int y = 0; y < workHeight; y++)
+                        for (int x = 0; x < workWidth; x++)
+                        {
+                            int t = WorkToAtlas(x, y, k);
+                            if (t < 0) continue;
+                            int ax = t % atlasWidth, ay = t / atlasWidth, r = _back[t];
+                            for (int j = Math.Max(0, ay - 1); j <= Math.Min(atlasHeight - 1, ay + 1); j++)
+                                for (int i = Math.Max(0, ax - 1); i <= Math.Min(atlasWidth - 1, ax + 1); i++)
+                                    if (_back[j * atlasWidth + i] == r) care[(j * atlasWidth + i) * K + k] = 1;
+                        }
+                });
+                return care;
+            }
+
             public Color32[][] ToAtlas(Color32[][] work, int w, int h, float seamBlend = 0, float seamDeltaE = 3f, Color32[][] original = null)
             {
                 float[][] pm = null;
@@ -4363,13 +4429,16 @@ namespace SpriteVariantCompressor.Editor
                     {
                         AtlasToWork(ax, ay, out int x, out int y);
                         if (x < 0 || y < 0 || x >= w || y >= h) continue;
-                        for (int k = 0; k < res.Length; k++) res[k][ay * atlasWidth + ax] = src[k][y * w + x];
+                        int u = units == null ? -1 : _back[ay * atlasWidth + ax] - unitFrom;
+                        for (int k = 0; k < res.Length; k++) res[k][ay * atlasWidth + ax] = (u >= 0 ? units.drawn[units.slots[u].k] : src[k])[y * w + x];
                     }
                 });
 
                 // 大きさを変えた区間: 最小二乗のテクセル (のりしろも。CrossFitMax と同じ計算)
                 if (!anyResized) return res;
 
+                float[][] unitPm = null;
+                if (units?.scale != null) unitPm = Premultiplied(units.drawn, w, h);
                 var fade = PointMagnify || seamBlend <= 0 || !BlendMagnified ? null : CoarseFade.Create(this, pm, w, h, seamBlend);
                 System.Threading.Tasks.Parallel.For(0, Count, r =>
                 {
@@ -4382,11 +4451,21 @@ namespace SpriteVariantCompressor.Editor
                     var axY = FitAxis.Get(rh, ny);
                     int tw = nx + 2;
                     long mask = MaskOf(r);
-                    float[][] texs;
                     // 拡大した区間 (縦・横とも 1 倍か 2 倍) は、エッジを保つ補間で作る
                     bool mag = nx >= rw && ny >= rh && (nx > rw || ny > rh);
                     bool mag2 = mag && (nx == 2 * rw || nx == rw) && (ny == 2 * rh || ny == rh);
-                    if (mag && Detail != null)
+                    float[][] texs;
+                    if (r >= unitFrom)
+                    {
+                        // 使い回す絵: 切り出した色違いの絵から作り、使う色違いすべてに入れる
+                        int owner = units.slots[r - unitFrom].k;
+                        texs = Detail != null ? Detail.Texels(1L << owner, InMask, rects[o], rects[o + 1], rw, rh, nx, ny, PointMagnify)
+                            : PointMagnify ? NearestMagnifyTexels(unitPm, 1L << owner, w, h, rects[o], rects[o + 1], rw, rh, nx, ny)
+                            : EdgeMagnifyTexels(unitPm, 1L << owner, w, h, rects[o], rects[o + 1], rw, rh, nx, ny);
+                        for (int k = 0; k < texs.Length; k++) texs[k] = texs[owner];
+                        mask = 0;
+                    }
+                    else if (mag && Detail != null)
                         texs = Detail.Texels(mask, InMask, rects[o], rects[o + 1], rw, rh, nx, ny, PointMagnify);
                     else if (mag2 && PointMagnify)
                         texs = EpxMagnifyTexels(pm, mask, w, h, rects[o], rects[o + 1], rw, rh, nx, ny);
@@ -4402,7 +4481,12 @@ namespace SpriteVariantCompressor.Editor
                             if (InMask(mask, k))
                                 texs[k] = FitTexels(from[k], w, h, rects[o], rects[o + 1], axX, axY);
                     }
-                    if (mag && fade != null) fade.Apply(texs, mask, r, nx, ny);
+                    // 重ねる絵の下になる所がある色違い: 元の解像度の絵には重ねる絵が写っているので、埋めた絵から作る
+                    if (mag && Detail != null && units != null && r < unitFrom)
+                        for (int k = 0; k < work.Length; k++)
+                            if (InMask(mask, k) && Covers(k, rects[o], rects[o + 1], rw, rh))
+                                texs[k] = FitTexels(pm[k], w, h, rects[o], rects[o + 1], axX, axY);
+                    if (mag && fade != null && r < unitFrom) fade.Apply(texs, mask, r, nx, ny);
                     for (int k = 0; k < work.Length; k++)
                     {
                         if (!InMask(mask, k)) continue;
@@ -5963,6 +6047,7 @@ namespace SpriteVariantCompressor.Editor
                 data.diceBlock = block;
                 data.diceRects = rects;
                 data.diceMasks = masks;
+                data.diceOverlay = unitFrom < Count ? unitFrom : 0;
                 data.diceBilinear = bilinear;
                 if (data.report != null)
                 {

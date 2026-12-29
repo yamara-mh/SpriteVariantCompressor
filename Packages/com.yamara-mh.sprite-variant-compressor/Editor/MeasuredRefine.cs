@@ -35,6 +35,10 @@ namespace SpriteVariantCompressor.Editor
             /// <summary>2 回目の指定: カラーシフトの専用のブロックを、拡大する所としない所で分けた範囲と、その倍率。</summary>
             public RectInt[] ownPieces;
             public float[] ownScale;
+            /// <summary>カラーパレットで使い回す絵 (1 回目に探したもの。found = 探し終えたか)。</summary>
+            public SpriteVariantBuilder.PaletteUnits units;
+            public bool unitsFound;
+            public string unitsLog;
             /// <summary>縮小したとき: 画素ごとの、縮小で失われた細かさ (拡大記録は元の解像度から作るので、これも取り戻せる)。</summary>
             public float[] detailLoss;
             /// <summary>FSR 1 で描くとき: 画素ごとの、縮小の前に線に沿ってならして変わった量 (階段・点線になった線がある所)。</summary>
@@ -394,6 +398,14 @@ namespace SpriteVariantCompressor.Editor
 
             (f.ownPieces, f.ownScale) = (rects.ToArray(), scale.ToArray());
             return count;
+        }
+
+        /// <summary>カラーパレットで使い回す絵のうち、拡大記録するものを決める (ふつうのブロックと同じ、誤差の減りと容量の比べ)。</summary>
+        internal static void PlanOwnUnits(SpriteVariantBuilder.PaletteUnits units, SpriteVariantBuildSettings s, Color32[][] rendered, StringBuilder log)
+        {
+            if (!s.magnifyComplexAreas) return;
+            int n = SpriteVariantBuilder.PlanUnits(units, rendered, s, MagnifyReduce(s.MagnifyFactorFor(24)), Err2);
+            log.AppendLine($"  layout: repeated pictures magnified {n} of {units.slots.Count}");
         }
 
         /// <summary>
