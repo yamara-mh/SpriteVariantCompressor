@@ -36,7 +36,7 @@ namespace SpriteVariantCompressor.Editor
             double area = 0;
             for (int i = 0; i + 2 < g.idx.Count; i += 3)
             {
-                if (!SpriteVariantBuilder.DiceLayout.InMask(g.masks.Count > g.idx[i] ? g.masks[g.idx[i]] : 0, 0)) continue;
+                if (!SpriteVariantBuilder.DiceLayout.InMask(g.masks.Count > g.idx[i] ? d.MaskOfVertex(g.masks[g.idx[i]]) : 0, 0)) continue;
                 Vector2 a = g.pos[g.idx[i]], b = g.pos[g.idx[i + 1]], c = g.pos[g.idx[i + 2]];
                 area += Math.Abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) * 0.5;
             }
@@ -54,11 +54,15 @@ namespace SpriteVariantCompressor.Editor
         public static (List<Vector2> pos, List<Vector2> atlas, List<int> idx, List<BoneWeight> weights, List<int> masks) Geometry(SvcSetData d, bool withWeights, int part = -1)
         {
             var quads = new List<(float x0, float y0, float x1, float y1, int r)>();
-            ForEachQuad(d, (x0, y0, x1, y1, r) => quads.Add((x0, y0, x1, y1, r)), part);
+            ForEachQuad(d, (x0, y0, x1, y1, r) =>
+            {
+                foreach (int q in d.Windows(r)) quads.Add((x0, y0, x1, y1, q));
+            }, part);
             // 下の行から順に、行の中は左から (ラスタ順)。となりの頂点どうしで同じ座標の値が近くに並び、
             // AssetBundle の LZ4 圧縮で頂点のデータが縮みやすくなる (見た目・描く負荷は変わらない)
-            // カラーシフトでは、専用のブロックを基準の絵に重ねて描くので、基準の絵のあとに置く
-            bool Own(int r) => d.IsOwnBlock(r);
+            // カラーシフトの専用のブロックと、カラーパレットの使い回す色違い特有のブロックは、ほかの区間に重ねて描くので、あとに置く
+            const int Index = (1 << SvcSetData.WindowShift) - 1;
+            bool Own(int r) => d.IsOverlay(r & Index);
             quads.Sort((a, b) => Own(a.r) != Own(b.r) ? (Own(a.r) ? 1 : -1) : a.y0 != b.y0 ? a.y0.CompareTo(b.y0) : a.x0 != b.x0 ? a.x0.CompareTo(b.x0) : a.r.CompareTo(b.r));
             var rects = d.QuadRects;
             var pos = new List<Vector2>();
@@ -80,7 +84,7 @@ namespace SpriteVariantCompressor.Editor
                 {
                     pos.Add(new Vector2(x, y));
                     // 共有するブロックは、元のブロックを反転・回転した向きで指す
-                    atlas.Add(SpriteVariantBuilder.DiceLayout.AtlasPointInset(rects, q.r, x, y, d.edgeInset));
+                    atlas.Add(SpriteVariantBuilder.DiceLayout.AtlasPointInset(rects, q.r & Index, x, y, d.edgeInset));
                     masks.Add(d.VertexMask(q.r));
                 }
 
@@ -168,13 +172,13 @@ namespace SpriteVariantCompressor.Editor
             // 色違いごとのブロック: 描く色違いのビットを UV の整数部に入れる (u に 0〜9 番、v に 10〜19 番。シェーダーが読んで描かない色違いでは消す)
             var uv = g.atlas.Select((p, i) =>
             {
-                int m = i < g.masks.Count ? g.masks[i] : 0, vm = m & ~SpriteVariantBuilder.DiceLayout.BilinearBit;
+                int m = i < g.masks.Count ? g.masks[i] : 0, vm = m & ~SpriteVariantBuilder.DiceLayout.BilinearBit & ~SvcSetData.OwnBit;
                 float u = p.x / aw + 2 * (vm & 1023);
                 // FSR 1 のセットで、バイリニアで描く四角形は u を負にする (頂点のデータは増えない。シェーダーが −1 − u で戻す)
                 return new Vector2(m != vm ? -1 - u : u, p.y / ah + 2 * (vm >> 10));
             }).ToList();
-            // カラーシフト: 色の変化の地図を読む位置 (絵の中の位置、0〜1)。専用のブロックは負 (地図を当てない)
-            var mapUv = d.IsShared ? g.pos.Select((p, i) => d.IsOwnMask(i < g.masks.Count ? g.masks[i] & ~SpriteVariantBuilder.DiceLayout.BilinearBit : 0)
+            // カラーシフト: カラーシフト区画を読む位置 (絵の中の位置、0〜1)。専用のブロックは負 (地図を当てない)
+            var mapUv = d.IsShared ? g.pos.Select((p, i) => i < g.masks.Count && (g.masks[i] & SvcSetData.OwnBit) != 0
                 ? new Vector2(-1, -1) : new Vector2(p.x / ww, p.y / wh)).ToArray() : null;
             var idx = g.idx.Select(i => (ushort)i).ToList();
             var weights = g.weights;

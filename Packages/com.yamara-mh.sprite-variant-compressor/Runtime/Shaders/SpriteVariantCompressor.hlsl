@@ -24,6 +24,8 @@ CBUFFER_START(UnityPerMaterial)
     float _Variant;         // バリアント番号 (SpriteRenderer は Renderer Shader User Value、uGUI は UV1 を足す)
 CBUFFER_END
 
+#define SVC_FLAG_WIDE     4u  // 色違いが 20 枚より多い (頂点の色違いの印を、17 枚ずつの組に分けて持つ)
+
 // 色違いごとのブロック: 頂点の UV の整数部に「この四角形を描く色違い」のビット (u: 0〜9 番、v: 10〜19 番) が入っている (0 = 全部)。
 // u が負なら「FSR 1 を使わずバイリニアで描く四角形」(u = −1 − 元の u)。拡大率によらず四角形ごとに選べる (データは増えない)。
 // uv.xy を元に戻し、uv.z に その印 (1 = バイリニア) を入れる。描かない色違いなら false
@@ -36,7 +38,11 @@ bool SVC_VariantVisible(inout float3 uvb, float variant)
     float2 hi = floor(uv * 0.5);
     uvb.xy = uv - hi * 2;
     uint mask = (uint)hi.x | ((uint)hi.y << 10);
-    return mask == 0 || ((mask >> (uint)(variant + 0.5)) & 1u) != 0;
+    if (mask == 0) return true;
+    uint v = (uint)(variant + 0.5);
+    // 色違いが 20 枚より多いセット: 下の 17 ビット = 17 枚の組の中の色違い、上の 3 ビット = 何組目か
+    if (((uint)_IndexParams.w & SVC_FLAG_WIDE) != 0u) return v / 17u == mask >> 17 && ((mask >> (v % 17u)) & 1u) != 0;
+    return ((mask >> v) & 1u) != 0;
 }
 
 // _IndexParams.w のフラグ (マテリアルごとの定数なので分岐しても負荷はほぼ増えない)
@@ -172,9 +178,10 @@ inline half4 SVC_Bilerp(half4 c00, half4 c10, half4 c01, half4 c11, float2 f)
     return lerp(lerp(c00, c10, f.x), lerp(c01, c11, f.x), f.y);
 }
 
-// カラーシフト (_PaletteParams = (-1 (不透明な絵) か -2 (透明な所のある絵), 基準の絵の番号 (追加の色違いは -1 - 番号), 1 / 地図の幅, 1 / 地図の高さ)): 基準の絵の色を、色の変化の地図でこの絵の色に変える。
+// カラーシフト (_PaletteParams = (-1 (不透明な絵) か -2 (透明な所のある絵), 基準の絵の番号 (追加の色違いは -1 - 番号), 1 / 地図の幅, 1 / 地図の高さ)): 基準の絵の色を、カラーシフト区画でこの絵の色に変える。
 // 地図は RGB = ずれ、A = 倍率で、縦に基準以外の絵が並ぶ。色 = 色 + ずれ + 倍率 × (色 − 0.5)。
 // 白さの係数の地図があれば、色 + ずれ + 倍率 × (色 − 1) + 係数 × (R・G・B の最小 − 1) (白い柄を残して地の色相だけを変える絵)。
+// その A は中間の明るさで、4 × 明るさ × (1 − 明るさ) を掛けて足す (黒と白を保ったまま明暗の付き方を変える)。
 // mapUV = 絵の中の位置 (0〜1。頂点の UV1)。アトラスの中の位置とは別なので、ブロックの共有・縮小記録・拡大記録と一緒に使える。専用のブロックは負で、そのまま描く。
 // ビルド側の同じ計算: Editor/SpriteVariantBuilder.Shared.cs の SharedMap
 inline half3 SVC_SharedColor(half3 c, float2 mapUV, float variant)
@@ -191,8 +198,9 @@ inline half3 SVC_SharedColor(half3 c, float2 mapUV, float variant)
     UNITY_BRANCH
     if (white)
     {
-        float3 u = SAMPLE_TEXTURE2D_LOD(_PaletteTex, sampler_PaletteTex, (pos + float2(0, _MapParams.z)) * _PaletteParams.zw, 0).rgb * (255.0 / 127.0) - 128.0 / 127.0;
-        o += 2.0 * u * (min(c.r, min(c.g, c.b)) - 1.0);
+        float4 u = SAMPLE_TEXTURE2D_LOD(_PaletteTex, sampler_PaletteTex, (pos + float2(0, _MapParams.z)) * _PaletteParams.zw, 0) * (255.0 / 127.0) - 128.0 / 127.0;
+        float l = dot(c, float3(0.299, 0.587, 0.114));
+        o += 2.0 * u.rgb * (min(c.r, min(c.g, c.b)) - 1.0) + u.a * 4.0 * l * (1.0 - l);
     }
 
     return (half3)saturate(o);

@@ -42,7 +42,7 @@ namespace SpriteVariantCompressor.Editor
 
         static void ChooseLayout(Color32[][] work, int w, int h, SpriteVariantBuildSettings settings, System.Text.StringBuilder log,
             out DiceLayout diceOut, out int[] meshRectsOut, int fixX, int fixY, bool[][] variantDiff, float[][] variantResidual, out string gridNoteOut,
-            DiceLayout reuse = null)
+            DiceLayout reuse = null, PaletteUnits units = null)
         {
             // 中の関数 (TryBlock) から書けるように、結果は一度ローカルに持つ
             DiceLayout dice = null;
@@ -81,7 +81,7 @@ namespace SpriteVariantCompressor.Editor
             double best = double.MaxValue;
             var notes = new List<string>();
             // 色違いごとのブロックを持つなら、詰める (詰めないと色違いごとのブロックを作れない)
-            bool needDice = (variantDiff != null && variantDiff.Any(m => m.Any(v => v))) ||
+            bool needDice = units != null || (variantDiff != null && variantDiff.Any(m => m.Any(v => v))) ||
                             (settings.magnifyComplexAreas && settings.AllowsScaledAreas);
             if (settings.diceBlockSize < 0 || (settings.diceBlockSize == 0 && !needDice))
             {
@@ -112,6 +112,7 @@ namespace SpriteVariantCompressor.Editor
             if (mfb == null || !mfb.shareCaches.TryGetValue(workHash, out shareCache)) shareCache = new DiceLayout.ShareCache();
             if (mfb != null) mfb.shareCaches[workHash] = shareCache;
             int fb = SVCFormats.Block(fmt);
+            int hGrid = settings.ownPieces != null ? Math.Min(h, settings.ownPiecesFrom) : h; // 格子で分ける高さ (上に並べた専用のブロックは、そのまま区間にする)
             bool usedMirror = false, usedStrict = false;
             var triedCells = new HashSet<int>();
             void TryBlock(int b)
@@ -143,11 +144,11 @@ namespace SpriteVariantCompressor.Editor
                 {
                     if (mirror && settings.reuseBlocks)
                     {
-                        AddTop(DiceLayout.RankOffsets(pm, any, w, h, b, fb, bpp, true, settings.ReuseTolRms, fixX, fixY, settings.GridSearchQ, shrink), true);
-                        if (settings.GridSearchQ > 0) AddTop(DiceLayout.RankOffsets(pm, any, w, h, b, fb, bpp, true, settings.ReuseTolRms, fixX, fixY, 0f, shrink), true);
+                        AddTop(DiceLayout.RankOffsets(pm, any, w, hGrid, b, fb, bpp, true, settings.ReuseTolRms, fixX, fixY, settings.GridSearchQ, shrink), true);
+                        if (settings.GridSearchQ > 0) AddTop(DiceLayout.RankOffsets(pm, any, w, hGrid, b, fb, bpp, true, settings.ReuseTolRms, fixX, fixY, 0f, shrink), true);
                     }
 
-                    AddTop(DiceLayout.RankOffsets(pm, any, w, h, b, fb, bpp, settings.reuseBlocks, settings.ReuseTolRms, -1, -1, settings.GridSearchQ, shrink), false);
+                    AddTop(DiceLayout.RankOffsets(pm, any, w, hGrid, b, fb, bpp, settings.reuseBlocks, settings.ReuseTolRms, -1, -1, settings.GridSearchQ, shrink), false);
                     if (settings.GridSearchQ > 0 && !offs.Any(o => o.gx == 0 && o.gy == 0 && !o.mir)) offs.Add((0, 0, false));
                 }
                 tRank += clock.Elapsed.TotalSeconds - t0;
@@ -157,14 +158,15 @@ namespace SpriteVariantCompressor.Editor
                 var p = new DiceLayout.Params
                 {
                     mirrorAreaH = settings.mirrorAreaH,
+                    fixedFrom = settings.ownPieces != null ? settings.ownPiecesFrom : 0, fixedPieces = pinned && mfb.ownPieces != null ? mfb.ownPieces : settings.ownPieces, fixedScale = pinned ? mfb.ownScale : null,
                     requestedBlock = b, formatBlock = fb, bitsPerPixel = bpp, share = settings.reuseBlocks, tolerance = settings.ReuseTolRms,
                     noiseTolerance = settings.noiseTolerance, shiftShare = settings.shiftShare, mirrorDiffTolerance = settings.mirrorDeltaE, shareDeltaE = settings.shareDeltaE, shareByLines = settings.shareByLines, shareClumpTolerance = settings.shareClumpTolerance, shareLooseness = settings.shareLooseness, shrinkDeltaE = settings.shrinkDeltaE, shrinkMaxInfo = settings.shrinkMaxInfo < SpriteVariantBuildSettings.ShrinkInfoOff ? settings.shrinkMaxInfo : -1f, point = settings.filterMode == SVCFilter.Point, sameSpotTolerance = settings.sameSpotDeltaE,
                     // 拡大は描き戻した誤差で選んだブロックだけ (1 回目は拡大なし、2 回目は誤差で選んだブロック)
                     magnifyFactor = settings.MagnifyFactorFor(B),
                     magnifyPick = pinned ? mfb.mag : null,
                     noShrink = pinned ? mfb.noShrink : null,
-                    variantDiff = variantDiff, variantResidual = variantResidual, pm = pm, cache = shareCache,
-                    edits = settings.blockEdits,
+                    variantDiff = variantDiff, variantResidual = variantResidual, units = units, pm = pm, cache = shareCache,
+                    edits = settings.ownEdits != null && settings.ownEdits.Count > 0 ? (settings.blockEdits ?? new List<SVCBlockEdit>()).Concat(settings.ownEdits).ToList() : settings.blockEdits,
                 };
                 // 境目の位置の候補はそれぞれ別に作れるので、並列に作る (結果は候補の順に比べるので、並列でなくても同じ)。
                 // 診断を取るときは順に作る
@@ -264,7 +266,19 @@ namespace SpriteVariantCompressor.Editor
 
             if (pinned)
             {
-                if (mfb.mag == null) MeasuredRefine.Plan(work, w, h, settings, mfb, fb, bpp, log);
+                if (mfb.mag == null)
+                {
+                    var rendered = mfb.rendered;
+                    if (units != null && rendered != null)
+                    {
+                        MeasuredRefine.PlanOwnUnits(units, settings, rendered, log);
+                        mfb.rendered = units.Covered(rendered, work); // 重ねた絵の下は、描かれないので比べない
+                    }
+
+                    MeasuredRefine.Plan(work, w, h, settings, mfb, fb, bpp, log);
+                    mfb.rendered = rendered;
+                }
+
                 blocks = new[] { mfb.block };
             }
             else if (keep != null) blocks = new[] { keep.requestedBlock };
@@ -303,7 +317,7 @@ namespace SpriteVariantCompressor.Editor
                     mfb.gridY = dice.gridY;
                     mfb.mirror = usedMirror;
                     mfb.mirrorStrict = usedStrict;
-                    mfb.rects1 = (int[])dice.rects.Clone();
+                    mfb.rects1 = dice.rects.Take(Math.Min(dice.Count, dice.unitFrom) * DiceLayout.Stride).ToArray();
                 }
             }
 

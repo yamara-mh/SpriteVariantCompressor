@@ -87,6 +87,13 @@ namespace SpriteVariantCompressor.Editor
                 if (to > 0) Add(nameof(s.gridSize), to, bigger);
             }
 
+            /// <summary>カラーシフト区画の間隔。自動は、一番小さくなる間隔なので、狭くする方だけ挙げる。</summary>
+            public void Spacing(bool finer)
+            {
+                float now = s.sharedMapCell, to = finer ? now <= 0 || now > 8f ? 8f : 5f : now > 0 && now < 14f ? 14f : 28f;
+                if (finer ? now <= 0 || to < now : now > 0 && to > now) Add(MapCell, to, !finer);
+            }
+
             public void FinerPaletteFormat()
             {
                 int i = Array.IndexOf(SVCFormats.PaletteFormats, s.paletteFormat);
@@ -105,7 +112,7 @@ namespace SpriteVariantCompressor.Editor
         const string AutoTuneTrials = nameof(SpriteVariantBuildSettings.autoTuneTrials), Fidelity = nameof(SpriteVariantBuildSettings.originalFidelity),
             IndexBlock = nameof(SpriteVariantBuildSettings.indexBlock), NoVariants = nameof(SpriteVariantBuildSettings.noVariants),
             Method = nameof(SpriteVariantBuildSettings.colorMethod), SharedTolerance = nameof(SpriteVariantBuildSettings.sharedTolerance),
-            MapCell = nameof(SpriteVariantBuildSettings.sharedMapCell), GridSize = nameof(SpriteVariantBuildSettings.gridSize),
+            MapCell = nameof(SpriteVariantBuildSettings.sharedMapCell), MapFormat = nameof(SpriteVariantBuildSettings.sharedMapFormat), GridSize = nameof(SpriteVariantBuildSettings.gridSize),
             PaletteFormat = nameof(SpriteVariantBuildSettings.paletteFormat), Rdo = nameof(SpriteVariantBuildSettings.rdoDeltaE),
             SizeTarget = nameof(SpriteVariantBuildSettings.sizeTarget), Uniform = nameof(SpriteVariantBuildSettings.uniformBlockDeltaE),
             Downscale = nameof(SpriteVariantBuildSettings.downscale), DownscaleMethod = nameof(SpriteVariantBuildSettings.downscaleMethod),
@@ -152,7 +159,8 @@ namespace SpriteVariantCompressor.Editor
                 if (l.Single) l.On(NoVariants);
                 if (l.ShiftFits) l.Set(Method, SVCColorMethod.Shift, true);
                 l.Up(SharedTolerance, 3, 12);
-                l.Up(MapCell, 14f, 28f);
+                l.Spacing(false);
+                if (l.s.sharedMapFormat == SVCMapFormat.Uncompressed) l.Set(MapFormat, SVCMapFormat.Auto, false);
                 if (l.s.sizeTarget == 0) l.Up(Rdo, 0.5f, 2f);
                 l.Index(false, 10);
             }),
@@ -180,7 +188,7 @@ namespace SpriteVariantCompressor.Editor
                 l.Up(Share, 1f, 8f);
                 l.Up(Noise, 0.25f, 1f);
             }),
-            new Topic("容量削減/余白や透明な所が多い絵", "Smaller size/Lots of transparent area", l =>
+            new Topic("容量削減/余白や透明な箇所が多い絵", "Smaller size/Lots of transparent area", l =>
             {
                 l.Set(Mesh, SVCMeshType.Tight, true);
                 Pack(l);
@@ -288,7 +296,7 @@ namespace SpriteVariantCompressor.Editor
                 l.Up(SeamBlend, 0.5f, 1f);
                 l.Up(MirrorBlend, 4, 12);
             }),
-            new Topic("画質向上/左右で違う所が同じになる", "Better quality/Left and right become identical", l =>
+            new Topic("画質向上/左右で違う箇所が同じになる", "Better quality/Left and right become identical", l =>
             {
                 l.Up(Fidelity, 25, 100);
                 l.Off(MirrorFlip);
@@ -352,7 +360,7 @@ namespace SpriteVariantCompressor.Editor
             {
                 if (l.ShiftFits) l.Set(Method, SVCColorMethod.Shift, true);
                 l.Down(SharedTolerance, 2, 1);
-                l.Down(MapCell, 6f, 8f);
+                l.Spacing(true);
                 l.Down(Rdo, 0.5f, 0f);
                 l.Index(true, 4);
             }),
@@ -397,11 +405,12 @@ namespace SpriteVariantCompressor.Editor
             [(IndexBlock, true)] = ("絵全体の圧縮の崩れが減ります。効果は大きいですが、容量も大きく増えます。", "Less compression damage everywhere. Very effective, but the size grows a lot."),
             [(IndexBlock, false)] = ("容量が大きく減ります。境目のノイズやぼやけは増えます。", "Cuts the size a lot. More noise and blur at edges."),
             [(NoVariants, true)] = ("色違いを作る予定がなければ、パレットの分だけ小さく、色も元画像に近くなります。あとから色違いを足すなら、スキップしてください。", "If no color variants are planned, this drops the palette and brings colors closer to the original. Skip it if you will add variants later."),
-            [(Method, true)] = ("色数の多い絵は、パレットよりも、基準の絵と色の変化の地図で持つ方が向いています。色違いで模様や形が違う絵には向きません。", "Pictures with many colors suit a base picture plus a color-change map better than a palette. Not for variants whose patterns or shapes differ."),
-            [(SharedTolerance, true)] = ("専用のブロックが減ります。地図で表しきれない色の差は残ります。", "Fewer own blocks are needed. Color differences the map can't express remain."),
-            [(SharedTolerance, false)] = ("地図で表しきれない所が、より多く専用のブロックになります。容量は増えます。", "More places the map can't express get their own blocks. The size grows."),
-            [(MapCell, true)] = ("色の変化の地図が小さくなります。", "Makes the color-change map smaller."),
+            [(Method, true)] = ("色数の多い絵は、パレットよりも、基準の絵とカラーシフト区画で持つ方が向いています。色違いで模様や形が違う絵には向きません。", "Pictures with many colors suit a base picture plus a color shift grid better than a palette. Not for variants whose patterns or shapes differ."),
+            [(SharedTolerance, true)] = ("専用のブロックが減ります。カラーシフト区画で表しきれない色の差は残ります。", "Fewer own blocks are needed. Color differences the grid can't express remain."),
+            [(SharedTolerance, false)] = ("カラーシフト区画で表しきれない箇所が、より多く専用のブロックになります。容量は増えます。", "More places the grid can't express get their own blocks. The size grows."),
+            [(MapCell, true)] = ("カラーシフト区画が小さくなります。", "Makes the color shift grid smaller."),
             [(MapCell, false)] = ("場所ごとの色の変化を、より細かく表せます。容量は少し増えます。", "Expresses color changes across the image in finer steps. The size grows a little."),
+            [(MapFormat, false)] = ("画質があまり下がらない範囲で、カラーシフト区画を圧縮します。", "Compresses the color shift grid while quality drops only a little."),
             [(GridSize, true)] = ("使える色が増えます。色の多い絵や、色違いで色の付き方が大きく違う絵に効きます。", "More colors are available. Helps rich colors and variants colored very differently."),
             [(GridSize, false)] = ("色の少ない絵なら、マスを減らしても足ります。", "Fewer cells are enough for pictures with few colors."),
             [(PaletteFormat, true)] = ("パレットの色が正確になります。パレットの容量は増えますが、全体から見ればわずかです。", "Palette colors become more accurate. The palette grows, but it is a small part of the total."),
@@ -415,11 +424,11 @@ namespace SpriteVariantCompressor.Editor
             [(Downscale, false)] = ("画素の数が減り、容量が大きく減ります。輪郭のはっきりしたイラストは、縮小しても比較的崩れにくいです。", "Fewer pixels, so the size drops a lot. Illustrations with clear outlines survive downscaling fairly well."),
             [(DownscaleMethod, true)] = ("色を混ぜずに縮小するので、ドットの色がにじみません。", "Downscales without blending, so pixel colors don't bleed."),
             [(Antialias, true)] = ("元画像の輪郭がギザギザなら、先にならします。もともとなめらかな絵なら、スキップしてください。", "Smooths the outlines first if the source is jagged. Skip this if its edges are already smooth."),
-            [(Crop, true)] = ("まわりの透明な所を記録しません。", "The transparent margin is not stored."),
+            [(Crop, true)] = ("まわりの透明な箇所を記録しません。", "The transparent margin is not stored."),
             [(Align, true)] = ("位置のずれた色違いを、1 枚目に合わせます。", "Lines misaligned variants up with the first one."),
-            [(Optimize, true)] = ("ノイズや小さな揺れが均され、共有・縮小できる所が増えます。", "Noise and small wobble are evened out, so more is shared and shrunk."),
+            [(Optimize, true)] = ("ノイズや小さな揺れが均され、共有・縮小できる箇所が増えます。", "Noise and small wobble are evened out, so more is shared and shrunk."),
             [(Optimize, false)] = ("ビルドの前に絵を描き直さず、元の画素をそのまま使います。", "Uses the original pixels without redrawing them before building."),
-            [(Smooth, true)] = ("ノイズやディザが均され、共有・縮小できる所が増えます。", "Noise and dithering are evened out, so more is shared and shrunk."),
+            [(Smooth, true)] = ("ノイズやディザが均され、共有・縮小できる箇所が増えます。", "Noise and dithering are evened out, so more is shared and shrunk."),
             [(Smooth, false)] = ("似た色どうしが混ざりにくくなり、細かな質感が残ります。", "Similar colors are blended less, keeping fine texture."),
             [(Flat, false)] = ("わずかな色の揺れやディザが、1 色にそろえられなくなります。", "Slight color variation and dithering are no longer flattened."),
             [(MirrorEven, true)] = ("左右のわずかな色の差がそろい、共有しやすくなります。", "Evens out slight left/right color differences, so more can be shared."),
@@ -435,45 +444,45 @@ namespace SpriteVariantCompressor.Editor
             [(Share, true)] = ("共有できるブロックが増えます。", "More blocks are shared."),
             [(Share, false)] = ("似ているだけのブロックが共有されにくくなります。容量は増えます。", "Blocks that are merely similar are shared less. The size grows."),
             [(Mirror, true)] = ("左右の描き込みが少し違っても、共有するようになります。", "Sides are shared even if they are drawn slightly differently."),
-            [(Mirror, false)] = ("左右で違う所が、反対側の絵に置き換わりにくくなります。", "Parts that differ are less likely to be replaced by the other side."),
-            [(MirrorFlip, true)] = ("はっきり違う所のほかは、反対側の反転で描きます。", "Everything except clear differences is drawn as a flip of the other side."),
+            [(Mirror, false)] = ("左右で違う箇所が、反対側の絵に置き換わりにくくなります。", "Parts that differ are less likely to be replaced by the other side."),
+            [(MirrorFlip, true)] = ("はっきり違う箇所のほかは、反対側の反転で描きます。", "Everything except clear differences is drawn as a flip of the other side."),
             [(MirrorFlip, false)] = ("反対側の反転に、まとめて置き換えるのをやめます。", "Stops replacing one side with a flip of the other."),
             [(Noise, true)] = ("1 画素のずれや点のノイズがあっても、共有できるようになります。", "Blocks can be shared despite one-pixel shifts and dot noise."),
             [(Noise, false)] = ("細い線や点の違いを、見逃さずに判定します。", "Differences in thin lines and dots are no longer overlooked."),
-            [(MirrorBlend, true)] = ("共有した所とのつなぎ目を、より広い幅でなじませます。", "Blends the edges of shared areas over a wider band."),
+            [(MirrorBlend, true)] = ("共有した箇所とのつなぎ目を、より広い幅でなじませます。", "Blends the edges of shared areas over a wider band."),
             [(ShiftShare, true)] = ("対称線が 1 画素ずれた絵でも、左右を共有できます。", "Sides can be shared even if the axis is off by one pixel."),
-            [(Shrink, true)] = ("単色やなめらかな所を、低い解像度で記録します。", "Stores flat and smooth areas at a lower resolution."),
-            [(ShrinkDeltaE, true)] = ("縮小して記録する所が増えます。", "More places are stored shrunk."),
-            [(ShrinkDeltaE, false)] = ("縮小して記録する所が減り、ぼやけや段差が減ります。", "Fewer places are stored shrunk, reducing blur and steps."),
-            [(ShrinkInfo, false)] = ("グラデーションの所を縮小しなくなり、引き伸ばされた段や境目が減ります。容量は少し増えます。", "Gradients are no longer shrunk, so stretched steps and borders are reduced. The size grows a little."),
-            [(Magnify, true)] = ("崩れやすい所を高い解像度で記録します。容量とビルドの時間は増えます。", "Stores fragile places at a higher resolution. The size and build time grow."),
-            [(Magnify, false)] = ("何度も作り直さなくなり、時間が大きく減ります。細かい所の画質は下がります。", "Avoids repeated passes and saves a lot of time. Fine detail gets worse."),
-            [(MagnifyLambda, true)] = ("拡大して記録する所が減ります。", "Fewer places are magnified."),
-            [(MagnifyLambda, false)] = ("拡大して記録する所が増えます。容量は増えます。", "More places are magnified. The size grows."),
+            [(Shrink, true)] = ("単色やなめらかな箇所を、低い解像度で記録します。", "Stores flat and smooth areas at a lower resolution."),
+            [(ShrinkDeltaE, true)] = ("縮小して記録する箇所が増えます。", "More places are stored shrunk."),
+            [(ShrinkDeltaE, false)] = ("縮小して記録する箇所が減り、ぼやけや段差が減ります。", "Fewer places are stored shrunk, reducing blur and steps."),
+            [(ShrinkInfo, false)] = ("グラデーションの箇所を縮小しなくなり、引き伸ばされた段や境目が減ります。容量は少し増えます。", "Gradients are no longer shrunk, so stretched steps and borders are reduced. The size grows a little."),
+            [(Magnify, true)] = ("崩れやすい箇所を高い解像度で記録します。容量とビルドの時間は増えます。", "Stores fragile places at a higher resolution. The size and build time grow."),
+            [(Magnify, false)] = ("何度も作り直さなくなり、時間が大きく減ります。細かい箇所の画質は下がります。", "Avoids repeated passes and saves a lot of time. Fine detail gets worse."),
+            [(MagnifyLambda, true)] = ("拡大して記録する箇所が減ります。", "Fewer places are magnified."),
+            [(MagnifyLambda, false)] = ("拡大して記録する箇所が増えます。容量は増えます。", "More places are magnified. The size grows."),
             [(Pattern, true)] = ("より薄い模様まで、拡大して記録します。", "Fainter patterns are magnified too."),
-            [(SeamBlend, true)] = ("くっきりした所とぼやけた所の境目が、なだらかになります。", "Smooths the border between sharp and soft areas."),
+            [(SeamBlend, true)] = ("くっきりした箇所とぼやけた箇所の境目が、なだらかになります。", "Smooths the border between sharp and soft areas."),
             [(SameSpot, true)] = ("わずかな違いでは、専用のブロックを作らなくなります。", "Slight differences no longer create per-variant blocks."),
-            [(SameSpot, false)] = ("ほかの色違いと少し違うだけの所にも、専用のブロックを使います。容量は増えます。", "Uses per-variant blocks even for slight differences. The size grows."),
+            [(SameSpot, false)] = ("ほかの色違いと少し違うだけの箇所にも、専用のブロックを使います。容量は増えます。", "Uses per-variant blocks even for slight differences. The size grows."),
             [(DiffThreshold, true)] = ("うすい違いを、専用のブロックにしなくなります。", "Faint differences no longer get their own blocks."),
             [(DiffThreshold, false)] = ("うすい違いも、その色違いだけの絵として残します。", "Keeps faint differences as part of that variant only."),
             [(DiffMin, true)] = ("小さな点のような違いを無視します。", "Ignores tiny clusters of difference."),
             [(DiffMin, false)] = ("小さな違いも見つけます。", "Detects small differences too."),
-            [(DiffDilate, true)] = ("違う所のふちのにじみまで、専用のブロックに入ります。", "Includes the soft rim around the difference."),
-            [(DiffDilate, false)] = ("違う所のまわりを広く取らず、専用のブロックを減らします。", "Takes a narrower margin, so fewer per-variant blocks are made."),
+            [(DiffDilate, true)] = ("違う箇所のふちのにじみまで、専用のブロックに入ります。", "Includes the soft rim around the difference."),
+            [(DiffDilate, false)] = ("違う箇所のまわりを広く取らず、専用のブロックを減らします。", "Takes a narrower margin, so fewer per-variant blocks are made."),
             [(Refine, true)] = ("色の境目のノイズが減ります。ビルドは約 2 秒延びます。", "Less noise at color edges. The build takes about 2 s longer."),
             [(Refine, false)] = ("1 回減らすごとに約 2 秒短くなります。2 回目以降の効果は小さめです。", "Each pass removed saves about 2 s. Passes after the first help little."),
             [(Seeds, true)] = ("運の悪い色の並び方を引きにくくなります。ビルドは約 1 秒延びます。", "Makes an unlucky color layout less likely. The build takes about 1 s longer."),
             [(Seeds, false)] = ("1 つ減らすごとに、約 1 秒短くなります。", "Each seed removed saves about 1 s."),
-            [(Filter, true)] = ("拡大する所の輪郭を、くっきり描きます。描く負荷は増えます。", "Draws crisp edges where the picture is enlarged. Rendering costs more."),
+            [(Filter, true)] = ("拡大する箇所の輪郭を、くっきり描きます。描く負荷は増えます。", "Draws crisp edges where the picture is enlarged. Rendering costs more."),
             [(Filter, false)] = ("描き方を、この用途に合うものに変えます。", "Switches to the filtering that suits this purpose."),
-            [(EasuUse, true)] = ("拡大して記録した所でも、合う方の描き方を選びます。", "Also picks the better filtering on magnified areas."),
+            [(EasuUse, true)] = ("拡大して記録した箇所でも、合う方の描き方を選びます。", "Also picks the better filtering on magnified areas."),
             [(Waifu2x, true)] = ("大きく表示したときの輪郭や線が、くっきりします。容量はほとんど変わりません。", "Outlines and lines look crisper when enlarged. The size barely changes."),
             [(Waifu2x, false)] = ("waifu2x の計算を省きます。大きく表示したときの輪郭は、少し甘くなります。", "Skips the waifu2x computation. Edges get a little softer when enlarged."),
-            [(Snap, true)] = ("4 画素が同じ値になる所が増え、描画が少し軽くなります。", "More pixels share the same value, so drawing gets slightly cheaper."),
+            [(Snap, true)] = ("4 画素が同じ値になる箇所が増え、描画が少し軽くなります。", "More pixels share the same value, so drawing gets slightly cheaper."),
             [(Snap, false)] = ("パレットのマスの間の色も使えるので、段が目立ちにくくなります。", "Colors between palette cells can be used, which hides the steps."),
             [(NoPadding, true)] = ("ポイント (補間なし) では、のりしろが要りません。", "Padding isn't needed with Point."),
             [(NoPadding, false)] = ("区画の境目で、となりの区画の色を拾わなくなります。", "Area borders no longer pick up the neighboring area's color."),
-            [(Mesh, true)] = ("絵を詰めて記録し、透明な所をなるべく描きません。", "Packs the picture and avoids drawing transparent areas."),
+            [(Mesh, true)] = ("絵を詰めて記録し、透明な箇所をなるべく描きません。", "Packs the picture and avoids drawing transparent areas."),
             [(VariantMaterials, true)] = ("初めて表示するときに、マテリアルを複製しなくなります。", "Materials are no longer duplicated on first display."),
             [(VariantMaterials, false)] = ("使わない色違いのマテリアルを、読み込まなくなります。", "Materials of unused variants are no longer loaded."),
             [(Baseline, false)] = ("元画像をそのまま ASTC にした場合との比較を省きます。", "Skips the comparison with plain ASTC."),

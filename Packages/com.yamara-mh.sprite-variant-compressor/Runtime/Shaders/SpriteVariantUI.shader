@@ -70,7 +70,7 @@ Shader "SpriteVariantCompressor/UI"
                 float4 positionOS : POSITION;
                 half4 color : COLOR;
                 float2 uv : TEXCOORD0;
-                float4 uv1 : TEXCOORD1; // x = バリアント番号、yz = 色の変化の地図を読む位置 (カラーシフトだけ)
+                float4 uv1 : TEXCOORD1; // x = バリアント番号、yz = カラーシフト区画を読む位置 (カラーシフトだけ)
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -167,7 +167,7 @@ Shader "SpriteVariantCompressor/UI"
                 float4 positionOS : POSITION;
                 half4 color : COLOR;
                 float2 uv : TEXCOORD0;
-                float4 uv1 : TEXCOORD1; // x = バリアント番号、yz = 色の変化の地図を読む位置 (カラーシフトだけ)
+                float4 uv1 : TEXCOORD1; // x = バリアント番号、yz = カラーシフト区画を読む位置 (カラーシフトだけ)
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 

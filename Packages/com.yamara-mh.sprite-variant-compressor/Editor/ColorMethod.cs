@@ -21,7 +21,7 @@ namespace SpriteVariantCompressor.Editor
         // カラーパレットの 256 色で描いたときの色の差 (小さくした絵の ΔE の平均) がこれを超えたら、色が足りないとみなす。
         // 試した絵では、衣装・小物・柄の背景が 0.2〜0.5 (パレットの方が小さく、画質も同じくらい)、風景などの背景が 0.9〜2.0 (カラーシフトの方が 1〜5 dB きれい)
         const float PaletteLimit = 0.7f;
-        // 小さくした絵で、色の変化の地図で表せないブロックの割合の上限。これより多いとカラーシフトでも小さくならない
+        // 小さくした絵で、カラーシフト区画で表せないブロックの割合の上限。これより多いとカラーシフトでも小さくならない
         const float OwnLimit = 0.35f;
         const int JudgeWidth = 320, JudgeHeight = 700, Colors = 256, MinSolid = 1024;
 
@@ -35,7 +35,7 @@ namespace SpriteVariantCompressor.Editor
 
         static readonly Dictionary<string, Verdict> Cache = new Dictionary<string, Verdict>();
         static readonly HashSet<string> Waiting = new HashSet<string>();
-        const string SessionPrefix = "SpriteVariantCompressor.ColorMethod2.";
+        const string SessionPrefix = "SpriteVariantCompressor.ColorMethod3.";
 
         /// <summary>
         /// 自動判定を済ませた設定を返す (s は変えない)。自動でカラーシフトになったときは、固定していなければ拡大記録・最適加工を使わない
@@ -156,10 +156,11 @@ namespace SpriteVariantCompressor.Editor
             int K = paths.Count, W = 0, H = 0, w = 0, h = 0;
             var rgb = new float[K][];
             var al = new float[K][];
+            var full = new Color32[K][];
             for (int k = 0; k < K; k++)
             {
                 var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(paths[k]) ?? throw new ArgumentException(SVCLoc.T("画像が見つかりません: ", "Image not found: ") + paths[k]);
-                var px = TextureUtil.ReadSourcePixels(tex, out int pw, out int ph);
+                var px = full[k] = TextureUtil.ReadSourcePixels(tex, out int pw, out int ph);
                 if (k == 0)
                 {
                     (W, H) = (pw, ph);
@@ -171,14 +172,21 @@ namespace SpriteVariantCompressor.Editor
                 rgb[k] = SpriteVariantBuilder.Shrink(SpriteVariantBuilder.ToRgb(px), SpriteVariantBuilder.ToAlpha(px), W, H, w, h, out al[k]);
             }
 
+            // 大部分が同じ絵 (トランプなど): 共通の絵 1 枚と、使い回す色違い特有のブロックで描く
+            bool many = K > SvcSetData.NarrowVariants;
+            Verdict Common() => SpriteVariantBuilder.CommonPicture(full, W, H, out float same) == null ? null
+                : new Verdict { shift = true, ja = $"絵の大部分が同じで ({same:P0})、違う箇所の同じ絵を使い回せるため", en = $"most of each image is the same ({same:P0}), and repeated pictures in the rest can be reused" };
+            if (many)
+                return Common() ?? new Verdict { ja = $"{SvcSetData.NarrowVariants} 枚より多いため", en = $"more than {SvcSetData.NarrowVariants} images" };
             if (w < 32 || h < 32) return new Verdict { ja = "小さい画像のため", en = "the images are small" };
             var lab = rgb.Select(p => BurstOps.Lab(ToBytes(p))).ToArray();
             // 色数は、どの絵でも半分以上不透明な画素で調べる
             var solid = Enumerable.Range(0, w * h).Where(i => al.All(a => a[i] >= 0.5f)).ToArray();
-            if (solid.Length < MinSolid) return new Verdict { ja = "透明でない所が少ないため", en = "too little of the images is opaque" };
+            if (solid.Length < MinSolid) return new Verdict { ja = "透明でない箇所が少ないため", en = "too little of the images is opaque" };
             float pal = PaletteError(lab, solid);
             if (pal <= PaletteLimit)
                 return new Verdict { ja = $"パレットの色数で足りるため (色の差の目安 ΔE {pal:0.0})", en = $"the palette has enough colors (estimated ΔE {pal:0.0})" };
+            if (Common() is Verdict c) return c;
             float own = OwnShare(rgb, lab, al, w, h);
             return own <= OwnLimit
                 ? new Verdict { shift = true, ja = $"色が多くパレットでは足りず (ΔE {pal:0.0})、絵の違いは色の変化で表せるため", en = $"too many colors for a palette (ΔE {pal:0.0}), and the images differ mostly by color changes" }
@@ -280,7 +288,7 @@ namespace SpriteVariantCompressor.Editor
             return (float)(e / M / K);
         }
 
-        /// <summary>1 枚目に色の変化の地図を当てて、ほかの絵を表せないブロック (ΔE の RMS が 3 を超える) の割合の平均。色の差は不透明度の分だけ、不透明度の差は × 100 で数え、どちらも透明なブロックは除く。</summary>
+        /// <summary>1 枚目にカラーシフト区画を当てて、ほかの絵を表せないブロック (ΔE の RMS が 3 を超える) の割合の平均。色の差は不透明度の分だけ、不透明度の差は × 100 で数え、どちらも透明なブロックは除く。</summary>
         static float OwnShare(float[][] rgb, float[][] lab, float[][] al, int w, int h)
         {
             const int B = 10;

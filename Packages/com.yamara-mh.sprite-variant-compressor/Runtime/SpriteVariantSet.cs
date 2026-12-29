@@ -35,11 +35,11 @@ namespace SpriteVariantCompressor
 
         /// <summary>単純描画 (パレット不使用)。インデックス画像に色がそのまま入っている。</summary>
         public bool plain;
-        /// <summary>カラーシフト (朝・昼・夜など): 丸ごと入っている基準の絵の番号。ほかの絵は、基準の絵に色の変化の地図 (palette に入っている) を当てて描く。</summary>
+        /// <summary>カラーシフト (朝・昼・夜など): 丸ごと入っている基準の絵の番号 (色違いの数と同じなら、どの色違いでもない共通の絵)。ほかの絵は、基準の絵にカラーシフト区画 (palette に入っている) を当てて描く。</summary>
         public int sharedBase;
         /// <summary>カラーシフトの追加の色違い: 基準の絵はベースのセットのもので、このセットの色違いは全部、地図を当てて描く。</summary>
         public bool sharedAddOn;
-        /// <summary>色の変化の地図の、1 枚あたりの点の数 (0 = カラーシフトを使っていない)。</summary>
+        /// <summary>カラーシフト区画の、1 枚あたりの点の数 (0 = カラーシフトを使っていない)。</summary>
         public Vector2Int mapNodes;
         /// <summary>白さの係数の地図も持つ (白い柄を残して地の色相だけを変える絵。読み込みが 1 回増える)。</summary>
         public bool mapWhite;
@@ -110,7 +110,16 @@ namespace SpriteVariantCompressor
         }
 
         /// <summary>カラーシフト: 絵の中の位置 (0〜1。頂点の UV1) を地図の点の位置に変える倍率 (x, y)、白さの係数の地図までの高さ (z、テクセル。0 = 無い)、地図の 1 枚分の高さ (w、テクセル)。使わないなら 0。</summary>
-        public Vector4 MapParams => IsShared ? new Vector4(mapNodes.x - 1, mapNodes.y - 1, mapWhite ? mapNodes.y * (sharedAddOn ? VariantCount : VariantCount - 1) : 0, mapNodes.y) : Vector4.zero;
+        public Vector4 MapParams
+        {
+            get
+            {
+                if (!IsShared) return Vector4.zero;
+                // 圧縮した地図は 1 枚ずつブロックの倍数へ広げてあるので、1 枚分の高さはテクスチャの高さから求める
+                int maps = Mathf.Max(1, sharedAddOn || sharedBase >= VariantCount ? VariantCount : VariantCount - 1), stride = palette.height / (mapWhite ? maps * 2 : maps);
+                return new Vector4(mapNodes.x - 1, mapNodes.y - 1, mapWhite ? stride * maps : 0, stride);
+            }
+        }
 
         /// <summary>描くときの補間 (0 = ポイント、1 = バイリニア、2 = FSR 1 (EASU))。</summary>
         public int filter = 1;
@@ -118,7 +127,7 @@ namespace SpriteVariantCompressor
         /// <summary>FSR 1 で描く所: 1 画面画素あたりのテクセル数がこれ以下 (0.1〜3)。バイリニアで描く印のある四角形 (頂点の u が負) は、倍率によらずバイリニア。</summary>
         public float easuMaxScale = 0.99f;
 
-        /// <summary>描き方のフラグ (1 = パレットの位置を丸める、2 = 画面全体が FSR 1 で拡大されるときは FSR 1 で描かない)。</summary>
+        /// <summary>描き方のフラグ (1 = パレットの位置を丸める、2 = 画面全体が FSR 1 で拡大されるときは FSR 1 で描かない、4 = 色違いが 20 枚より多い)。</summary>
         public int flags;
 
         /// <summary>インデックス画像のサイズ (幅, 高さ)、補間 (z: 0 = バイリニア、1 = ポイント、2 + 倍率 (2.1〜5) = FSR 1 (EASU) とそれを使う倍率)、フラグ (w)。</summary>

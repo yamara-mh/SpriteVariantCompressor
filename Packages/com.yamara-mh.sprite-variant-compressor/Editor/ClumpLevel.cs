@@ -45,6 +45,9 @@ namespace SpriteVariantCompressor.Editor
             return (x, y, Math.Min(_w, x + _b), Math.Min(_h, y + _b));
         }
 
+        /// <summary>ブロックの中だけで測った値 (まわりの窓を見ない)。</summary>
+        internal float Alone(int x0, int y0, int x1, int y1) => Own(x0, y0, x1, y1, new float[(x1 - x0) * (y1 - y0)], out _);
+
         /// <summary>範囲だけの値と、上位に入る下限。</summary>
         float Own(int x0, int y0, int x1, int y1, float[] v, out float cut)
         {
