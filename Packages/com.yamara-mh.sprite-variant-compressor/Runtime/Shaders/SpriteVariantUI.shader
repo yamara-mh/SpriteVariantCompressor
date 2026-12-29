@@ -64,6 +64,7 @@ Shader "SpriteVariantCompressor/UI"
             #include "SpriteVariantCompressor.hlsl"
 
             float4 _ClipRect;
+            float _UIMaskSoftnessX, _UIMaskSoftnessY; // RectMask2D の Softness
 
             struct Attributes
             {
@@ -79,7 +80,7 @@ Shader "SpriteVariantCompressor/UI"
                 float4 positionCS : SV_POSITION;
                 half4 color : COLOR;
                 float3 uv : TEXCOORD0;
-                float4 positionOS : TEXCOORD1;
+                float4 mask : TEXCOORD1; // RectMask2D の切り抜き (SVC_ClipMask)
                 nointerpolation float variant : TEXCOORD2;
                 float2 mapUV : TEXCOORD3;
                 UNITY_VERTEX_OUTPUT_STEREO
@@ -90,8 +91,8 @@ Shader "SpriteVariantCompressor/UI"
                 Varyings o = (Varyings)0;
                 UNITY_SETUP_INSTANCE_ID(v);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-                o.positionOS = v.positionOS;
                 o.positionCS = TransformObjectToHClip(v.positionOS.xyz);
+                o.mask = SVC_ClipMask(v.positionOS.xy, o.positionCS.w, _ClipRect, float2(_UIMaskSoftnessX, _UIMaskSoftnessY));
                 o.uv = float3(v.uv, 0);
                 o.mapUV = v.uv1.yz;
                 o.color = v.color * _Color;
@@ -107,8 +108,7 @@ Shader "SpriteVariantCompressor/UI"
                 c = SVC_Tint(c, i.color);
 
                 #ifdef UNITY_UI_CLIP_RECT
-                float2 inside = step(_ClipRect.xy, i.positionOS.xy) * step(i.positionOS.xy, _ClipRect.zw);
-                c *= inside.x * inside.y;
+                c *= SVC_ClipAlpha(i.mask, _ClipRect);
                 #endif
 
                 #ifdef UNITY_UI_ALPHACLIP
@@ -161,6 +161,7 @@ Shader "SpriteVariantCompressor/UI"
             #include "SpriteVariantCompressor.hlsl"
 
             float4 _ClipRect;
+            float _UIMaskSoftnessX, _UIMaskSoftnessY; // RectMask2D の Softness
 
             struct Attributes
             {
@@ -176,7 +177,7 @@ Shader "SpriteVariantCompressor/UI"
                 float4 positionCS : SV_POSITION;
                 half4 color : COLOR;
                 float3 uv : TEXCOORD0;
-                float4 positionOS : TEXCOORD1;
+                float4 mask : TEXCOORD1; // RectMask2D の切り抜き (SVC_ClipMask)
                 nointerpolation float variant : TEXCOORD2;
                 float2 mapUV : TEXCOORD3;
                 UNITY_VERTEX_OUTPUT_STEREO
@@ -187,8 +188,8 @@ Shader "SpriteVariantCompressor/UI"
                 Varyings o = (Varyings)0;
                 UNITY_SETUP_INSTANCE_ID(v);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-                o.positionOS = v.positionOS;
                 o.positionCS = TransformObjectToHClip(v.positionOS.xyz);
+                o.mask = SVC_ClipMask(v.positionOS.xy, o.positionCS.w, _ClipRect, float2(_UIMaskSoftnessX, _UIMaskSoftnessY));
                 o.uv = float3(v.uv, 0);
                 o.mapUV = v.uv1.yz;
                 o.color = v.color * _Color;
@@ -204,8 +205,7 @@ Shader "SpriteVariantCompressor/UI"
                 c = SVC_Tint(c, i.color);
 
                 #ifdef UNITY_UI_CLIP_RECT
-                float2 inside = step(_ClipRect.xy, i.positionOS.xy) * step(i.positionOS.xy, _ClipRect.zw);
-                c *= inside.x * inside.y;
+                c *= SVC_ClipAlpha(i.mask, _ClipRect);
                 #endif
 
                 #ifdef UNITY_UI_ALPHACLIP

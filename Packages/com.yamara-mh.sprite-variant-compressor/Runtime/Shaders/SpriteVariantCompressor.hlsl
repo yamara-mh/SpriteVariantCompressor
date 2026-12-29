@@ -55,6 +55,20 @@ float _SVC_ScreenFsr;
 // PC 向けの BC7 は、不透明な所のアルファが 254 になることがあり、暗い色では後ろの明るい色が透けて見える。これ以上なら不透明とみなす (253.5 / 255)
 #define SVC_OPAQUE 0.9941
 
+// uGUI の RectMask2D: 切り抜きの枠からの距離 (xy) と、1 にするまでの傾き (zw)。Softness が 0 なら、枠で 1 画素分だけなじむ (UI/Default と同じ計算)
+float4 SVC_ClipMask(float2 positionOS, float clipW, float4 clipRect, float2 softness)
+{
+    float2 pixel = clipW / abs(mul((float2x2)UNITY_MATRIX_P, _ScreenParams.xy));
+    float4 rect = clamp(clipRect, -2e10, 2e10);
+    return float4(positionOS * 2 - rect.xy - rect.zw, 0.25 / (0.25 * softness + abs(pixel)));
+}
+
+half SVC_ClipAlpha(float4 mask, float4 clipRect)
+{
+    float2 m = saturate((clipRect.zw - clipRect.xy - abs(mask.xy)) * mask.zw);
+    return m.x * m.y;
+}
+
 inline uint SVC_Flags() { return (uint)_IndexParams.w; }
 
 // インデックスの X (r), Y (a) からパレットの色 (乗算済み) を読む

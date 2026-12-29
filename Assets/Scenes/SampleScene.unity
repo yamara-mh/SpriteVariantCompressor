@@ -385,7 +385,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8c8f4cf4268b4db7bb402695b203fa22, type: 3}
   m_Name: 
   m_EditorClassIdentifier: SpriteVariantCompressor::SpriteVariantCompressor.SpriteVariantRenderer
-  variantSet: {fileID: 6529378543818453750, guid: 827938ecca7730b428d2f070290b53df, type: 3}
+  variantSet: {fileID: 6529378543818453750, guid: c129c2fba7fc8de4aab34b5d7aa17bfa, type: 3}
   variant: 3
 --- !u!212 &1072621439
 SpriteRenderer:
@@ -436,7 +436,7 @@ SpriteRenderer:
   m_SortingLayer: 0
   m_SortingOrder: 0
   m_MaskInteraction: 0
-  m_Sprite: {fileID: 3286163911610860551, guid: 827938ecca7730b428d2f070290b53df, type: 3}
+  m_Sprite: {fileID: 3286163911610860551, guid: c129c2fba7fc8de4aab34b5d7aa17bfa, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 0
   m_FlipY: 0
@@ -491,7 +491,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8c8f4cf4268b4db7bb402695b203fa22, type: 3}
   m_Name: 
   m_EditorClassIdentifier: SpriteVariantCompressor::SpriteVariantCompressor.SpriteVariantRenderer
-  variantSet: {fileID: 6529378543818453750, guid: 827938ecca7730b428d2f070290b53df, type: 3}
+  variantSet: {fileID: 6529378543818453750, guid: c129c2fba7fc8de4aab34b5d7aa17bfa, type: 3}
   variant: 2
 --- !u!212 &1284032151
 SpriteRenderer:
@@ -542,7 +542,7 @@ SpriteRenderer:
   m_SortingLayer: 0
   m_SortingOrder: 0
   m_MaskInteraction: 0
-  m_Sprite: {fileID: 3286163911610860551, guid: 827938ecca7730b428d2f070290b53df, type: 3}
+  m_Sprite: {fileID: 3286163911610860551, guid: c129c2fba7fc8de4aab34b5d7aa17bfa, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 0
   m_FlipY: 0
@@ -712,7 +712,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8c8f4cf4268b4db7bb402695b203fa22, type: 3}
   m_Name: 
   m_EditorClassIdentifier: SpriteVariantCompressor::SpriteVariantCompressor.SpriteVariantRenderer
-  variantSet: {fileID: 6529378543818453750, guid: 827938ecca7730b428d2f070290b53df, type: 3}
+  variantSet: {fileID: 6529378543818453750, guid: c129c2fba7fc8de4aab34b5d7aa17bfa, type: 3}
   variant: 1
 --- !u!212 &1563793770
 SpriteRenderer:
@@ -763,7 +763,7 @@ SpriteRenderer:
   m_SortingLayer: 0
   m_SortingOrder: 0
   m_MaskInteraction: 0
-  m_Sprite: {fileID: 3286163911610860551, guid: 827938ecca7730b428d2f070290b53df, type: 3}
+  m_Sprite: {fileID: 3286163911610860551, guid: c129c2fba7fc8de4aab34b5d7aa17bfa, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 0
   m_FlipY: 0
@@ -818,7 +818,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8c8f4cf4268b4db7bb402695b203fa22, type: 3}
   m_Name: 
   m_EditorClassIdentifier: SpriteVariantCompressor::SpriteVariantCompressor.SpriteVariantRenderer
-  variantSet: {fileID: 6529378543818453750, guid: 827938ecca7730b428d2f070290b53df, type: 3}
+  variantSet: {fileID: 6529378543818453750, guid: c129c2fba7fc8de4aab34b5d7aa17bfa, type: 3}
   variant: 0
 --- !u!212 &1971254913
 SpriteRenderer:
@@ -869,7 +869,7 @@ SpriteRenderer:
   m_SortingLayer: 0
   m_SortingOrder: 0
   m_MaskInteraction: 0
-  m_Sprite: {fileID: 3286163911610860551, guid: 827938ecca7730b428d2f070290b53df, type: 3}
+  m_Sprite: {fileID: 3286163911610860551, guid: c129c2fba7fc8de4aab34b5d7aa17bfa, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 0
   m_FlipY: 0
@@ -924,7 +924,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8c8f4cf4268b4db7bb402695b203fa22, type: 3}
   m_Name: 
   m_EditorClassIdentifier: SpriteVariantCompressor::SpriteVariantCompressor.SpriteVariantRenderer
-  variantSet: {fileID: 6529378543818453750, guid: 827938ecca7730b428d2f070290b53df, type: 3}
+  variantSet: {fileID: 6529378543818453750, guid: c129c2fba7fc8de4aab34b5d7aa17bfa, type: 3}
   variant: 4
 --- !u!212 &2061125435
 SpriteRenderer:
@@ -975,7 +975,7 @@ SpriteRenderer:
   m_SortingLayer: 0
   m_SortingOrder: 0
   m_MaskInteraction: 0
-  m_Sprite: {fileID: 3286163911610860551, guid: 827938ecca7730b428d2f070290b53df, type: 3}
+  m_Sprite: {fileID: 3286163911610860551, guid: c129c2fba7fc8de4aab34b5d7aa17bfa, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 0
   m_FlipY: 0
