@@ -162,6 +162,8 @@ namespace SpriteVariantCompressor.Editor
                 visible: () => (isPreset || Variants != 1) && !settings.HasBase, after: DrawMethodNote);
             P(SVCTexts.SharedTolerance, Kind.Tradeoff, "sharedTolerance", l => settings.sharedTolerance = EditorGUILayout.IntSlider(l, settings.sharedTolerance, 1, 40), auto: true,
                 visible: () => ShiftPossible && !settings.HasBase);
+            P(SVCTexts.SharedMiddle, Kind.Tradeoff, "sharedMiddle", l => settings.sharedMiddle = EditorGUILayout.IntSlider(l, settings.sharedMiddle, 0, 300),
+                visible: () => ShiftPossible && !settings.HasBase);
             P(SVCTexts.SharedMapCell, Kind.Tradeoff, "sharedMapCell", DrawMapCell,
                 detail: true, visible: () => ShiftPossible);
             P(SVCTexts.SharedMapFormat, Kind.Tradeoff, "sharedMapFormat", l => settings.sharedMapFormat = (SVCMapFormat)EditorGUILayout.IntPopup(l, (int)settings.sharedMapFormat, MapFormatLabels, MapFormatValues),
@@ -1413,6 +1415,7 @@ namespace SpriteVariantCompressor.Editor
             float x when field == nameof(SpriteVariantBuildSettings.noiseTolerance) || field == nameof(SpriteVariantBuildSettings.seamBlend) => $"{x * 100f:0.#} %",
             int n when field == nameof(SpriteVariantBuildSettings.gridSize) => $"{n} × {n}",
             int n when field == nameof(SpriteVariantBuildSettings.diceBlockSize) => n == 0 ? SVCLoc.T("自動", "Auto") : n < 0 ? SVCLoc.T("詰めない", "Don't pack") : $"{n} px",
+            int n when field == nameof(SpriteVariantBuildSettings.sharedMiddle) => n <= 0 ? SVCLoc.T("使わない", "Off") : $"{n} %",
             float x when field == nameof(SpriteVariantBuildSettings.sharedMapCell) => x <= 0 ? SVCLoc.T("自動", "Auto") : $"{x:0.#} px",
             float x when field == nameof(SpriteVariantBuildSettings.autoTuneMinDb) => $"{x:+0.0;-0.0;0} dB",
             float x when field.EndsWith("DeltaE", StringComparison.Ordinal) => $"ΔE {x:0.##}",

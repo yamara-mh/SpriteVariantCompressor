@@ -154,6 +154,8 @@ namespace SpriteVariantCompressor.Editor
             int N = W * H, f = SVCFormats.Block(settings.indexBlock), quality = settings.compressionQuality;
             // 地図は縦に並べるので、枚数が多くてもテクスチャの高さが 4096 に収まる間隔にする (Plan の limit)
             float tol = Mathf.Clamp(settings.sharedTolerance, 1, 50) / 100f;
+            float loose = Mathf.Clamp(settings.sharedMiddle, 0, 300) / 100f; // 中間の見た目の、許容誤差に対する割合
+            if (common != null) loose = 0; // 共通の絵が基準のとき (絵の大部分が同じ) は、違う所がはっきり違うので使わない
             // 専用のブロックのまわりに付ける、となりの絵の幅。補間で外の色を拾わないため (FSR 1 は 2 画素先まで読む)
             int gut = settings.filterMode == SVCFilter.Easu ? 2 : 1;
             int B = Math.Max(16, (SharedBlockTexels + f - 1) / f * f) - 2 * gut;
@@ -239,15 +241,17 @@ namespace SpriteVariantCompressor.Editor
                     {
                         if (k == b) continue;
                         var sel = new bool[gx * gy];
+                        float[] score = null;
                         for (int round = 0; round < 2; round++)
                         {
                             var map = FitMap(rgb[b], rgb[k], FitWeight(MaskOf(sel, gx, B, W, H), al[b], al[k]), W, H, AutoCells[i], false, out int mx, out int my);
                             nodes = mx * my;
-                            var score = BlockScore(Flip.Map(truth[k], ToRgba(Predict(map, mx, my, rgb[b], W, H), al[b]), W, H), W, H, B, gx, gy);
+                            score = BlockScore(Flip.Map(truth[k], ToRgba(Predict(map, mx, my, rgb[b], W, H), al[b]), W, H), W, H, B, gx, gy);
                             for (int j = 0; j < sel.Length; j++) sel[j] = score[j] > allow[k][j];
                         }
 
-                        count += sel.Count(v => v);
+                        // 中間の見た目の許容誤差に収まるブロックは、あとで専用でなくなる
+                        count += sel.Where((v, j) => v && (loose <= 1f || score[j] > MiddleLimit(allow[k][j], tol, loose))).Count();
                     }
 
                     cost[i] = count * blockBytes + nodes * 4.0 * (K - 1);
@@ -336,8 +340,43 @@ namespace SpriteVariantCompressor.Editor
             int baseK = plan.baseK, nx = plan.nx, ny = plan.ny, layers = plan.white ? 2 : 1;
             var own = plan.own;
             var maps = plan.maps;
-            var A = (float[])rgb[baseK].Clone();
             Lap("maps and own blocks");
+
+            // ---------------------------------------------------------- 中間の見た目: 許容誤差を少し超えただけの専用のブロックは、基準の絵の方を色違いの間の見た目にして無くす
+            float[] middle = null; // 描き換えた基準の絵 (null = 描き換えない)
+            int middlePlaces = 0, middleSaved = plan.count;
+            if (loose > 0 && plan.count > 0)
+            {
+                Progress(SVCLoc.T("中間の見た目で共有できるブロックを探しています", "Looking for blocks that can share a middle look"), 0.65f);
+                middle = MiddleBase(plan, rgb, al, truth, allow, tol, loose, AskedCells, W, H, B, gx, gy, out middlePlaces, log);
+                maps = plan.maps;
+                middleSaved -= plan.count;
+                Lap("middle look");
+            }
+
+            var A = (float[])(middle ?? rgb[baseK]).Clone();
+            // 描き換えた基準の絵 (作業の大きさと、縮小する前の大きさ)。元画像 (src・full) は、比べるのに使うのでそのまま残す
+            Color32[] baseSmall = src[baseK], baseFull = full[baseK];
+            if (middle != null)
+            {
+                var change = middle.Select((v, i) => (v - rgb[baseK][i]) * 255f).ToArray();
+                static byte B8(float v) => (byte)(Mathf.Clamp(v, 0, 255) + 0.5f);
+                baseSmall = baseSmall.Select((c, i) => new Color32(B8(c.r + change[i * 3]), B8(c.g + change[i * 3 + 1]), B8(c.b + change[i * 3 + 2]), c.a)).ToArray();
+                if (ds >= 1f) baseFull = baseSmall;
+                else
+                {
+                    baseFull = (Color32[])baseFull.Clone();
+                    Parallel.For(0, fullH, y =>
+                    {
+                        for (int x = 0; x < fullW; x++)
+                        {
+                            var v = Bilinear(change, W, H, (x + 0.5f) / fullW * W - 0.5f, (y + 0.5f) / fullH * H - 0.5f);
+                            var c = baseFull[y * fullW + x];
+                            baseFull[y * fullW + x] = new Color32(B8(c.r + v.x), B8(c.g + v.y), B8(c.b + v.z), c.a);
+                        }
+                    });
+                }
+            }
 
             // ---------------------------------------------------------- 専用のブロック: 横につながったものを 1 つの四角形にして、基準の絵の上の段に並べる
             var runs = new List<(int k, int x, int y, int w, int h)>();
@@ -472,7 +511,7 @@ namespace SpriteVariantCompressor.Editor
             }
 
             var small = new Color32[W * ch];
-            for (int y = 0; y < Math.Min(ch, bh); y++) Array.Copy(src[baseK], Math.Min(y, H - 1) * W, small, y * W, W);
+            for (int y = 0; y < Math.Min(ch, bh); y++) Array.Copy(baseSmall, Math.Min(y, H - 1) * W, small, y * W, W);
             var slotAt = new int[W * ch]; // 画素 → 専用のブロックの番号 + 1
             var fix = new float[K][];     // 縁の色をまわりへ合わせる補正
             for (int k = 0; k < K; k++)
@@ -507,7 +546,7 @@ namespace SpriteVariantCompressor.Editor
                     {
                         if (y < fullH || wy < bh)
                         {
-                            canvas[y * fullW + x] = full[baseK][Math.Min(y, fullH - 1) * fullW + x];
+                            canvas[y * fullW + x] = baseFull[Math.Min(y, fullH - 1) * fullW + x];
                             continue;
                         }
 
@@ -677,6 +716,9 @@ namespace SpriteVariantCompressor.Editor
             if (ds < 1f)
                 report.notes += "\n" + SVCLoc.T($"縮小率 {ds:0.##}: 画質は元画像の大きさで描いて元画像と比べています (縮小で失われた分を含む。目安の画質も同じ縮小率で測ったもの)。",
                     $"Downscale {ds:0.##}: quality is measured by drawing at the original size and comparing with the original (including what downscaling lost; the reference uses the same downscale).");
+            if (middlePlaces > 0)
+                report.notes += "\n" + SVCLoc.T($"中間の見た目: 基準の絵の {middlePlaces} 箇所を色違いの中間の見た目に描き換えて、専用のブロックを {middleSaved} 個減らしました。",
+                    $"Middle look: {middlePlaces} places of the base image were redrawn halfway between the variants, saving {middleSaved} own blocks.");
             var data = new SvcSetData
             {
                 gridSize = settings.gridSize, variantNames = variantNames.ToArray(), indexWidth = packed.indexWidth, indexHeight = packed.indexHeight,

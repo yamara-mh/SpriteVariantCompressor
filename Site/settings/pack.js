@@ -80,6 +80,29 @@ const sharedTolerance = topic('sharedTolerance', pack, 'カラーシフトの許
   good: '小さくするほど、星や影の縁のような細かい違いが残ります。', bad: '小さくするほど専用のブロックが増え、容量が増えます。', when: '細かい違いが消えたら下げる。写真のような細かい柄の絵で、容量が減らないときは上げる。',
 });
 
+/** 朝・夜で影の濃さが違う地面 (dark = 影の濃さ、gain = 光の強さ)。 */
+const ground = (name, dark, gain) => keep(`ground ${name}`, () => make(120, 90, (x, y) => {
+  const s = clamp((1 - Math.hypot((x - 62) / 40, (y - 50) / 22)) * 4);
+  return blend(rgb('#7fb04c'), rgb('#94c65c'), noise(x >> 2, y >> 2, 3)).map((v) => v * gain * (1 - s * dark));
+}));
+
+const sharedMiddle = topic('sharedMiddle', pack, '中間の見た目の許容誤差 (%)', '140', {
+  f: ['カラーシフトの許容誤差を、少しだけ超えたブロックを減らす設定です。', '基準の絵のその箇所を、色違いの中間の見た目に描き換えます。', 'すべての色違いの差が、この値に収まれば、専用のブロックは要りません。', '値は、カラーシフトの許容誤差に対する割合です。５ % なら、140 % で差７ % までです。'],
+  paint(g, t, at) {
+    const y = 250, w = 360, on = t > at[1] + 0.6;
+    g.pic('昼: 影がうすい', ground('noon', 0.12, 1), 40, y, w);
+    g.pic('夜: 影が濃い', ground('night', 0.3, 0.5), 880, y, w);
+    g.alpha(on ? rise(t, at[1] + 0.6) : 0, () => {
+      g.pic('中間の見た目 (基準の絵)', ground('middle', 0.21, 1), 460, y, w);
+      g.arrow(450, y + 300, 330, y + 300);
+      g.arrow(830, y + 300, 950, y + 300);
+    });
+    g.text(t > at[2] + 0.4 ? '専用のブロック 0 個' : '専用のブロック 1 個', 640, 620, { size: 34, align: 'center' });
+  },
+  k: 'ほかの時刻の影や雲が、うっすら見えるときは下げます。',
+  good: '専用のブロックが減って、容量が減ります。差は色違いの間で分け合います。', bad: '大きくすると、ほかの色違いの影や雲がうっすら混ざり、基準の絵の画質も少し下がります。', when: '混ざりが気になるときは下げる (0 で使わない)。もっと小さくしたいときは、先にカラーシフトの許容誤差を上げる。',
+});
+
 const sharedMapCell = topic('sharedMapCell', pack, 'カラーシフト区画の間隔 (px)', '自動', {
   f: ['カラーシフトでは、「どこを、どんな色に変えるか」を、粗い区画で持ちます。', 'この区画の、点と点の間隔です。点の間の色は、なめらかにつないで描きます。', '間隔を狭くすると、細かい影や光まで表せます。ただし、半分にすると区画の数は４倍です。', '広げると区画は減りますが、専用のブロックが増えます。自動では、合計が一番小さくなる間隔を選びます。'],
   paint(g, t, at) {
@@ -205,4 +228,4 @@ const uniformBlockDeltaE = topic('uniformBlockDeltaE', pack, '単色とみなす
   good: '上げるほど１色のブロックが増え、配布サイズが小さくなります。', bad: '上げすぎると、なめらかなグラデーションが段になって見えます。', when: 'ベタ塗りの多い絵で、配布サイズを減らしたいとき。段が見えたら下げる。',
 });
 
-export default [indexBlock, noVariants, colorMethod, sharedTolerance, sharedMapCell, sharedMapFormat, gridSize, paletteFormat, rdoDeltaE, sizeTarget, uniformBlockDeltaE];
+export default [indexBlock, noVariants, colorMethod, sharedTolerance, sharedMiddle, sharedMapCell, sharedMapFormat, gridSize, paletteFormat, rdoDeltaE, sizeTarget, uniformBlockDeltaE];

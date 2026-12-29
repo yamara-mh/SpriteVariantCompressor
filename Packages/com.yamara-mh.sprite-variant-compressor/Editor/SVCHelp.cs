@@ -111,7 +111,7 @@ namespace SpriteVariantCompressor.Editor
 
         const string AutoTuneTrials = nameof(SpriteVariantBuildSettings.autoTuneTrials), Fidelity = nameof(SpriteVariantBuildSettings.originalFidelity),
             IndexBlock = nameof(SpriteVariantBuildSettings.indexBlock), NoVariants = nameof(SpriteVariantBuildSettings.noVariants),
-            Method = nameof(SpriteVariantBuildSettings.colorMethod), SharedTolerance = nameof(SpriteVariantBuildSettings.sharedTolerance),
+            Method = nameof(SpriteVariantBuildSettings.colorMethod), SharedTolerance = nameof(SpriteVariantBuildSettings.sharedTolerance), SharedMiddle = nameof(SpriteVariantBuildSettings.sharedMiddle),
             MapCell = nameof(SpriteVariantBuildSettings.sharedMapCell), MapFormat = nameof(SpriteVariantBuildSettings.sharedMapFormat), GridSize = nameof(SpriteVariantBuildSettings.gridSize),
             PaletteFormat = nameof(SpriteVariantBuildSettings.paletteFormat), Rdo = nameof(SpriteVariantBuildSettings.rdoDeltaE),
             SizeTarget = nameof(SpriteVariantBuildSettings.sizeTarget), Uniform = nameof(SpriteVariantBuildSettings.uniformBlockDeltaE),
@@ -159,6 +159,7 @@ namespace SpriteVariantCompressor.Editor
                 if (l.Single) l.On(NoVariants);
                 if (l.ShiftFits) l.Set(Method, SVCColorMethod.Shift, true);
                 l.Up(SharedTolerance, 3, 12);
+                l.Up(SharedMiddle, 40, 180);
                 l.Spacing(false);
                 if (l.s.sharedMapFormat == SVCMapFormat.Uncompressed) l.Set(MapFormat, SVCMapFormat.Auto, false);
                 if (l.s.sizeTarget == 0) l.Up(Rdo, 0.5f, 2f);
@@ -360,6 +361,7 @@ namespace SpriteVariantCompressor.Editor
             {
                 if (l.ShiftFits) l.Set(Method, SVCColorMethod.Shift, true);
                 l.Down(SharedTolerance, 2, 1);
+                l.Down(SharedMiddle, 40, 0);
                 l.Spacing(true);
                 l.Down(Rdo, 0.5f, 0f);
                 l.Index(true, 4);
@@ -408,6 +410,8 @@ namespace SpriteVariantCompressor.Editor
             [(Method, true)] = ("色数の多い絵は、パレットよりも、基準の絵とカラーシフト区画で持つ方が向いています。色違いで模様や形が違う絵には向きません。", "Pictures with many colors suit a base picture plus a color shift grid better than a palette. Not for variants whose patterns or shapes differ."),
             [(SharedTolerance, true)] = ("専用のブロックが減ります。カラーシフト区画で表しきれない色の差は残ります。", "Fewer own blocks are needed. Color differences the grid can't express remain."),
             [(SharedTolerance, false)] = ("カラーシフト区画で表しきれない箇所が、より多く専用のブロックになります。容量は増えます。", "More places the grid can't express get their own blocks. The size grows."),
+            [(SharedMiddle, true)] = ("許容誤差を少し超えただけの箇所を、色違いの中間の見た目で共有します。専用のブロックが減りますが、ほかの色違いの影や雲がうっすら混ざることがあります。", "Places just over the tolerance share a look halfway between the variants. Fewer own blocks, but faint traces of other variants may show."),
+            [(SharedMiddle, false)] = ("ほかの色違いの影や雲がうっすら混ざるのを防ぎます。専用のブロックは増えます。", "Keeps faint traces of other variants from showing. More own blocks are needed."),
             [(MapCell, true)] = ("カラーシフト区画が小さくなります。", "Makes the color shift grid smaller."),
             [(MapCell, false)] = ("場所ごとの色の変化を、より細かく表せます。容量は少し増えます。", "Expresses color changes across the image in finer steps. The size grows a little."),
             [(MapFormat, false)] = ("画質があまり下がらない範囲で、カラーシフト区画を圧縮します。", "Compresses the color shift grid while quality drops only a little."),

@@ -292,6 +292,9 @@ namespace SpriteVariantCompressor.Editor
         [NonSerialized] internal float[] askedOptimize;
         [NonSerialized] internal bool askedPlain; // 単純描画がオンだが、使えないのでオフとして作っている (PlainDrawing)
         public int sharedTolerance = 5;    // 目立ち度 (FLIP、%) がこれを超えるブロックは、その絵の専用にする。小さいほどきれいで大きい
+        // カラーシフトの中間の見た目の許容誤差 (sharedTolerance に対する割合、%。0 = 使わない)。許容誤差を超えたブロックでも、
+        // 基準の絵を色違いの中間の見た目に描き換えて、全部の色違いがこの差に収まるなら、専用にしない
+        public int sharedMiddle = 140;
         public float sharedMapCell;         // カラーシフト区画の点の間隔 (画素)。0 = 自動 (全体が一番小さくなる間隔を絵ごとに探す)
         internal const float DefaultMapCell = 14f; // 自動のときに探し始める間隔 (探さないときは、この間隔で作る)
         /// <summary>カラーシフト区画の間隔。自動なら標準の間隔。</summary>
