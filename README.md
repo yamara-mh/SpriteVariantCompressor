@@ -23,6 +23,17 @@ http://localhost:8123/ を開きます (Node だけで動き、追加のイン�
 
 場面を足す・消す・長さを変えると、後ろの時刻、目次、総時間も自動で変わります。
 
+## 公開する
+
+GitHub Pages には、`Site/` の中身だけを入れた `gh-pages` ブランチを出します。`Site/` を直したら、次で更新します。
+
+```
+git subtree split --prefix=Site -b gh-pages
+git push origin gh-pages
+```
+
+初めの 1 回は、リポジトリを公開してから、Settings → Pages で Source を「Deploy from a branch」、ブランチを `gh-pages` の `/ (root)` にします。
+
 ## 設定の項目の解説
 
 `?v=settings&item=indexBlock` のように、設定のフィールド名で項目へ直接飛べます。文書 (`Docs/settings-*.md`) か比較画像を直したら、次の 2 つを実行します。
