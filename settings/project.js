@@ -37,11 +37,11 @@ const filterMode = topic('filterMode', draw, 'フィルターモード', 'バイ
   },
   c: 'ドット絵の例です。ポイントの方が、元の絵に近くなりました。', compare: [['バイリニア (既定)', '5,583 B', '16.3 dB'], ['ポイント', '5,583 B', '20.3 dB']],
   k: 'ふつうの絵はバイリニア、ドット絵はポイント、拡大して映す絵は FSR 1 にします。',
-  good: 'ポイントはくっきりして軽く、FSR 1 は拡大しても、線や境目がぼけにくくなります。', bad: 'ポイントは画素の形が目立ちます。FSR 1 は、拡大した所の読み込みが３倍になります。', when: '縮小率を下げたときや、画面に大きく映すときに FSR 1。',
+  good: 'ポイントはくっきりして軽く、FSR 1 は拡大しても、線や境目がぼけにくくなります。', bad: 'ポイントは画素の形が目立ちます。FSR 1 は、拡大した箇所の読み込みが３倍になります。', when: '縮小率を下げたときや、画面に大きく映すときに FSR 1。',
 });
 
 const easuUse = topic('easuUse', draw, 'FSR 1 を使う条件', 'バイリニアと使い分ける', {
-  f: ['フィルターモードが FSR 1 のときに、どこを FSR 1 で描くかの決め方です。', '既定では、四角形ごとに両方で描いてみて、元画像に近い方を選びます。', '輪郭は FSR 1、小さな文字や細かい模様はバイリニア、のように分かれます。', '「常に使う」にすると、等倍や、少し縮小して映す所も FSR 1 になります。'],
+  f: ['フィルターモードが FSR 1 のときに、どこを FSR 1 で描くかの決め方です。', '既定では、四角形ごとに両方で描いてみて、元画像に近い方を選びます。', '輪郭は FSR 1、小さな文字や細かい模様はバイリニア、のように分かれます。', '「常に使う」にすると、等倍や、少し縮小して映す箇所も FSR 1 になります。'],
   paint(g, t, at, a) {
     const S = 480, x = 400, y = 180, all = t > at[3] + 0.6, N = 8;
     g.text(all ? '常に使う' : 'バイリニアと使い分ける', 640, 140, { align: 'center' });
@@ -60,11 +60,11 @@ const easuUse = topic('easuUse', draw, 'FSR 1 を使う条件', 'バイリニア
 });
 
 const easuMaxScale = topic('easuMaxScale', draw, 'FSR 1 を使う倍率', '0.99', {
-  f: ['「一定以下の倍率で使う」を選んだときの、境目の値です。', '倍率は、画面の１画素に、絵の画素がいくつ入るかです。1 が等倍、0.5 なら 2 倍に拡大です。', 'この値以下の所を FSR 1 で、それより細かい所を、バイリニアで描きます。'],
+  f: ['「一定以下の倍率で使う」を選んだときの、境目の値です。', '倍率は、画面の１画素に、絵の画素がいくつ入るかです。1 が等倍、0.5 なら 2 倍に拡大です。', 'この値以下の箇所を FSR 1 で、それより細かい箇所を、バイリニアで描きます。'],
   paint(g, t, at) {
     const v = slide(t, [at[2] + 0.4, at[2] + 2.4], [0.99, 0.6, 1], 1);
     g.slider('使う倍率', v, v.toFixed(2));
-    [['大きく拡大', 0.4], ['縮小記録した所', 0.5], ['少し拡大', 0.8], ['等倍', 1], ['縮小して表示', 1.5]].forEach(([name, s], i) => {
+    [['大きく拡大', 0.4], ['縮小記録した箇所', 0.5], ['少し拡大', 0.8], ['等倍', 1], ['縮小して表示', 1.5]].forEach(([name, s], i) => {
       const x = 44 + i * 244, fsr = s <= v + 1e-6, n = Math.round(8 * s);
       g.alpha(rise(t, 0.2 + i * 0.25), () => {
         g.text(name, x + 108, 226, { align: 'center', size: 26 });
@@ -77,7 +77,7 @@ const easuMaxScale = topic('easuMaxScale', draw, 'FSR 1 を使う倍率', '0.99'
     g.text('マス = 絵の画素 (枠の大きさは、画面で同じ)', 640, 660, { align: 'center', size: 24, color: C.soft });
   },
   k: '等倍でも境目をくっきりさせたいときだけ、1 にします。',
-  good: '元の画像が、すでに縮小されたものなら、1 にすると、境目がはっきりします。', bad: '等倍の所は見た目がほとんど変わらず、読み込みだけ増えることがあります。', when: '拡大の大きい所だけに絞って軽くしたいなら、0.6 くらいに下げる。',
+  good: '元の画像が、すでに縮小されたものなら、1 にすると、境目がはっきりします。', bad: '等倍の箇所は見た目がほとんど変わらず、読み込みだけ増えることがあります。', when: '拡大の大きい箇所だけに絞って軽くしたいなら、0.6 くらいに下げる。',
 });
 
 const leaveFsrToScreen = topic('leaveFsrToScreen', draw, '画面全体の FSR 1 に任せる', 'オフ', {
@@ -158,7 +158,7 @@ const noPadding = topic('noPadding', draw, 'のりしろを用いない (ポイ�
       g.rect(90 + pad, y + pad, w * k, h, c);
       y += h + pad * 2 + (on ? 0 : 4);
     });
-    g.text(on ? '' : 'うすい色の所が、のりしろ', 300, 640, { align: 'center', size: 24, color: C.soft });
+    g.text(on ? '' : 'うすい色の箇所が、のりしろ', 300, 640, { align: 'center', size: 24, color: C.soft });
     g.arrow(530, 380, 630, 380);
     g.text('描いた絵 (赤い区間のふち)', 910, 172, { align: 'center', size: 26 });
     g.rect(670, 210, 480, 380, '#d9675a');
@@ -200,7 +200,7 @@ const pivot = topic('pivot', sprite, 'ピボット', '元画像と同じ', {
 });
 
 const meshType = topic('meshType', sprite, 'メッシュの形', 'Tight', {
-  f: ['絵を、どんな形の板に貼って描くかです。', 'Tight は、絵のある所だけを、小さな四角形に分けて描きます。', 'Full Rect は、透明な所も含めて、１枚の四角形で描きます。'],
+  f: ['絵を、どんな形の板に貼って描くかです。', 'Tight は、絵のある箇所だけを、小さな四角形に分けて描きます。', 'Full Rect は、透明な箇所も含めて、１枚の四角形で描きます。'],
   paint(g, t, at, a) {
     const S = 440, y = 190, rows = keep('tight rows', () => { const out = []; for (let b = 0; b < 504; b += 24) { let s = -1; for (let x = 0; x <= a.size; x += 4) { let on = false; if (x < a.size) for (let j = 0; j < 24 && b + j < a.height; j += 3) if (a.palettes[0][a.cells[(b + j) * a.size + x] * 4 + 3] > 8) on = true; if (on && s < 0) s = x; if (!on && s >= 0) { out.push([s, b, x - s, 24]); s = -1; } } } return out; });
     [['Tight', 120, at[1]], ['Full Rect', 720, at[2]]].forEach(([name, x, when], i) => {
@@ -210,7 +210,7 @@ const meshType = topic('meshType', sprite, 'メッシュの形', 'Tight', {
       const k = S / a.size, p = rise(t, when + 0.2);
       g.alpha(p, () => {
         if (i) { g.rect(x, y, S, S, '#d62f2f33'); g.box(x, y, S, S, C.shrunk, 6); g.line([[x, y + S], [x + S, y]], C.shrunk, 4); } else rows.forEach(([rx, ry, w, h]) => { g.rect(x + rx * k, y + ry * k, w * k, h * k, '#1f7a3b33'); g.box(x + rx * k, y + ry * k, w * k, h * k, C.good, 2); });
-        g.text(i ? '透明な所も描く' : '絵のある所だけ描く', x + S / 2, 664, { align: 'center', color: i ? C.accent : C.good });
+        g.text(i ? '透明な箇所も描く' : '絵のある箇所だけ描く', x + S / 2, 664, { align: 'center', color: i ? C.accent : C.good });
       });
     });
   },
@@ -381,21 +381,21 @@ const gridSearch = topic('gridSearch', careful, 'ブロックの境目探索品�
 });
 
 const precision = topic('precision', careful, '判定精度', '100', {
-  f: ['作る途中の「下書き」を、どれだけ正確に作るかです。', '拡大記録では、まず下書きを作って、どこが崩れるかを調べます。', '下げると早く終わりますが、崩れを多めに見積もって、拡大する所が増えがちです。'],
+  f: ['作る途中の「下書き」を、どれだけ正確に作るかです。', '拡大記録では、まず下書きを作って、どこが崩れるかを調べます。', '下げると早く終わりますが、崩れを多めに見積もって、拡大する箇所が増えがちです。'],
   paint(g, t, at, a) {
     const v = Math.round(slide(t, [at[2] + 0.6], [100, 0], 1.6) / 10) * 10, S = 300, src = jacketCut(a, 3, [0.4, 0.3, 0.2], 64), p = rise(t, at[1] + 0.2), rough = keep(`draft ${v}`, () => squeeze(src, v > 60 ? 6 : 8, v > 60 ? 5 : v > 30 ? 3 : 2));
     g.slider('判定精度', v / 100, String(v));
     g.pic('下書き', rough, 60, 250, S); g.arrow(380, 400, 450, 400);
     g.alpha(p, () => {
-      g.pic('崩れる所を探す', src, 470, 250, S); g.arrow(790, 400, 860, 400); g.pic('仕上げ', src, 880, 250, S);
+      g.pic('崩れる箇所を探す', src, 470, 250, S); g.arrow(790, 400, 860, 400); g.pic('仕上げ', src, 880, 250, S);
       const q = reader(src); let n = 0;
       for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) { let lo = 255, hi = 0; for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const l = q(i * 8 + x, j * 8 + y)[1]; lo = Math.min(lo, l); hi = Math.max(hi, l); } if (hi - lo > mix(150, 190, v / 100)) { n++; g.box(470 + i * S / 8 + 2, 250 + j * S / 8 + 2, S / 8 - 4, S / 8 - 4, C.magnified, 4); } }
-      g.bar('拡大する所', n / 64, `${n} 個`, { y: 610 });
+      g.bar('拡大する箇所', n / 64, `${n} 個`, { y: 610 });
     });
   },
   c: 'この例では、0 にすると、容量が約 1.5 % 増えました。', compare: [['0', '56,772 B', '25.1 dB'], ['50', '55,852 B', '25.7 dB'], ['100 (既定)', '55,944 B', '25.2 dB']],
   k: '試している間は下げても構いませんが、仕上げは 100 に戻します。',
-  good: '低いほど、早く作れます。50 で１秒ほど、50 未満で 2、3 秒ほど速くなります。', bad: '下げると拡大する所が増えて、容量が少し増えがちです。', when: '設定を何度も試すとき。自動調整がオンのときは、自動で決まる。',
+  good: '低いほど、早く作れます。50 で１秒ほど、50 未満で 2、3 秒ほど速くなります。', bad: '下げると拡大する箇所が増えて、容量が少し増えがちです。', when: '設定を何度も試すとき。自動調整がオンのときは、自動で決まる。',
 });
 
 const lz4AwareCost = topic('lz4AwareCost', careful, 'LZ4 で圧縮したあとの大きさで損得を判断', 'オン', {
