@@ -363,6 +363,7 @@ namespace SpriteVariantCompressor.Editor
             if (grid)
             {
                 l.Down(nameof(c.sharedTolerance), 2, 1);
+                l.Down(nameof(c.sharedMiddle), 40, 0);
                 l.Spacing(true);
             }
 

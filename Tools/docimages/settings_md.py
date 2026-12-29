@@ -36,7 +36,7 @@ DEFAULTS = {
     'generateUiMaterial': 'オフ', 'variantMaterials': 'オフ', 'baselineBlock': 'ASTC 8x8', 'qualityMetric': 'FLIP',
     'measureQuality': 'オン', 'measureBaseline': 'オン', 'compressionQuality': '100 (0〜100)', 'gridSearch': '10 (0〜100)',
     'precision': '100 (0〜100)', 'lz4AwareCost': 'オン', 'seedTries': '3 (1〜8)',
-    'colorMethod': '自動判定 (色違いが 2 つ以上のときだけ出る)', 'sharedTolerance': '5 (1〜40)',
+    'colorMethod': '自動判定 (色違いが 2 つ以上のときだけ出る)', 'sharedTolerance': '5 (1〜40)', 'sharedMiddle': '140 (0〜300。0 = 使わない)',
     'sharedMapCell': '14 px (設定画面では 6 / 8 / 10 / 14 / 20 / 28 から選ぶ。枚数が多いときは、地図の高さが 4096 に収まるように自動で広げる)',
     'sharedMapFormat': '自動 (`-1` = 自動、`0` = 無圧縮、`4`・`5`・`6`・`8`・`10`・`12` = ASTC のブロックの一辺)',
     'sizeTarget': '0 = 決めない (0〜100。単純描画のときだけ出る)',

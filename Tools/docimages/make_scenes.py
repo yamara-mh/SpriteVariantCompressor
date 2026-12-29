@@ -36,15 +36,16 @@ def mix(a, b, m):
     return a * (1 - m) + np.asarray(b, np.float32) * m
 
 
-def albedo():
-    """昼の色 (0〜1) と、部分ごとのマスク。"""
+def albedo(parts=None):
+    """昼の色 (0〜1) と、部分ごとのマスク。parts (辞書) を渡すと、雲を描かず、空の色 (sky) と、地面に立つ物のマスク (stand) を入れて返す。"""
     rng = np.random.default_rng(7)
     y = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
     t = np.clip(y / HORIZON, 0, 1)
     sky = mix(np.array([0.27, 0.55, 0.87], np.float32), [0.80, 0.92, 0.98], np.broadcast_to(t, (H, W, 1)))
     cl = noise(rng, W, H, 4, 5)[..., None]
     cl = np.clip((cl - 0.50) * 5, 0, 1) * np.clip(1.15 - np.abs(t - 0.55) * 2.0, 0, 1)
-    img = mix(sky, [1.0, 1.0, 1.0], cl * 0.85)
+    img = mix(sky, [1.0, 1.0, 1.0], cl * 0.85) if parts is None else sky
+    stand = np.zeros((H, W, 1), np.float32)
     is_sky = np.ones((H, W, 1), np.float32)
     xs = np.arange(0, W * S + 1, 8)
 
@@ -70,17 +71,19 @@ def albedo():
     img = mix(img, mix(np.array([0.80, 0.68, 0.48], np.float32), [0.92, 0.82, 0.62], n), mask(path, 1.5))
 
     def box(x0, y0, x1, y1, col, m=None):
-        nonlocal img, is_sky
+        nonlocal img, is_sky, stand
         k = mask(lambda d: d.rectangle([x0 * S, y0 * S, x1 * S, y1 * S], fill=255))
         img = mix(img, col, k)
         is_sky = is_sky * (1 - k)
+        stand = np.maximum(stand, k)
         return k
 
     def poly(pts, col):
-        nonlocal img, is_sky
+        nonlocal img, is_sky, stand
         k = mask(lambda d: d.polygon([(x * S, yy * S) for x, yy in pts], fill=255))
         img = mix(img, col, k)
         is_sky = is_sky * (1 - k)
+        stand = np.maximum(stand, k)
         return k
 
     # 家
@@ -102,7 +105,7 @@ def albedo():
 
     # 木 (葉のかたまりを重ねる)
     def tree(cx, base, size, seed):
-        nonlocal img, is_sky
+        nonlocal img, is_sky, stand
         q = np.random.default_rng(seed)
         box(cx - size * 0.07, base - size * 0.7, cx + size * 0.07, base, [0.45, 0.31, 0.21])
         for col, n_, dy in (([0.17, 0.42, 0.22], 26, 0.0), ([0.27, 0.56, 0.27], 34, -0.06), ([0.45, 0.72, 0.33], 26, -0.15)):
@@ -111,6 +114,7 @@ def albedo():
             k = mask(lambda d: [d.ellipse([(a - c) * S, (b - c) * S, (a + c) * S, (b + c) * S], fill=255) for a, b, c in pts])
             img = mix(img, col, k)
             is_sky = is_sky * (1 - k)
+            stand = np.maximum(stand, k)
 
     tree(120, 760, 230, 21)
     tree(590, 735, 170, 22)
@@ -134,6 +138,8 @@ def albedo():
         g = [(q.uniform(0, W), q.uniform(0.82, 0.99) * H) for _ in range(26)]
         k = mask(lambda d: [d.ellipse([(a - 2.6) * S, (b - 2.6) * S, (a + 2.6) * S, (b + 2.6) * S], fill=255) for a, b in g if not 0.30 * W < a < 0.68 * W])
         img = mix(img, col, k)
+    if parts is not None:
+        parts.update(sky=sky, stand=stand)
     return np.clip(img, 0, 1), is_sky, win
 
 

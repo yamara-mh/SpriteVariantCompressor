@@ -422,6 +422,14 @@
             "Lower values keep small differences (stars, shadow edges).",
             "Lower values add more own blocks and size.");
 
+        public static readonly LocText SharedMiddle = S("中間の見た目の許容誤差 (%)", "Middle look tolerance (%)",
+            "カラーシフトの許容誤差を少し超えただけのブロックを、「どの色違いから見てもほどほどに近い、中間の見た目」1 つで済ませる基準です。基準の絵のその箇所を中間の見た目に描き換え、すべての色違い (基準の絵も) の差がこの値に収まれば、専用のブロックを作りません。\n値は「カラーシフトの許容誤差」に対する割合です (許容誤差 5 % なら、140 % で差 7 % まで)。0 で使いません。",
+            "専用のブロックが減って、容量が減ります。差が 1 枚に集まらず、色違いの間で分け合われます。",
+            "大きくすると、ほかの色違いの雲や影などがうっすら混ざり、基準の絵の画質も少し下がります。200 % 以上にするよりは、カラーシフトの許容誤差を上げる方が、同じ容量で画質が残ります。絵の大部分が同じ組 (トランプなど) では使いません。",
+            "Covers blocks just over the Color shift tolerance with one middle look that is reasonably close to every variant. That spot of the base image is redrawn halfway between the variants; if every variant (the base too) then stays within this difference, no own block is made.\nThe value is a percentage of the Color shift tolerance (with a tolerance of 5 %, 140 % allows a difference of 7 %). 0 turns it off.",
+            "Fewer own blocks and a smaller size. The difference is split between the variants instead of falling on one.",
+            "Higher values let faint traces of other variants (clouds, shadows) show, and the base image loses a little quality. Rather than going to 200 % or more, raise the Color shift tolerance: it keeps more quality at the same size. Not used for sets that are mostly the same picture (playing cards).");
+
         public static readonly LocText SharedMapCell = S("カラーシフト区画の間隔 (px)", "Color shift grid spacing (px)",
             "カラーシフト区画 1 つの大きさです (区画の点と点の間隔、元画像の画素)。\n自動 (既定) … 何通りかの間隔で「区画の大きさ + 専用のブロックの大きさ」を見積もり、一番小さくなるものを選びます。\nASTC のブロック (8 など) の倍数に合わせる必要はありません。合わせても画質は変わりませんでした。区画そのものを圧縮するときだけ、自動の間隔では点の数を圧縮のブロックにそろえます。",
             "小さくすると、細かい影や光の変化まで表せて、専用のブロックが減ります。その分、全体が小さくなることもあります。",

@@ -940,7 +940,7 @@ namespace SpriteVariantCompressor.Editor
         }
 
         static string Label(SpriteVariantBuildSettings s) => s.useShift == true
-            ? $"color shift, index {Short(s.indexBlock)}, own blocks > {s.sharedTolerance} %, share {s.shareDeltaE:0.#}, shrink {s.shrinkDeltaE:0.#}, opt {s.OptimizeLabel}, rdo {s.rdoDeltaE:0.##}, noise {s.noiseTolerance:0.##}{(s.magnifyComplexAreas ? $", mag {s.magnifyLambda:0.###}" : "")}{(s.downscale < 1f ? $", ×{s.downscale:0.##}" : "")}" :
+            ? $"color shift, index {Short(s.indexBlock)}, own blocks > {s.sharedTolerance} % (middle look {s.sharedMiddle} %), share {s.shareDeltaE:0.#}, shrink {s.shrinkDeltaE:0.#}, opt {s.OptimizeLabel}, rdo {s.rdoDeltaE:0.##}, noise {s.noiseTolerance:0.##}{(s.magnifyComplexAreas ? $", mag {s.magnifyLambda:0.###}" : "")}{(s.downscale < 1f ? $", ×{s.downscale:0.##}" : "")}" :
             $"index {Short(s.indexBlock)}, palette {s.gridSize}, diff {s.differenceThreshold:0.00}/{s.differenceMinPixels}, " +
             $"refine {s.paletteRefinePasses}, sigma {s.somFinalSigma:0.0#}, contrast {s.somContrastWeight:0}, smooth {s.smoothness:0e0}/{s.smoothIterations}, palSmooth {s.paletteSmoothness:0e0}, seed {s.seed}{(s.snapPaletteCoords ? "" : ", no snap")}, " +
             $"share {s.shareDeltaE:0.#}, shrink {s.shrinkDeltaE:0.#}, opt {s.OptimizeLabel}, rdo {s.rdoDeltaE:0.##}/{s.uniformBlockDeltaE:0.##}, noise {s.noiseTolerance:0.##}{(s.magnifyComplexAreas ? $", mag {s.magnifyLambda:0.###}" : "")}{(s.diceBlockSize > 0 ? $", dice {s.diceBlockSize}" : s.diceBlockSize < 0 ? ", no pack" : "")}{(s.reuseBlocks ? ", share" : "")}{(s.shrinkSimpleAreas ? ", shrink" : "")}{(s.noVariants ? ", plain" : "")}{(s.downscale < 1f ? $", ×{s.downscale:0.##}" : "")}";
