@@ -235,7 +235,11 @@ namespace SpriteVariantCompressor
 
         [NonSerialized] Material[] _runtimeMaterials;
 
-        /// <summary>Renderer Shader User Value が使えないとき: 色違いごとのマテリアルを実行時に作る (使う色違いの分だけ、保存はしない)。</summary>
+        /// <summary>
+        /// Renderer Shader User Value が使えないとき: 色違いごとのマテリアルを実行時に作る (使う色違いの分だけ、保存はしない)。
+        /// HideFlags.DontSave は DontUnloadUnusedAsset を含み、セットを捨てたあともマテリアルとテクスチャが残り続けるので使わない。
+        /// ここで作ったものは、どの Renderer も使わなくなれば Resources.UnloadUnusedAssets (シーンの切り替えなど) で解放される。
+        /// </summary>
         Material RuntimeMaterial(int variant)
         {
             if (spriteMaterial == null) return null;
@@ -244,7 +248,7 @@ namespace SpriteVariantCompressor
             var m = _runtimeMaterials[variant];
             if (m == null)
             {
-                m = _runtimeMaterials[variant] = new Material(spriteMaterial) { name = spriteMaterial.name + "_" + variant, hideFlags = HideFlags.DontSave };
+                m = _runtimeMaterials[variant] = new Material(spriteMaterial) { name = spriteMaterial.name + "_" + variant, hideFlags = HideFlags.DontSaveInEditor | HideFlags.DontSaveInBuild };
                 m.SetFloat(VariantId, variant);
             }
             else if (IsStale(m))

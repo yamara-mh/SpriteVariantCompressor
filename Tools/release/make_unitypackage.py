@@ -2,7 +2,7 @@
 
 使い方: python make_unitypackage.py <出力ファイル.unitypackage>
 
-入れるもの: Editor/・Runtime/ (.meta の GUID はそのまま)、README.md・CHANGELOG.md、Documentation~ (AI エージェント向けの資料。Documentation として)、Samples~/JacketDemo (Samples/JacketDemo として)。
+入れるもの: Editor/・Runtime/ (.meta の GUID はそのまま)、README.md・CHANGELOG.md・Third Party Notices.md、リポジトリの LICENSE (LICENSE.md として)、Documentation~ (AI エージェント向けの資料。Documentation として)、Samples~/JacketDemo (Samples/JacketDemo として)。
 .meta が無いファイル・フォルダには、パスから決まる GUID の .meta を作る (何度作っても同じ GUID になる)。
 """
 import hashlib
@@ -11,6 +11,7 @@ import os
 import sys
 import tarfile
 
+REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 PKG = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'Packages', 'com.yamara-mh.sprite-variant-compressor'))
 ROOT = 'Assets/SpriteVariantCompressor'
 
@@ -72,8 +73,9 @@ def collect():
     for top in ['Editor', 'Runtime']:
         items.append((ROOT + '/' + top, os.path.join(PKG, top)))
         walk(os.path.join(PKG, top), ROOT + '/' + top)
-    for f in ['README.md', 'CHANGELOG.md']:
+    for f in ['README.md', 'CHANGELOG.md', 'Third Party Notices.md']:
         items.append((ROOT + '/' + f, os.path.join(PKG, f)))
+    items.append((ROOT + '/LICENSE.md', os.path.join(REPO, 'LICENSE')))
     # AI エージェント向けの資料 (画像なし)。Documentation~ は取り込まれないので Documentation として入れる
     docs = os.path.join(PKG, 'Documentation~')
     items.append((ROOT + '/Documentation', None))
