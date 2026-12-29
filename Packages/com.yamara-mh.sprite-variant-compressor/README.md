@@ -1,5 +1,7 @@
 # Sprite Variant Compressor
 
+> **試作段階のパッケージです。** 動作は Windows の Unity エディタで確かめただけで、**iOS・Android などの実機ではテストしていません**。製品に使う前に、対象の端末で確かめてください。
+
 形が同じで **色や一部分だけが違う画像**（キャラクター・アイテム・UI などの色違い）を、
 
 - 全バリアント共通の **インデックス画像** 1 枚（ASTC 圧縮。RGB = パレット X、A = パレット Y）
@@ -42,8 +44,6 @@ https://github.com/yamara-mh/SpriteVariantCompressor.git?path=/Packages/com.yama
 
 バージョンを固定したい場合は、リポジトリにタグを作成して末尾に `#タグ名` を付けます。コミットハッシュも指定できます。
 
-> private リポジトリなので、Unity を動かす PC の git が GitHub に認証済み（Git Credential Manager など）である必要があります。
-
 
 ## 使い方
 
@@ -52,7 +52,7 @@ https://github.com/yamara-mh/SpriteVariantCompressor.git?path=/Packages/com.yama
 3. できた `.svcset` を選び、**インスペクタで設定を確認して「ビルド」**。あとから作り直すのも同じ画面です。既定の設定のままで使えます。画像に合わせて設定を探させたいときは、[自動調整](#自動調整)をオンにしてください。
 4. 表示します。
    - **SpriteRenderer**: `SpriteVariantRenderer` を付けて Variant Set と番号を指定。
-   - **uGUI Image**: 「uGUI 用マテリアルも作る」をオンにしてビルドし、`SpriteVariantImage` を付けて Variant Set と番号を指定。同じセットなら色違いが混ざっても 1 バッチで、Mask / RectMask2D も使えます。
+   - **uGUI Image**: 「uGUI 用マテリアルも作る」をオンにしてビルドし、`SpriteVariantImage` を付けて Variant Set と番号を指定。同じセットなら色違いが混ざっても 1 バッチで、Mask / RectMask2D (Softness も) が使えます。
    - `.svcset` のインスペクタの「シーンにプレビューを並べる」で全色を並べて確認できます。
 
 ```csharp
@@ -682,7 +682,7 @@ Unity 標準 (元画像を目安の形式で圧縮した Sprite、Tight メッ�
 SRP Batcher は「シェーダーバリアントが同じなら、マテリアルが違っても SetPass Call をまとめる」仕組みです。
 
 - マテリアルの値はすべて `UnityPerMaterial` に置き、**キーワードを持たない 1 つのシェーダーバリアント** で全セットを描きます。
-- 色違いは **Renderer Shader User Value** (Renderer ごとの 32 bit の値。SRP Batcher を崩さない) で切り替えます。
+- 色違いは **Renderer Shader User Value** (Renderer ごとの 32 bit の値。SRP Batcher を崩さない) で切り替えます。SpriteRenderer で使えない Unity 6.3 では、[色違いごとのマテリアル](#マテリアルと色違いの切り替え)で切り替えます。
 
 Unity 6.3 / URP 2D Renderer で計測（4 種類のセットを重ねたキャラクターをランダムな色違いで並べ、交互に描画順を入れ替えた状態。何も無いシーンでも 2）:
 
@@ -700,7 +700,7 @@ Draw Call は SpriteRenderer の枚数ぶん発行されますが、SRP Batcher 
 
 ゲームに入るマテリアルは描画用 1 つ (+ uGUI 用 1 つ) だけです。
 
-- SpriteRenderer で Renderer Shader User Value が使える版の Unity では、マテリアル 1 つで全色を描きます。使えない版 (Unity 6.3 は MeshRenderer などだけ) では、**表示に使った色違いの分だけ**マテリアルを実行時に複製します。保存されず、ビルドにも入りません。同じ色違いの Renderer どうしは同じマテリアルを使うので、SRP Batcher のまとまりは崩れません。どちらを使うかは自動で決まります。
+- SpriteRenderer で Renderer Shader User Value が使える版の Unity では、マテリアル 1 つで全色を描きます。使えない版 (Unity 6.3 は MeshRenderer などだけ) では、**表示に使った色違いの分だけ**マテリアルを実行時に複製します。保存されず、ビルドにも入りません。同じ色違いの Renderer どうしは同じマテリアルを使うので、SRP Batcher のまとまりは崩れません。どちらを使うかは自動で決まります。複製したマテリアルは、使う Renderer がなくなったあと、`Resources.UnloadUnusedAssets` (シーンの切り替えなど) で解放されます。
 - uGUI は頂点に色違いの番号を入れるので、uGUI 用マテリアル 1 つで全色を描きます。
 - 「色違いごとのマテリアルを作っておく」をオンにすると、色違いごとのマテリアルを `.svcset` に作ります (`SpriteVariantSet.variantMaterials`)。初めて表示するときの複製がなくなり、アセットとして参照できます。そのかわり 1 つにつき約 560 B (実行時 約 2.3 KB) 増えます。
 - SpriteRenderer の色・反転は URP の per-draw の値を使うので、SRP Batcher に乗ります。
@@ -800,6 +800,7 @@ AI エージェント (Unity MCP の `execute_code` など) からは `SpriteVar
 
 ## 制約・注意
 
+- **実機 (iOS・Android など) では未検証**です。
 - インデックスは **Sprite Atlas に入れないでください**（再圧縮・座標変換で壊れます）。シェーダーにも `CanUseSpriteAtlas = False` を設定しています。
 - ミップマップは非対応です（2D 等倍〜縮小表示向け）。大きく縮小する場合はエイリアスが出ます。
 - **URP 専用**の Unlit です（Built-in RP・URP 2D ライティングには非対応）。2D Renderer / Universal Renderer のどちらでも描画されます。

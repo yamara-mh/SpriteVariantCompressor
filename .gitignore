@@ -144,3 +144,6 @@ crashlytics-build.properties
 /[Aa]ssets/_SpriteVariantCompressorCompare/
 /[Aa]ssets/_SpriteVariantCompressorNextCompare.meta
 /[Aa]ssets/_SpriteVariantCompressorCompare.meta
+
+# Claude Code
+.claude/

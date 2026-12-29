@@ -8,6 +8,13 @@
   <img width="100%" src="Docs/images/hero.png" alt="色違い 5 枚が、インデックス 1 枚とパレット 5 つになる">
 </p>
 
+<p align="center">
+  日本語 | <a href="README.en.md">English</a>
+</p>
+
+> [!WARNING]
+> **試作段階のパッケージです。** 動作は Windows の Unity エディタで確かめただけで、**iOS・Android などの実機ではテストしていません**。製品に使う前に、対象の端末で表示・色違いの切り替え・負荷を確かめてください。設定やファイルの形式は、予告なく変わることがあります。
+
 #### 特徴
 - 色違い 5 色で元の 2 割ほど。色違いが 1 つ増えるごとの追加は、パレットの 1 KB だけ
 - 画質は、元画像をそのまま ASTC で圧縮した場合と同等以上 (同梱サンプルで計測)
@@ -121,7 +128,7 @@ https://github.com/yamara-mh/SpriteVariantCompressor.git?path=/Packages/com.yama
 1. `.svcset` の設定の「いっしょに作るマテリアル」で **uGUI 用マテリアルも作る** をオンにしてビルドします。
 2. Canvas の下の GameObject に **Sprite Variant Image** を付け、Set と Variant を選びます。
 
-同じセットなら、色違いが混ざっても 1 回のバッチで描かれます。Mask・RectMask2D も使えます。
+同じセットなら、色違いが混ざっても 1 回のバッチで描かれます。Mask・RectMask2D (Softness も) が使えます。
 
 ### スクリプトから切り替える
 
@@ -133,7 +140,7 @@ sv.Variant = 2;                 // 番号で
 sv.SetVariant("jacket_teal");   // 名前で (元画像のファイル名)
 ```
 
-色違いを切り替えても、マテリアルもメッシュも変わりません。何体並べても、何色混ぜても、描画の切り替え (SetPass Call) はほぼ増えません。
+色違いを切り替えても、Sprite とメッシュは変わりません。Unity 6.3 の SpriteRenderer では、色違いごとのマテリアルを実行時に作って差し替えます (uGUI は 1 つのマテリアルのまま)。どちらも、何体並べても、何色混ぜても、描画の切り替え (SetPass Call) はほぼ増えません。
 
 
 ## 結果を確かめる
@@ -418,4 +425,6 @@ URP を使っているか確かめてください (Built-in RP には対応し�
 | `Assets/Art` | 検証用の画像 (512 × 512 のジャケット 5 色) |
 | `Assets/Generated` | 生成結果の例 |
 | [`Docs`](Docs) | 設定の項目の詳しい説明と比較画像 (パッケージには入れない) |
+| [`Site`](Site) | しくみと設定の項目の解説アニメーション。`node Tools/explainer/serve.mjs` を実行し、http://localhost:8123/ で見る ([説明](Site/README.md)) |
+| `Assets/Tests` | 自動テスト (サンプルのビルドの容量・画質と、マテリアルの後始末)。Test Runner の EditMode で実行する |
 | [`Tools`](Tools) | 比較画像を作るツール (docimages)・.unitypackage を作るツール (release)・方式の検証用コード (prototype)・検証用画像を作るツール (testimages) |
