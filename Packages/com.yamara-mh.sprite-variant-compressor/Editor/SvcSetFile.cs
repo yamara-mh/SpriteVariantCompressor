@@ -194,12 +194,15 @@ namespace SpriteVariantCompressor.Editor
         /// 透ける専用のブロックの下で一部の色違いだけ描かない (その場合も、基準の絵の番号のビットは必ず立っている)。
         /// </summary>
         internal bool IsOwnBlock(int r) => IsShared && diceMasks != null && r >= 0 && r < diceMasks.Length && IsOwnMask(diceMasks[r]);
+        /// <summary>区間 r を、ほかの区間に重ねて (あとに) 描くか。</summary>
+        internal bool IsOverlay(int r) => IsOwnBlock(r) || diceOverlay > 0 && r >= diceOverlay;
         internal bool IsOwnMask(long mask) => mask != 0 && (mask >> sharedBase & 1) == 0;
         /// <summary>区間 r が色違い特有のブロックか (カラーパレットでは、描く色違いが半分以下のもの)。</summary>
         internal bool IsVariantOnly(int r)
         {
             long m = diceMasks != null && r >= 0 && r < diceMasks.Length ? diceMasks[r] : 0;
             if (m == 0 || IsShared) return m != 0 && IsOwnMask(m);
+            if (IsOverlay(r)) return true;
             int n = 0;
             for (long b = m; b != 0; b &= b - 1) n++;
             return n == 1 || n * 2 <= VariantCount;
@@ -214,6 +217,7 @@ namespace SpriteVariantCompressor.Editor
         public int diceBlock;   // 帯の高さ (作業用の画像の画素)
         public int[] diceRects;
         public long[] diceMasks;   // 区間ごとの描く色違い (ビット。0 = 全部)。null なら全部。色違いごとのブロックを作ったときだけ
+        public int diceOverlay;    // カラーパレット: この番号からの区間は、使い回す色違い特有のブロック。前の区間に重ねるので、必ずあとに描く (0 = 無し)
         public int[] diceBilinear; // 区間ごとの、FSR 1 のセットでもバイリニアで描く印 (1)。null・空なら全部同じ (倍率だけで決まる)
         // カラーシフトだけ: 区間ごとの、実際に描く範囲 (x0, y0, w, h。作業用の画像の画素)。基準の絵と専用のブロックを 1 枚に並べて詰めたあと、
         // 区間を元の位置へ戻すので、区間がとなりのブロックにまたがっていれば切り取って描く。null・空なら区間の全部を描く
