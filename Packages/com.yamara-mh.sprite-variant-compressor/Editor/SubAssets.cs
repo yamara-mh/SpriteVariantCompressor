@@ -362,6 +362,9 @@ namespace SpriteVariantCompressor.Editor
             }).ToArray());
         }
 
+        /// <summary>まとめた画像の仮のパスの中で、サブアセット p の元画像のパス (無ければ null)。</summary>
+        internal static string PartSource(string path, SvcPart p) => IsComposite(path) ? Decode(path).parts.FirstOrDefault(q => q.x == p.x && q.y == p.y).path : null;
+
         /// <summary>元画像の中身を表すキー (変わったら作り直す途中結果のキャッシュ用)。まとめた画像なら、入っている元画像全部。</summary>
         internal static string SourceKey(string path) => IsComposite(path)
             ? path + "|" + string.Join(",", Decode(path).parts.Select(p => AssetDatabase.GetAssetDependencyHash(p.path).ToString()))

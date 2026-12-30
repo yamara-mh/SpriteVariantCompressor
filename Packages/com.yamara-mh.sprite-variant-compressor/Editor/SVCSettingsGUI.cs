@@ -1048,13 +1048,17 @@ namespace SpriteVariantCompressor.Editor
                 GUILayout.Space(4);
                 if (SVCTabs.MainButton(SVCTexts.SuggestSettings, SVCLoc.T("まずはこれ。画像を調べて、合う設定を入れます", "Start here: checks the images and fills in fitting settings"), 46)) SuggestSettings();
                 GUILayout.Space(4);
-                var help = EditorGUILayout.GetControlRect();
-                if (EditorGUI.DropdownButton(help, SVCTexts.Help, FocusType.Keyboard)) HelpMenu(help);
-                GUILayout.Space(4);
                 int pick = SVCTabs.Buttons(38,
                     new SVCTabs.Item(SVCLoc.T("▲ 画質を上げる", "▲ Raise quality"), SVCTexts.RecommendQuality.Text, SVCTexts.RecommendQuality.Tooltip, SVCTabs.Quality),
-                    new SVCTabs.Item(SVCLoc.T("▼ 容量を減らす", "▼ Cut size"), SVCTexts.RecommendSize.Text, SVCTexts.RecommendSize.Tooltip, SVCTabs.Size));
-                if (pick >= 0) Guide(pick == 0);
+                    new SVCTabs.Item(SVCLoc.T("▼ 容量を減らす", "▼ Cut size"), SVCTexts.RecommendSize.Text, SVCTexts.RecommendSize.Tooltip, SVCTabs.Size),
+                    new SVCTabs.Item(SVCLoc.T("？ ヘルプ ▾", "? Help ▾"), SVCLoc.T("困りごとから選ぶ", "Pick a problem"), SVCTexts.Help.Tooltip, SVCTabs.Help));
+                if (pick == 2)
+                {
+                    var r = GUILayoutUtility.GetLastRect();
+                    r.xMin = r.xMax - r.width / 3; // 一覧はボタンの下に出す
+                    HelpMenu(r);
+                }
+                else if (pick >= 0) Guide(pick == 0);
             }
 
             if (_recommend == null) return;

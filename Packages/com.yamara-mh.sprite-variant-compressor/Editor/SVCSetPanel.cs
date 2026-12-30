@@ -103,8 +103,6 @@ namespace SpriteVariantCompressor.Editor
         readonly SVCSubAssetField _sub = new SVCSubAssetField();
         ReorderableList _list;
         SVCDraft _draft;
-        SvcSetData _prediction;
-        bool _predictionOpen = true;
 
         public SVCSetPanel(string path, Action repaint)
         {
@@ -147,14 +145,8 @@ namespace SpriteVariantCompressor.Editor
 
             string problem = Validate();
             using (new EditorGUI.DisabledScope(problem != null))
-            using (new EditorGUILayout.HorizontalScope())
-            {
                 // 描いている途中でアセットを作り直すとインスペクタが壊れるので、描き終わってから
                 if (GUILayout.Button(SVCTexts.Build, GUILayout.Height(28))) EditorApplication.delayCall += Build;
-                // カラーシフトには、並べ方だけの予測がない
-                using (new EditorGUI.DisabledScope(_gui.ShiftActive(_draft.settings, _draft.sources)))
-                    if (GUILayout.Button(SVCTexts.PredictMap, GUILayout.Height(28), GUILayout.Width(150))) EditorApplication.delayCall += Predict;
-            }
 
             if (settingsTab) DrawFooter(_draft.settings);
             // 知らせは、出さないときも高さ 0 で描く: 入力の途中で部品の数が変わると、下の入力欄の番号がずれて、カーソルが別の欄に移る
@@ -222,7 +214,6 @@ namespace SpriteVariantCompressor.Editor
             _gui.sources = _draft.sources;
             _gui.Draw();
             _draft.settings = _gui.settings;
-            DrawPrediction();
         }
 
         void DrawSources()
@@ -405,7 +396,6 @@ namespace SpriteVariantCompressor.Editor
             {
                 if (!RunAiRetouch()) return;
                 SpriteVariantBuilder.Build(Request(), new SpriteVariantBuilder.BuildOptions { skipIfUpToDate = false });
-                _prediction = null;
             }
             catch (OperationCanceledException)
             {
@@ -428,53 +418,6 @@ namespace SpriteVariantCompressor.Editor
             SvcSetFile.Write(_path, d);
             AssetDatabase.ImportAsset(_path, ImportAssetOptions.ForceUpdate);
             _repaint();
-        }
-
-        /// <summary>並べ方だけを決めて、区画のマップを予測する (ファイルは書かない)。</summary>
-        internal void Predict()
-        {
-            if (_draft == null) return;
-            try
-            {
-                _prediction = SpriteVariantBuilder.Build(Request(), new SpriteVariantBuilder.BuildOptions { skipIfUpToDate = false, layoutOnly = true, logResult = false }).data;
-                _predictionOpen = true;
-            }
-            catch (OperationCanceledException)
-            {
-            }
-            catch (Exception e)
-            {
-                Debug.LogException(e);
-                EditorUtility.DisplayDialog("Sprite Variant Compressor", SVCLoc.T("予測に失敗しました:\n", "Prediction failed:\n") + e.Message, "OK");
-            }
-
-            _repaint();
-        }
-
-        void DrawPrediction()
-        {
-            if (_prediction == null) return;
-            EditorGUILayout.Space();
-            _predictionOpen = EditorGUILayout.Foldout(_predictionOpen, SVCTexts.PredictMap.Content, true, EditorStyles.foldoutHeader);
-            if (!_predictionOpen) return;
-            var d = _prediction;
-            int R = (d.diceRects?.Length ?? 0) / 7;
-            int shared = 0, shrunk = 0, mag = 0;
-            for (int i = 0; i < R; i++)
-            {
-                int t = d.diceRects[i * 7 + 6];
-                if ((t & 8) != 0) shared++;
-                double ar = SpriteVariantBuilder.DiceLayout.AreaRatio(d.diceRects, i);
-                if ((t & 8) == 0 && ar < 1) shrunk++;
-                if ((t & 8) == 0 && ar > 1) mag++;
-            }
-
-            EditorGUILayout.LabelField(R == 0
-                ? SVCLoc.T("インデックスを詰めない設定なので、縮小・拡大・共有はありません。", "Not packed, so nothing is shrunk, magnified or shared.")
-                : SVCLoc.T($"ビルドする前の予測です (設定を変えたら押し直してください)。四角形 {R} (共有 {shared}・縮小 {shrunk}・拡大 {mag})。画質はまだ測っていません。",
-                    $"Prediction before building (press again after changing settings). {R} quads ({shared} shared, {shrunk} shrunk, {mag} magnified). Quality isn't measured yet."),
-                EditorStyles.wordWrappedMiniLabel);
-            if (R > 0) SVCInspectorGUI.DrawAreaMap(d);
         }
     }
 

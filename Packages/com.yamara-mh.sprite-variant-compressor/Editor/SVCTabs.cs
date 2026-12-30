@@ -31,6 +31,8 @@ namespace SpriteVariantCompressor.Editor
         internal static Color Quality => Pick(new Color(0.4f, 0.8f, 0.95f), new Color(0f, 0.42f, 0.6f));
         internal static Color Size => Pick(new Color(0.98f, 0.55f, 0.62f), new Color(0.75f, 0.12f, 0.28f));
 
+        internal static Color Help => Pick(new Color(0.8f, 0.8f, 0.8f), new Color(0.35f, 0.35f, 0.35f));
+
         static Color Pick(Color dark, Color light) => EditorGUIUtility.isProSkin ? dark : light;
 
         static GUIStyle s_title, s_sub;

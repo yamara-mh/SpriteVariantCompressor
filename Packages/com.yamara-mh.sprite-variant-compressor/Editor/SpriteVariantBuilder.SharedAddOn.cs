@@ -28,6 +28,7 @@ namespace SpriteVariantCompressor.Editor
             int K = full.Length;
             Downscaler.easu = scale.filterMode == SVCFilter.Easu;
             Downscaler.shape = true;
+            Downscaler.linearBlend = UnityEditor.PlayerSettings.colorSpace == ColorSpace.Linear;
             var pm = full.Select(Downscaler.Premul).ToArray();
             float[][] weight = null;
             if (EdgeSmooth.Enabled && Downscaler.easu && scale.downscaleMethod != SVCDownscale.Nearest)

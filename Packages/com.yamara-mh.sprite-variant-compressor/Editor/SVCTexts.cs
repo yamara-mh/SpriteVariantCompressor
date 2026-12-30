@@ -294,15 +294,6 @@
             "Matching the size of repeating patterns or symmetric parts can share more blocks.",
             "A poorly matching size can be larger than auto.");
 
-        public static readonly LocText PredictMap = S("区画のマップを予測", "Predict area map",
-            "ビルドする前に、並べ方 (縮小・拡大・共有・色違いごとのブロック) だけを決めて、区画のマップに出します。パレットの学習や圧縮はしないので、ビルドより速く終わります (ファイルは作りません)。設定を変えたら押し直してください。",
-            "どこが縮小・拡大・共有されるかを、ビルドの前に確かめられます。",
-            "画質はまだ分かりません (目安を下回る区画は出ません)。線対称の判定など、並べ方の計算には数秒かかることがあります。",
-            "Before building, decides only the layout (shrunk, magnified, shared and per-variant blocks) and shows it in the area map. It skips palette training and compression, so it's faster than a build (no file is written). Press again after changing settings.",
-            "See where blocks are shrunk, magnified or shared before building.",
-            "Quality isn't known yet (no below-reference cells). Layout calculation, such as the symmetry check, can take a few seconds.");
-
-
         public static readonly LocText SeamBlend = S("解像度の境目をなじませる度合い (%)", "Blend resolution seams (%)",
             "解像度が違うブロックの境目 (ふつうのブロックと縮小したブロックの間も) で、解像度が高い側の色を、となりのテクセル 1 つ分の幅でぼかした色に近づけます (境目で一番強く、度合い × ブロックの大きさ離れた箇所で 0)。混ぜるのは色の近い画素 (縮小記録の許容色変化量の 2 倍まで) だけなので、線・輪郭は滲みません。拡大記録したブロックと、となりのふつう (縮小率で縮小した) のブロックの境目では、拡大した側を、境目に近いほどとなりと同じ細かさに近づけます (こちらは線・輪郭も含む)。不透明度は変えません。共有するブロックとその元・色違いごとのブロックは変えません。",
             "くっきりした箇所とぼやけた箇所がいきなり切り替わる段差が目立たなくなります。",
@@ -935,7 +926,15 @@
         public static readonly LocText NoReport = new LocText("レポートはありません (計測をオフにしてビルドしました)。", "No report (built with measurement turned off).");
 
         public static readonly LocText Preview = new LocText("シーンにプレビューを並べる", "Place preview in scene",
-            "全部の色違いを縦に並べたプレビューをシーンに作ります。元画像が Sprite なら、左に並べます。", "Creates a preview in the scene with every variant in a column, and the source images (if imported as sprites) to their left.");
+            "全部の色違いを縦に並べたプレビューをシーンに作ります。", "Creates a preview in the scene with every variant in a column.");
+
+        public static readonly LocText PlaceOriginals = new LocText("シーンにオリジナルを並べる", "Place originals in scene",
+            "元画像を、「シーンにプレビューを並べる」の色違いとぴったり重なる位置・大きさで、別の親の下に並べます。親の表示を切り替えると見比べられます。元画像が Sprite として読み込まれている必要があります。",
+            "Places the source images under a separate parent, exactly where \"Place preview in scene\" puts the variants. Toggle the parents to compare. The source images must be imported as sprites.");
+
+        public static readonly LocText ImportRetouched = new LocText("手直し画像をインポート", "Import retouched images",
+            "ビルドで手本にした絵を、Sprite としてプロジェクトに入れます (.svcset のとなりの「〜_Retouched」フォルダ)。AI などの手直しを当てた元画像で、waifu2x を使うセットでは、それを 2 倍に拡大したものです。シーンでの大きさは元画像と同じです。元画像のファイルは変わりません。\n「waifu2x の参考度合い」が 1 以上か、「ビルドの前に AI に手直しさせる」がオンでビルドしたセットで使えます。",
+            "Adds the pictures the build used as its reference to the project as sprites (in a \"..._Retouched\" folder next to the .svcset): the source images with AI or other retouches applied, enlarged 2x if the set uses waifu2x. They appear at the same size as the originals in a scene. The source files are untouched.\nAvailable for sets built with \"waifu2x reference strength\" above 0 or \"Let AI retouch before building\" on.");
 
         public static readonly LocText PreviewUi = new LocText("シーンにプレビューを並べる (uGUI)", "Place uGUI preview in scene",
             "Canvas を作り、全部の色違いを Image (SpriteVariantImage) で縦に並べます。UI 用マテリアルがあるセットだけ。",

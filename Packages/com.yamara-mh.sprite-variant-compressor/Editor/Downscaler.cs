@@ -42,7 +42,7 @@ namespace SpriteVariantCompressor.Editor
                 if (method == SVCDownscale.Fit && !fit && KeepTexture > 0) RestoreTexture(small, pm, W, H, w2, h2);
                 return small;
             }).ToArray();
-            if (method == SVCDownscale.Fit && fit) ShapeFit.Apply(res, src, W, H, w2, h2, lanczos);
+            if (method == SVCDownscale.Fit && fit) ShapeFit.Apply(res, MatchShown ? src.Select(f => ShownSameSize(f, W, H)).ToArray() : src, W, H, w2, h2, lanczos);
             return res.Select(Unpremul).ToArray();
         }
 
@@ -108,7 +108,7 @@ namespace SpriteVariantCompressor.Editor
         /// <summary>small の色を、weight の割合だけエリア平均に寄せる (weight は元の大きさ。覆う範囲とそのとなり 1 画素の最大を使う)。</summary>
         static void MixArea(float[] small, float[] f, float[] weight, int W, int H, int nw, int nh)
         {
-            var area = Separable(f, W, H, nw, nh, AreaWeights);
+            var area = MatchShown ? ApplyShown(f, W, H, nw, nh, AreaWeights(W * ShownScale, nw), AreaWeights(H * ShownScale, nh)) : Separable(f, W, H, nw, nh, AreaWeights);
             System.Threading.Tasks.Parallel.For(0, nh, y =>
             {
                 int ya = Math.Max(0, (int)((long)y * H / nh) - 1), yb = Math.Min(H - 1, (int)((long)(y + 1) * H / nh) + 1);
@@ -295,13 +295,39 @@ namespace SpriteVariantCompressor.Editor
         /// </summary>
         static float[] FitBilinear(float[] f, int W, int H, int nw, int nh, bool lanczos = false)
         {
-            var d0 = Separable(f, W, H, nw, nh, AreaWeights);
-            var tx = Transposed(W, nw, lanczos);
-            var ty = Transposed(H, nh, lanczos);
-            var gx = Gram(tx, W);
-            var gy = Gram(ty, H);
-            var b = Apply(f, W, nw, nh, tx, ty);
-            float lam = FitKeep * (W / (float)nw) * (H / (float)nh);
+            if (!MatchShown || linearBlend) return FitTo(f, W, H, nw, nh, lanczos, MatchShown);
+            // ガンマ色空間: 等倍では画素の値がそのまま画面に出るので、それに合わせたものと、拡大した絵に合わせたものの間をとる
+            float[] a = FitTo(f, W, H, nw, nh, lanczos, false), b = FitTo(f, W, H, nw, nh, lanczos, true);
+            for (int i = 0; i < a.Length; i++) a[i] += (b[i] - a[i]) * GammaShown;
+            return a;
+        }
+
+        /// <summary>画面に出る元画像 (Shown) を、元の大きさに戻したもの (線・模様のつながりの仕上げの手本)。</summary>
+        static float[] ShownSameSize(float[] f, int W, int H)
+        {
+            var a = ApplyShown(f, W, H, W, H, AreaWeights(W * ShownScale, W), AreaWeights(H * ShownScale, H));
+            if (linearBlend) return a;
+            for (int i = 0; i < a.Length; i++) a[i] = f[i] + (a[i] - f[i]) * GammaShape;
+            return a;
+        }
+
+        /// <summary>線・模様のつながりの仕上げで、拡大した絵に合わせる割合 (ガンマ色空間)。大きくすると線は元に近づくが、細かい所がぼける。</summary>
+        const float GammaShape = 0.5f;
+
+        /// <summary>ガンマ色空間で、拡大した絵に合わせる割合。大きいほど拡大表示の線が元画像に近く、等倍の線は薄くなる。</summary>
+        const float GammaShown = 0.65f;
+
+        /// <summary>FitBilinear の本体。shown = 画面に出る元画像 (Shown) に合わせる。</summary>
+        static float[] FitTo(float[] f, int W, int H, int nw, int nh, bool lanczos, bool shown)
+        {
+            int n = shown ? ShownScale : 1, TW = W * n, TH = H * n;
+            var tx = Transposed(TW, nw, lanczos);
+            var ty = Transposed(TH, nh, lanczos);
+            var d0 = shown ? ApplyShown(f, W, H, nw, nh, AreaWeights(TW, nw), AreaWeights(TH, nh)) : Separable(f, W, H, nw, nh, AreaWeights);
+            var gx = Gram(tx, TW);
+            var gy = Gram(ty, TH);
+            var b = shown ? ApplyShown(f, W, H, nw, nh, tx, ty) : Apply(f, W, nw, nh, tx, ty);
+            float lam = FitKeep * (TW / (float)nw) * (TH / (float)nh);
             float step = 1f / (gx.Max(g => g.wt.Sum(Math.Abs)) * gy.Max(g => g.wt.Sum(Math.Abs)) + lam);
             var (lo, hi) = LocalRange(f, W, H, nw, nh);
             var d = (float[])d0.Clone();
@@ -329,8 +355,116 @@ namespace SpriteVariantCompressor.Editor
             }
 
             // 強く縮小したとき (0.6 倍以下) だけ: 弱い縮小では線形の近似で足りていて、強調が増えて容量が増える分の方が大きかった
+            // 画面に出る元画像に合わせるときは、いつもする (EASU は暗い線を少し太く描くので、その分を先に引いておく)
+            if (lanczos && shown) return BackProjectShown(f, W, H, nw, nh, d, d0, lo, hi);
             return lanczos && BackProjectIterations > 0 && Math.Max(nw / (float)W, nh / (float)H) <= BackProjectMaxScale
                 ? BackProject(f, W, H, nw, nh, d, d0, lo, hi) : d;
+        }
+
+        /// <summary>
+        /// GPU が標準の Sprite の画素を、リニアの光の量で混ぜるか (ビルドの間だけ。リニア色空間のプロジェクト)。ガンマ色空間では、画素の値 (sRGB) のまま混ぜる。
+        /// 「復元に合わせて強調」の手本は、元画像の画素の値ではなく「元画像を標準の Sprite で画面に出した絵」なので、混ぜかたも合わせる。
+        /// リニアでは、明るい地の細い暗い線が、画素の値のまま混ぜるより明るく細く見える。
+        /// </summary>
+        internal static bool linearBlend;
+
+        /// <summary>手本を画面に出る元画像にする (測り比べるとき用に切れる)。ガンマ色空間でバイリニアなら、画素の値に合わせる今までのやり方で線は濃くならず、画質も少しよいので使わない。</summary>
+        internal static bool ShownEnabled = true;
+        internal static bool MatchShown => ShownEnabled && (linearBlend || easu);
+
+        /// <summary>手本は、元画像をこの倍率で画面に出した絵 (元の画素の間の色も手本に入れる)。</summary>
+        const int ShownScale = 2;
+
+        /// <summary>
+        /// 元画像 f を ShownScale 倍で画面に出した絵 (linearBlend ならリニアの光の量、でなければ画素の値のままバイリニア。sRGB・乗算済み) に、横・縦の重みを掛ける。
+        /// 引き伸ばした絵は大きいので、1 行ずつ作って横に縮め、全体は持たない。
+        /// </summary>
+        static float[] ApplyShown(float[] f, int W, int H, int nw, int nh, (int[] idx, float[] wt)[] wx, (int[] idx, float[] wt)[] wy) =>
+            ApplyShown(f, W, H, nw, nh, wx, wy, null, out _);
+
+        /// <summary>sub (nw × nh) があれば、画面に出した絵から、sub を EASU で同じ大きさに引き伸ばした絵を引いてから重みを掛ける。err = その差の 2 乗の和。</summary>
+        static float[] ApplyShown(float[] f, int W, int H, int nw, int nh, (int[] idx, float[] wt)[] wx, (int[] idx, float[] wt)[] wy, float[] sub, out double err)
+        {
+            int TW = W * ShownScale, TH = H * ShownScale;
+            bool linear = linearBlend;
+            var lin = linear ? new float[f.Length] : f;
+            if (linear) System.Threading.Tasks.Parallel.For(0, H, y =>
+            {
+                for (int i = y * W * 4; i < (y + 1) * W * 4; i += 4)
+                {
+                    float a = lin[i + 3] = f[i + 3];
+                    if (a <= 0) continue;
+                    for (int c = 0; c < 3; c++) lin[i + c] = Mathf.GammaToLinearSpace(Mathf.Clamp01(f[i + c] / a)) * a;
+                }
+            });
+            var tmp = new float[nw * TH * 4];
+            const int Band = 128;
+            var drawn = sub == null ? null : new float[TW * Math.Min(Band, TH) * 4];
+            var errs = new double[TH];
+            for (int from = 0; from < TH; from += Band)
+            {
+                int y1 = Math.Min(TH, from + Band), y00 = from;
+                if (sub != null) EasuBurst.StretchRows(sub, nw, nh, TW, TH, from, y1 - from, drawn);
+                System.Threading.Tasks.Parallel.For(from, y1, () => new float[TW * 4], (y, _, row) => Row(y, y00, row), _ => { });
+            }
+
+            float[] Row(int y, int y0b, float[] row)
+            {
+                float sy = (y + 0.5f) / ShownScale - 0.5f;
+                int y0 = Mathf.FloorToInt(sy);
+                float fy = sy - y0;
+                int ra = Math.Max(y0, 0) * W, rb = Math.Min(y0 + 1, H - 1) * W;
+                for (int x = 0; x < TW; x++)
+                {
+                    float sx = (x + 0.5f) / ShownScale - 0.5f;
+                    int x0 = Mathf.FloorToInt(sx);
+                    float fx = sx - x0;
+                    int xa = Math.Max(x0, 0), xb = Math.Min(x0 + 1, W - 1);
+                    int p = (ra + xa) * 4, q = (ra + xb) * 4, r = (rb + xa) * 4, s = (rb + xb) * 4;
+                    float w0 = (1 - fx) * (1 - fy), w1 = fx * (1 - fy), w2 = (1 - fx) * fy, w3 = fx * fy;
+                    float a = row[x * 4 + 3] = lin[p + 3] * w0 + lin[q + 3] * w1 + lin[r + 3] * w2 + lin[s + 3] * w3;
+                    if (!linear)
+                    {
+                        for (int c = 0; c < 3; c++) row[x * 4 + c] = lin[p + c] * w0 + lin[q + c] * w1 + lin[r + c] * w2 + lin[s + c] * w3;
+                        continue;
+                    }
+
+                    for (int c = 0; c < 3; c++)
+                        row[x * 4 + c] = a <= 0 ? 0 : Mathf.LinearToGammaSpace(Mathf.Clamp01((lin[p + c] * w0 + lin[q + c] * w1 + lin[r + c] * w2 + lin[s + c] * w3) / a)) * a;
+                }
+
+                if (sub != null)
+                {
+                    double e = 0;
+                    for (int i = 0, o = (y - y0b) * TW * 4; i < row.Length; i++)
+                    {
+                        row[i] -= drawn[o + i];
+                        e += row[i] * row[i];
+                    }
+
+                    errs[y] = e;
+                }
+
+                for (int x = 0; x < nw; x++)
+                {
+                    int d = (y * nw + x) * 4;
+                    var (idx, wt) = wx[x];
+                    for (int k = 0; k < idx.Length; k++)
+                        for (int c = 0; c < 4; c++) tmp[d + c] += row[idx[k] * 4 + c] * wt[k];
+                }
+
+                return row;
+            }
+
+            err = errs.Sum();
+            var res = new float[nw * nh * 4];
+            System.Threading.Tasks.Parallel.For(0, nh, y =>
+            {
+                var (idx, wt) = wy[y];
+                for (int k = 0; k < idx.Length; k++)
+                    for (int x = 0, s = idx[k] * nw * 4, d = y * nw * 4; x < nw * 4; x++) res[d + x] += tmp[s + x] * wt[k];
+            });
+            return res;
         }
 
         /// <summary>FSR 1 (EASU) 向けの縮小の仕上げで、誤差を縮小して足し戻す回数の上限 (誤差が減らなくなったら止める)。</summary>
@@ -386,6 +520,36 @@ namespace SpriteVariantCompressor.Editor
                 if (e >= bestE) break;
                 best = next;
                 bestE = e;
+                cur = next;
+            }
+
+            return best;
+        }
+
+        /// <summary>BackProject と同じことを、画面に出る元画像 (ShownScale 倍) を手本にしてする。</summary>
+        static float[] BackProjectShown(float[] f, int W, int H, int nw, int nh, float[] d, float[] d0, float[] lo, float[] hi)
+        {
+            var wx = AreaWeights(W * ShownScale, nw);
+            var wy = AreaWeights(H * ShownScale, nh);
+            float[] best = d, cur = d;
+            double bestE = double.MaxValue;
+            for (int it = 0; it <= BackProjectIterations; it++)
+            {
+                var dr = ApplyShown(f, W, H, nw, nh, wx, wy, cur, out double e);
+                if (e >= bestE) break;
+                (best, bestE) = (cur, e);
+                if (it == BackProjectIterations) break;
+                var (c0, next) = (cur, new float[cur.Length]);
+                System.Threading.Tasks.Parallel.For(0, nh, row =>
+                {
+                    for (int i = row * nw * 4; i < (row + 1) * nw * 4; i += 4)
+                    {
+                        float a0 = d0[i + 3];
+                        float a = next[i + 3] = a0 < 0.5f / 255f ? 0 : a0 >= 0.999f ? 1 : Mathf.Clamp01(c0[i + 3] + dr[i + 3]);
+                        for (int c = 0; c < 3; c++)
+                            next[i + c] = Mathf.Clamp(Mathf.Clamp(c0[i + c] + dr[i + c], lo[i + c] - FitOver, hi[i + c] + FitOver), 0, a);
+                    }
+                });
                 cur = next;
             }
 

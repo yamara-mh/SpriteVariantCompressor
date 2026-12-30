@@ -151,12 +151,14 @@ h2 { margin: 0 0 8px; font-size: 18px; }
 .utext.small { font-size: 20px; color: #b4b4b4; }
 .utext.big { font-size: 30px; font-weight: 700; color: #fff; }
 .ubutton { display: grid; place-items: center; background: #585858; color: #eee; border-radius: 4px; }
+.ubutton.lines { font-size: 19px; line-height: 1.3; text-align: center; white-space: pre; }
 .ubutton.on { background: #4772b0; color: #fff; }
 .ubutton.tab { background: #303030; color: #b4b4b4; }
 .ubutton.tab.on { background: #554467; color: #fff; border-top: 4px solid #c28ff2; }
 .ubutton.settings.on { background: #3a4a6a; border-color: #6b9ef2; }
 .ubutton.quality { background: #35505a; border-left: 5px solid #66ccf2; }
 .ubutton.size { background: #5a3a40; border-left: 5px solid #fa8c9e; }
+.ubutton.help { background: #4a4a4a; border-left: 5px solid #ccc; }
 .ufield { padding: 0 12px; background: #2a2a2a; border-radius: 4px; line-height: 42px; overflow: hidden; }
 .ucheck { background: #2a2a2a; border: 1px solid #777; border-radius: 4px; color: #fff; font-size: 24px; line-height: 26px; text-align: center; }
 .umenu { padding: 8px 0; background: #2d2d2d; color: #e4e4e4; border: 1px solid #111; border-radius: 6px; }

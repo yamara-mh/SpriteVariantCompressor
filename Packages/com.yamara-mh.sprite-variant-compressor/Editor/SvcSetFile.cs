@@ -207,7 +207,6 @@ namespace SpriteVariantCompressor.Editor
             for (long b = m; b != 0; b &= b - 1) n++;
             return n == 1 || n * 2 <= VariantCount;
         }
-        [NonSerialized] public bool isPreview; // ビルド前の予測 (並べ方だけ)
         // 画像の最適加工をしたとき、加工後の元画像 (区画のマップで見比べる用。色違いごと)。人が見るためだけのものなので .svcset には書かず、
         // このコンピューターの Library にだけ置く (SVCProcessedCache。無ければ区画のマップから作り直せる)
         [NonSerialized] public byte[][] processedPng;
