@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using UnityEditor;
 using UnityEngine;
 
 namespace SpriteVariantCompressor.Editor
@@ -63,7 +64,7 @@ namespace SpriteVariantCompressor.Editor
         /// </summary>
         internal static string SaveReferences(IList<Texture2D> sources, SpriteVariantBuildSettings settings)
         {
-            string set = string.Join("_", UnityEditor.AssetDatabase.GetAssetPath(sources[0]).Split(Path.GetInvalidFileNameChars()));
+            string set = string.Join("_", AssetDatabase.GetAssetPath(sources[0]).Split(Path.GetInvalidFileNameChars()));
             string dir = "Temp/SpriteVariantCompressorReference/" + Path.GetFileNameWithoutExtension(set);
             Directory.CreateDirectory(dir);
             for (int k = 0; k < sources.Count; k++)
@@ -79,6 +80,98 @@ namespace SpriteVariantCompressor.Editor
             }
 
             return dir;
+        }
+
+        /// <summary>手直し画像を作れるか (waifu2x か、AI の手直しを使うセット。元画像に手直しが入っているセットも)。</summary>
+        public static bool CanImportRetouched(SvcSetData data) => data?.settings != null && data.IsBuilt &&
+            (data.settings.upscaleHint > 0 || data.settings.aiRetouch || data.settings.retouch != null && data.settings.retouch.Any(r => r.Paints));
+
+        /// <summary>手直し画像を入れるフォルダ (.svcset のとなり)。</summary>
+        public static string RetouchedFolder(string svcsetPath) =>
+            $"{Path.GetDirectoryName(svcsetPath)?.Replace('\\', '/')}/{Path.GetFileNameWithoutExtension(svcsetPath)}_Retouched";
+
+        /// <summary>
+        /// ビルドで手本にした絵 (手直しを当てた元画像。waifu2x を使うセットでは、その 2 倍) を、Sprite としてプロジェクトに入れる。元画像のファイルは変えない。
+        /// Pixels Per Unit とピボットは、シーンで元画像と同じ大きさ・位置になるようにする。前に入れた同じ名前の画像は上書きする。戻り値 = 画像のパス。
+        /// </summary>
+        public static string[] ImportRetouched(string svcsetPath)
+        {
+            var data = SvcSetFile.Read(svcsetPath);
+            if (!CanImportRetouched(data))
+                throw new InvalidOperationException(SVCLoc.T("「waifu2x の参考度合い」が 0 で、AI の手直しも使っていないセットです。", "This set uses neither waifu2x nor AI retouching."));
+            var s = data.settings;
+            var images = new List<(string path, Color32[] px, int w, int h)>();
+            for (int k = 0; k < data.sourcePaths.Length; k++)
+            {
+                if (!data.HasParts)
+                {
+                    string path = data.sourcePaths[k];
+                    var px = TextureUtil.ReadSourcePixels(Load(path), out int w, out int h);
+                    images.Add((path, Retouch.Apply(px, w, h, s.retouch, k), w, h));
+                    continue;
+                }
+
+                // サブアセット: 手直しの座標は、まとめた画像のもの。当ててから 1 枚ずつに切り出す
+                var all = Retouch.Apply(SubAssets.ReadComposite(data.sourcePaths[k], out int cw, out int ch), cw, ch, s.retouch, k);
+                foreach (var p in data.parts)
+                {
+                    string path = SubAssets.PartSource(data.sourcePaths[k], p);
+                    if (path == null || images.Any(i => i.path == path)) continue; // 画像の無い組み合わせは、ほかの組の絵を使っている
+                    Load(path);
+                    var part = new Color32[p.w * p.h];
+                    for (int y = 0; y < p.h; y++) Array.Copy(all, (p.y + y) * cw + p.x, part, y * p.w, p.w);
+                    images.Add((path, part, p.w, p.h));
+                }
+            }
+
+            string dir = RetouchedFolder(svcsetPath);
+            Directory.CreateDirectory(dir);
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var made = new List<string>();
+            for (int i = 0; i < images.Count; i++)
+            {
+                var (path, px, w, h) = images[i];
+                Progress(Path.GetFileName(path), (float)i / images.Count);
+                var source = Load(path);
+                // サブアセットでは、「ならさない」の範囲 (まとめた画像の座標) は使わない
+                px = data.HasParts ? AntiAlias.Apply(px, w, h, AntiAlias.Strength(s) / 100f) : AntiAlias.Source(px, w, h, source, s, i);
+                int scale = 1;
+                var up = s.upscaleHint > 0 ? Upscaler.Get(Downscaler.Premul(px), w, h, gpu: s.useGpu) : null;
+                if (up != null)
+                {
+                    up.Need(new[] { new RectInt(0, 0, w, h) });
+                    (px, scale) = (Straight(up.pixels), 2);
+                }
+
+                string name = Path.GetFileNameWithoutExtension(path);
+                if (!names.Add(name)) names.Add(name = $"{name}_{i + 1}"); // 別のフォルダの同じ名前の画像
+                string output = $"{dir}/{name}.png";
+                File.WriteAllBytes(output, TextureUtil.EncodePng(px, w * scale, h * scale));
+                AssetDatabase.ImportAsset(output, ImportAssetOptions.ForceSynchronousImport);
+                GetSpriteInfo(source, w, h, out var pivot, out float ppu);
+                var ti = (TextureImporter)AssetImporter.GetAtPath(output);
+                ti.textureType = TextureImporterType.Sprite;
+                ti.spriteImportMode = SpriteImportMode.Single;
+                ti.spritePixelsPerUnit = ppu * scale;
+                ti.alphaIsTransparency = true;
+                ti.mipmapEnabled = false;
+                ti.maxTextureSize = Mathf.Clamp(Mathf.NextPowerOfTwo(Mathf.Max(w, h) * scale), 2048, 16384);
+                ti.textureCompression = TextureImporterCompression.Uncompressed;
+                var ts = new TextureImporterSettings();
+                ti.ReadTextureSettings(ts);
+                ts.spriteAlignment = (int)SpriteAlignment.Custom;
+                ts.spritePivot = new Vector2(pivot.x / w, pivot.y / h);
+                ti.SetTextureSettings(ts);
+                ti.SaveAndReimport();
+                made.Add(output);
+            }
+
+            return made.ToArray();
+
+            static Texture2D Load(string path) => AssetDatabase.LoadAssetAtPath<Texture2D>(path) ??
+                throw new InvalidOperationException(SVCLoc.T("元画像が見つかりません: ", "Source image not found: ") + path);
+            static void Progress(string name, float t) =>
+                EditorUtility.DisplayProgressBar("Sprite Variant Compressor", SVCLoc.T("手直し画像を作っています: ", "Making the retouched images: ") + name, t);
         }
 
         /// <summary>乗算済みの色 → ストレートアルファ。</summary>

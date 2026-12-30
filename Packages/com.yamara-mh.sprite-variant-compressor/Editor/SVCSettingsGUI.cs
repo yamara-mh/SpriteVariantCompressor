@@ -162,6 +162,8 @@ namespace SpriteVariantCompressor.Editor
                 visible: () => (isPreset || Variants != 1) && !settings.HasBase, after: DrawMethodNote);
             P(SVCTexts.SharedTolerance, Kind.Tradeoff, "sharedTolerance", l => settings.sharedTolerance = EditorGUILayout.IntSlider(l, settings.sharedTolerance, 1, 40), auto: true,
                 visible: () => ShiftPossible && !settings.HasBase);
+            P(SVCTexts.SharedMiddle, Kind.Tradeoff, "sharedMiddle", l => settings.sharedMiddle = EditorGUILayout.IntSlider(l, settings.sharedMiddle, 0, 300),
+                visible: () => ShiftPossible && !settings.HasBase);
             P(SVCTexts.SharedMapCell, Kind.Tradeoff, "sharedMapCell", DrawMapCell,
                 detail: true, visible: () => ShiftPossible);
             P(SVCTexts.SharedMapFormat, Kind.Tradeoff, "sharedMapFormat", l => settings.sharedMapFormat = (SVCMapFormat)EditorGUILayout.IntPopup(l, (int)settings.sharedMapFormat, MapFormatLabels, MapFormatValues),
@@ -1046,13 +1048,17 @@ namespace SpriteVariantCompressor.Editor
                 GUILayout.Space(4);
                 if (SVCTabs.MainButton(SVCTexts.SuggestSettings, SVCLoc.T("まずはこれ。画像を調べて、合う設定を入れます", "Start here: checks the images and fills in fitting settings"), 46)) SuggestSettings();
                 GUILayout.Space(4);
-                var help = EditorGUILayout.GetControlRect();
-                if (EditorGUI.DropdownButton(help, SVCTexts.Help, FocusType.Keyboard)) HelpMenu(help);
-                GUILayout.Space(4);
                 int pick = SVCTabs.Buttons(38,
                     new SVCTabs.Item(SVCLoc.T("▲ 画質を上げる", "▲ Raise quality"), SVCTexts.RecommendQuality.Text, SVCTexts.RecommendQuality.Tooltip, SVCTabs.Quality),
-                    new SVCTabs.Item(SVCLoc.T("▼ 容量を減らす", "▼ Cut size"), SVCTexts.RecommendSize.Text, SVCTexts.RecommendSize.Tooltip, SVCTabs.Size));
-                if (pick >= 0) Guide(pick == 0);
+                    new SVCTabs.Item(SVCLoc.T("▼ 容量を減らす", "▼ Cut size"), SVCTexts.RecommendSize.Text, SVCTexts.RecommendSize.Tooltip, SVCTabs.Size),
+                    new SVCTabs.Item(SVCLoc.T("？ ヘルプ ▾", "? Help ▾"), SVCLoc.T("困りごとから選ぶ", "Pick a problem"), SVCTexts.Help.Tooltip, SVCTabs.Help));
+                if (pick == 2)
+                {
+                    var r = GUILayoutUtility.GetLastRect();
+                    r.xMin = r.xMax - r.width / 3; // 一覧はボタンの下に出す
+                    HelpMenu(r);
+                }
+                else if (pick >= 0) Guide(pick == 0);
             }
 
             if (_recommend == null) return;
@@ -1413,6 +1419,7 @@ namespace SpriteVariantCompressor.Editor
             float x when field == nameof(SpriteVariantBuildSettings.noiseTolerance) || field == nameof(SpriteVariantBuildSettings.seamBlend) => $"{x * 100f:0.#} %",
             int n when field == nameof(SpriteVariantBuildSettings.gridSize) => $"{n} × {n}",
             int n when field == nameof(SpriteVariantBuildSettings.diceBlockSize) => n == 0 ? SVCLoc.T("自動", "Auto") : n < 0 ? SVCLoc.T("詰めない", "Don't pack") : $"{n} px",
+            int n when field == nameof(SpriteVariantBuildSettings.sharedMiddle) => n <= 0 ? SVCLoc.T("使わない", "Off") : $"{n} %",
             float x when field == nameof(SpriteVariantBuildSettings.sharedMapCell) => x <= 0 ? SVCLoc.T("自動", "Auto") : $"{x:0.#} px",
             float x when field == nameof(SpriteVariantBuildSettings.autoTuneMinDb) => $"{x:+0.0;-0.0;0} dB",
             float x when field.EndsWith("DeltaE", StringComparison.Ordinal) => $"ΔE {x:0.##}",

@@ -155,12 +155,6 @@ namespace SpriteVariantCompressor.Editor
 
             /// <summary>1 件の Build で失敗したとき例外を投げる (BuildMany では各 Result.error に入る)。</summary>
             public bool throwOnError = true;
-
-            /// <summary>
-            /// 並べ方 (縮小・拡大・共有・色違いごとのブロック) だけを決めて止める (ファイルは書かない)。
-            /// Result.data に、区画のマップを描くのに要るもの (四角形・元画像・切り取り範囲) だけが入る。ビルド前の予測用。
-            /// </summary>
-            public bool layoutOnly;
         }
 
         public sealed class Result
@@ -279,9 +273,11 @@ namespace SpriteVariantCompressor.Editor
             string json = JsonUtility.ToJson(hs).Replace("\"presetGuid\":\"\",\"lockedFields\":[],\"autoBounds\":[],", "").Replace("\"useSkinning\":false,", "");
             // 持ち方は、決まった結果だけを見る
             json = MethodFields.Replace(json, "").Replace("\"sourceAntialias\":0,", "").Replace("\"leaveFsrToScreen\":false,", "").Replace("\"optimizeEnabled\":true,", "").Replace("\"optimizeEnabled\":false,", "");
-            if (UsesShared(settings, sourcePaths.Count)) json += "shift4"; // カラーシフトで作られるものが変わった版 (カラーパレットのセットは作り直しにしない)
+            if (UsesShared(settings, sourcePaths.Count)) json += "shift5"; // カラーシフトで作られるものが変わった版 (カラーパレットのセットは作り直しにしない)
             else json = SharedFields.Replace(json, "");
             if (settings.HasBase && !UsesShared(settings, sourcePaths.Count)) json += "addon2"; // カラーパレットの追加の色違いだけ、作られるものが変わった版
+            // 縮小の手本は、プロジェクトの色空間で変わる
+            if (UnityEditor.PlayerSettings.colorSpace != ColorSpace.Linear && (settings.downscale < 0.999f || settings.HasBase)) json += "gamma";
             h.Append(json);
             if (keep.Length > 0) h.Append(keep);
             if (bound.Length > 0) h.Append(bound);
@@ -298,7 +294,7 @@ namespace SpriteVariantCompressor.Editor
             return h;
         }
 
-        static readonly System.Text.RegularExpressions.Regex SharedFields = new System.Text.RegularExpressions.Regex("\"shared(Tolerance|MapCell|MapFormat)\":[^,}]*,");
+        static readonly System.Text.RegularExpressions.Regex SharedFields = new System.Text.RegularExpressions.Regex("\"shared(Tolerance|Middle|MapCell|MapFormat)\":[^,}]*,");
         static readonly System.Text.RegularExpressions.Regex MethodFields = new System.Text.RegularExpressions.Regex("\"(colorMethod|sharedBackground)\":[^,}]*,");
 
         /// <summary>色違い画像の名前の先頭から共通している部分 (区切り文字 _ - . 空白 は末尾から除く)。</summary>
@@ -412,8 +408,6 @@ namespace SpriteVariantCompressor.Editor
             settings = PlainDrawing.Resolve(settings, sources.Count);
             if (UsesShared(settings, sources.Count))
             {
-                if (options.layoutOnly)
-                    throw new InvalidOperationException(SVCLoc.T("カラーシフトでは、並べ方の予測は使えません (そのままビルドしてください)", "Layout prediction is not available with Color Shift (just build)"));
                 Quality.Metric = settings.qualityMetric;
                 BurstOps.Warm();
                 if (settings.autoTune && !settings.HasBase) // 追加の色違いは、地図のほかに選ぶものが無い
@@ -434,26 +428,6 @@ namespace SpriteVariantCompressor.Editor
                 Flip.ClearCache();
                 BurstOps.ClearPool();
                 WriteResult(res, options, data, log, settings, inputHash, sw);
-                return;
-            }
-
-            if (options.layoutOnly)
-            {
-                // ビルド前の予測: 並べ方だけ (自動調整はしない。ファイルも書かない)
-                s_layoutOnly = true;
-                try
-                {
-                    data = BuildDataOnce(sources, sourcePaths, settings, variantNames, out log);
-                }
-                finally
-                {
-                    s_layoutOnly = false;
-                }
-
-                AttachParts(data, parts);
-                res.data = data;
-                res.log = log;
-                res.skipped = true;
                 return;
             }
 
@@ -542,7 +516,6 @@ namespace SpriteVariantCompressor.Editor
             data.partSourceGuids = parts.sourcePaths.Select(AssetDatabase.AssetPathToGUID).ToArray();
             data.physicsShape = null; // まとめた画像のものは使わない (Sprite ごとに parts に入っている)
             data.physicsShapeCounts = null;
-            if (data.isPreview) return;
             var r = data.report;
             // 目安は元画像を 1 枚ずつ圧縮したもの (まとめた画像のすき間を含めない)
             r.baselineBytesTotal = parts.table.images.Sum(g => data.parts.Where((_, n) => g[n] >= 0).Sum(p => (long)SVCFormats.Bytes(data.settings.baselineBlock, p.w, p.h)));
@@ -569,8 +542,6 @@ namespace SpriteVariantCompressor.Editor
             p.shapeCounts = shape.Select(q => q.Length).ToArray();
             p.shape = shape.SelectMany(q => q.SelectMany(v => new[] { v.x, v.y })).ToArray();
         }
-
-        [ThreadStatic] static bool s_layoutOnly;
 
         /// <summary>ダイシングのブロックの大きさの指定 → 実際の一辺 (圧縮のブロックの倍数からのりしろを引いたもの)。</summary>
         public static int DiceBlockActual(int requested, int formatBlock) => DiceLayout.CellSize(requested, formatBlock) - DiceLayout.Pad;
@@ -646,6 +617,7 @@ namespace SpriteVariantCompressor.Editor
             // 描くときの補間 (縮小率の縮小・引き伸ばしを合わせる)
             Downscaler.easu = settings.filterMode == SVCFilter.Easu;
             Downscaler.shape = settings.noVariants;
+            Downscaler.linearBlend = UnityEditor.PlayerSettings.colorSpace == ColorSpace.Linear;
             s_quadCostScale = settings.lz4AwareCost ? Lz4QuadRatio / Lz4IndexRatio : 1;
             var log = new System.Text.StringBuilder();
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -1125,25 +1097,6 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 Lap("layout touch-up");
-
-                if (s_layoutOnly)
-                {
-                    // ビルド前の予測: 区画のマップに要るものだけ
-                    var pd = new SvcSetData
-                    {
-                        variantNames = variantNames.ToArray(),
-                        sourcePaths = sourcePaths.ToArray(),
-                        settings = settings,
-                        report = new SpriteVariantReport { sourceWidth = W0, sourceHeight = H0, indexRect = indexRect },
-                        builderVersion = BuilderVersion,
-                        isPreview = true,
-                    };
-                    dice?.WriteTo(pd);
-                    pd.meshRects = meshRects;
-                    pd.processedPng = ProcessedPng(ProcessedFull()); // 区画のマップの「加工後」を作り直すときにも使う
-                    logText = log.ToString();
-                    return pd;
-                }
 
                 // 加工後の画像 (元画像の座標。区画のマップの「加工後」と、品質レポートの「加工後との画質」に使う)
                 Color32[][] processedFull = null;
@@ -2182,6 +2135,7 @@ namespace SpriteVariantCompressor.Editor
                     if (raw0 != null)
                     {
                         lz4Before = TextureUtil.Lz4Size(raw0);
+                        var (rawExact, decExact) = (raw0, decodedF); // 単色化・RDO の前
                         // ほぼ単色のブロックを単色にする (同じ色の単色ブロックはバイト列も同じになり、LZ4 で縮む)
                         if (settings.uniformBlockDeltaE > 0)
                         {
@@ -2262,6 +2216,18 @@ namespace SpriteVariantCompressor.Editor
                             Lap("rdo");
                         }
                         else lz4After = TextureUtil.Lz4Size(raw0);
+
+                        // なめらかな所に段差を作った置き換えは、もどす (配布時の容量の目標があるときは、容量を優先する)
+                        if (sizeGoal <= 0 && rdoRaw != null && rdoRaw != rawExact)
+                        {
+                            rdoRaw = (byte[])rdoRaw.Clone();
+                            decodedF = (Color32[])decodedF.Clone();
+                            int back = RestoreSeams(rdoRaw, decodedF, rawExact, decExact, X, cw, ch, SVCFormats.Block(ifmt), paletteF, G, KR, settings.snapPaletteCoords, dice);
+                            long l3 = TextureUtil.Lz4Size(rdoRaw);
+                            log.AppendLine($"  block seams: restored {back} blocks, lz4 {lz4After} -> {l3}");
+                            lz4After = l3;
+                            Lap("block seams");
+                        }
 
                         // ブロックを入れ替えたので、パレットを合わせ直す
                         if (byColor && rdoRaw != null && !judgeOnly) paletteF = ResolvePalettes(decodedF, paletteF, G, KR, X, N, gw, piece, settings);
@@ -2444,6 +2410,13 @@ namespace SpriteVariantCompressor.Editor
                             long l1 = TextureUtil.Lz4Size(r1), l2 = TextureUtil.Lz4Size(r2);
                             if (rep2 > 0 && l2 < l1)
                             {
+                                int back = RestoreSeams(r2, dec2, r1, dec1, X, cw, ch, SVCFormats.Block(ifmt), paletteF, G, KR, settings.snapPaletteCoords, dice);
+                                if (back > 0)
+                                {
+                                    l2 = TextureUtil.Lz4Size(r2);
+                                    log.AppendLine($"  block seams: restored {back} blocks");
+                                }
+
                                 r1 = r2;
                                 dec1 = dec2;
                                 l1 = l2;
@@ -3187,7 +3160,7 @@ namespace SpriteVariantCompressor.Editor
 
         /// <summary>目安の結果を使い回す鍵。画素の中身で決める (同じファイルでも、手直し・縮小で中身が変われば測り直す)。</summary>
         static string BaselineKey(Color32[] px, int w, int h, TextureFormat fmt, int quality, float ds, SVCDownscale dsMethod) =>
-            $"{BuildCache.Hash(px):x16}|{fmt}|{quality}|{w}x{h}|{Quality.UsedMetric}" + (ds < 0.999f ? $"|ds {ds:0.####} {dsMethod}" + (Downscaler.easu ? " easu" + Downscaler.BackProjectIterations : "") + (Downscaler.shape ? " shape" : "") : "");
+            $"{BuildCache.Hash(px):x16}|{fmt}|{quality}|{w}x{h}|{Quality.UsedMetric}" + (ds < 0.999f ? $"|ds {ds:0.####} {dsMethod}" + (Downscaler.easu ? " easu" + Downscaler.BackProjectIterations : "") + (Downscaler.shape ? " shape" : "") + (Downscaler.MatchShown ? Downscaler.linearBlend ? " shown" : " shown gamma" : "") : "");
 
         /// <summary>
         /// 目安の画質: 元画像 px をそのまま圧縮して元画像と比べる。ds が 1 未満なら、同じやり方 (dsMethod)・同じ縮小率で縮小してから圧縮し、

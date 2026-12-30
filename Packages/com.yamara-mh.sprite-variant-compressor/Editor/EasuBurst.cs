@@ -85,18 +85,28 @@ namespace SpriteVariantCompressor.Editor
         {
             [NativeDisableUnsafePtrRestriction] public float4* d, res;
             public int nw, nh, W, H;
+            /// <summary>res の先頭の行 (一部の行だけ作るとき)。</summary>
+            public int first;
 
-            public void Execute(int y)
+            public void Execute(int row)
             {
+                int y = first + row;
                 double sy = (y + 0.5) * nh / H - 0.5;
                 int y0 = (int)math.floor(sy);
                 for (int x = 0; x < W; x++)
                 {
                     double sx = (x + 0.5) * nw / W - 0.5;
                     int x0 = (int)math.floor(sx);
-                    res[y * W + x] = At(d, nw, nh, x0, y0, (float)(sx - x0), (float)(sy - y0));
+                    res[row * W + x] = At(d, nw, nh, x0, y0, (float)(sx - x0), (float)(sy - y0));
                 }
             }
+        }
+
+        /// <summary>画像 d を W × H に引き伸ばした絵の、first 行目から rows 行だけを res に入れる。</summary>
+        internal static void StretchRows(float[] d, int nw, int nh, int W, int H, int first, int rows, float[] res)
+        {
+            fixed (float* a = d, b = res)
+                new StretchJob { d = (float4*)a, res = (float4*)b, nw = nw, nh = nh, W = W, H = H, first = first }.Schedule(rows, 4).Complete();
         }
 
         /// <summary>画像 (乗算済み RGBA、nw × nh) を W × H に引き伸ばす。</summary>

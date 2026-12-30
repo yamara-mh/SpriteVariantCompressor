@@ -57,13 +57,10 @@ namespace SpriteVariantCompressor.Editor
             }
 
             var set = AssetDatabase.LoadAssetAtPath<SpriteVariantSet>(path);
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                var tall = GUILayout.Height(EditorGUIUtility.singleLineHeight * 2); // よく使うので、押しやすいように倍の高さ
-                using (new EditorGUI.DisabledScope(set == null))
-                    if (GUILayout.Button(SVCTexts.Preview, tall)) SVCInspectorGUI.CreatePreview(set);
-                if (set != null && set.uiMaterial != null && GUILayout.Button(SVCTexts.PreviewUi, tall)) SVCInspectorGUI.CreateUiPreview(set);
-            }
+            DrawSceneButtons(path, set, data);
+
+            if (set != null && set.uiMaterial != null && GUILayout.Button(SVCTexts.PreviewUi, GUILayout.Height(EditorGUIUtility.singleLineHeight * 2)))
+                SVCInspectorGUI.CreateUiPreview(set);
 
             if (!data.IsAddOn) DrawEditImage(path, data);
 
@@ -91,6 +88,50 @@ namespace SpriteVariantCompressor.Editor
             _panel.DrawDiffTour(data);
             EditorGUILayout.Space();
             SVCInspectorGUI.DrawReport(data);
+        }
+
+        static GUIStyle s_wrapButton;
+
+        /// <summary>シーンに並べる 2 つと、手直し画像のインポート。すぐ上のタブ (2 列) と押し間違えないように、同じ幅の 3 列にする。</summary>
+        static void DrawSceneButtons(string path, SpriteVariantSet set, SvcSetData data)
+        {
+            const float Gap = 4;
+            s_wrapButton ??= new GUIStyle(GUI.skin.button) { wordWrap = true, padding = new RectOffset(2, 2, 2, 2) }; // 狭いときは 2 行に折り返す
+            EditorGUILayout.Space(8); // タブから離す
+            var row = GUILayoutUtility.GetRect(60, 10000, EditorGUIUtility.singleLineHeight * 2, EditorGUIUtility.singleLineHeight * 2);
+            float w = (row.width - Gap * 2) / 3;
+            bool Button(int column, LocText text, bool enabled)
+            {
+                using (new EditorGUI.DisabledScope(!enabled))
+                    return GUI.Button(new Rect(row.x + column * (w + Gap), row.y, w, row.height), text, s_wrapButton);
+            }
+
+            if (Button(0, SVCTexts.Preview, set != null)) SVCInspectorGUI.CreatePreview(set);
+            // 窓を出すことがあるものは、描き終わってから
+            if (Button(1, SVCTexts.PlaceOriginals, set != null)) EditorApplication.delayCall += () => SVCInspectorGUI.CreateOriginals(set);
+            if (Button(2, SVCTexts.ImportRetouched, SpriteVariantBuilder.CanImportRetouched(data))) EditorApplication.delayCall += () => ImportRetouched(path);
+        }
+
+        static void ImportRetouched(string path)
+        {
+            string dir = SpriteVariantBuilder.RetouchedFolder(path);
+            if (Directory.Exists(dir) && Directory.EnumerateFiles(dir, "*.png").Any() &&
+                !EditorUtility.DisplayDialog("Sprite Variant Compressor", SVCLoc.T("前にインポートした手直し画像を上書きします:\n", "This overwrites the retouched images imported before:\n") + dir,
+                    SVCLoc.T("上書きする", "Overwrite"), SVCLoc.T("やめる", "Cancel"))) return;
+            try
+            {
+                var made = SpriteVariantBuilder.ImportRetouched(path);
+                EditorGUIUtility.PingObject(AssetDatabase.LoadMainAssetAtPath(made[0])); // 選ぶとこのインスペクタが閉じるので、場所だけ示す
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+                EditorUtility.DisplayDialog("Sprite Variant Compressor", SVCLoc.T("手直し画像をインポートできませんでした:\n", "Could not import the retouched images:\n") + e.Message, "OK");
+            }
+            finally
+            {
+                EditorUtility.ClearProgressBar();
+            }
         }
 
         /// <summary>Physics Shape・ピボットを編集用の画像で直す。</summary>
@@ -540,7 +581,7 @@ namespace SpriteVariantCompressor.Editor
             }
 
             // 切り替えられない表示があるときは理由を書く
-            if (!data.isPreview && !renderable)
+            if (!renderable)
                 EditorGUILayout.LabelField(SVCLoc.T("このセットは描画結果・差を作れません (追加の色違いのセットはベースのセットで見てください)。",
                     "Rendered and difference views aren't available for this set (for add-on variant sets, view the base set)."), EditorStyles.wordWrappedMiniLabel);
 
@@ -651,7 +692,7 @@ namespace SpriteVariantCompressor.Editor
         }
 
         internal static bool CanRender(SvcSetData data) =>
-            !data.isPreview && !data.IsAddOn && data.indexWidth > 0 &&
+            !data.IsAddOn && data.indexWidth > 0 &&
             (data.indexAstc != null || data.indexPng != null || !string.IsNullOrEmpty(data.indexAstcBase64) || !string.IsNullOrEmpty(data.indexPngBase64));
 
         static Texture2D[] MakeRendered(SvcSetData data, int scale)
@@ -1104,66 +1145,125 @@ namespace SpriteVariantCompressor.Editor
             Selection.activeGameObject = root;
         }
 
+        /// <summary>全部の色違いをシーンに並べる。</summary>
         public static void CreatePreview(SpriteVariantSet set)
         {
             if (set == null || set.sprite == null) return;
             var root = new GameObject(set.name + " Preview");
             Undo.RegisterCreatedObjectUndo(root, "Create Sprite Variant Preview");
-            // 縦 = 色違い (上から)、横 = サブアセット (複数の Sprite を入れたとき)
-            float height = Enumerable.Range(0, set.SpriteCount).Max(i => set.GetSprite(i).bounds.size.y) * 1.05f, left = 0;
-            for (int i = 0; i < set.SpriteCount; i++)
+            foreach (var (i, k, pos) in PreviewPlaces(set))
             {
-                var sp = set.GetSprite(i);
-                var b = sp.bounds;
-                float x = set.SpriteCount > 1 ? left - b.min.x : 0;
-                left += b.size.x * 1.05f;
-                for (int k = 0; k < set.VariantCount; k++)
-                {
-                    var go = new GameObject(set.SpriteCount > 1 ? $"{sp.name} {set.variantNames[k]}" : set.variantNames[k], typeof(SpriteRenderer));
-                    go.transform.SetParent(root.transform, false);
-                    go.transform.localPosition = new Vector3(x, PreviewY(set, k, height), 0);
-                    var sv = go.AddComponent<SpriteVariantRenderer>();
-                    sv.VariantSet = set;
-                    sv.SpriteIndex = i;
-                    sv.Variant = k;
-                }
+                var go = new GameObject(PreviewName(set, i, k), typeof(SpriteRenderer));
+                go.transform.SetParent(root.transform, false);
+                go.transform.localPosition = pos;
+                var sv = go.AddComponent<SpriteVariantRenderer>();
+                sv.VariantSet = set;
+                sv.SpriteIndex = i;
+                sv.Variant = k;
             }
 
-            // 元画像 (Sprite として読み込まれているもの) があれば、色違いの左に並べる (見比べ用)
-            if (set.SpriteCount == 1) PlaceSources(set, root.transform, height);
             Selection.activeGameObject = root;
         }
 
-        /// <summary>シーンのプレビューでの、色違い k の高さ (上から順に。全体の真ん中が 0)。</summary>
-        static float PreviewY(SpriteVariantSet set, int k, float height) => ((set.VariantCount - 1) * 0.5f - k) * height;
+        /// <summary>
+        /// 元画像 (Sprite として読み込まれているもの) を、CreatePreview の色違いとぴったり重なる位置・大きさで、別の親の下に並べる。
+        /// 親の表示を切り替えると見比べられる。
+        /// </summary>
+        public static void CreateOriginals(SpriteVariantSet set)
+        {
+            if (set == null || set.sprite == null) return;
+            var data = SvcSetFile.ReadHeaderOnly(AssetDatabase.GetAssetPath(set));
+            var root = new GameObject(set.name + " Original");
+            var missing = new List<string>();
+            foreach (var (i, k, pos) in PreviewPlaces(set))
+            {
+                if (!OriginalArea(set, data, i, k, out string path, out var corner, out float width))
+                {
+                    missing.Add(PreviewName(set, i, k));
+                    continue;
+                }
+
+                var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+                var sprites = AssetDatabase.LoadAllAssetsAtPath(path).OfType<Sprite>().ToArray();
+                if (tex == null || sprites.Length == 0) missing.Add(Path.GetFileName(path));
+                else
+                    foreach (var sp in sprites) // 1 枚を何個かに切り分けた画像は、全部を元の位置に置く
+                    {
+                        var go = new GameObject(sprites.Length > 1 ? sp.name : PreviewName(set, i, k), typeof(SpriteRenderer));
+                        go.transform.SetParent(root.transform, false);
+                        float sc = width / (tex.width / sp.pixelsPerUnit);
+                        if (Mathf.Abs(sc - 1) < 0.002f) sc = 1; // 縮小した画素数を整数に丸めた分のずれ
+                        go.transform.localScale = new Vector3(sc, sc, 1);
+                        // 画像の左下が corner に来るように (Sprite の原点はピボット)
+                        go.transform.localPosition = pos + (Vector3)(corner + (sp.rect.position + sp.pivot) / sp.pixelsPerUnit * sc);
+                        go.GetComponent<SpriteRenderer>().sprite = sp;
+                    }
+            }
+
+            bool any = root.transform.childCount > 0;
+            if (any)
+            {
+                Undo.RegisterCreatedObjectUndo(root, "Create Original Sprites");
+                Selection.activeGameObject = root;
+            }
+            else UnityEngine.Object.DestroyImmediate(root);
+
+            if (missing.Count == 0) return;
+            string list = string.Join("\n", missing.Distinct().Take(10));
+            string message = SVCLoc.T("Sprite として読み込まれていない (または見つからない) 元画像は並べられません。Texture Type を Sprite にしてください:\n",
+                "Source images that aren't imported as sprites (or are missing) can't be placed. Set their Texture Type to Sprite:\n") + list;
+            if (any) Debug.LogWarning("[SpriteVariantCompressor] " + message, set);
+            else EditorUtility.DisplayDialog("Sprite Variant Compressor", message, "OK");
+        }
+
+        static string PreviewName(SpriteVariantSet set, int sprite, int variant) =>
+            set.SpriteCount > 1 ? $"{set.GetSprite(sprite).name} {set.variantNames[variant]}" : set.variantNames[variant];
+
+        /// <summary>シーンに並べる位置 (Sprite の番号・色違いの番号・親からの位置)。縦 = 色違い (上から。全体の真ん中が 0)、横 = サブアセット (複数の Sprite を入れたとき)。</summary>
+        internal static IEnumerable<(int sprite, int variant, Vector3 pos)> PreviewPlaces(SpriteVariantSet set)
+        {
+            float height = Enumerable.Range(0, set.SpriteCount).Max(i => set.GetSprite(i).bounds.size.y) * 1.05f, left = 0;
+            for (int i = 0; i < set.SpriteCount; i++)
+            {
+                var b = set.GetSprite(i).bounds;
+                float x = set.SpriteCount > 1 ? left - b.min.x : 0;
+                left += b.size.x * 1.05f;
+                for (int k = 0; k < set.VariantCount; k++) yield return (i, k, new Vector3(x, ((set.VariantCount - 1) * 0.5f - k) * height, 0));
+            }
+        }
 
         /// <summary>
-        /// シーンのプレビュー: 色違いごとの元画像を、描いた色違いの左に、描いたものと同じ大きさで並べる (縮小率によらず、元画像の Scale は 1。
-        /// 「1 ユニットの画素数」を元画像と変えたときだけ、それに合わせる)。元画像が Sprite でなければ並べない。
+        /// Sprite i・色違い k の元画像のパスと、Sprite の座標 (ユニット) での元画像の左下 corner・横幅 width。
+        /// 透明な余白の切り取り・縮小・位置ズレの補正をしていても、描いた絵と重なる。
         /// </summary>
-        static void PlaceSources(SpriteVariantSet set, Transform root, float height)
+        static bool OriginalArea(SpriteVariantSet set, SvcSetData data, int i, int k, out string path, out Vector2 corner, out float width)
         {
-            var data = SvcSetFile.ReadHeaderOnly(AssetDatabase.GetAssetPath(set));
-            if (data == null || data.HasParts || data.sourcePaths == null) return;
-            var r = data.report;
-            var b = set.GetSprite(0).bounds;
-            // 作業用の画像 (縮小したあと) の 1 画素の大きさ (ワールド)。sourceWidth・indexRect はどちらも縮小したあとの画素数
-            float unit = r.indexRect.width > 0 ? b.size.x / r.indexRect.width : 0;
-            float fullW = unit > 0 && r.sourceWidth > 0 ? unit * r.sourceWidth : b.size.x;
-            for (int k = 0; k < set.VariantCount && k < data.sourcePaths.Length; k++)
+            (path, corner, width) = (null, default, 0);
+            if (data?.sourcePaths == null || k >= data.sourcePaths.Length) return false;
+            var b = set.GetSprite(i).bounds;
+            if (data.HasParts)
             {
-                var sp = AssetDatabase.LoadAllAssetsAtPath(data.sourcePaths[k]).OfType<Sprite>().FirstOrDefault();
-                if (sp == null) continue;
-                var go = new GameObject(SVCLoc.T($"{set.variantNames[k]} (元画像)", $"{set.variantNames[k]} (source)"), typeof(SpriteRenderer));
-                go.transform.SetParent(root, false);
-                float sc = fullW / Mathf.Max(1e-5f, sp.bounds.size.x);
-                if (Mathf.Abs(sc - 1) < 0.02f) sc = 1; // 縮小した画素数を整数に丸めた分のずれ
-                go.transform.localScale = new Vector3(sc, sc, 1);
-                var sb = sp.bounds;
-                // 右端を、描いた色違いの左端 − 少しの隙間に合わせる。縦は、切り取った分を戻して同じ高さにそろえる
-                go.transform.localPosition = new Vector3(b.min.x - b.size.x * 0.05f - sb.max.x * sc, PreviewY(set, k, height) + b.min.y - r.indexRect.y * unit - sb.min.y * sc, 0);
-                go.GetComponent<SpriteRenderer>().sprite = sp;
+                // サブアセットの Sprite の範囲は、元画像 1 枚ちょうど
+                path = SubAssets.PartSource(data.sourcePaths[k], data.parts[i]);
+                (corner, width) = (b.min, b.size.x);
+                return path != null;
             }
+
+            path = data.sourcePaths[k];
+            var r = data.report;
+            if (r.indexRect.width <= 0 || r.indexRect.height <= 0 || r.sourceWidth <= 0)
+            {
+                (corner, width) = (b.min, b.size.x);
+                return true;
+            }
+
+            // 作業用の画像 (縮小したあと) の 1 画素の大きさ。sourceWidth・indexRect・alignOffsets はどれも縮小したあとの画素数
+            var unit = new Vector2(b.size.x / r.indexRect.width, b.size.y / r.indexRect.height);
+            bool aligned = r.alignSourceWidth > 0 && r.alignOffsets != null && r.alignOffsets.Length >= k * 2 + 2;
+            var from = (aligned ? new Vector2(r.alignOffsets[k * 2], r.alignOffsets[k * 2 + 1]) : Vector2.zero) - r.indexRect.position;
+            corner = (Vector2)b.min + from * unit;
+            width = (aligned ? r.alignSourceWidth : r.sourceWidth) * unit.x;
+            return true;
         }
     }
 }

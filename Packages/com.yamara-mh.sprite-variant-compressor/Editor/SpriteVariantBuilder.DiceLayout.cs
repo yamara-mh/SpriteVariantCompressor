@@ -114,7 +114,7 @@ namespace SpriteVariantCompressor.Editor
             /// (使わなくても容量は同じ)。画素の数以上になるなら n (そのまま)。拡大は n × d (四捨五入)。
             /// 半端な倍率のテクセルは、ポイントでは真下の画素、バイリニアでは境目に沿って 2 倍にした絵から取って描き戻しで補正する (ToAtlas)。
             /// </summary>
-            static int Texels(int n, double d, int fb)
+            internal static int Texels(int n, double d, int fb)
             {
                 if (Math.Abs(d - 1) < 1e-9) return n;
                 int m = CellSize((int)Math.Ceiling(n * d - 1e-6), fb) - Pad;
@@ -440,6 +440,12 @@ namespace SpriteVariantCompressor.Editor
             /// <summary>区間の番号 (のりしろ込み)。使わない場所は -1。</summary>
             public int PieceAt(int ax, int ay) => _back[ay * atlasWidth + ax];
 
+            /// <summary>記録のしかたを選んだ範囲 (作業用の画像の画素) と、アトラスでの大きさ。</summary>
+            internal struct Pick
+            {
+                public int x0, y0, w, h, ax, ay;
+            }
+
             /// <summary>レイアウトを作る設定。</summary>
             public sealed class Params
             {
@@ -475,6 +481,8 @@ namespace SpriteVariantCompressor.Editor
                 public double magnifyFactor = 2;
                 /// <summary>描き戻した誤差で選んだ拡大 (画素ごと。bit 1 = 横、bit 2 = 縦)。null なら拡大しない (ブロックの指定を除く)。</summary>
                 public byte[] magnifyPick;
+                /// <summary>圧縮してみて選んだ、区間ごとの記録のしかた (ResolutionPick)。null なら無し。</summary>
+                public List<Pick> picks;
                 /// <summary>描き戻すと許容誤差を超えた縮小の所 (画素ごと)。ここにかかる区間は縮小しない。</summary>
                 public bool[] noShrink;
                 public float sameSpotTolerance = 15f; // 同一箇所の許容誤差 (目立ち度の上限 ΔE)
@@ -3368,6 +3376,32 @@ namespace SpriteVariantCompressor.Editor
                             masks.Add(1 << k);
                         }
 
+                // ---- 圧縮してみて選んだ記録のしかた (ResolutionPick): その範囲を区間から切り出す。最後 (詰める直前) に加える
+                var picked = new List<Pick>();
+                if (p.picks != null)
+                    foreach (var pk in p.picks)
+                    {
+                        int i = pieces.FindIndex(q => q.y0 == pk.y0 && q.h == pk.h && q.x0 <= pk.x0 && q.x0 + q.w >= pk.x0 + pk.w);
+                        if (i < 0 || ResizedP(i) || masks[i] != 0 || Guarded(pk.y0, pk.x0, pk.w)) continue;
+                        if (p.edits != null && (p.EditState(SVCEditKind.Magnify, pk.x0, pk.y0, pk.w, pk.h) != 0 || p.EditState(SVCEditKind.Shrink, pk.x0, pk.y0, pk.w, pk.h) != 0)) continue;
+                        var pc = pieces[i];
+                        int m = masks[i], xe = pk.x0 + pk.w;
+                        pieces.RemoveAt(i);
+                        tex.RemoveAt(i);
+                        masks.RemoveAt(i);
+                        void Rest(int x0, int wd)
+                        {
+                            if (wd <= 0) return;
+                            pieces.Insert(i, (x0, pc.y0, wd, pc.h));
+                            tex.Insert(i, (wd, pc.h));
+                            masks.Insert(i, m);
+                        }
+
+                        Rest(xe, pc.x0 + pc.w - xe);
+                        Rest(pc.x0, pk.x0 - pc.x0);
+                        picked.Add(pk);
+                    }
+
                 // ---- 複雑な箇所を拡大記録: 描き戻した誤差で選んだ向き (MeasuredRefine の magnifyPick) とブロックの指定だけを、
                 // 倍率の解像度にして入れる (縦横・横だけ・縦だけ。描くときは複数のテクセルの平均になり、インデックスの圧縮のノイズが目立たなくなる)
                 if (p.magnifyPick != null || p.AnyEdit(SVCEditKind.Magnify, true))
@@ -3697,6 +3731,7 @@ namespace SpriteVariantCompressor.Editor
                     foreach (var sd in shrinkDups) others.Add(new RectInt(sd.x0, sd.y0, sd.w, sd.h));
                     foreach (var ed in edgeDups) others.Add(new RectInt(ed.x0, ed.y0, ed.w, ed.h));
                     foreach (var wd in wide) others.Add(new RectInt(wd.x0, wd.y0, wd.w, wd.h));
+                    foreach (var pk in picked) others.Add(new RectInt(pk.x0, pk.y0, pk.w, pk.h));
                     bool Free(RectInt u, int a, int b)
                     {
                         foreach (var r in others)
@@ -3851,6 +3886,13 @@ namespace SpriteVariantCompressor.Editor
 
                         dupRects.Add((sh.x0 + kb * B, sh.y0, B, pk, sx - pieces[pk].x0, sh.sy - pieces[pk].y0, sh.t, sh.exc));
                     }
+                }
+
+                foreach (var pk in picked)
+                {
+                    pieces.Add((pk.x0, pk.y0, pk.w, pk.h));
+                    tex.Add((pk.ax, pk.ay));
+                    masks.Add(0);
                 }
 
                 if (p.fixedPieces != null)
@@ -4988,6 +5030,15 @@ namespace SpriteVariantCompressor.Editor
                 }
 
                 return res;
+            }
+
+            /// <summary>区間のテクセル (ResolutionPick で試すとき用。ToAtlas と同じ作り方。ただし拡大した絵の手本は使わない)。</summary>
+            internal static float[][] TrialTexels(float[][] pm, int w, int h, int x0, int y0, int rw, int rh, int nx, int ny)
+            {
+                if (nx >= rw && ny >= rh && (nx > rw || ny > rh) && x0 >= 0 && y0 >= 0 && x0 + rw <= w && y0 + rh <= h) return EdgeMagnifyTexels(pm, 0, w, h, x0, y0, rw, rh, nx, ny);
+                var axX = FitAxis.Get(rw, nx);
+                var axY = FitAxis.Get(rh, ny);
+                return pm.Select(f => FitTexels(f, w, h, x0, y0, axX, axY)).ToArray();
             }
 
             static float[][] EdgeMagnifyTexels(float[][] pm, long mask, int w, int h, int x0, int y0, int rw, int rh, int nx, int ny)

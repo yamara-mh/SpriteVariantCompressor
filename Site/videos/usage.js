@@ -153,8 +153,7 @@ const create = {
 function inspector(root, x, y, w, h) {
   const e = win(root, 'Inspector', x, y, w, h);
   text(e, setName, 24, 56, 'big');
-  const build = button(e, 'ビルド', 24, 108, w - 300, 54);
-  button(e, '区画のマップを予測', w - 264, 108, 240, 54);
+  const build = button(e, 'ビルド', 24, 108, w - 48, 54);
   return { el: e, build };
 }
 
@@ -356,7 +355,7 @@ const show = {
   id: 'show',
   title: 'シーンに置く',
   captions: [
-    [5.6, '「シーンにプレビューを並べる」を押すと、元画像と全色をすぐに見比べられます。'],
+    [5.6, 'プレビューとオリジナルをシーンに並べると、元画像と全色をすぐに見比べられます。'],
     [6.8, 'ゲームで使うときは、SpriteRenderer に Sprite Variant Renderer を付けます。', 'ゲームで使うときは、スプライトレンダラーに、スプライト・バリアント・レンダラーを付けます。'],
     [7.4, 'Variant Set にできたファイルを入れて、Variant の番号で色を選びます。', 'バリアントセットにできたファイルを入れて、バリアントの番号で色を選びます。'],
   ],
@@ -373,7 +372,9 @@ const show = {
     const first = win(root, 'Inspector', 640, 30, W, 300);
     text(first, setName, 24, 58, 'big');
     button(first, '▦ 結果', 24, 112, W - 48, 48, 'tab on');
-    const preview = button(first, 'シーンにプレビューを並べる', 24, 178, W - 48, 76);
+    const third = (W - 64) / 3;
+    const [preview] = ['シーンに\nプレビューを並べる', 'シーンに\nオリジナルを並べる', '手直し画像を\nインポート']
+      .map((s, i) => button(first, s, 24 + i * (third + 8), 178, third, 76, 'lines'));
     const obj = win(root, 'Inspector', 640, 30, W, 660);
     text(obj, 'Jacket', 24, 56, 'big');
     text(obj, '▾ Sprite Renderer', 24, 116);
@@ -385,7 +386,7 @@ const show = {
     const mark = spot(comp, 10, 0, W - 20, 170);
     const auto = [156, 206].map((y, i) => text(obj, ['jacket', 'jacket (自動で入る)'][i], 284, y + 6));
     const name = add(root, 'div', { class: 'at utext', x: 664, y: 560, text: '' });
-    const mouse = cursor(root, [[1.4, 940, 246, true], [14.2, 1060, 387, true], [16.2, 1060, 441, true]], { until: 19.4 });
+    const mouse = cursor(root, [[1.4, 753, 246, true], [14.2, 1060, 387, true], [16.2, 1060, 441, true]], { until: 19.4 });
     return (t, at) => {
       const one1 = t >= at[1], put = t >= 14.2;
       preview.classList.toggle('on', t >= 1.4 && t < 1.7);
@@ -466,8 +467,9 @@ const tune = {
   setup(root) {
     const { el: e, build: go } = inspector(root, 40, 30, 1200, 660);
     tabs(e, 1200, 0);
-    button(e, '▲ 画質を上げる', 24, 250, 570, 70, 'quality');
-    const down = button(e, '▼ 容量を減らす', 606, 250, 570, 70, 'size');
+    button(e, '▲ 画質を上げる', 24, 250, 376, 70, 'quality');
+    const down = button(e, '▼ 容量を減らす', 412, 250, 376, 70, 'size');
+    button(e, '？ ヘルプ ▾', 800, 250, 376, 70, 'help');
     const check = toggle(e, '設定を自動で決める', 24, 350);
     const more = add(e, 'div', { class: 'at', x: 24, y: 400, w: 700, h: 120 });
     field(more, '　試行時間 (分)', '5', 0, 0, 560);
@@ -478,8 +480,8 @@ const tune = {
     text(w, '100 → 75', 30, 118, 'big');
     text(w, '共有が増え、RDO も強くなります。', 30, 176);
     const answers = ['はい', 'スキップ', 'やめる'].map((s, i) => button(w, s, 30 + i * 216, 250, 204, 54));
-    const mouse = cursor(root, [[4.6, 930, 316, true], [11.4, 460, 606, true], [15.4, 80, 398, true], [17.2, 400, 164, true]]);
-    const upMark = spot(e, 14, 242, 590, 86), downMark = spot(e, 596, 242, 590, 86);
+    const mouse = cursor(root, [[4.6, 640, 316, true], [11.4, 460, 606, true], [15.4, 80, 398, true], [17.2, 400, 164, true]]);
+    const upMark = spot(e, 14, 242, 396, 86), downMark = spot(e, 402, 242, 396, 86);
     return (t, at) => {
       upMark(rise(t, 0.4) * (1 - rise(t, 2.6, 0.3)));
       downMark(rise(t, 2.6) * (1 - rise(t, 5.0, 0.3)));

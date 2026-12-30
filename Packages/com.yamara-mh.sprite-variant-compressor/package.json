@@ -1,6 +1,6 @@
 {
   "name": "com.yamara-mh.sprite-variant-compressor",
-  "version": "0.124.0",
+  "version": "0.128.0",
   "displayName": "Sprite Variant Compressor",
   "description": "色違い画像 (形が同じで色や一部分だけが違う画像) を、全バリアント共通のインデックス画像 (ASTC) とバリアントごとの小さな 2D カラーパレットに変換して容量を削減します。URP 専用・SRP Batcher 対応。",
   "unity": "6000.3",
