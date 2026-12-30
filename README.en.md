@@ -10,7 +10,7 @@
 
 <div align="center" markdown="1">
 
-[日本語](README.md) | English
+[日本語](README.md) &#124; English
 
 </div>
 
