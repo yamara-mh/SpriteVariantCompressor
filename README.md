@@ -5,16 +5,18 @@
 </p>
 
 <p align="center">
-  <a href="https://yamara-mh.github.io/SpriteVariantCompressor/?v=intro"><b>▶ 40 秒でわかる解説動画を見る</b></a>
+  <a href="https://yamara-mh.github.io/SpriteVariantCompressor/Site/?v=intro"><b>▶ 40 秒でわかる解説動画を見る</b></a>
 </p>
 
 <p align="center">
   <img width="100%" src="Docs/images/hero.png" alt="色違い 5 枚が、インデックス 1 枚とパレット 5 つになる">
 </p>
 
-<p align="center">
-  日本語 | <a href="README.en.md">English</a>
-</p>
+<div align="center" markdown="1">
+
+日本語 | [English](README.en.md)
+
+</div>
 
 > [!WARNING]
 > **試作段階のパッケージです。** 動作は Windows の Unity エディタで確かめただけで、**iOS・Android などの実機ではテストしていません**。製品に使う前に、対象の端末で表示・色違いの切り替え・負荷を確かめてください。設定やファイルの形式は、予告なく変わることがあります。
@@ -31,7 +33,7 @@
 
 ## 目次
 
-<details>
+<details markdown="1">
 <summary>詳細</summary>
 
 - [概要](#概要)
@@ -426,7 +428,7 @@ URP を使っているか確かめてください (Built-in RP には対応し�
 | [`Packages/com.yamara-mh.sprite-variant-compressor`](Packages/com.yamara-mh.sprite-variant-compressor) | パッケージ本体 |
 | `Assets/Art` | 検証用の画像 (512 × 512 のジャケット 5 色) |
 | `Assets/Generated` | 生成結果の例 |
-| [`Docs`](Docs) | 設定の項目の詳しい説明と比較画像 (パッケージには入れない) |
-| [`Site`](Site) | しくみと設定の項目の解説アニメーション。`node Tools/explainer/serve.mjs` を実行し、http://localhost:8123/ で見る ([説明](Site/README.md)) |
+| [`Docs`](https://github.com/yamara-mh/SpriteVariantCompressor/tree/main/Docs) | 設定の項目の詳しい説明と比較画像 (パッケージには入れない) |
+| [`Site`](Site) | しくみと設定の項目の解説アニメーション。`node Tools/explainer/serve.mjs` を実行し、http://localhost:8123/ で見る ([説明](https://github.com/yamara-mh/SpriteVariantCompressor/blob/main/Site/README.md)) |
 | `Assets/Tests` | 自動テスト (サンプルのビルドの容量・画質と、マテリアルの後始末)。Test Runner の EditMode で実行する |
-| [`Tools`](Tools) | 比較画像を作るツール (docimages)・.unitypackage を作るツール (release)・方式の検証用コード (prototype)・検証用画像を作るツール (testimages) |
+| [`Tools`](https://github.com/yamara-mh/SpriteVariantCompressor/tree/main/Tools) | 比較画像を作るツール (docimages)・.unitypackage を作るツール (release)・方式の検証用コード (prototype)・検証用画像を作るツール (testimages) |

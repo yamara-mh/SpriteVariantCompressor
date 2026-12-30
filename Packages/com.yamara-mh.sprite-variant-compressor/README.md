@@ -749,7 +749,7 @@ foreach (var r in results) if (!r.Succeeded) Debug.LogError(r.error);
 
 ### AI エージェントから使う
 
-AI エージェント (Unity MCP の `execute_code` など) からは `SpriteVariantAgent` で、正規表現による大量ビルド・画像の書き出し (元画像・描画結果・差・ブロックの枠)・設定の上書き・ブロックごとの指定 (拡大・縮小・色違い特有・線対称で反転共有・共有元・共有先) をしてビルドできます。指定は設定の `blockEdits` に保存され、次のビルドにも効きます。手順は [Documentation~/AgentGuide.md](Documentation~/AgentGuide.md)。
+AI エージェント (Unity MCP の `execute_code` など) からは `SpriteVariantAgent` で、正規表現による大量ビルド・画像の書き出し (元画像・描画結果・差・ブロックの枠)・設定の上書き・ブロックごとの指定 (拡大・縮小・色違い特有・線対称で反転共有・共有元・共有先) をしてビルドできます。指定は設定の `blockEdits` に保存され、次のビルドにも効きます。手順は [Documentation~/AgentGuide.md](https://github.com/yamara-mh/SpriteVariantCompressor/blob/main/Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/AgentGuide.md)。
 
 #### 元画像の手直し
 
@@ -773,7 +773,7 @@ AI エージェント (Unity MCP の `execute_code` など) からは `SpriteVar
 - 終わるまで 2〜3 分ほど (縦長の背景で 139 秒と 161 秒。このあとに普通のビルドが続く)、Unity を操作できません (キャンセルできます)。同じ画像なら頼むのは 1 回だけで、2 回目からは普通のビルドです。頼み直すには「次のビルドで頼み直す」を押します。
 - 大きな絵は拡大図を 20 枚ほどずつに分け、AI を同時にいくつか (多くて 4 つ) 動かして見せます。手直しを決めたあと、前後を見比べる確かめをもう 1 回します。拡大して見るのは 1 枚目の色違いだけです。
 - 小さな傷をすべて見つけるわけではありません。見つける箇所は頼むたびに少し変わります。残った傷は、エージェントに場所を伝えて足せます。
-- 判断の基準は [AiRetouch.md](Documentation~/AiRetouch.md) (手直し) と [AiMagnify.md](Documentation~/AiMagnify.md) (拡大記録) にあり、書き換えられます。書かれている時間と見つけ方は Claude Code で測ったもので、サービスやモデルで変わります。
+- 判断の基準は [AiRetouch.md](https://github.com/yamara-mh/SpriteVariantCompressor/blob/main/Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/AiRetouch.md) (手直し) と [AiMagnify.md](https://github.com/yamara-mh/SpriteVariantCompressor/blob/main/Packages/com.yamara-mh.sprite-variant-compressor/Documentation~/AiMagnify.md) (拡大記録) にあり、書き換えられます。書かれている時間と見つけ方は Claude Code で測ったもので、サービスやモデルで変わります。
 - 一括ビルド・自動調整・エージェント用 API では AI に頼みません。サブアセットの正規表現を使うセットでは使えません。
 
 **エージェントに直接頼む**:

@@ -8,9 +8,11 @@
   <img width="100%" src="Docs/images/hero.png" alt="Five color variants become one index texture and five palettes">
 </p>
 
-<p align="center">
-  <a href="README.md">日本語</a> | English
-</p>
+<div align="center" markdown="1">
+
+[日本語](README.md) | English
+
+</div>
 
 > [!WARNING]
 > **This is a prototype.** It has only been checked in the Unity Editor on Windows and **has not been tested on real devices (iOS, Android, etc.)**. Before using it in a product, check rendering, variant switching and performance on your target devices. Settings and file formats may change without notice.
@@ -66,4 +68,4 @@ The detailed documents are in Japanese only: the [user guide](README.md) and the
 
 ## License
 
-[MIT](LICENSE). Third-party notices: [Third Party Notices.md](Packages/com.yamara-mh.sprite-variant-compressor/Third%20Party%20Notices.md)
+[MIT](LICENSE). Third-party notices: [Third Party Notices.md](https://github.com/yamara-mh/SpriteVariantCompressor/blob/main/Packages/com.yamara-mh.sprite-variant-compressor/Third%20Party%20Notices.md)

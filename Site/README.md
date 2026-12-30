@@ -25,14 +25,15 @@ http://localhost:8123/ を開きます (Node だけで動き、追加のイン�
 
 ## 公開する
 
-GitHub Pages には、`Site/` の中身だけを入れた `gh-pages` ブランチを出します。`Site/` を直したら、次で更新します。
+GitHub Pages は、`main` ブランチの `/ (root)` をそのまま出しています (Settings → Pages)。`main` へ push すると、数分で次に反映されます。
 
-```
-git subtree split --prefix=Site -b gh-pages
-git push origin gh-pages
-```
+| | |
+| --- | --- |
+| 解説サイト | https://yamara-mh.github.io/SpriteVariantCompressor/Site/ |
+| 説明 (`README.md`) | https://yamara-mh.github.io/SpriteVariantCompressor/ |
+| 英語版の説明 (`README.en.md`) | https://yamara-mh.github.io/SpriteVariantCompressor/README.en.html |
 
-初めの 1 回は、リポジトリを公開してから、Settings → Pages で Source を「Deploy from a branch」、ブランチを `gh-pages` の `/ (root)` にします。
+説明のページは Jekyll が `.md` から作ります。HTML の `<a href="○○.md">` はページへのリンクに変わらないので、`.md` へのリンクは Markdown の `[ ]( )` で書きます。`<div>` や `<details>` の中に Markdown を書くときは、`markdown="1"` を付けます。
 
 ## 設定の項目の解説
 
