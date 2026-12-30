@@ -4,6 +4,10 @@
   色違いの画像を、共通のインデックス 1 枚と色違いごとの小さなパレットにまとめて、容量を大きく減らす Unity パッケージです。
 </p>
 
+```text
+https://github.com/yamara-mh/SpriteVariantCompressor.git?path=/Packages/com.yamara-mh.sprite-variant-compressor
+```
+
 <p align="center">
   <a href="https://yamara-mh.github.io/SpriteVariantCompressor/?v=intro"><b>▶ 40 秒でわかる解説動画を見る</b></a>
 </p>
