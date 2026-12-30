@@ -1,0 +1,2 @@
+# GitHub Pages は LFS の中身を配れないので、説明のページの画像は普通のファイルとして持つ
+*.png   -filter -diff -merge -text
