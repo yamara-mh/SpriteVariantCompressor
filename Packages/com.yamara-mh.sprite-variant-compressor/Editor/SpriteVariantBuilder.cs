@@ -2182,6 +2182,7 @@ namespace SpriteVariantCompressor.Editor
                     if (raw0 != null)
                     {
                         lz4Before = TextureUtil.Lz4Size(raw0);
+                        var (rawExact, decExact) = (raw0, decodedF); // 単色化・RDO の前
                         // ほぼ単色のブロックを単色にする (同じ色の単色ブロックはバイト列も同じになり、LZ4 で縮む)
                         if (settings.uniformBlockDeltaE > 0)
                         {
@@ -2262,6 +2263,18 @@ namespace SpriteVariantCompressor.Editor
                             Lap("rdo");
                         }
                         else lz4After = TextureUtil.Lz4Size(raw0);
+
+                        // なめらかな所に段差を作った置き換えは、もどす (配布時の容量の目標があるときは、容量を優先する)
+                        if (sizeGoal <= 0 && rdoRaw != null && rdoRaw != rawExact)
+                        {
+                            rdoRaw = (byte[])rdoRaw.Clone();
+                            decodedF = (Color32[])decodedF.Clone();
+                            int back = RestoreSeams(rdoRaw, decodedF, rawExact, decExact, X, cw, ch, SVCFormats.Block(ifmt), paletteF, G, KR, settings.snapPaletteCoords, dice);
+                            long l3 = TextureUtil.Lz4Size(rdoRaw);
+                            log.AppendLine($"  block seams: restored {back} blocks, lz4 {lz4After} -> {l3}");
+                            lz4After = l3;
+                            Lap("block seams");
+                        }
 
                         // ブロックを入れ替えたので、パレットを合わせ直す
                         if (byColor && rdoRaw != null && !judgeOnly) paletteF = ResolvePalettes(decodedF, paletteF, G, KR, X, N, gw, piece, settings);
@@ -2444,6 +2457,13 @@ namespace SpriteVariantCompressor.Editor
                             long l1 = TextureUtil.Lz4Size(r1), l2 = TextureUtil.Lz4Size(r2);
                             if (rep2 > 0 && l2 < l1)
                             {
+                                int back = RestoreSeams(r2, dec2, r1, dec1, X, cw, ch, SVCFormats.Block(ifmt), paletteF, G, KR, settings.snapPaletteCoords, dice);
+                                if (back > 0)
+                                {
+                                    l2 = TextureUtil.Lz4Size(r2);
+                                    log.AppendLine($"  block seams: restored {back} blocks");
+                                }
+
                                 r1 = r2;
                                 dec1 = dec2;
                                 l1 = l2;
